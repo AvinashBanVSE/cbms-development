@@ -77,6 +77,52 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
         );
     }
 
+    public function test_qualification_revoked_during_inspection_rejects_scan_evidence(): void
+    {
+        $content = ObjectStoragePutContent::fromBytes('payload');
+        $state = (object) ['revoked' => false];
+        $qualifications = new class($state) implements ObjectStorageScannerQualificationReader
+        {
+            public function __construct(private readonly \stdClass $state) {}
+
+            public function current(): ?ObjectStorageScannerQualification
+            {
+                return $this->state->revoked
+                    ? null
+                    : new ObjectStorageScannerQualification('scanner:reviewed', 'version-3');
+            }
+        };
+        $scanner = new QualifiedObjectStorageContentScanner(
+            $qualifications,
+            new class($state, $content) implements ObjectStorageContentInspector {
+                public function __construct(
+                    private readonly \stdClass $qualifications,
+                    private readonly ObjectStoragePutContent $content,
+                ) {}
+
+                public function inspect(ObjectStorageReference $reference, ObjectStorageFileName $requestedFileName,
+                    string $declaredMediaType, ObjectStoragePutContent $content): ObjectStorageContentInspection
+                {
+                    $this->qualifications->revoked = true;
+
+                    return new ObjectStorageContentInspection(
+                        ObjectStorageInspectionOutcome::Clear, 'scan:evidence-revoked', 'clean',
+                        $requestedFileName->value, $declaredMediaType,
+                        $this->content->contentLength, $this->content->sha256,
+                    );
+                }
+            },
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage scanner qualification changed during inspection.');
+        $scanner->scan(
+            ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST'),
+            ObjectStorageFileName::fromString('trace.txt'), 'text/plain',
+            $content->contentLength, $content->sha256, $content,
+        );
+    }
+
     public function test_inspector_evidence_for_different_bytes_is_rejected(): void
     {
         $content = ObjectStoragePutContent::fromBytes('payload');
