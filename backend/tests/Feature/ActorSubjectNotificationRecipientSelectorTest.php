@@ -22,7 +22,7 @@ final class ActorSubjectNotificationRecipientSelectorTest extends TestCase
     public function test_persisted_actor_is_resolved_through_exact_context_authority(): void
     {
         $candidate = new NotificationRecipientCandidate(
-            '018f2b1a-9c10-7abc-8def-0123456789ab', 'main', 'portal-1', 'actor-eligibility:synthetic',
+            'actor:synthetic', 'main', 'portal-1', 'actor-eligibility:synthetic',
         );
         $reader = new class($candidate) implements NotificationActorSubjectEligibilityReader
         {
@@ -84,6 +84,25 @@ final class ActorSubjectNotificationRecipientSelectorTest extends TestCase
             {
                 return new NotificationRecipientCandidate(
                     '018f2b1a-9c10-7abc-8def-0123456789ab', 'organization', $contextReference, 'actor:synthetic',
+                );
+            }
+        };
+
+        $this->expectExceptionMessage('Notification occurrence recipient eligibility is unavailable.');
+        (new ActorSubjectNotificationRecipientSelector($reader, 'actor'))
+            ->resolve($this->request(actor: 'actor:synthetic'));
+    }
+
+    public function test_candidate_for_another_account_in_the_same_context_is_rejected(): void
+    {
+        $reader = new class implements NotificationActorSubjectEligibilityReader
+        {
+            public function eligibleCandidate(string $referenceKind, string $reference, string $context,
+                string $contextReference, string $purpose, string $eventTimeBasis,
+                ?CarbonImmutable $occurredAt): ?NotificationRecipientCandidate
+            {
+                return new NotificationRecipientCandidate(
+                    'different-account', $context, $contextReference, 'actor:synthetic',
                 );
             }
         };

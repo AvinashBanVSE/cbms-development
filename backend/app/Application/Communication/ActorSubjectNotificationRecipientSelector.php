@@ -41,7 +41,8 @@ final readonly class ActorSubjectNotificationRecipientSelector implements Notifi
             $request->capability->eventTimeBasis,
             $request->occurredAt,
         );
-        if ($candidate === null || $candidate->context !== $request->capability->context
+        if ($candidate === null || $candidate->reference !== $reference
+            || $candidate->context !== $request->capability->context
             || $candidate->contextReference !== $request->context['reference']) {
             throw new InvalidArgumentException('Notification occurrence recipient eligibility is unavailable.');
         }
