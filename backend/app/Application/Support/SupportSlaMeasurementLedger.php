@@ -146,7 +146,9 @@ final readonly class SupportSlaMeasurementLedger
             && DatabaseRow::string($existing, 'calendar_version') === $calendarVersion
             && DatabaseRow::string($existing, 'calendar_timezone') === $calendarTimezone
             && DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'event_at'), $eventAt)
-            && $existingElapsed === $elapsedSeconds;
+            && $existingElapsed === $elapsedSeconds
+            && DatabaseRow::string($existing, 'actor_reference') === $actor->value
+            && DatabaseRow::string($existing, 'reason') === $reason;
     }
 
     private function requireTransaction(): void
