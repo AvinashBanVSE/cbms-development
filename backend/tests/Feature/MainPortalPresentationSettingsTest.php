@@ -5,14 +5,21 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\CentralAuthorization;
+use App\Application\Authorization\EffectiveGrant;
 use App\Application\Authorization\RoleOwner;
+use App\Application\Configuration\AuthorizedBusinessPresentationSettingsOperations;
 use App\Application\Configuration\BusinessPresentationSettings;
 use App\Application\Configuration\BusinessPresentationSettingsGateway;
+use App\Application\Configuration\BusinessAccountPresentationSettingsGateway;
 use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
 use App\Application\Configuration\MainPortalPresentationSettings;
+use App\Application\Configuration\MainPortalBusinessPresentationSettingsGateway;
+use App\Application\Execution\CanonicalIngress;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
 use App\Application\Execution\TrustedContext;
+use App\Application\Security\MainPortalInstallationAccess;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -208,6 +215,242 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         }
         self::assertSame(1, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
+    }
+
+    public function test_business_presentation_operation_authenticates_exact_scope_before_persisting(): void
+    {
+        $this->installedPortal();
+        $provider = $this->activeBusiness('provider');
+        $actor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'provider', $provider->id, 'configuration',
+        );
+        $session = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            $actor, $session, 'synthetic-session-secret', 'configuration.update', $provider->id,
+        )->willReturn(new EffectiveGrant('role_assignment', 'synthetic-current-grant'));
+        $settings = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+            new ExecutionTransaction(new EventRegistry),
+        ));
+        $operation = new AuthorizedBusinessPresentationSettingsOperations($authorization, $settings);
+
+        self::assertSame(1, $operation->set(
+            $actor, $session, 'synthetic-session-secret', $provider,
+            'platform.time_display_format', '24-hour', 0, CanonicalIdentifier::generate(),
+            'set authenticated provider time format',
+        ));
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $provider->id->value, 'scope_kind' => 'provider',
+            'setting_key' => 'platform.time_display_format', 'revision' => 1,
+        ]);
+    }
+
+    public function test_business_presentation_operation_denial_writes_no_revision(): void
+    {
+        $this->installedPortal();
+        $organization = $this->activeBusiness('organization');
+        $actor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            $organization->id, 'configuration',
+        );
+        $session = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            $actor, $session, 'synthetic-session-secret', 'configuration.update', $organization->id,
+        )->willThrowException(new InvalidArgumentException('Synthetic current authority denied.'));
+        $settings = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+            new ExecutionTransaction(new EventRegistry),
+        ));
+
+        try {
+            (new AuthorizedBusinessPresentationSettingsOperations($authorization, $settings))->set(
+                $actor, $session, 'synthetic-session-secret', $organization,
+                'platform.date_display_format', 'YYYY-MM-DD', 0, CanonicalIdentifier::generate(),
+                'reject unauthorized business setting',
+            );
+            self::fail('A denied business setting operation reached persistence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Synthetic current authority denied.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->count());
+        self::assertSame([], $this->verified);
+    }
+
+    public function test_business_presentation_operation_binds_organization_and_unit_targets(): void
+    {
+        $this->installedPortal();
+        $organization = $this->activeBusiness('organization');
+        $unit = $this->activeBusiness('shop', $organization);
+        $organizationActor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            $organization->id, 'configuration',
+        );
+        $unitActor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'unit', $unit->id, 'configuration',
+        );
+        $organizationSession = CanonicalIdentifier::generate();
+        $unitSession = CanonicalIdentifier::generate();
+        $seen = [];
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::exactly(2))->method('businessGrant')->willReturnCallback(
+            function (
+                TrustedContext $actor,
+                CanonicalIdentifier $session,
+                string $secret,
+                string $operation,
+                CanonicalIdentifier $target,
+            ) use (&$seen): EffectiveGrant {
+                $seen[] = [$actor->kind, $session->value, $target->value];
+                self::assertSame('synthetic-session-secret', $secret);
+                self::assertSame('configuration.update', $operation);
+
+                return new EffectiveGrant('role_assignment', 'synthetic-current-grant');
+            },
+        );
+        $operation = new AuthorizedBusinessPresentationSettingsOperations($authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )));
+
+        self::assertSame(1, $operation->set(
+            $organizationActor, $organizationSession, 'synthetic-session-secret', $organization,
+            'platform.week_start_day', 'Sunday', 0, CanonicalIdentifier::generate(),
+            'set authenticated organization week start',
+        ));
+        self::assertSame(1, $operation->set(
+            $unitActor, $unitSession, 'synthetic-session-secret', $unit,
+            'platform.date_display_format', 'YYYY-MM-DD', 0, CanonicalIdentifier::generate(),
+            'set authenticated unit date format',
+        ));
+
+        self::assertSame([
+            ['organization', $organizationSession->value, $organization->id->value],
+            ['unit', $unitSession->value, $unit->id->value],
+        ], $seen);
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $organization->id->value, 'scope_kind' => 'organization',
+            'setting_key' => 'platform.week_start_day', 'revision' => 1,
+        ]);
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $unit->id->value, 'scope_kind' => 'shop',
+            'setting_key' => 'platform.date_display_format', 'revision' => 1,
+        ]);
+    }
+
+    public function test_main_portal_gateway_binds_installed_account_and_persists_business_override(): void
+    {
+        $portal = $this->installedPortal();
+        $target = DB::table('main_portal_identity')->where('id', $portal->value)->value('target_id');
+        self::assertIsString($target);
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $organization = $this->activeBusiness('organization');
+        $at = now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+            'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('main_account_bindings')->insert([
+            'user_id' => $account->value, 'portal_id' => $portal->value, 'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            self::callback(static fn (TrustedContext $actor): bool => $actor->kind === 'main'
+                && $actor->context->value === $portal->value && $actor->account->value === $account->value),
+            $session,
+            'synthetic-session-secret',
+            'configuration.update',
+            $organization->id,
+        )->willReturn(new EffectiveGrant('role_assignment', 'synthetic-current-grant'));
+        $operations = new AuthorizedBusinessPresentationSettingsOperations($authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )));
+        $gateway = new MainPortalBusinessPresentationSettingsGateway(new MainPortalInstallationAccess, $operations);
+
+        self::assertSame(1, $gateway->set(
+            CanonicalIdentifier::fromString($target),
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4),
+            $account,
+            $session,
+            'synthetic-session-secret',
+            'organization',
+            $organization->id,
+            'platform.date_display_format',
+            'YYYY-MM-DD',
+            0,
+            CanonicalIdentifier::generate(),
+            'set organization date preference',
+        ));
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $organization->id->value,
+            'scope_kind' => 'organization',
+            'setting_key' => 'platform.date_display_format',
+            'revision' => 1,
+        ]);
+    }
+
+    public function test_business_account_gateway_requires_current_unit_association_before_unit_write(): void
+    {
+        $organization = $this->activeBusiness('organization');
+        $unit = $this->activeBusiness('shop', $organization);
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $at = now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+            'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('customer_account_bindings')->insert([
+            'user_id' => $account->value, 'organization_id' => $organization->id->value, 'created_at' => $at,
+        ]);
+        DB::table('user_business_associations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'user_id' => $account->value,
+            'unit_id' => $unit->id->value,
+            'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            self::callback(static fn (TrustedContext $actor): bool => $actor->kind === 'unit'
+                && $actor->context->value === $unit->id->value && $actor->account->value === $account->value),
+            $session,
+            'synthetic-session-secret',
+            'configuration.update',
+            $unit->id,
+        )->willReturn(new EffectiveGrant('role_assignment', 'synthetic-current-grant'));
+        $settings = new BusinessAccountPresentationSettingsGateway(new AuthorizedBusinessPresentationSettingsOperations(
+            $authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )),
+        ));
+
+        self::assertSame(1, $settings->set(
+            CanonicalIngress::fromVerifiedMapping('shop.example.test', 'shop.example.test', 'organization', 4),
+            $account,
+            $session,
+            'synthetic-session-secret',
+            'shop',
+            $unit->id,
+            'platform.date_display_format',
+            'YYYY-MM-DD',
+            0,
+            CanonicalIdentifier::generate(),
+            'set associated shop date preference',
+        ));
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $unit->id->value,
+            'scope_kind' => 'shop',
+            'setting_key' => 'platform.date_display_format',
+            'revision' => 1,
+        ]);
     }
 
     public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void

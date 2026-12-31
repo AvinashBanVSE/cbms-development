@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Application\Configuration\MainPortalBusinessPresentationSettingsGateway;
 use App\Application\Configuration\MainPortalConfigurationGatewayContract;
 use App\Application\Configuration\SecurityPolicyChange;
 use App\Application\Configuration\SecurityPolicyOperation;
@@ -64,6 +65,42 @@ final class MainPortalConfigurationController extends Controller
         );
 
         return response()->json(['attempt' => $attempt, 'serving' => false]);
+    }
+
+    /** Writes an explicitly scoped business presentation override through current Main Portal authority. */
+    public function businessPresentation(
+        Request $request,
+        string $target,
+        MainPortalBusinessPresentationSettingsGateway $businessPresentation,
+    ): JsonResponse {
+        $data = $request->validate([
+            'account' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
+            'session' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
+            'secret' => ['required', 'string', 'max:4096'],
+            'scope_kind' => ['required', 'string', 'in:provider,organization,distributor,shop'],
+            'scope_id' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
+            'key' => ['required', 'string', 'max:100'],
+            'value' => ['present'],
+            'expected_revision' => ['required', 'integer', 'min:0', 'max:2147483646'],
+            'request_key' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
+            'reason' => ['required', 'string', 'min:1', 'max:500'],
+        ]);
+        $revision = $businessPresentation->set(
+            CanonicalIdentifier::fromString($target),
+            $this->ingress->resolve($request),
+            CanonicalIdentifier::fromString($this->string($data, 'account')),
+            CanonicalIdentifier::fromString($this->string($data, 'session')),
+            $this->string($data, 'secret'),
+            $this->string($data, 'scope_kind'),
+            CanonicalIdentifier::fromString($this->string($data, 'scope_id')),
+            $this->string($data, 'key'),
+            $data['value'],
+            (int) $data['expected_revision'],
+            CanonicalIdentifier::fromString($this->string($data, 'request_key')),
+            $this->string($data, 'reason'),
+        );
+
+        return response()->json(['revision' => $revision, 'serving' => false]);
     }
 
     /** @return array<string, mixed> */

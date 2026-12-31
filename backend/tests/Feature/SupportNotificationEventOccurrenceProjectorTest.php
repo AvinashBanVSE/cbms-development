@@ -457,6 +457,59 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         self::assertSame('support.ticket.agent_reply', DB::table('communication_event_occurrences')->value('code'));
     }
 
+    public function test_reconciler_recovers_a_bound_provider_agent_reply_event(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $ticket = CanonicalIdentifier::generate();
+        $participant = CanonicalIdentifier::generate();
+        $message = CanonicalIdentifier::generate();
+        $tickets = new SupportTicketLedger;
+        $participants = new SupportParticipantLedger;
+        $messages = new SupportConversationLedger;
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $definition = SupportNotificationEventCatalog::definitions()['support.ticket.agent_reply'];
+        $event = $catalogue->register(
+            'support.ticket.agent_reply', $definition['friendly_name'], $definition['description'],
+            $definition['contract'], $actor, 'register recoverable agent reply event',
+        );
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'recoverable agent reply event contract reviewed'], $actor,
+            'activate recoverable agent reply event');
+
+        DB::transaction(function () use (
+            $tickets, $participants, $messages, $ticket, $participant, $message, $actor,
+        ): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'SUP-EVENT-005C', 'service_request', 'Recover agent reply event',
+                'Recover agent reply event details.', 'requester-event-5c', 'account-event-5c',
+                'scope-event-5c', 'entity-event-5c', 'provider-event-5c', 'provider-event-5c',
+                'support-event-ticket-5c', $actor, 'materialize recoverable agent reply ticket',
+            );
+            $participants->add(
+                $participant, $ticket, 'agent-event-5c', 'provider_agent', 'provider-event-5c',
+                'support.conversation', 'synthetic-membership:5c', 'normal', 'support-participant-key-5c',
+                $actor, 'grant recoverable agent reply participant',
+            );
+            $messages->append(
+                $message, $ticket, 1, 'MSG-EVENT-005C', SupportConversationProjection::CustomerReply,
+                'scope-event-5c', null, $participant, 'Recoverable agent reply body.',
+                'support-event-message-5c', $actor, 'append recoverable agent reply', $participant, 'provider_agent',
+            );
+        });
+
+        $reconciler = new SupportTicketNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $batch = $reconciler->reconcileConversationMessages($actor, 'recover bound agent reply event');
+
+        self::assertSame([$message->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame('support.ticket.agent_reply', DB::table('communication_event_occurrences')
+            ->where('id', $message->value)->value('code'));
+        self::assertSame([], $reconciler->reconcileConversationMessages($actor, 'replay bound agent reply recovery')->projected);
+    }
+
     public function test_revoked_reply_participant_fences_queued_notification_projection(): void
     {
         $actor = CanonicalIdentifier::generate();
@@ -500,6 +553,10 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
 
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
         self::assertNull($projector->projectConversationMessage($message, $actor, 'project revoked agent reply'));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $recovered = $reconciler->reconcileConversationMessages($actor, 'recover revoked agent reply');
+        self::assertSame([], $recovered->projected);
+        self::assertSame([], $recovered->deferred);
         self::assertSame(0, DB::table('communication_event_occurrences')->count());
     }
 
