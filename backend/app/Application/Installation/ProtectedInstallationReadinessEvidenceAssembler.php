@@ -40,6 +40,16 @@ final readonly class ProtectedInstallationReadinessEvidenceAssembler
             throw new InvalidArgumentException('Protected installation readiness evidence binding is unavailable.');
         }
 
+        foreach ([
+            $database, $secretManagement, $ownerIdentity, $accountBinding, $emailVerification,
+            $credentialEstablishment, $mfaEnrollment, $providerRoute, $sender, $configuration,
+            $recovery, $audit,
+        ] as $component) {
+            if (! $component->matches($plan, $reconciliation)) {
+                throw new InvalidArgumentException('Protected installation readiness evidence binding is unavailable.');
+            }
+        }
+
         return new ProtectedInstallationReadinessEvidence(
             $plan->target,
             $plan->generation,
