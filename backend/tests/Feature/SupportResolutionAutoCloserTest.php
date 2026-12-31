@@ -76,6 +76,27 @@ final class SupportResolutionAutoCloserTest extends TestCase
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
     }
 
+    public function test_same_state_revision_does_not_extend_the_resolution_closure_deadline(): void
+    {
+        [$ticket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-TRIAGE');
+        DB::table('support_tickets')->where('id', $ticket->value)->update([
+            'revision' => 3, 'updated_at' => $resolvedAt->addDay(),
+        ]);
+        DB::table('support_ticket_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $ticket->value, 'revision' => 3,
+            'from_state' => SupportTicketState::Resolved->value,
+            'to_state' => SupportTicketState::Resolved->value, 'actor_reference' => $actor->value,
+            'reason' => 'record permitted same-state triage revision', 'snapshot' => '{}',
+            'recorded_at' => $resolvedAt->addDay(),
+        ]);
+
+        self::assertSame(4, $this->closer()->closeIfDue(
+            $ticket, $resolvedAt->addDays(7), $actor, 'close from original resolution deadline',
+        ));
+        self::assertSame(SupportTicketState::Closed->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
     public function test_active_independent_complaint_review_fences_automatic_closure(): void
     {
         [$ticket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-COMPLAINT', 'complaint');

@@ -38,14 +38,19 @@ final readonly class SupportResolutionAutoCloser
             }
 
             $resolution = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->where('from_state', SupportTicketState::InProgress->value)
                 ->where('to_state', SupportTicketState::Resolved->value)->orderByDesc('revision')
                 ->first(['revision', 'recorded_at']);
-            $latest = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            $latestRevision = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->orderByDesc('revision')->value('revision');
+            $latestTransition = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->whereNotNull('from_state')->whereColumn('from_state', '<>', 'to_state')
                 ->orderByDesc('revision')->first(['revision', 'to_state']);
-            if ($resolution === null || $latest === null || ! is_numeric($resolution->revision ?? null)
-                || ! is_numeric($latest->revision ?? null) || (int) $row->revision !== (int) $resolution->revision
-                || (int) $latest->revision !== (int) $resolution->revision
-                || $latest->to_state !== SupportTicketState::Resolved->value
+            if ($resolution === null || $latestTransition === null || ! is_numeric($resolution->revision ?? null)
+                || ! is_numeric($latestRevision) || ! is_numeric($latestTransition->revision ?? null)
+                || (int) $row->revision !== (int) $latestRevision
+                || (int) $latestTransition->revision !== (int) $resolution->revision
+                || $latestTransition->to_state !== SupportTicketState::Resolved->value
                 || ! is_string($resolution->recorded_at ?? null)) {
                 return null;
             }

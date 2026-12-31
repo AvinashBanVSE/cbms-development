@@ -42,6 +42,15 @@ final class SupportResolutionReminderCandidateReaderTest extends TestCase
             'reason' => 'record resolved support ticket', 'snapshot' => '{}',
             'recorded_at' => $resolutionAt,
         ]);
+        DB::table('support_tickets')->where('id', $ticket->value)->update([
+            'revision' => 3, 'updated_at' => $resolutionAt->addHour(),
+        ]);
+        DB::table('support_ticket_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $ticket->value, 'revision' => 3,
+            'from_state' => 'resolved', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+            'reason' => 'record resolved ticket triage revision', 'snapshot' => '{}',
+            'recorded_at' => $resolutionAt->addHour(),
+        ]);
         DB::table('communication_notification_schedule_occurrences')->insert([
             'id' => CanonicalIdentifier::generate()->value,
             'policy_version_id' => CanonicalIdentifier::generate()->value,
