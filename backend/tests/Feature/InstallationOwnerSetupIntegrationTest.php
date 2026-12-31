@@ -6,11 +6,13 @@ namespace Tests\Feature;
 
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Installation\InstallationOwnerChannel;
+use App\Application\Installation\InstallationOwnerDeliveryReconciler;
 use App\Application\Installation\InstallationOwnerDeliveryReconciliation;
 use App\Application\Installation\InstallationOwnerDeliveryReconciliationOutcome;
-use App\Application\Installation\InstallationOwnerDeliveryReconciler;
 use App\Application\Installation\InstallationOwnerSetup;
 use App\Application\Installation\InstallationStagingPlan;
+use App\Application\Installation\InstallationStagingReconciliation;
+use App\Application\Installation\ProtectedInstallationOwnerSetupEvidenceProvider;
 use App\Application\Installation\ProtectedInstallationOwnerSetupReadiness;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\DeliveredOtp;
@@ -19,9 +21,10 @@ use App\Application\Security\RestrictedProofs;
 use App\Application\Security\SecretVerifier;
 use App\Application\Security\TotpAuthenticator;
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use SensitiveParameter;
 use Tests\TestCase;
@@ -373,6 +376,7 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
                 $outcome = $this->calls === 1
                     ? InstallationOwnerDeliveryReconciliationOutcome::Unknown
                     : InstallationOwnerDeliveryReconciliationOutcome::Delivered;
+
                 return new InstallationOwnerDeliveryReconciliation($outcome, 'provider-operation:stable-1');
             }
         };
@@ -454,6 +458,18 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertTrue($setup->enroll($plan, $session, $seed, $this->totpCode($seed)));
 
         (new ProtectedInstallationOwnerSetupReadiness)->assertReady($plan);
+        $evidence = (new ProtectedInstallationOwnerSetupEvidenceProvider)->collect($plan);
+        self::assertSame([
+            'accountBinding', 'emailVerification', 'credentialEstablishment', 'mfaEnrollment',
+        ], array_keys($evidence));
+        $reconciliation = new InstallationStagingReconciliation(
+            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
+        );
+        foreach ($evidence as $component) {
+            self::assertTrue($component->matches($plan, $reconciliation));
+            self::assertSame('verified', $component->state->value);
+            self::assertTrue($component->validUntil->isFuture());
+        }
         self::assertNotNull(DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
             ->value('totp_enrolled_at'));
     }
@@ -467,6 +483,20 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
 
         $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
         (new ProtectedInstallationOwnerSetupReadiness)->assertReady($plan);
+    }
+
+    public function test_owner_setup_evidence_provider_rejects_incomplete_persisted_proofs(): void
+    {
+        $channel = $this->channel();
+        $plan = $this->plan();
+        $this->ownerSetup($channel)->begin($plan);
+
+        try {
+            (new ProtectedInstallationOwnerSetupEvidenceProvider)->collect($plan);
+            self::fail('Incomplete prospective-owner proofs were reported as readiness evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected installation owner evidence is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_expired_delivery_claim_can_resume_after_authoritative_non_delivery_reconciliation(): void
