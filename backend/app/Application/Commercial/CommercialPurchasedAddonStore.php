@@ -236,6 +236,7 @@ final readonly class CommercialPurchasedAddonStore
                 !== $definition->commercialAccountReference) {
             throw new InvalidArgumentException('Purchased add-on base subscription binding is unavailable.');
         }
+        $this->assertSubscriptionTermsIntegrity($row);
         $state = CommercialSubscriptionState::from(
             $this->stringValue($this->rowValue($row, 'state'), 'Subscription state'),
         );
@@ -257,6 +258,28 @@ final readonly class CommercialPurchasedAddonStore
             }
         }
         $this->assertProductCompatibility($row, $definition->type);
+    }
+
+    private function assertSubscriptionTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Subscription accepted terms');
+        $terms = $this->decodeTerms($encoded);
+        $effectiveUntil = $this->rowValue($row, 'effective_until');
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'), 'Subscription family')),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $terms,
+            new \DateTimeImmutable($this->stringValue($this->rowValue($row, 'effective_from'), 'Subscription start')),
+            $effectiveUntil === null ? null : new \DateTimeImmutable($this->stringValue($effectiveUntil, 'Subscription end')),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Subscription accepted terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Subscription accepted terms integrity check failed.');
+        }
     }
 
     private function assertRenewalBinding(object $current, CommercialPurchasedAddonDefinition $replacement): void

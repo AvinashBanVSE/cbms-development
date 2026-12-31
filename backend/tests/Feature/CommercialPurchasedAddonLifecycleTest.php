@@ -88,6 +88,24 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->value('state'));
     }
 
+    public function test_addon_activation_rejects_a_base_subscription_with_changed_accepted_terms(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor, 'create accepted add-on terms');
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['price_reference' => 'changed.price'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'reject altered base terms');
+            self::fail('Purchased add-on activated against altered base subscription terms.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Subscription accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_purchased_addons')->where('id', $addon->value)
+            ->value('state'));
+    }
+
     public function test_addon_cannot_activate_early_or_restore_past_the_base_cutoff(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures();
