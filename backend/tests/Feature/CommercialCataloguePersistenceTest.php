@@ -25,12 +25,17 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
     /** @var list<string> */
     private array $operations = [];
 
+    private bool $denyCatalogueRegistration = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
         $this->operations[] = $operation;
+        if ($this->denyCatalogueRegistration && $operation === 'commercial_catalogues.register') {
+            throw new InvalidArgumentException('Commercial catalogue registration denied.');
+        }
     }
 
     public function test_registers_a_non_serving_product_definition_and_keeps_it_in_draft(): void
@@ -382,7 +387,16 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         );
 
         $first = $store->registerDraft($definition, $actor, 'register idempotent module');
-        self::assertSame($first->value, $store->registerDraft($definition, $actor, 'repeat idempotent module')->value);
+        $this->denyCatalogueRegistration = true;
+        try {
+            $store->registerDraft($definition, $actor, 'deny idempotent module replay');
+            self::fail('An unauthorized catalogue registration replay returned its draft identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial catalogue registration denied.', $exception->getMessage());
+        }
+        $this->denyCatalogueRegistration = false;
+        self::assertSame($first->value, $store->registerDraft($definition, $actor,
+            'repeat idempotent module')->value);
 
         try {
             $store->registerDraft(new CommercialCatalogueDefinition(

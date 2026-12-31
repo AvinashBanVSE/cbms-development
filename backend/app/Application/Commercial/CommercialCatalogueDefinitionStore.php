@@ -38,8 +38,14 @@ final class CommercialCatalogueDefinitionStore
                     ->where('version', $definition->version)->first();
                 if ($version !== null && $version->definition === $definition->canonicalJson()
                     && $version->state === CommercialCatalogueVersionState::Draft->value) {
-                    return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($version, 'id'),
-                        'Commercial catalogue version identity'));
+                    $versionId = $this->stringValue($this->rowValue($version, 'id'),
+                        'Commercial catalogue version identity');
+                    $after = $this->versionSnapshot($existing, $versionId, $definition,
+                        CommercialCatalogueVersionState::Draft,
+                        $this->integerValue($this->rowValue($version, 'revision')));
+                    $this->authority->verify('commercial_catalogues.register', $actor, [], $after, $reason);
+
+                    return CanonicalIdentifier::fromString($versionId);
                 }
                 throw new InvalidArgumentException('Commercial catalogue definition already exists or conflicts.');
             }
