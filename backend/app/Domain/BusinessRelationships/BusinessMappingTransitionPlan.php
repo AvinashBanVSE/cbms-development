@@ -19,5 +19,6 @@ final readonly class BusinessMappingTransitionPlan
         public string $actorReference,
         public string $reason,
         public DateTimeImmutable $effectiveAt,
+        public ?CanonicalIdentifier $parentCausationOperationId = null,
     ) {}
 }

@@ -63,6 +63,7 @@ final class BusinessMappingLifecyclePolicy
         DateTimeImmutable $now,
         CanonicalIdentifier $operationId,
         string $reason,
+        ?CanonicalIdentifier $parentCausationOperationId = null,
     ): BusinessMappingTransitionPlan {
         self::assertExactEndpoints($mapping, $distributor, $shop);
         if (trim($reason) === '' || $operationId->value === '') {
@@ -88,6 +89,7 @@ final class BusinessMappingLifecyclePolicy
             $actor->actorReference,
             $reason,
             $now,
+            $parentCausationOperationId,
         );
     }
 

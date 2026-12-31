@@ -19,6 +19,8 @@ final readonly class BusinessMappingRecord
         public BusinessMappingState $state,
         public DateTimeImmutable $expiresAt,
         public int $version,
+        public ?CanonicalIdentifier $lastLifecycleOperationId = null,
+        public ?CanonicalIdentifier $parentCausationOperationId = null,
     ) {
         $isDistributorInitiator = $initiatorId->value === $pair->distributorId->value;
         $isShopInitiator = $initiatorId->value === $pair->shopId->value;

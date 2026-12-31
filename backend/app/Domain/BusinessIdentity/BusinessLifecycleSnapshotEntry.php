@@ -17,6 +17,7 @@ final readonly class BusinessLifecycleSnapshotEntry
         public int $priorVersion,
         public BusinessState $appliedState,
         public ?int $appliedVersion,
+        public ?CanonicalIdentifier $appliedOperationId,
         public bool $changedByOperation,
     ) {}
 }
