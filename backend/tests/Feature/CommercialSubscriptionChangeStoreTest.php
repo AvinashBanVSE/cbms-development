@@ -438,7 +438,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $subscription] = $this->activeSubscription();
-        $orders = new CommercialOrderStore($this);
+        $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $orders = new CommercialOrderStore($this, activationVerifier: $activationVerifier);
         $changes = new CommercialSubscriptionChangeStore($orders);
         $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
         $replacement = $this->replacementFor($subscription, 'customer.pro', 2, $cutoff);
@@ -469,12 +470,25 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
         self::assertIsString($replacementRow->id);
         $replacementId = CanonicalIdentifier::fromString($replacementRow->id);
-        $subscriptions = CommercialSubscriptionTestSupport::store($this);
-        CommercialSubscriptionTestSupport::activate($subscriptions, $replacementId, 1, $actor,
-            'activate evidence-verified downgrade replacement');
+        self::assertSame($replacementId->value, $orders->activateScheduledSubscriptionDowngrade(
+            $order, 3, 'condition:accepted-downshift', 'evidence:accepted-downshift',
+            $actor, 'activate evidence-verified downgrade replacement',
+        )->value);
+        self::assertSame($replacementId->value, $orders->activateScheduledSubscriptionDowngrade(
+            $order, 3, 'condition:accepted-downshift', 'evidence:accepted-downshift',
+            $actor, 'replay evidence-verified downgrade replacement',
+        )->value);
         self::assertSame('expired', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $replacementId->value)->value('state'));
         self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertCount(1, $activationVerifier->bindings);
+        $sourceCutover = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->where('revision', 2)->first();
+        self::assertNotNull($sourceCutover);
+        $sourceSnapshot = json_decode($sourceCutover->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('scheduled_replacement_cutover', $sourceSnapshot['event']);
+        self::assertSame('downgrade', $sourceSnapshot['change_type']);
+        self::assertSame($fingerprint, $sourceSnapshot['change_order_terms_fingerprint']);
     }
 
     public function test_downgrade_order_authority_denial_rolls_back_the_scheduled_replacement(): void
@@ -511,6 +525,47 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
         self::assertSame(0, DB::table('commercial_subscriptions')
             ->where('replaces_subscription_id', $subscription->value)->count());
+    }
+
+    public function test_scheduled_downgrade_activation_fails_closed_without_cutting_off_the_source(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = (new CommercialSubscriptionChangeStore($orders))->createDraft(
+            new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Downgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                $cutoff, null, 'subscription-change:fail-closed-downgrade-activation',
+                $this->replacementFor($subscription, 'customer.pro', 2, $cutoff),
+                [],
+            ), $actor, 'create downgrade without production activation verifier',
+        );
+        $orders->submit($order, 1, $actor, 'submit downgrade without production activation verifier');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $this->travelTo($cutoff);
+        $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+            'subscription.downgrade', $fingerprint, 'result:fail-closed-downgrade-scheduled',
+        ), $actor, 'schedule downgrade without production activation verifier');
+
+        try {
+            $orders->activateScheduledSubscriptionDowngrade($order, 3,
+                'condition:accepted-downgrade', 'evidence:unverified-downgrade', $actor,
+                'reject downgrade without verified activation');
+            self::fail('Scheduled downgrade activated without authoritative evidence verification.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation evidence verification is unavailable.',
+                $exception->getMessage());
+        }
+
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscription_history')
+            ->where('subscription_id', $subscription->value)->count());
     }
 
     public function test_scheduled_subscription_change_can_be_withdrawn_before_effective_time_and_replayed(): void

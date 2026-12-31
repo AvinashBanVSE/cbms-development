@@ -51,6 +51,28 @@ final readonly class CommercialSubscriptionCapacityBindingStore
         return true;
     }
 
+    /** Verify that every Capacity of the accepted Product has its exact persisted version binding. */
+    public function assertPersistedForSubscription(
+        CanonicalIdentifier $subscription,
+        CommercialSubscriptionDefinition $definition,
+    ): void {
+        $this->requireTransaction();
+        $product = $this->publishedProductDefinition($definition);
+        $count = DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $subscription->value)->count();
+        if ($count !== count($product->capacityReferences)) {
+            throw new InvalidArgumentException('Commercial subscription Capacity bindings are unavailable.');
+        }
+        foreach ($product->capacityReferences as $reference) {
+            $this->forSubscription(
+                $subscription,
+                $definition->productReference,
+                $definition->productVersion,
+                $reference,
+            );
+        }
+    }
+
     /** @param list<CommercialCapacityVersionBinding>|null $expectedBindings */
     public function persistForSubscription(
         CanonicalIdentifier $subscription,

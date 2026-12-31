@@ -7,7 +7,7 @@ namespace App\Application\Commercial;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 
-/** Authorizes one accepted immediate base-upgrade cutover against its exact source and Order. */
+/** Authorizes one accepted base replacement cutover against its exact source and Order. */
 final readonly class CommercialSubscriptionReplacementCutoverBinding
 {
     public function __construct(
@@ -20,7 +20,8 @@ final readonly class CommercialSubscriptionReplacementCutoverBinding
         if ($sourceRevision < 1
             || preg_match('/^[a-f0-9]{64}$/D', $sourceTermsFingerprint) !== 1
             || preg_match('/^[a-f0-9]{64}$/D', $orderTermsFingerprint) !== 1
-            || $changeType !== CommercialSubscriptionChangeType::Upgrade) {
+            || ! in_array($changeType, [CommercialSubscriptionChangeType::Upgrade,
+                CommercialSubscriptionChangeType::Downgrade], true)) {
             throw new InvalidArgumentException('Commercial subscription replacement cutover is unavailable.');
         }
     }
