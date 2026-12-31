@@ -34,6 +34,7 @@ final readonly class CommercialInvoiceStore
                 ->whereRaw('snapshot = ?::jsonb', [$snapshot])
                 ->lockForUpdate()->first();
             if ($existing !== null) {
+                $this->assertInvoiceDefinitionIntegrity($existing);
                 $id = CanonicalIdentifier::fromString($this->stringValue(
                     $this->rowValue($existing, 'id'), 'Commercial invoice identity',
                 ));
@@ -178,6 +179,7 @@ final readonly class CommercialInvoiceStore
         if ($row === null) {
             throw new InvalidArgumentException('Commercial invoice is unavailable.');
         }
+        $this->assertInvoiceDefinitionIntegrity($row);
 
         return ['invoice_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial invoice identity'),
             'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'),
@@ -289,8 +291,107 @@ final readonly class CommercialInvoiceStore
         if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
             throw new InvalidArgumentException('Commercial invoice is unavailable for transition.');
         }
+        $this->assertInvoiceDefinitionIntegrity($row);
 
         return $row;
+    }
+
+    private function assertInvoiceDefinitionIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'snapshot'), 'Commercial invoice snapshot');
+        try {
+            $snapshot = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($snapshot) || array_is_list($snapshot)
+                || ! is_array($snapshot['responsibility'] ?? null) || array_is_list($snapshot['responsibility'])
+                || ! is_array($snapshot['lines'] ?? null) || ! array_is_list($snapshot['lines'])
+                || ! is_string($snapshot['context_reference'] ?? null)
+                || ! is_string($snapshot['commercial_account_reference'] ?? null)
+                || ! is_string($snapshot['currency'] ?? null) || ! is_string($snapshot['due_at'] ?? null)
+                || ! is_int($snapshot['total_minor'] ?? null)) {
+                throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+            }
+            $responsibility = $snapshot['responsibility'];
+            $definition = new CommercialInvoiceDefinition(
+                $snapshot['context_reference'],
+                $snapshot['commercial_account_reference'],
+                $snapshot['currency'],
+                CommercialInstant::parse($snapshot['due_at']),
+                $snapshot['lines'],
+                new CommercialInvoiceResponsibilityContext(
+                    $this->stringValue($responsibility['seller_reference'] ?? null, 'Commercial invoice seller'),
+                    $this->stringValue($responsibility['issuer_reference'] ?? null, 'Commercial invoice issuer'),
+                    $this->stringValue($responsibility['billing_party_reference'] ?? null,
+                        'Commercial invoice billing party'),
+                    $this->stringValue($responsibility['tax_context_reference'] ?? null,
+                        'Commercial invoice tax context'),
+                ),
+            );
+            $canonical = json_decode($definition->canonicalSnapshot(), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException|InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.',
+                previous: $exception);
+        }
+
+        if ($canonical != $snapshot
+            || $definition->contextReference !== $this->stringValue($this->rowValue($row, 'context_reference'),
+                'Commercial invoice context')
+            || $definition->commercialAccountReference !== $this->stringValue(
+                $this->rowValue($row, 'commercial_account_reference'), 'Commercial invoice account')
+            || $definition->currency !== $this->stringValue($this->rowValue($row, 'currency'),
+                'Commercial invoice currency')
+            || ! $this->sameInstant($this->rowValue($row, 'due_at'), $definition->dueAt)
+            || $definition->totalMinor() !== $this->integerValue($this->rowValue($row, 'total_minor'))) {
+            throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+        }
+
+        $persisted = DB::table('commercial_invoice_lines')->where('invoice_id',
+            $this->stringValue($this->rowValue($row, 'id'), 'Commercial invoice identity'))
+            ->get(['line_reference', 'source_reference', 'product_reference', 'product_version',
+                'price_reference', 'quantity', 'amount_minor', 'snapshot']);
+        if ($persisted->count() !== count($definition->lines)) {
+            throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+        }
+        $persistedByReference = [];
+        foreach ($persisted as $line) {
+            $reference = $this->stringValue($this->rowValue($line, 'line_reference'), 'Commercial invoice line');
+            if (isset($persistedByReference[$reference])) {
+                throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+            }
+            $lineSnapshot = $this->stringValue($this->rowValue($line, 'snapshot'), 'Commercial invoice line snapshot');
+            try {
+                $lineValues = json_decode($lineSnapshot, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.',
+                    previous: $exception);
+            }
+            $persistedByReference[$reference] = [
+                'line_reference' => $reference,
+                'source_reference' => $this->stringValue($this->rowValue($line, 'source_reference'),
+                    'Commercial invoice source'),
+                'product_reference' => $this->stringValue($this->rowValue($line, 'product_reference'),
+                    'Commercial invoice product'),
+                'product_version' => $this->integerValue($this->rowValue($line, 'product_version')),
+                'price_reference' => $this->stringValue($this->rowValue($line, 'price_reference'),
+                    'Commercial invoice price'),
+                'quantity' => $this->integerValue($this->rowValue($line, 'quantity')),
+                'amount_minor' => $this->integerValue($this->rowValue($line, 'amount_minor')),
+                'snapshot' => $lineValues,
+            ];
+        }
+        foreach ($definition->lines as $line) {
+            $storedLine = $persistedByReference[$line['line_reference']] ?? null;
+            if ($storedLine === null) {
+                throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+            }
+            foreach ($line as $key => $value) {
+                if ($storedLine[$key] !== $value) {
+                    throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+                }
+            }
+            if ($storedLine['snapshot'] !== $line) {
+                throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
+            }
+        }
     }
 
     private function assertAccountContext(string $accountReference, string $contextReference): void
