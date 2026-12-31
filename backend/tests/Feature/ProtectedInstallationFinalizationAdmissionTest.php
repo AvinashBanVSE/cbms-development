@@ -677,6 +677,38 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         }
     }
 
+    public function test_writer_rejects_a_constructed_admission_without_committed_console_evidence(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $admission = new InstallationFinalizationAdmission(
+            $plan->target,
+            $plan->secretId,
+            $plan->generation,
+            $plan->inputFingerprint,
+            hash('sha256', 'uncommitted confirmation'),
+            CarbonImmutable::now(),
+        );
+        $credentials = $this->createMock(ProtectedInstallationCredentialMaterialProvider::class);
+        $credentials->expects(self::never())->method('material');
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $credentials,
+        );
+
+        $this->expectExceptionMessage('Committed installation admission evidence is unavailable.');
+        try {
+            $writer->commit($plan, $reconciliation, $admission, 'forged-finalization-admission');
+        } finally {
+            self::assertSame('preparing', DB::table('installation_controls')->where('target_id', $plan->target->value)->value('state'));
+            self::assertSame('issued', DB::table('deployment_secrets')->where('id', $plan->secretId)->value('state'));
+            self::assertSame(0, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
+        }
+    }
+
     public function test_credential_material_must_bind_to_the_exact_installation_plan(): void
     {
         [$plan, $reconciliation] = $this->stagedPlan();

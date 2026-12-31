@@ -9,6 +9,7 @@ use App\Application\Execution\DomainTransactionBoundary;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Domain\AccountIdentity\AccountState;
+use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
@@ -104,6 +105,7 @@ final class ProtectedInstallationFinalizationWriter
                         throw new InvalidArgumentException('Installation finalization prerequisites are unavailable.');
                     }
 
+                    $this->assertCommittedAdmission($plan, $admission);
                     $this->readiness->assertReady($plan, $reconciliation);
                     // Credential material is one-use and is erased with owner
                     // setup on commit. Acquire it only for a new execution;
@@ -268,8 +270,62 @@ final class ProtectedInstallationFinalizationWriter
             || $admission->target->value !== $plan->target->value
             || $admission->secretId !== $plan->secretId
             || $admission->generation !== $plan->generation
-            || $admission->inputFingerprint !== $plan->inputFingerprint) {
+            || $admission->inputFingerprint !== $plan->inputFingerprint
+            || preg_match('/^[a-f0-9]{64}$/D', $admission->confirmationFingerprint) !== 1) {
             throw new InvalidArgumentException('Installation finalization admission mismatch.');
+        }
+    }
+
+    /** A public value object cannot substitute for a committed protected-console admission. */
+    private function assertCommittedAdmission(
+        InstallationStagingPlan $plan,
+        InstallationFinalizationAdmission $admission,
+    ): void {
+        $fingerprint = hash('sha256', json_encode([
+            'target' => $plan->target->value,
+            'secret_id' => $plan->secretId,
+            'generation' => $plan->generation,
+            'input_fingerprint' => $plan->inputFingerprint,
+            'confirmation_fingerprint' => $admission->confirmationFingerprint,
+        ], JSON_THROW_ON_ERROR));
+        $binding = hash('sha256', json_encode([
+            'target' => $plan->target->value,
+            'secret_id' => $plan->secretId,
+            'generation' => $plan->generation,
+            'operator_reference' => $plan->operatorReference,
+        ], JSON_THROW_ON_ERROR));
+        $outcome = 'admitted:'.$plan->secretId.':'.$plan->generation.':'
+            .$admission->confirmationFingerprint.':'.$admission->admittedAt->format('U.u');
+        $attempts = DB::table('execution_attempts')->where('owner', self::OWNER)
+            ->where('operation', 'installation.finalization-admit')
+            ->where('context_key', $plan->target->value)->where('fingerprint', $fingerprint)
+            ->where('request_binding', $binding)->where('status', 'committed')
+            ->where('outcome_key', $outcome)->get(['id']);
+        if ($attempts->count() !== 1) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
+        $audits = DB::table('mandatory_audit')->where('attempt_id', DatabaseRow::string($attempts->first(), 'id'))
+            ->where('owner', self::OWNER)->where('event', 'installation.finalization-admit')
+            ->where('actor_key', $plan->operatorReference)->where('context_key', $plan->target->value)
+            ->get(['facts']);
+        if ($audits->count() !== 1) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
+        try {
+            $facts = json_decode(DatabaseRow::string($audits->first(), 'facts'), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.', previous: $exception);
+        }
+        if (! is_array($facts)
+            || ($facts['target'] ?? null) !== $plan->target->value
+            || ($facts['secret_id'] ?? null) !== $plan->secretId
+            || ($facts['generation'] ?? null) !== $plan->generation
+            || ($facts['input_fingerprint'] ?? null) !== $plan->inputFingerprint
+            || ($facts['confirmation_fingerprint'] ?? null) !== $admission->confirmationFingerprint
+            || ($facts['outcome'] ?? null) !== 'admitted'
+            || ($facts['state'] ?? null) !== 'preparing'
+            || ($facts['serving'] ?? null) !== false) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
         }
     }
 
