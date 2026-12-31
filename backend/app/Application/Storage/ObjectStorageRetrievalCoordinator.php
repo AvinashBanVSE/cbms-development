@@ -52,7 +52,8 @@ final readonly class ObjectStorageRetrievalCoordinator
     public function retrieveContent(ObjectStorageAccessRequest $request, string $reason): ObjectStorageRetrievedContent
     {
         if ($this->metadata === null || ! $this->adapter instanceof ObjectStorageContentReader
-            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage content retrieval unavailable.');
         }
         $this->access->authorize($request);

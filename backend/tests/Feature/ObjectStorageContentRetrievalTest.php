@@ -71,6 +71,42 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
     }
 
+    public function test_content_retrieval_rejects_control_characters_in_reason_before_authorization_or_read(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $versionReference = 'provider-version:01JCONTENT';
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, $versionReference, $bytes);
+        $authorizationCalls = 0;
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class($authorizationCalls) implements ObjectStorageAccessAuthorizer
+            {
+                public function __construct(private int &$authorizationCalls) {}
+
+                public function authorize(ObjectStorageAccessRequest $request): void
+                {
+                    $this->authorizationCalls++;
+                }
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, $versionReference)),
+        );
+
+        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry"] as $reason) {
+            try {
+                $coordinator->retrieveContent($this->request($reference, $context), $reason);
+                self::fail('A control character was accepted in a retrieval reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage content retrieval unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $authorizationCalls);
+        self::assertSame(0, $adapter->readCalls);
+    }
+
     public function test_content_with_a_hash_different_from_the_authoritative_version_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');

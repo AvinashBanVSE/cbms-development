@@ -142,6 +142,34 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_metadata_inspection_rejects_control_characters_in_reason(): void
+    {
+        $authorizationCalls = 0;
+        $repository = new DatabaseObjectStorageMetadataRepository(new class($authorizationCalls) implements ObjectStorageAccessAuthorizer
+        {
+            public function __construct(private int &$authorizationCalls) {}
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                $this->authorizationCalls++;
+            }
+        });
+
+        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry"] as $reason) {
+            try {
+                $repository->inspect(
+                    ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST'),
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason,
+                );
+                self::fail('A control character was accepted in a metadata reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage operation reason unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $authorizationCalls);
+    }
+
     public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');
