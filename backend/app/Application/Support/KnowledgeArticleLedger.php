@@ -51,6 +51,9 @@ final readonly class KnowledgeArticleLedger
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
 
+        // Serialize the version series even when a new article key has no row yet.
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['support-knowledge-article:'.$articleKey]);
+
         $existing = DB::table('support_knowledge_articles')->where('idempotency_key', $idempotencyKey)
             ->lockForUpdate()->first();
         if ($existing !== null) {
@@ -68,6 +71,13 @@ final readonly class KnowledgeArticleLedger
             }
 
             return;
+        }
+        $latest = DB::table('support_knowledge_articles')->where('article_key', $articleKey)
+            ->orderByDesc('version')->lockForUpdate()->first(['version']);
+        $latestVersion = $latest === null ? null : DatabaseRow::integer($latest, 'version');
+        if (($latestVersion === null && $version !== 1)
+            || ($latestVersion !== null && ($latestVersion === PHP_INT_MAX || $version !== $latestVersion + 1))) {
+            throw new InvalidArgumentException('Knowledge article version sequence is unavailable.');
         }
         if (DB::table('support_knowledge_articles')->where('id', $article->value)->exists()
             || DB::table('support_knowledge_articles')->where('article_reference', $articleReference)->exists()

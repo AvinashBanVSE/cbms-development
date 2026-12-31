@@ -147,4 +147,37 @@ final class SupportOperationalLedgerPersistenceTest extends TestCase
             );
         });
     }
+
+    public function test_knowledge_article_versions_reject_skips_and_accept_the_next_contiguous_version(): void
+    {
+        $articles = new KnowledgeArticleLedger;
+        $author = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($articles, $author): void {
+            $articles->materializeDraft(
+                CanonicalIdentifier::generate(), 'password-recovery-versions', 'ART-VERSION-0001', 1,
+                'troubleshooting', 'global', 'authenticated-users', null, 'Password recovery',
+                'First reviewed guidance.', 'knowledge-version-key-1', $author, 'create first knowledge version',
+            );
+
+            try {
+                $articles->materializeDraft(
+                    CanonicalIdentifier::generate(), 'password-recovery-versions', 'ART-VERSION-0003', 3,
+                    'troubleshooting', 'global', 'authenticated-users', null, 'Password recovery',
+                    'Skipped version guidance.', 'knowledge-version-key-3', $author, 'reject skipped knowledge version',
+                );
+                self::fail('A skipped knowledge article version was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Knowledge article version sequence is unavailable.', $exception->getMessage());
+            }
+
+            $articles->materializeDraft(
+                CanonicalIdentifier::generate(), 'password-recovery-versions', 'ART-VERSION-0002', 2,
+                'troubleshooting', 'global', 'authenticated-users', null, 'Password recovery',
+                'Second guidance draft.', 'knowledge-version-key-2', $author, 'create next knowledge version',
+            );
+            self::assertSame([1, 2], DB::table('support_knowledge_articles')->where('article_key', 'password-recovery-versions')
+                ->orderBy('version')->pluck('version')->map(static fn ($version): int => (int) $version)->all());
+        });
+    }
 }
