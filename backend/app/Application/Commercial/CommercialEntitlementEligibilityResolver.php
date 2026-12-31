@@ -75,7 +75,7 @@ final class CommercialEntitlementEligibilityResolver
             default => null,
         };
         if ($policyKey !== null) {
-            $policy = $this->acceptedEntitlementPolicy($acceptedTerms, $policyKey);
+            $policy = CommercialSubscriptionEntitlementPolicy::references($acceptedTerms, $policyKey);
             if ($policy === null) {
                 return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
                     $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
@@ -184,25 +184,6 @@ final class CommercialEntitlementEligibilityResolver
         }
 
         return $acceptedTerms;
-    }
-
-    /** @param array<string,mixed> $terms
-     * @return list<string>|null
-     */
-    private function acceptedEntitlementPolicy(array $terms, string $key): ?array
-    {
-        if (! array_key_exists($key, $terms) || ! is_array($terms[$key]) || ! array_is_list($terms[$key])) {
-            return null;
-        }
-        $references = [];
-        foreach ($terms[$key] as $reference) {
-            if (! is_string($reference) || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $reference) !== 1) {
-                return null;
-            }
-            $references[] = $reference;
-        }
-
-        return $references;
     }
 
     /** @param list<string> $sources */

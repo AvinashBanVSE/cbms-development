@@ -26,6 +26,10 @@ final readonly class CommercialInitialOffer
             || $reservationSeconds < 1 || $capacity->user === null || $capacity->businessUnit !== null) {
             throw new InvalidArgumentException('Initial commercial terms are unavailable.');
         }
+        if ($activation === CommercialSubscriptionState::Trial) {
+            CommercialSubscriptionEntitlementPolicy::requireReferences($subscription->acceptedTerms,
+                'trial_entitlement_references');
+        }
         foreach ([$acceptanceReference, $activationEvidence, $commercialContext, $capacity->user] as $reference) {
             if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $reference)) {
                 throw new InvalidArgumentException('Initial commercial reference is unavailable.');

@@ -82,7 +82,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
         ]);
         $terms = new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
-            'commercial-account:customer-1', 'customer.base', 1, ['terms_reference' => 'test.trial'],
+            'commercial-account:customer-1', 'customer.base', 1,
+            ['terms_reference' => 'test.trial', 'trial_entitlement_references' => []],
             new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'));
         $offer = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
             new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
@@ -288,6 +289,25 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'deny unlimited trial');
     }
 
+    public function test_trial_activation_requires_explicit_accepted_entitlement_policy(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.terms.v1'],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'create trial candidate without entitlement policy');
+
+        $this->expectExceptionMessage('Accepted subscription entitlement policy is unavailable.');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor,
+            'reject trial without accepted entitlement policy');
+    }
+
     public function test_trial_cannot_be_reactivated_after_a_previous_trial_for_the_same_subject_and_family(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
@@ -435,7 +455,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             CommercialSubscriptionFamily::Customer,
             'organization:customer-1', 'commercial-account:customer-1', 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1',
-                'terms_reference' => 'approved.terms.v1'],
+                'terms_reference' => 'approved.terms.v1', 'trial_entitlement_references' => []],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         );

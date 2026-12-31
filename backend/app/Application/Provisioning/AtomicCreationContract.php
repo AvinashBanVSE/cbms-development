@@ -125,14 +125,16 @@ final class AtomicCreationContract
      * The commercial owner selects applicable pools. Authenticated creation must
      * convert that same nonempty set, including for a unit reusing an account.
      *
-     * @return list<array<string,mixed>>
+     * @return list<array{id:string,pool:string,subject:string,expiry:string}>
      */
     private function allocations(string $attempt, string $state): array
     {
         $allocations = [];
         foreach (DB::table('capacity_allocations')->where('attempt_id', $attempt)->orderBy('id')->lockForUpdate()
             ->get(['id', 'pool_key', 'subject_key', 'expires_at', 'state', DB::raw('expires_at > clock_timestamp() as valid')]) as $row) {
-            if ($row->state !== $state || $row->valid !== true) {
+            if ($row->state !== $state || $row->valid !== true
+                || ! is_string($row->id) || ! is_string($row->pool_key)
+                || ! is_string($row->subject_key) || ! is_string($row->expires_at)) {
                 throw new InvalidArgumentException('Creation capacity unavailable.');
             }
             $allocations[] = ['id' => $row->id, 'pool' => $row->pool_key, 'subject' => $row->subject_key, 'expiry' => $row->expires_at];
