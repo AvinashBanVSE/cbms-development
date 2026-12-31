@@ -32,8 +32,8 @@ final class CommercialPriceResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->exists();
-        if (! $productEligible) {
+            ->sharedLock()->first(['catalogues.id']);
+        if ($productEligible === null) {
             throw new InvalidArgumentException('Commercial price product is not eligible.');
         }
 
@@ -44,7 +44,7 @@ final class CommercialPriceResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->select(['catalogues.stable_reference', 'versions.version', 'versions.definition'])
-            ->get();
+            ->sharedLock()->get();
         foreach ($priceBooks as $row) {
             $definition = $this->priceBook($this->stringValue($this->rowValue($row, 'definition'),
                 'Commercial price book definition'));

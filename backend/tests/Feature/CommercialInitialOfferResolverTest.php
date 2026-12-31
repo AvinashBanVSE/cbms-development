@@ -34,6 +34,7 @@ use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -302,6 +303,24 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $selection = (new CommercialOfferResolver)->resolve('provider.main', 'product.initial.customer', 1,
             'main-portal:direct', 'customer.standard', 'terms.initial.regular.v1',
             new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $peerName = 'commercial_offer_peer';
+        config(['database.connections.'.$peerName => config('database.connections.pgsql')]);
+        $peer = DB::connection($peerName);
+        $peer->beginTransaction();
+        try {
+            $peer->statement("SET LOCAL lock_timeout = '150ms'");
+            try {
+                $peer->table('commercial_catalogues')->where('id', $policyCatalogueId)->update(['state' => 'inactive']);
+                self::fail('A concurrently deactivated policy was not blocked by regular offer resolution.');
+            } catch (QueryException $error) {
+                self::assertStringContainsString('lock timeout', strtolower($error->getMessage()));
+            }
+        } finally {
+            if ($peer->transactionLevel() > 0) {
+                $peer->rollBack();
+            }
+            DB::purge($peerName);
+        }
         $offer = new CommercialInitialOffer(
             new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
                 'commercial-account:initial-customer', 'product.initial.customer', 1,

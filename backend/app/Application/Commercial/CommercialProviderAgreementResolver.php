@@ -29,7 +29,7 @@ final class CommercialProviderAgreementResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->select(['catalogues.stable_reference', 'versions.version', 'versions.definition'])
-            ->get();
+            ->sharedLock()->get();
         foreach ($rows as $row) {
             $agreement = $this->definition($this->stringValue($this->rowValue($row, 'definition')));
             if ($agreement->providerReference !== $providerReference

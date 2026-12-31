@@ -59,7 +59,7 @@ final readonly class CommercialOfferResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->select(['catalogues.stable_reference', 'versions.version', 'versions.definition'])
-            ->get();
+            ->sharedLock()->get();
         foreach ($rows as $row) {
             $definition = $this->definition($this->stringValue($this->rowValue($row, 'definition')));
             if (($definition->productReferences !== []
