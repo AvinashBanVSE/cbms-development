@@ -42,7 +42,7 @@ final readonly class BusinessPresentationSettings
         if (! in_array($scope->type, ['provider', 'organization', 'distributor', 'shop'], true)
             || ! in_array($key, self::KEYS, true) || $expectedRevision < 0 || $expectedRevision === PHP_INT_MAX
             || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Business presentation setting change is unavailable.');
         }
         $definition = $this->configuration->definition($key);

@@ -97,6 +97,19 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         $distributor = $this->activeBusiness('distributor', $organization);
         $shop = $this->activeBusiness('shop', $organization);
         $writer = new BusinessPresentationSettings($typed, $this, $execution);
+        $verifiedBeforeInvalidReasons = count($this->verified);
+        foreach (["invalid\x01reason", "invalid\x7Freason"] as $reason) {
+            try {
+                $writer->set($organization, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in a business presentation setting reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Business presentation setting change is unavailable.', $exception->getMessage());
+            }
+        }
+        self::assertCount($verifiedBeforeInvalidReasons, $this->verified);
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
         $providerActor = CanonicalIdentifier::generate();
         $providerRequest = CanonicalIdentifier::generate();
         $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
