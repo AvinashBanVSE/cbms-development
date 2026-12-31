@@ -72,6 +72,26 @@ final class IndianReferenceDataImporterTest extends TestCase
         }
     }
 
+    public function test_import_rejects_ascii_controls_in_source_reference_codes_labels_and_parent_codes(): void
+    {
+        $importer = new IndianReferenceDataImporter;
+        $cases = [
+            ['source' => "source\x1Bname", 'csv' => "code,label\nA,Fixture\n"],
+            ['source' => 'synthetic-source', 'csv' => "code,label\nA\x1B,Fixture\n"],
+            ['source' => 'synthetic-source', 'csv' => "code,label\nA,Fixture\x07\n"],
+            ['source' => 'synthetic-source', 'csv' => "code,label,parent_code\nA,Fixture,P\x0B\nP,Parent,\n"],
+        ];
+
+        foreach ($cases as $case) {
+            try {
+                $importer->importCsv('india.reference', 1, $case['source'], $case['csv']);
+                self::fail('Reference data containing ASCII controls was accepted.');
+            } catch (InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_import_rejects_duplicate_codes_unknown_columns_and_parent_cycles(): void
     {
         $importer = new IndianReferenceDataImporter;

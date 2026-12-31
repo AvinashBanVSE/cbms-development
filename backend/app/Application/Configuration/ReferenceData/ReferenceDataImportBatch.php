@@ -29,7 +29,7 @@ final readonly class ReferenceDataImportBatch
     ) {
         if (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $dataset) !== 1 || $version < 1
             || $sourceReference === '' || trim($sourceReference) !== $sourceReference
-            || mb_strlen($sourceReference) > 250 || preg_match('/[\r\n\x00]/', $sourceReference) === 1
+            || mb_strlen($sourceReference) > 250 || preg_match('/[\x00-\x1F\x7F]/', $sourceReference) === 1
             || preg_match('/^[a-f0-9]{64}$/D', $sourceDigest) !== 1
             || ! array_is_list($records) || $records === []) {
             throw new InvalidArgumentException('Reference-data import batch is unavailable.');
