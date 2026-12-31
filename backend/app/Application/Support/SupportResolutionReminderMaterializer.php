@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 
 /** Materializes approved resolution reminders without dispatching, closing, or changing support state. */
@@ -27,6 +28,7 @@ final readonly class SupportResolutionReminderMaterializer
         string $reason,
     ): array {
         return DB::transaction(function () use ($ticket, $policyVersion, $actor, $reason): array {
+            SecurityChangeFence::acquire();
             $result = [];
             foreach ($this->candidates->scheduled($ticket) as $candidate) {
                 $ticketFacts = [

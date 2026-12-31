@@ -9,6 +9,7 @@ use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Support\SupportResolutionReminderCandidateReader;
 use App\Application\Support\SupportResolutionReminderMaterializer;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +71,7 @@ final class SupportResolutionReminderMaterializerTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->requests[] = [$operation, $actor?->value, $before, $after, $reason];
             }
         };
