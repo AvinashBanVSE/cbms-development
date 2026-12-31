@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\Hostname\HostnameMappingOwner;
+use App\Domain\Hostname\HostnameMappingRegistration;
+use App\Domain\Hostname\HostnameMappingSlot;
+use App\Domain\Hostname\HostnameMappingState;
+use App\Domain\Hostname\HostnameRegistrySlotPolicy;
+use App\Domain\Hostname\NormalizedHostname;
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class HostnameRegistrySlotPolicyTest extends TestCase
+{
+    private function id(): CanonicalIdentifier
+    {
+        return CanonicalIdentifier::generate();
+    }
+
+    private function owner(?BusinessKind $kind = null): HostnameMappingOwner
+    {
+        return new HostnameMappingOwner($this->id(), $kind ?? BusinessKind::Organization);
+    }
+
+    private function registration(
+        HostnameMappingOwner $owner,
+        string $hostname,
+        HostnameMappingSlot $slot = HostnameMappingSlot::Primary,
+        HostnameMappingState $state = HostnameMappingState::Active,
+        bool $wasEverActive = true,
+    ): HostnameMappingRegistration {
+        return new HostnameMappingRegistration(
+            $this->id(),
+            $owner,
+            NormalizedHostname::fromInput($hostname),
+            $slot,
+            $state,
+            1,
+            $wasEverActive,
+        );
+    }
+
+    public function test_only_sub_portals_and_organizations_can_own_custom_hostnames(): void
+    {
+        foreach ([BusinessKind::Provider, BusinessKind::Organization] as $kind) {
+            self::assertSame($kind, $this->owner($kind)->kind);
+        }
+
+        foreach ([BusinessKind::Distributor, BusinessKind::Shop] as $kind) {
+            try {
+                $this->owner($kind);
+                self::fail('A unit entity was allowed to own a custom hostname.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function test_non_released_hostnames_are_globally_reserved_and_released_hosts_are_reclaimable(): void
+    {
+        $first = $this->owner();
+        $other = $this->owner();
+        $registration = $this->registration($first, 'Example.com.');
+        try {
+            HostnameRegistrySlotPolicy::assertHostnameAvailable(
+                NormalizedHostname::fromInput('example.com'),
+                [$registration],
+            );
+            self::fail('A canonical duplicate hostname was available.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+
+        HostnameRegistrySlotPolicy::assertHostnameAvailable(
+            $registration->hostname,
+            [$this->registration($other, 'example.com', HostnameMappingSlot::Primary, HostnameMappingState::Released)],
+        );
+    }
+
+    public function test_primary_reservation_is_exclusive_until_its_release_completes(): void
+    {
+        $owner = $this->owner();
+        HostnameRegistrySlotPolicy::assertCanReservePrimary($owner, []);
+        foreach ([HostnameMappingState::Releasing, HostnameMappingState::Failed, HostnameMappingState::Suspended] as $state) {
+            try {
+                HostnameRegistrySlotPolicy::assertCanReservePrimary($owner, [
+                    $this->registration($owner, 'primary.example', HostnameMappingSlot::Primary, $state),
+                ]);
+                self::fail('A non-released primary did not reserve its owner slot.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function test_replacement_requires_one_eligible_primary_and_never_stacks_candidates(): void
+    {
+        $owner = $this->owner();
+        $primary = $this->registration($owner, 'primary.example');
+        $candidate = $this->registration(
+            $owner,
+            'candidate.example',
+            HostnameMappingSlot::ReplacementCandidate,
+            HostnameMappingState::Ready,
+            false,
+        );
+        HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$primary], $candidate);
+
+        $suspendedPrimary = $this->registration(
+            $owner,
+            'primary.example',
+            HostnameMappingSlot::Primary,
+            HostnameMappingState::Suspended,
+            true,
+        );
+        HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$suspendedPrimary], $candidate);
+
+        foreach ([
+            [$primary, $candidate],
+            [$this->registration($owner, 'failed.example', HostnameMappingSlot::Primary, HostnameMappingState::Failed), $candidate],
+            [$this->registration($owner, 'suspended.example', HostnameMappingSlot::Primary, HostnameMappingState::Suspended, false), $candidate],
+        ] as $existing) {
+            try {
+                HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, $existing, $candidate);
+                self::fail('Invalid or stacked replacement candidate was accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+}
