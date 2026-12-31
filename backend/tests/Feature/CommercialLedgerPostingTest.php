@@ -203,6 +203,34 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame('commercial_ledger_periods.reopen', $this->lastOperation);
     }
 
+    public function test_ledger_account_and_open_period_replays_recheck_current_authority(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $this->deniedOperation = 'commercial_ledger_accounts.register';
+        try {
+            $store->registerAccount('commercial-account:ledger-1', 'account:receivable', $actor,
+                'deny existing ledger account replay');
+            self::fail('An unauthorized ledger account replay returned the existing record.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+
+        $this->deniedOperation = 'commercial_ledger_periods.open';
+        try {
+            $store->openPeriod('commercial-account:ledger-1', 'period:2028',
+                new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'), $actor,
+                'deny existing ledger period replay');
+            self::fail('An unauthorized ledger period replay returned the existing record.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        self::assertSame(2, DB::table('commercial_ledger_accounts')->where('context_reference',
+            'commercial-account:ledger-1')->count());
+        self::assertSame(1, DB::table('commercial_ledger_periods')->where('context_reference',
+            'commercial-account:ledger-1')->count());
+    }
+
     public function test_financial_period_overlap_is_scoped_to_its_ledger_context(): void
     {
         [$actor, $store] = $this->fixtures();

@@ -42,9 +42,15 @@ final readonly class CommercialLedgerStore
                     !== $contextReference) {
                     throw new InvalidArgumentException('Commercial ledger account context conflicts.');
                 }
+                $existingId = $this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial ledger account identity');
+                $this->authority->verify('commercial_ledger_accounts.register', $actor, [], [
+                    'account_id' => $existingId,
+                    'context_reference' => $contextReference,
+                    'account_reference' => $accountReference,
+                ], $reason);
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
-                    'Commercial ledger account identity'));
+                return CanonicalIdentifier::fromString($existingId);
             }
             $id = CanonicalIdentifier::generate();
             $after = ['account_id' => $id->value, 'context_reference' => $contextReference,
@@ -87,9 +93,18 @@ final readonly class CommercialLedgerStore
                     || $this->periodBoundary($existing, 'ends_at') != $endsAt) {
                     throw new InvalidArgumentException('Commercial ledger period conflicts.');
                 }
+                $existingId = $this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial ledger period identity');
+                $this->authority->verify('commercial_ledger_periods.open', $actor, [], [
+                    'period_id' => $existingId,
+                    'context_reference' => $contextReference,
+                    'period_reference' => $periodReference,
+                    'state' => 'open',
+                    'starts_at' => CommercialInstant::encode($startsAt),
+                    'ends_at' => CommercialInstant::encode($endsAt),
+                ], $reason);
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
-                    'Commercial ledger period identity'));
+                return CanonicalIdentifier::fromString($existingId);
             }
             $overlap = DB::table('commercial_ledger_periods')->where('context_reference', $contextReference)
                 ->where('state', 'open')->where('starts_at', '<', CommercialInstant::encode($endsAt))
