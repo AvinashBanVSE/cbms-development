@@ -15,6 +15,7 @@ use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -244,6 +245,27 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification retry claim limit is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_due_retry_claim_uses_skip_locked_batch_selection(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $worker = CanonicalIdentifier::generate();
+        $observedClaimSql = null;
+        DB::listen(static function (QueryExecuted $query) use (&$observedClaimSql): void {
+            $sql = strtolower($query->sql);
+            if (str_contains($sql, 'communication_notification_deliveries')
+                && str_contains($sql, 'next_retry_at')) {
+                $observedClaimSql = $sql;
+            }
+        });
+
+        DB::transaction(fn () => $coordinator->claimDueRetries(
+            $worker, CarbonImmutable::now()->addMinute(), 'claim retry without waiting on another worker', 1,
+        ));
+
+        self::assertIsString($observedClaimSql);
+        self::assertStringContainsString('for update skip locked', $observedClaimSql);
     }
 
     public function test_expired_occurrence_and_intent_claims_are_released_together(): void

@@ -162,7 +162,7 @@ final class NotificationWorkerClaimCoordinator
                 $query->whereNull('valid_until')->orWhere('valid_until', '>', $now);
             })
             ->orderBy('next_retry_at')->orderBy('created_at')->orderBy('id')
-            ->limit($limit)->lockForUpdate()->get(['id']);
+            ->limit($limit)->lock('FOR UPDATE SKIP LOCKED')->get(['id']);
 
         $claimed = [];
         foreach ($rows as $row) {
