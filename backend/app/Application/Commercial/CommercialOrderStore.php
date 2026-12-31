@@ -191,7 +191,27 @@ final readonly class CommercialOrderStore
 
         return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): int {
             SecurityChangeFence::acquire();
-            $row = $this->lockOrder($order, $expectedRevision);
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state');
+            if ($state === CommercialOrderState::Completed->value) {
+                if ($revision === $expectedRevision + 1
+                    && $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation')
+                        === $evidence->operationReference
+                    && $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms')
+                        === $evidence->termsFingerprint
+                    && $this->rowValue($row, 'terminal_evidence_reference') === $evidence->resultReference) {
+                    return $revision;
+                }
+                throw new InvalidArgumentException('Commercial order completion replay conflicts.');
+            }
+            if ($revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
             if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
                     !== CommercialOrderState::Pending->value
                 || $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation')
