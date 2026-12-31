@@ -43,6 +43,11 @@ final readonly class DatabaseReferenceDataActivationStore implements ReferenceDa
                 throw new InvalidArgumentException('Reference-data staged batch is unavailable.');
             }
             $batch = self::verifiedBatch($staged);
+            // The active pointer may not exist on a dataset's first activation,
+            // so row locking alone cannot serialize concurrent initial writers.
+            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+                'platform-reference-data-activation:'.$batch->dataset,
+            ]);
             $current = DB::table(self::ACTIVE)->where('dataset', $batch->dataset)->lockForUpdate()->first();
             $currentVersion = $current === null ? null : (int) $current->version;
             $fingerprint = self::requestFingerprint($batch, $actor, $reason);

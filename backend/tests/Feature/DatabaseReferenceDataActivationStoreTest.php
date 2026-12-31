@@ -43,6 +43,17 @@ final class DatabaseReferenceDataActivationStoreTest extends TestCase implements
         $store = new DatabaseReferenceDataActivationStore($this);
 
         $first = $store->activate($batch, $actor, $request, 'activate validated synthetic test fixture');
+        $lockName = 'platform-reference-data-activation:india.district';
+        $datasetLockHeld = DB::scalar(<<<'SQL'
+            SELECT EXISTS (
+                SELECT 1 FROM pg_locks
+                WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+                  AND objsubid = 1
+                  AND classid::bigint = ((hashtextextended(?, 0) >> 32) & 4294967295)
+                  AND objid::bigint = (hashtextextended(?, 0) & 4294967295)
+            )
+            SQL, [$lockName, $lockName]);
+        self::assertTrue((bool) $datasetLockHeld, 'Activation must hold a lock even when no active pointer existed.');
         $replay = $store->activate($batch, $actor, $request, 'activate validated synthetic test fixture');
 
         self::assertSame($first->activationReference, $replay->activationReference);
