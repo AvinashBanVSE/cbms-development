@@ -29,5 +29,7 @@ final readonly class ObjectStorageMetadataVersion
         public ?string $scanEvidenceReference,
         public ?string $scannerReference = null,
         public ?string $scannerVersion = null,
+        public ?ObjectStorageFileName $actualFileName = null,
+        public ?string $actualMediaType = null,
     ) {}
 }
