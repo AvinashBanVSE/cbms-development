@@ -91,6 +91,62 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame('unsettled', $balance->status());
     }
 
+    public function test_rejects_a_settlement_total_that_exceeds_supported_integer_precision(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.precision', 'obligation.precision', 'provider.beneficiary', PHP_INT_MAX, 'INR',
+            ), $actor, 'register precision boundary obligation');
+        $allocationAmount = intdiv(PHP_INT_MAX, 2) + 1;
+
+        foreach ([1, 2] as $number) {
+            $payout = CanonicalIdentifier::generate();
+            $idempotencyKey = 'payout.precision.'.$number;
+            $snapshot = [
+                'payout_id' => $payout->value,
+                'context_reference' => 'provider.precision',
+                'beneficiary_reference' => 'provider.beneficiary',
+                'method_reference' => 'bank.method',
+                'currency' => 'INR',
+                'amount_minor' => $allocationAmount,
+                'idempotency_key' => $idempotencyKey,
+                'allocations' => [['obligation_reference' => 'obligation.precision',
+                    'amount_minor' => $allocationAmount]],
+                'state' => CommercialPayoutState::Pending->value,
+            ];
+            DB::table('commercial_payouts')->insert([
+                'id' => $payout->value,
+                'context_reference' => 'provider.precision',
+                'beneficiary_reference' => 'provider.beneficiary',
+                'method_reference' => 'bank.method',
+                'amount_minor' => $allocationAmount,
+                'currency' => 'INR',
+                'idempotency_key' => $idempotencyKey,
+                'state' => CommercialPayoutState::Pending->value,
+                'revision' => 1,
+                'outcome_provider_reference' => null,
+                'outcome_evidence_reference' => null,
+                'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+                'actor_reference' => $actor->value,
+                'reason' => 'precision boundary fixture',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('commercial_payout_allocations')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'payout_id' => $payout->value,
+                'obligation_id' => $obligation->value,
+                'amount_minor' => $allocationAmount,
+                'currency' => 'INR',
+                'created_at' => now(),
+            ]);
+        }
+
+        $this->expectExceptionMessage('Settlement reserved amount is unavailable.');
+        (new CommercialSettlementBalanceReader)->read('provider.precision', 'obligation.precision');
+    }
+
     public function test_settlement_obligation_registration_is_idempotent_and_snapshot_is_complete(): void
     {
         $actor = CanonicalIdentifier::generate();

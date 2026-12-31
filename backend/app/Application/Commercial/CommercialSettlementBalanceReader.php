@@ -71,8 +71,11 @@ final class CommercialSettlementBalanceReader
         if (is_int($value)) {
             return $value;
         }
-        if (is_string($value) && ctype_digit($value)) {
-            return (int) $value;
+        if (is_string($value)) {
+            $validated = filter_var($value, FILTER_VALIDATE_INT);
+            if ($validated !== false) {
+                return $validated;
+            }
         }
 
         throw new InvalidArgumentException($label.' is unavailable.');
