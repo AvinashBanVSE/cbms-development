@@ -258,7 +258,8 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         $purchased = new CommercialPurchasedAddonStore($this);
         $purchasedAddon = $purchased->createPending(new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
-            'addon.feature.analytics', 1, $subscription, null, ['terms_reference' => 'accepted.addon.v1'],
+            'addon.feature.analytics', 1, 'addon:entitlement-resolver', $subscription, null,
+            ['terms_reference' => 'accepted.addon.v1'],
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         ), $actor, 'accept compatible feature add-on');

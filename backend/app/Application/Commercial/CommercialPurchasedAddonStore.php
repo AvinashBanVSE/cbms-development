@@ -28,6 +28,30 @@ final readonly class CommercialPurchasedAddonStore
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
+
+            $this->lockIdempotency($definition);
+            $existing = DB::table('commercial_purchased_addons')
+                ->where('subject_reference', $definition->subjectReference)
+                ->where('commercial_account_reference', $definition->commercialAccountReference)
+                ->where('idempotency_key', $definition->idempotencyKey)
+                ->lockForUpdate()->first();
+            if ($existing !== null) {
+                if ($this->rowValue($existing, 'replaces_addon_id') !== null
+                    || ! $this->definitionMatches($existing, $definition)) {
+                    throw new InvalidArgumentException('Purchased add-on idempotency key conflicts.');
+                }
+                $existingId = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Purchased add-on identity'));
+                $snapshot = $this->rowSnapshot($existing,
+                    CommercialAddonState::from($this->stringValue($this->rowValue($existing, 'state'),
+                        'Purchased add-on state')),
+                    $this->integerValue($this->rowValue($existing, 'revision')));
+                $snapshot['replay'] = true;
+                $this->authority->verify('commercial_purchased_addons.create', $actor, [], $snapshot, $reason);
+
+                return $existingId;
+            }
+
             $this->assertCommercialAccount($definition->commercialAccountReference);
             $this->assertActivePublishedAddon($definition);
             $this->assertBaseSubscriptionBinding($definition, false);
@@ -45,6 +69,7 @@ final readonly class CommercialPurchasedAddonStore
                 'commercial_account_reference' => $definition->commercialAccountReference,
                 'addon_reference' => $definition->addonReference,
                 'addon_version' => $definition->addonVersion,
+                'idempotency_key' => $definition->idempotencyKey,
                 'accepted_terms' => $definition->canonicalTerms(),
                 'accepted_terms_fingerprint' => $definition->termsFingerprint(),
                 'effective_from' => $definition->effectiveFrom,
@@ -72,6 +97,7 @@ final readonly class CommercialPurchasedAddonStore
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $replacement = $definition->replacement;
+            $this->lockIdempotency($replacement);
             $this->lockIdentity($replacement);
             $current = DB::table('commercial_purchased_addons')->where('id', $definition->currentAddon->value)
                 ->lockForUpdate()->first();
@@ -87,11 +113,21 @@ final readonly class CommercialPurchasedAddonStore
                 throw new InvalidArgumentException('Purchased add-on is unavailable for renewal.');
             }
             $this->definitionFromRow($current);
+            $existingByKey = DB::table('commercial_purchased_addons')
+                ->where('subject_reference', $replacement->subjectReference)
+                ->where('commercial_account_reference', $replacement->commercialAccountReference)
+                ->where('idempotency_key', $replacement->idempotencyKey)
+                ->lockForUpdate()->first();
+            if ($existingByKey !== null
+                && ($this->rowValue($existingByKey, 'replaces_addon_id') !== $definition->currentAddon->value
+                    || ! $this->definitionMatches($existingByKey, $replacement))) {
+                throw new InvalidArgumentException('Purchased add-on renewal idempotency key conflicts.');
+            }
             $existingRenewal = DB::table('commercial_purchased_addons')
                 ->where('replaces_addon_id', $definition->currentAddon->value)
                 ->lockForUpdate()->first();
             if ($existingRenewal !== null) {
-                if (! $this->renewalMatches($existingRenewal, $replacement)) {
+                if (! $this->definitionMatches($existingRenewal, $replacement)) {
                     throw new InvalidArgumentException('Purchased add-on renewal idempotency key conflicts.');
                 }
                 $renewal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
@@ -135,6 +171,7 @@ final readonly class CommercialPurchasedAddonStore
                 'commercial_account_reference' => $replacement->commercialAccountReference,
                 'addon_reference' => $replacement->addonReference,
                 'addon_version' => $replacement->addonVersion,
+                'idempotency_key' => $replacement->idempotencyKey,
                 'accepted_terms' => $replacement->canonicalTerms(),
                 'accepted_terms_fingerprint' => $replacement->termsFingerprint(),
                 'effective_from' => $replacement->effectiveFrom,
@@ -379,20 +416,21 @@ final readonly class CommercialPurchasedAddonStore
         }
     }
 
-    private function renewalMatches(object $row, CommercialPurchasedAddonDefinition $replacement): bool
+    private function definitionMatches(object $row, CommercialPurchasedAddonDefinition $expected): bool
     {
         $existing = $this->definitionFromRow($row);
 
-        return $existing->type === $replacement->type
-            && $existing->subjectReference === $replacement->subjectReference
-            && $existing->commercialAccountReference === $replacement->commercialAccountReference
-            && $existing->addonReference === $replacement->addonReference
-            && $existing->addonVersion === $replacement->addonVersion
-            && $existing->baseSubscription?->value === $replacement->baseSubscription?->value
-            && $existing->independentServiceReference === $replacement->independentServiceReference
-            && $existing->termsFingerprint() === $replacement->termsFingerprint()
-            && $this->sameInstant($existing->effectiveFrom, $replacement->effectiveFrom)
-            && $this->sameInstant($existing->effectiveUntil, $replacement->effectiveUntil);
+        return $existing->type === $expected->type
+            && $existing->subjectReference === $expected->subjectReference
+            && $existing->commercialAccountReference === $expected->commercialAccountReference
+            && $existing->addonReference === $expected->addonReference
+            && $existing->addonVersion === $expected->addonVersion
+            && $existing->idempotencyKey === $expected->idempotencyKey
+            && $existing->baseSubscription?->value === $expected->baseSubscription?->value
+            && $existing->independentServiceReference === $expected->independentServiceReference
+            && $existing->termsFingerprint() === $expected->termsFingerprint()
+            && $this->sameInstant($existing->effectiveFrom, $expected->effectiveFrom)
+            && $this->sameInstant($existing->effectiveUntil, $expected->effectiveUntil);
     }
 
     private function sameInstant(?\DateTimeImmutable $left, ?\DateTimeImmutable $right): bool
@@ -467,6 +505,7 @@ final readonly class CommercialPurchasedAddonStore
             $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
             $this->stringValue($this->rowValue($row, 'addon_reference'), 'Purchased add-on reference'),
             $this->integerValue($this->rowValue($row, 'addon_version')),
+            $this->stringValue($this->rowValue($row, 'idempotency_key'), 'Purchased add-on idempotency key'),
             $this->nullableIdentifier($this->rowValue($row, 'base_subscription_id')),
             $this->nullableString($independentService),
             $terms,
@@ -493,6 +532,7 @@ final readonly class CommercialPurchasedAddonStore
             'commercial_account_reference' => $definition->commercialAccountReference,
             'addon_reference' => $definition->addonReference,
             'addon_version' => $definition->addonVersion,
+            'idempotency_key' => $definition->idempotencyKey,
             'base_subscription_id' => $definition->baseSubscription?->value,
             'independent_service_reference' => $definition->independentServiceReference,
             'accepted_terms_fingerprint' => $definition->termsFingerprint(),
@@ -519,6 +559,8 @@ final readonly class CommercialPurchasedAddonStore
                 'Commercial account'),
             'addon_reference' => $this->stringValue($this->rowValue($row, 'addon_reference'), 'Purchased add-on reference'),
             'addon_version' => $this->integerValue($this->rowValue($row, 'addon_version')),
+            'idempotency_key' => $this->stringValue($this->rowValue($row, 'idempotency_key'),
+                'Purchased add-on idempotency key'),
             'base_subscription_id' => $this->rowValue($row, 'base_subscription_id'),
             'independent_service_reference' => $this->rowValue($row, 'independent_service_reference'),
             'replaces_addon_id' => $this->rowValue($row, 'replaces_addon_id'),
@@ -556,6 +598,17 @@ final readonly class CommercialPurchasedAddonStore
         DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
             'commercial-purchased-addon:'.$definition->subjectReference.':'.$definition->commercialAccountReference
                 .':'.$definition->addonReference,
+        ]);
+    }
+
+    private function lockIdempotency(CommercialPurchasedAddonDefinition $definition): void
+    {
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+            'commercial-purchased-addon-idempotency:'.implode("\0", [
+                $definition->subjectReference,
+                $definition->commercialAccountReference,
+                $definition->idempotencyKey,
+            ]),
         ]);
     }
 

@@ -195,6 +195,7 @@ final class CommercialEntitlementEligibilityResolver
             $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Purchased add-on account'),
             $this->stringValue($this->rowValue($row, 'addon_reference'), 'Purchased add-on reference'),
             $this->integerValue($this->rowValue($row, 'addon_version')),
+            $this->stringValue($this->rowValue($row, 'idempotency_key'), 'Purchased add-on idempotency key'),
             CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'base_subscription_id'),
                 'Purchased add-on base Subscription')),
             null,

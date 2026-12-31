@@ -25,6 +25,7 @@ final readonly class CommercialPurchasedAddonDefinition
         public string $commercialAccountReference,
         public string $addonReference,
         public int $addonVersion,
+        public string $idempotencyKey,
         public ?CanonicalIdentifier $baseSubscription,
         public ?string $independentServiceReference,
         public array $acceptedTerms,
@@ -34,6 +35,7 @@ final readonly class CommercialPurchasedAddonDefinition
         self::reference($subjectReference, 'Purchased add-on subject');
         self::reference($commercialAccountReference, 'Purchased add-on commercial account');
         self::reference($addonReference, 'Purchased add-on reference');
+        self::reference($idempotencyKey, 'Purchased add-on idempotency key');
         if ($addonVersion < 1) {
             throw new InvalidArgumentException('Purchased add-on version is unavailable.');
         }

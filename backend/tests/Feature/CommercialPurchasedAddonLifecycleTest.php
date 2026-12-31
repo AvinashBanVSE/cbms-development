@@ -50,7 +50,10 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $subscription, $addons] = $this->fixtures();
-        $addon = $addons->createPending($this->definition($subscription), $actor, 'create accepted add-on terms');
+        $definition = $this->definition($subscription);
+        $addon = $addons->createPending($definition, $actor, 'create accepted add-on terms');
+        self::assertSame($addon->value, $addons->createPending($definition, $actor,
+            'replay accepted add-on terms')->value);
 
         $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'activate eligible add-on');
         self::assertSame(2, $addons->transition($addon, 1, CommercialAddonState::Active,
@@ -69,12 +72,52 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(5, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
         self::assertSame('cancelled', $addons->snapshot($addon)['state']);
 
+        $this->deniedOperation = 'commercial_purchased_addons.create';
+        try {
+            $addons->createPending($definition, $actor, 'deny current add-on replay');
+            self::fail('A current-authority denial did not reject an add-on creation replay.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on renewal denied.', $exception->getMessage());
+        }
+
         try {
             $addons->snapshot(CanonicalIdentifier::generate());
             self::fail('A missing purchased add-on snapshot was returned.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_addon_creation_rejects_changed_terms_under_the_same_idempotency_key(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $definition = $this->definition($subscription);
+        $created = $addons->createPending($definition, $actor, 'create idempotent add-on');
+        $changed = new CommercialPurchasedAddonDefinition(
+            $definition->type,
+            $definition->subjectReference,
+            $definition->commercialAccountReference,
+            $definition->addonReference,
+            $definition->addonVersion,
+            $definition->idempotencyKey,
+            $definition->baseSubscription,
+            $definition->independentServiceReference,
+            ['terms_reference' => 'different.addon.terms.v2'],
+            $definition->effectiveFrom,
+            $definition->effectiveUntil,
+        );
+
+        try {
+            $addons->createPending($changed, $actor, 'reject conflicting add-on retry');
+            self::fail('Changed accepted add-on terms reused an existing idempotency key.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on idempotency key conflicts.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_purchased_addons')
+            ->where('subject_reference', $definition->subjectReference)
+            ->where('commercial_account_reference', $definition->commercialAccountReference)->count());
+        self::assertSame(1, DB::table('commercial_purchased_addon_history')
+            ->where('addon_id', $created->value)->count());
     }
 
     public function test_addon_transition_replay_requires_the_original_authority_binding(): void
@@ -166,7 +209,8 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         [$actor, $subscription, $addons] = $this->fixtures();
         $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-            'addon.feature.analytics', 1, $subscription, null, ['terms_reference' => 'approved.addon.terms.v1'],
+            'addon.feature.analytics', 1, 'addon:validity-window', $subscription, null,
+            ['terms_reference' => 'approved.addon.terms.v1'],
             new DateTimeImmutable('2028-02-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
         ), $actor, 'prepare independent validity window');
         $this->travelTo(new DateTimeImmutable('2028-01-01T00:00:00Z'));
@@ -213,7 +257,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         try {
             $addons->createPending(new CommercialPurchasedAddonDefinition(
                 CommercialAddonType::Feature, 'organization:other', 'commercial-account:other',
-                'addon.feature.analytics', 1, $subscription, null,
+                'addon.feature.analytics', 1, 'addon:mismatched-base', $subscription, null,
                 $definition->acceptedTerms, $definition->effectiveFrom, $definition->effectiveUntil,
             ), $actor, 'reject mismatched base subscription');
             self::fail('A mismatched base subscription binding was accepted.');
@@ -239,6 +283,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
                 'commercial-account:addon-test',
                 'addon.feature.analytics',
                 1,
+                'addon:renewal:non-overlap',
                 $subscription,
                 null,
                 ['terms_reference' => 'approved.addon.terms.v2'],
@@ -267,6 +312,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             'commercial-account:addon-test',
             'addon.feature.analytics',
             1,
+            'addon:renewal:idempotent',
             $subscription,
             null,
             ['terms_reference' => 'approved.addon.terms.v2'],
@@ -292,12 +338,20 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(1, DB::table('commercial_purchased_addons')
             ->where('replaces_addon_id', $current->value)->count());
 
+        try {
+            $addons->createPending($replacement, $actor, 'reject renewal as a new add-on purchase');
+            self::fail('A renewal was replayed through the new-purchase operation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on idempotency key conflicts.', $exception->getMessage());
+        }
+
         $changed = new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature,
             'organization:addon-test',
             'commercial-account:addon-test',
             'addon.feature.analytics',
             1,
+            'addon:renewal:idempotent',
             $subscription,
             null,
             ['terms_reference' => 'approved.addon.terms.v3'],
@@ -327,7 +381,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $addonRenewal = $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition(
             $current, new CommercialPurchasedAddonDefinition(
                 CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-                'addon.feature.analytics', 1, $baseRenewal, null,
+                'addon.feature.analytics', 1, 'addon:renewal:base-descendant', $baseRenewal, null,
                 ['terms_reference' => 'approved.addon.terms.v2'],
                 new DateTimeImmutable('2029-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
             ),
@@ -358,7 +412,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current,
                 new CommercialPurchasedAddonDefinition(
                     CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-                    'addon.feature.analytics', 1, $unrelatedBase, null,
+                    'addon.feature.analytics', 1, 'addon:renewal:unrelated-base', $unrelatedBase, null,
                     ['terms_reference' => 'approved.addon.terms.v2'],
                     new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
                     new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
@@ -383,7 +437,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current,
                 new CommercialPurchasedAddonDefinition(
                     CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-                    'addon.feature.analytics', 1, $subscription, null,
+                    'addon.feature.analytics', 1, 'addon:renewal:changed-current', $subscription, null,
                     ['terms_reference' => 'approved.addon.terms.v2'],
                     new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
                     new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
@@ -413,6 +467,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
                 'commercial-account:addon-test',
                 'addon.feature.analytics',
                 1,
+                'addon:renewal:overlap',
                 $subscription,
                 null,
                 ['terms_reference' => 'approved.addon.terms.v2'],
@@ -437,7 +492,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
         $expiredDefinition = new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-            'addon.feature.analytics', 1, $subscription, null,
+            'addon.feature.analytics', 1, 'addon:expired', $subscription, null,
             ['terms_reference' => 'approved.addon.terms.v1'],
             now()->subDays(2)->toDateTimeImmutable(), now()->subMinute()->toDateTimeImmutable(),
         );
@@ -617,7 +672,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
     {
         return new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
-            'addon.feature.analytics', 1, $subscription, null,
+            'addon.feature.analytics', 1, 'addon:purchase:fixture', $subscription, null,
             ['terms_reference' => 'approved.addon.terms.v1'],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         );
