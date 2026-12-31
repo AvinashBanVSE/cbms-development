@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Support\SupportResolutionAutoCloser;
+use App\Application\Support\MajorIncidentLedger;
+use App\Application\Support\SupportOperationalTicketLinkLedger;
 use App\Application\Support\SupportTicketState;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
@@ -71,6 +73,29 @@ final class SupportResolutionAutoCloserTest extends TestCase
 
         self::assertNull((new SupportResolutionAutoCloser)->closeIfDue(
             $ticket, $resolvedAt->addDays(7), $actor, 'must remain open during complaint review',
+        ));
+        self::assertSame(SupportTicketState::Resolved->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
+    public function test_active_linked_major_incident_fences_automatic_closure(): void
+    {
+        [$ticket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-INCIDENT');
+        $incident = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($ticket, $actor, $incident): void {
+            (new MajorIncidentLedger)->materializeReported(
+                $incident, 'incident-auto-close-001', 'scope-reference', 'P2',
+                'Active linked investigation', 'Investigation is under way', $actor,
+                'incident-auto-close-001', $actor, 'record active linked investigation',
+            );
+            (new SupportOperationalTicketLinkLedger)->linkMajorIncident(
+                CanonicalIdentifier::generate(), $ticket, 2, $incident,
+                'ticket-incident-auto-close-001', $actor, 'link ticket to active investigation',
+            );
+        });
+
+        self::assertNull((new SupportResolutionAutoCloser)->closeIfDue(
+            $ticket, $resolvedAt->addDays(7), $actor, 'must remain open during investigation',
         ));
         self::assertSame(SupportTicketState::Resolved->value,
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
