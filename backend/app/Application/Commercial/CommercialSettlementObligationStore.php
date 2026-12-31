@@ -37,8 +37,18 @@ final readonly class CommercialSettlementObligationStore
                     throw new InvalidArgumentException('Commercial settlement obligation conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
-                    'Settlement obligation identity'));
+                $id = $this->stringValue($this->rowValue($existing, 'id'), 'Settlement obligation identity');
+                $snapshot = [
+                    'obligation_id' => $id,
+                    'context_reference' => $definition->contextReference,
+                    'obligation_reference' => $definition->obligationReference,
+                    'beneficiary_reference' => $definition->beneficiaryReference,
+                    'amount_minor' => $definition->amountMinor,
+                    'currency' => $definition->currency,
+                ];
+                $this->authority->verify('commercial_settlement_obligations.register', $actor, [], $snapshot, $reason);
+
+                return CanonicalIdentifier::fromString($id);
             }
             $id = CanonicalIdentifier::generate();
             $snapshot = [

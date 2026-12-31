@@ -21,12 +21,17 @@ final class CommercialAccountLifecycleTest extends TestCase implements Authority
     /** @var list<string> */
     private array $operations = [];
 
+    private bool $denyRegistration = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
         $this->operations[] = $operation;
+        if ($this->denyRegistration && $operation === 'commercial_accounts.register') {
+            throw new InvalidArgumentException('Commercial account registration denied.');
+        }
     }
 
     public function test_registers_one_account_in_one_provider_context_with_append_only_history(): void
@@ -50,6 +55,27 @@ final class CommercialAccountLifecycleTest extends TestCase implements Authority
             'commercial-account:customer-1', 'sub-portal:provider-1',
         ), $actor, 'reconcile existing commercial account');
         self::assertSame($account->value, $sameAccount->value);
+        self::assertSame(1, DB::table('commercial_account_history')->where('account_id', $account->value)->count());
+    }
+
+    public function test_account_registration_replay_rechecks_current_authority_without_duplicate_history(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialAccountStore($this);
+        $definition = new CommercialAccountDefinition('commercial-account:replay', 'main-portal:direct');
+        $account = $store->register($definition, $actor, 'register replay account');
+
+        $this->denyRegistration = true;
+        try {
+            $store->register($definition, $actor, 'deny account registration replay');
+            self::fail('An unauthorized commercial account registration replay returned its identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial account registration denied.', $exception->getMessage());
+        }
+
+        $this->denyRegistration = false;
+        self::assertSame($account->value, $store->register($definition, $actor,
+            'authorize account registration replay')->value);
         self::assertSame(1, DB::table('commercial_account_history')->where('account_id', $account->value)->count());
     }
 

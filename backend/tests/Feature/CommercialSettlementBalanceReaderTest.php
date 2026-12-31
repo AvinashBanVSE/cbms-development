@@ -15,6 +15,8 @@ use App\Application\Commercial\CommercialSettlementObligationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -22,11 +24,16 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
 {
     use DatabaseTransactions;
 
+    private bool $denyObligationRegistration = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->denyObligationRegistration && $operation === 'commercial_settlement_obligations.register') {
+            throw new InvalidArgumentException('Commercial settlement obligation registration denied.');
+        }
     }
 
     public function test_derives_reserved_settled_and_outstanding_amounts_from_payout_states(): void
@@ -106,6 +113,29 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         ], $store->snapshot($obligation));
     }
 
+    public function test_settlement_obligation_registration_replay_rechecks_authority_without_duplicates(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $definition = new CommercialSettlementObligationDefinition(
+            'provider.replay', 'obligation.replay', 'provider.beneficiary', 1250, 'INR',
+        );
+        $store = new CommercialSettlementObligationStore($this);
+        $obligation = $store->register($definition, $actor, 'register replay settlement');
+
+        $this->denyObligationRegistration = true;
+        try {
+            $store->register($definition, $actor, 'deny settlement registration replay');
+            self::fail('An unauthorized settlement obligation replay returned its identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial settlement obligation registration denied.', $exception->getMessage());
+        }
+
+        $this->denyObligationRegistration = false;
+        self::assertSame($obligation->value, $store->register($definition, $actor,
+            'authorize settlement registration replay')->value);
+        self::assertSame(1, DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->count());
+    }
+
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void
     {
         $actor = CanonicalIdentifier::generate();
@@ -133,7 +163,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         try {
             $store->register($definition, $actor, ' invalid reason');
             self::fail('An invalid settlement reason was accepted.');
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
         }
 

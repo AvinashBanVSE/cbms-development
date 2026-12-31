@@ -38,9 +38,16 @@ final readonly class CommercialAccountStore
                     throw new InvalidArgumentException('Commercial account provider context conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue(
-                    $this->rowValue($existing, 'id'), 'Commercial account identity',
-                ));
+                $existingId = $this->stringValue($this->rowValue($existing, 'id'), 'Commercial account identity');
+                $snapshot = [
+                    'account_id' => $existingId,
+                    'stable_reference' => $definition->accountReference,
+                    'provider_context_reference' => $definition->providerContextReference,
+                    'revision' => $this->integerValue($this->rowValue($existing, 'revision')),
+                ];
+                $this->authority->verify('commercial_accounts.register', $actor, [], $snapshot, $reason);
+
+                return CanonicalIdentifier::fromString($existingId);
             }
 
             $id = CanonicalIdentifier::generate();
