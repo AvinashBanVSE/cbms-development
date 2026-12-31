@@ -27,6 +27,8 @@ final readonly class CommercialOfferSelection
             'product_reference' => $this->price->productReference,
             'product_version' => $this->price->productVersion,
             'commercial_context_reference' => $this->price->commercialContextReference,
+            'price_valid_from' => CommercialInstant::encode($this->price->validFrom),
+            'price_valid_until' => CommercialInstant::encode($this->price->validUntil),
             'price_reference' => $this->price->priceReference,
             'currency' => $this->price->currency,
             'amount_minor' => $this->price->amountMinor,

@@ -20,9 +20,25 @@ final readonly class CommercialOrderStore
     public function createDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
         string $reason): CanonicalIdentifier
     {
+        return $this->persistDraft($definition, $actor, $reason, null);
+    }
+
+    /** 11.03/10/11. Re-resolve a quoted offer under the catalogue write fence. */
+    public function createOfferDraft(CommercialOfferSelection $quote, string $account, string $subject,
+        string $operation, string $key, CanonicalIdentifier $actor, string $reason): CanonicalIdentifier
+    {
+        $definition = new CommercialOrderDefinition($quote->price->commercialContextReference,
+            $account, $subject, $operation, $quote->snapshot(), null, null, $key);
+
+        return $this->persistDraft($definition, $actor, $reason, $quote);
+    }
+
+    private function persistDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
+        string $reason, ?CommercialOfferSelection $quote): CanonicalIdentifier
+    {
         $this->requireReason($reason);
 
-        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason, $quote): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $account = DB::table('commercial_accounts')->where('stable_reference', $definition->commercialAccountReference)
                 ->first();
@@ -47,6 +63,17 @@ final readonly class CommercialOrderStore
 
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial order identity'));
+            }
+            if ($quote !== null) {
+                $price = $quote->price;
+                $current = (new CommercialOfferResolver)->resolve(
+                    $quote->agreement->definition->providerReference, $price->productReference,
+                    $price->productVersion, $definition->contextReference, $price->eligibilityReference,
+                    $quote->termReference, CarbonImmutable::now(),
+                );
+                if ($current->snapshot() !== $definition->acceptedTerms) {
+                    throw new InvalidArgumentException('Commercial offer has changed.');
+                }
             }
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->snapshotFromDefinition($id->value, $definition, CommercialOrderState::Draft, 1);
