@@ -143,6 +143,55 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         self::assertSame('account.security', $selector->request?->purpose);
     }
 
+    public function test_active_policy_condition_mismatch_returns_no_recipients_without_selector_dispatch(): void
+    {
+        $capability = $this->capability();
+        $definitionId = CanonicalIdentifier::generate();
+        $definition = new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+            'owner_id' => ['type' => 'text', 'classification' => 'sensitive', 'source' => 'accounts',
+                'allowed_purposes' => ['account.security'], 'required' => true],
+        ], ['owner_id'], [$capability->code], [], ['notification.worker'], ['account.security'], 'sensitive', [
+            $capability->code => $capability->toArray(),
+        ]);
+        $occurrence = new NotificationEventOccurrence(CanonicalIdentifier::generate(), $definitionId, 2,
+            'account.owner.created', 'accounts', 'accounts.owner', 'account.security', $definition,
+            ['type' => 'main', 'reference' => 'portal:01'], ['owner_id' => 'owner:01'],
+            CarbonImmutable::now(), 'success', null, 'actor:01');
+        $occurrences = new class($occurrence) implements NotificationEventOccurrenceReader
+        {
+            public function __construct(private NotificationEventOccurrence $occurrence) {}
+
+            public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
+            {
+                return $this->occurrence;
+            }
+        };
+        $policyId = CanonicalIdentifier::generate();
+        $runtime = new NotificationPolicyRuntimeSelection($policyId, CanonicalIdentifier::generate(),
+            new NotificationPolicyConfiguration($definitionId, 2, 'account.security', ['mode' => 'self'],
+                'independent', $capability->code, ['mode' => 'conditional', 'expression' => [
+                    'type' => 'predicate', 'field' => 'owner_id', 'operator' => 'equals', 'value' => 'other-owner',
+                ]], CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'immediate'),
+            $definition, 1, 2, 1);
+        $policies = new class($runtime) implements NotificationPolicyEffectiveVersionReader
+        {
+            public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
+
+            public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
+            {
+                return $this->runtime;
+            }
+        };
+        $service = new NotificationRecipientSelectionService(
+            $occurrences, new NotificationRecipientSelectorRegistry, 'notification.worker', $policies,
+        );
+
+        $result = $service->selectForPolicy($occurrence->id, $policyId);
+
+        self::assertSame([], $result->recipients);
+        self::assertSame('account.owner.recipient', $result->capability);
+    }
+
     public function test_policy_bound_selection_rejects_an_occurrence_for_another_definition(): void
     {
         $occurrence = $this->occurrence();

@@ -37,7 +37,6 @@ final readonly class NotificationRecipientSelectionService
             $workflowStageReference,
             $workflowStageVersion,
         );
-
         return $this->selectors->resolve($request);
     }
 
@@ -82,6 +81,19 @@ final readonly class NotificationRecipientSelectionService
             $workflowStageReference,
             $workflowStageVersion,
         );
+        $condition = (new NotificationConditionEvaluator)->evaluate(
+            $selection->configuration->condition,
+            $selection->eventDefinition,
+            $selection->configuration->purpose,
+            $event->payload,
+        );
+        if ($condition === NotificationConditionEvaluationResult::NotMatched) {
+            return new NotificationRecipientSelection($capability, $event->purpose,
+                (string) $event->context['reference'], []);
+        }
+        if ($condition !== NotificationConditionEvaluationResult::Matched) {
+            throw new InvalidArgumentException('Notification policy condition is indeterminate.');
+        }
 
         return $this->selectors->resolve($request);
     }
