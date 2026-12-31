@@ -395,6 +395,19 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->value('state'));
     }
 
+    public function test_snapshot_rejects_subscription_terms_without_a_matching_fingerprint(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create subscription snapshot fixture');
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.snapshot.terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Subscription accepted terms integrity check failed.');
+        $store->snapshot($subscription);
+    }
+
     public function test_enforces_the_authoritative_subscription_state_graph_and_revision(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));

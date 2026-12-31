@@ -1161,6 +1161,7 @@ final readonly class CommercialSubscriptionStore
         if ($row === null) {
             throw new InvalidArgumentException('Commercial subscription is unavailable.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
 
         return $this->rowSnapshot($row, CommercialSubscriptionState::from(
             $this->stringValue($this->rowValue($row, 'state'), 'Commercial subscription state'),
