@@ -14,6 +14,7 @@ use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -109,11 +110,21 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         ]);
         self::assertStringStartsWith('support-membership.sha256:', (string) DB::table('support_ticket_participants')
             ->where('id', $participant->value)->value('membership_evidence_reference'));
+        $observingParticipantQuery = true;
+        $fenceObservedAtParticipantQuery = false;
+        DB::listen(static function (QueryExecuted $query) use (&$observingParticipantQuery, &$fenceObservedAtParticipantQuery): void {
+            if ($observingParticipantQuery && str_contains($query->sql, 'support_ticket_participants')) {
+                \App\Shared\Security\SecurityChangeFence::assertHeld();
+                $fenceObservedAtParticipantQuery = true;
+            }
+        });
         $eligible = (new DatabaseNotificationSupportRecordRecipientEligibilityReader(
             new SupportNotificationParticipantMembershipReader(new DatabaseSupportParticipantMembershipResolver),
         ))->eligibleForRecord(
             $ticket->value, 'support.ticket', $ticket->value, 'support.ticket', 'current_authorized', null,
         );
+        $observingParticipantQuery = false;
+        self::assertTrue($fenceObservedAtParticipantQuery);
         self::assertCount(1, $eligible);
         self::assertSame($account->value, $eligible[0]->candidate->reference);
     }

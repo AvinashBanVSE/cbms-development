@@ -6,6 +6,7 @@ namespace App\Application\Communication;
 
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,10 @@ final readonly class DatabaseNotificationSupportRecordRecipientEligibilityReader
             return [];
         }
 
+        // Participant grant/revocation and current membership facts use the same
+        // transaction fence. Acquire it before selecting candidates so a revoke
+        // cannot commit between the active-participant query and membership reads.
+        SecurityChangeFence::acquire();
         $rows = DB::table('support_ticket_participants')->where('ticket_id', $ticket->value)
             ->where('purpose', $purpose)->whereNull('revoked_at')->orderBy('participant_reference')
             ->orderBy('id')->get([
