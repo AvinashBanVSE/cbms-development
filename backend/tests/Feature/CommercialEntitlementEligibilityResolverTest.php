@@ -43,6 +43,7 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
 
         self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
         self::assertSame('boolean', $resolved->definition?->valueType);
+        self::assertTrue($resolved->compose(['base' => true, 'addon' => true]));
         self::assertSame(['catalogue:1', 'product:1'], $resolved->sources);
     }
 
