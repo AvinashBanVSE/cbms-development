@@ -77,6 +77,42 @@ final class NotificationWorkerClaimCoordinator
         return $this->deliveries->claimPending($delivery, $worker, $leaseUntil, $reason);
     }
 
+    /** @return list<array{delivery:CanonicalIdentifier,revision:int}> */
+    public function claimDueRetries(
+        CanonicalIdentifier $worker,
+        CarbonImmutable $leaseUntil,
+        string $reason,
+        int $limit = 50,
+    ): array {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        if ($limit < 1 || $limit > 100) {
+            throw new InvalidArgumentException('Notification retry claim limit is unavailable.');
+        }
+        $now = CarbonImmutable::now('UTC');
+        if ($leaseUntil->lessThanOrEqualTo($now)) {
+            throw new InvalidArgumentException('Notification delivery claim lease is unavailable.');
+        }
+
+        $rows = DB::table('communication_notification_deliveries')
+            ->where('state', NotificationDeliveryState::Pending->value)
+            ->whereNotNull('next_retry_at')->where('next_retry_at', '<=', $now)
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('valid_until')->orWhere('valid_until', '>', $now);
+            })
+            ->orderBy('next_retry_at')->orderBy('created_at')->orderBy('id')
+            ->limit($limit)->lockForUpdate()->get(['id']);
+
+        $claimed = [];
+        foreach ($rows as $row) {
+            $delivery = CanonicalIdentifier::fromString(DatabaseRow::string($row, 'id'));
+            $revision = $this->deliveries->claimPending($delivery, $worker, $leaseUntil, $reason);
+            $claimed[] = ['delivery' => $delivery, 'revision' => $revision];
+        }
+
+        return $claimed;
+    }
+
     /** @return array{occurrence_revision:int,intent_revision:int} */
     public function releaseExpiredOccurrenceAndIntent(
         CanonicalIdentifier $occurrence,
