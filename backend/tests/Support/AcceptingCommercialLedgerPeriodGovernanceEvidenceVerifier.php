@@ -17,6 +17,11 @@ final class AcceptingCommercialLedgerPeriodGovernanceEvidenceVerifier implements
     {
         $this->bindings[] = $binding;
 
+        if ($binding->operation === 'reopen' && $binding->approvalRequest !== null) {
+            return 'approval-request:'.$binding->approvalRequest->value.':sha256:'
+                .hash('sha256', json_encode($binding->toArray(), JSON_THROW_ON_ERROR));
+        }
+
         return 'evidence:'.$binding->evidenceKind().':'.$binding->periodReference;
     }
 }

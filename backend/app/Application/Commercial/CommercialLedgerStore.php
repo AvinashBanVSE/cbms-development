@@ -504,6 +504,7 @@ final readonly class CommercialLedgerStore
                     'Commercial ledger period history snapshot'));
                 $approval = $this->evidenceReference($snapshot['approval_evidence_reference'] ?? null,
                     'Commercial financial period reopening approval');
+                $this->assertApprovalReplayBinding($approval, $approvalRequest);
                 $this->authority->verify('commercial_ledger_periods.reopen', $actor,
                     ['period_id' => $periodId, 'state' => 'closed'],
                     ['period_id' => $periodId, 'state' => 'open', 'approval_evidence_reference' => $approval,
@@ -678,6 +679,21 @@ final readonly class CommercialLedgerStore
             $reason,
             $approvalRequest,
         );
+    }
+
+    private function assertApprovalReplayBinding(string $evidence, ?CanonicalIdentifier $approvalRequest): void
+    {
+        if ($approvalRequest === null) {
+            if (str_starts_with($evidence, 'approval-request:')) {
+                throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+            }
+
+            return;
+        }
+        $pattern = '/^approval-request:'.preg_quote($approvalRequest->value, '/').':sha256:[a-f0-9]{64}$/D';
+        if (preg_match($pattern, $evidence) !== 1) {
+            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+        }
     }
 
     private function evidenceReference(mixed $reference, string $label): string

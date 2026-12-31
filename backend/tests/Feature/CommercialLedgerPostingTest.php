@@ -352,19 +352,28 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $this->deniedOperation = null;
         $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'close reviewed commercial period');
+        $approvalRequest = CanonicalIdentifier::generate();
         $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
-            'reopen approved late-posting period');
+            'reopen approved late-posting period', $approvalRequest);
         $this->deniedOperation = 'commercial_ledger_periods.reopen';
         try {
             $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
-                'reopen approved late-posting period');
+                'reopen approved late-posting period', $approvalRequest);
             self::fail('An unauthorized ledger period reopen replay returned success.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
         }
         $this->deniedOperation = null;
         $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
-            'reopen approved late-posting period');
+            'reopen approved late-posting period', $approvalRequest);
+        try {
+            $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
+                'reopen approved late-posting period', CanonicalIdentifier::generate());
+            self::fail('A replay with a different Approval request identity returned success.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial financial period reopening approval is unavailable.',
+                $exception->getMessage());
+        }
 
         $periodId = DB::table('commercial_ledger_periods')
             ->where('context_reference', 'commercial-account:ledger-1')
