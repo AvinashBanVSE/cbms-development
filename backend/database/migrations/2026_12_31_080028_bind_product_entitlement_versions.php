@@ -25,17 +25,25 @@ return new class extends Migration
         DB::unprepared(<<<'SQL'
 INSERT INTO commercial_product_entitlement_bindings
     (product_version_id, entitlement_reference, entitlement_version, created_at)
-SELECT product_versions.id, entitlement_refs.value, entitlement_versions.version, product_versions.created_at
+SELECT product_versions.id, entitlement_refs.value, entitlement_versions.version, product_publications.recorded_at
   FROM commercial_catalogue_versions AS product_versions
   JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+  JOIN commercial_catalogue_history AS product_publications
+    ON product_publications.version_id = product_versions.id
+   AND product_publications.action = 'version_published' AND product_publications.to_state = 'published'
  CROSS JOIN LATERAL jsonb_array_elements_text((product_versions.definition::jsonb)->'entitlement_references') AS entitlement_refs(value)
   JOIN commercial_catalogues AS entitlements
     ON entitlements.record_type = 'entitlement' AND entitlements.stable_reference = entitlement_refs.value
   JOIN LATERAL (
-        SELECT versions.version
+        SELECT versions.version, entitlement_publications.recorded_at
           FROM commercial_catalogue_versions AS versions
+          JOIN commercial_catalogue_history AS entitlement_publications
+            ON entitlement_publications.version_id = versions.id
+           AND entitlement_publications.action = 'version_published'
+           AND entitlement_publications.to_state = 'published'
          WHERE versions.catalogue_id = entitlements.id AND versions.state = 'published'
-         ORDER BY versions.version DESC
+           AND entitlement_publications.recorded_at <= product_publications.recorded_at
+         ORDER BY entitlement_publications.recorded_at DESC, versions.version DESC
          LIMIT 1
   ) AS entitlement_versions ON true
  WHERE products.record_type = 'product' AND product_versions.state = 'published';
@@ -46,6 +54,9 @@ BEGIN
         SELECT 1
           FROM commercial_catalogue_versions AS product_versions
           JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+          JOIN commercial_catalogue_history AS product_publications
+            ON product_publications.version_id = product_versions.id
+           AND product_publications.action = 'version_published' AND product_publications.to_state = 'published'
          CROSS JOIN LATERAL jsonb_array_elements_text((product_versions.definition::jsonb)->'entitlement_references') AS entitlement_refs(value)
           LEFT JOIN commercial_product_entitlement_bindings AS bindings
             ON bindings.product_version_id = product_versions.id
@@ -54,6 +65,19 @@ BEGIN
            AND bindings.product_version_id IS NULL
     ) THEN
         RAISE EXCEPTION 'Published Product has an unbound commercial Entitlement';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM commercial_catalogue_versions AS product_versions
+         JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+         WHERE products.record_type = 'product' AND product_versions.state = 'published'
+           AND NOT EXISTS (
+               SELECT 1 FROM commercial_catalogue_history AS product_publications
+                WHERE product_publications.version_id = product_versions.id
+                  AND product_publications.action = 'version_published'
+                  AND product_publications.to_state = 'published'
+           )
+    ) THEN
+        RAISE EXCEPTION 'Published Product has no immutable publication history for Entitlement binding';
     END IF;
 END $$;
 

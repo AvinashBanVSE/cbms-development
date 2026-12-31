@@ -24,17 +24,25 @@ return new class extends Migration
         DB::unprepared(<<<'SQL'
 INSERT INTO commercial_product_module_bindings
     (product_version_id, module_reference, module_version, created_at)
-SELECT product_versions.id, module_refs.value, module_versions.version, product_versions.created_at
+SELECT product_versions.id, module_refs.value, module_versions.version, product_publications.recorded_at
   FROM commercial_catalogue_versions AS product_versions
   JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+  JOIN commercial_catalogue_history AS product_publications
+    ON product_publications.version_id = product_versions.id
+   AND product_publications.action = 'version_published' AND product_publications.to_state = 'published'
  CROSS JOIN LATERAL jsonb_array_elements_text((product_versions.definition::jsonb)->'module_references') AS module_refs(value)
   JOIN commercial_catalogues AS modules
     ON modules.record_type = 'module' AND modules.stable_reference = module_refs.value
   JOIN LATERAL (
-        SELECT versions.version
+        SELECT versions.version, module_publications.recorded_at
           FROM commercial_catalogue_versions AS versions
+          JOIN commercial_catalogue_history AS module_publications
+            ON module_publications.version_id = versions.id
+           AND module_publications.action = 'version_published'
+           AND module_publications.to_state = 'published'
          WHERE versions.catalogue_id = modules.id AND versions.state = 'published'
-         ORDER BY versions.version DESC
+           AND module_publications.recorded_at <= product_publications.recorded_at
+         ORDER BY module_publications.recorded_at DESC, versions.version DESC
          LIMIT 1
   ) AS module_versions ON true
  WHERE products.record_type = 'product' AND product_versions.state = 'published';
@@ -45,6 +53,9 @@ BEGIN
         SELECT 1
           FROM commercial_catalogue_versions AS product_versions
           JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+          JOIN commercial_catalogue_history AS product_publications
+            ON product_publications.version_id = product_versions.id
+           AND product_publications.action = 'version_published' AND product_publications.to_state = 'published'
          CROSS JOIN LATERAL jsonb_array_elements_text((product_versions.definition::jsonb)->'module_references') AS module_refs(value)
           LEFT JOIN commercial_product_module_bindings AS bindings
             ON bindings.product_version_id = product_versions.id
@@ -53,6 +64,19 @@ BEGIN
            AND bindings.product_version_id IS NULL
     ) THEN
         RAISE EXCEPTION 'Published Product has an unbound commercial Module';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM commercial_catalogue_versions AS product_versions
+         JOIN commercial_catalogues AS products ON products.id = product_versions.catalogue_id
+         WHERE products.record_type = 'product' AND product_versions.state = 'published'
+           AND NOT EXISTS (
+               SELECT 1 FROM commercial_catalogue_history AS product_publications
+                WHERE product_publications.version_id = product_versions.id
+                  AND product_publications.action = 'version_published'
+                  AND product_publications.to_state = 'published'
+           )
+    ) THEN
+        RAISE EXCEPTION 'Published Product has no immutable publication history for Module binding';
     END IF;
 END $$;
 
