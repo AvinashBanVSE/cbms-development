@@ -54,9 +54,8 @@ final class NotificationRecipientSelectorRegistry
         ksort($unique, SORT_STRING);
 
         return new NotificationRecipientSelection(
-            $request->capability->code,
+            $request->capability,
             $request->purpose,
-            $request->capability->context,
             (string) $request->context['reference'],
             array_values($unique),
         );
