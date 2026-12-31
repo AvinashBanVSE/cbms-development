@@ -4371,7 +4371,9 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
 
     public function test_database_creation_prerequisites_compose_initial_trial_authority_and_capacity(): void
     {
-        $main = $this->portal();
+        [$main, $root, $rootSession] = $this->policyRoot();
+        $this->securityWriter()->execute($root, $rootSession, self::SECRET, $main, $this->initialSecurityPolicy(),
+            'initialize-security', $this->unusedConfigurationProof());
         [$actor, $session] = $this->account($main);
         $this->scopeRow($actor, $main, 'Self');
         $this->grant($actor, 'organizations.provision');
