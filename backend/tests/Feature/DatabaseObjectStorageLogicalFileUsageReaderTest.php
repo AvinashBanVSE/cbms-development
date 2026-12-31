@@ -35,6 +35,25 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         }
     }
 
+    public function test_usage_rejects_unknown_context_kind_before_authorization_or_database_access(): void
+    {
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void
+            {
+                throw new \RuntimeException('Unknown context reached the access authorizer.');
+            }
+        });
+
+        try {
+            $reader->forContext('unregistered', CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(), 'reject unknown storage context');
+            self::fail('An unknown storage context was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage usage context is unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_current_committed_versions_are_counted_once_per_logical_identity(): void
     {
         $context = CanonicalIdentifier::generate();
