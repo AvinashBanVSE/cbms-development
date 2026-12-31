@@ -19,6 +19,8 @@ use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
 use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
 use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -100,6 +102,31 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         );
         $first = $chargebacks->initiate($definition, $actor, 'reserve chargeback balance');
         self::assertSame($first->value, $chargebacks->initiate($definition, $actor, 'replay chargeback balance')->value);
+    }
+
+    public function test_idempotent_chargeback_replay_survives_a_later_full_payment_reversal(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargebackDefinition = new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:replay-after-refund',
+        );
+        $chargeback = $chargebacks->initiate($chargebackDefinition, $actor, 'initiate chargeback');
+        $chargebacks->cancel($chargeback, 1, $actor, 'cancel chargeback before execution');
+
+        $refunds = new CommercialRefundExecutionStore($this);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 1500, 'INR', 'refund:remaining-after-chargeback',
+        ), $actor, 'initiate remaining refund');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:refund-after-chargeback', 1500, 'INR',
+            'evidence:refund-after-chargeback',
+        ), $actor, 'confirm remaining refund');
+
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        self::assertSame($chargeback->value, $chargebacks->initiate($chargebackDefinition, $actor,
+            'replay completed chargeback')->value);
     }
 
     public function test_refund_respects_chargeback_hold_and_releases_only_after_cancellation(): void
