@@ -109,9 +109,12 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
 
         $reader = new DatabaseMainPortalPresentationSettingReader($typed);
         $providerEffective = $reader->forOwner($provider);
+        $organizationEffective = $reader->forOwner($organization);
         $shopInherited = $reader->forOwner($shop);
         self::assertSame('YYYY-MM-DD', $providerEffective['settings']['platform.date_display_format']->value);
         self::assertSame($provider->id->value, $providerEffective['sources']['platform.date_display_format']);
+        self::assertSame('DD/MM/YYYY', $organizationEffective['settings']['platform.date_display_format']->value);
+        self::assertSame($organization->id->value, $organizationEffective['sources']['platform.date_display_format']);
         self::assertSame('DD/MM/YYYY', $shopInherited['settings']['platform.date_display_format']->value);
         self::assertSame($organization->id->value, $shopInherited['sources']['platform.date_display_format']);
         self::assertSame(1, $shopInherited['revisions']['platform.date_display_format'][$organization->id->value]);
