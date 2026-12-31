@@ -143,6 +143,29 @@ final class SecurityNotificationEventOccurrenceProjectorTest extends TestCase im
             $replay->deferred));
     }
 
+    public function test_reconciler_rejects_unbounded_batches_and_invalid_reasons(): void
+    {
+        $reconciler = new SecurityNotificationEventProjectionReconciler(
+            new SecurityNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $actor = CanonicalIdentifier::generate();
+        foreach ([
+            ['valid reason', 0],
+            ['valid reason', 501],
+            ["invalid\nreason", 10],
+        ] as [$reason, $limit]) {
+            try {
+                $reconciler->reconcile($actor, $reason, $limit);
+                self::fail('An invalid security notification reconciliation request was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame(
+                    'Security notification projection reconciliation request is unavailable.',
+                    $exception->getMessage(),
+                );
+            }
+        }
+    }
+
     public function test_projection_fails_closed_when_the_security_definition_is_not_active(): void
     {
         $actor = CanonicalIdentifier::generate();
