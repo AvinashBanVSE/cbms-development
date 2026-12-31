@@ -72,7 +72,14 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         ));
         self::assertSame(1, DB::table('main_portal_presentation_setting_revisions')
             ->where('portal_id', $portal->value)->where('setting_key', 'platform.date_display_format')->count());
-        self::assertCount(2, $this->verified);
+        try {
+            $settings->set($portal, 'platform.date_display_format', 'YYYY-MM-DD', 0, $actor, $request,
+                'replay with a different audit reason');
+            self::fail('A presentation request key was rebound to a different audit reason.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Attempt conflict or uncertain outcome.', $exception->getMessage());
+        }
+        self::assertCount(3, $this->verified);
     }
 
     public function test_provider_and_organization_unit_overrides_follow_separate_governance_paths(): void
@@ -100,6 +107,13 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
             $providerActor, $providerRequest, 'set provider date preference'));
         self::assertSame(1, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $provider->id->value)->where('setting_key', 'platform.date_display_format')->count());
+        try {
+            $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+                $providerActor, $providerRequest, 'replay with a different audit reason');
+            self::fail('A business presentation request key was rebound to a different audit reason.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Attempt conflict or uncertain outcome.', $exception->getMessage());
+        }
         $organizationChange = count($this->verified);
         $writer->set($organization, 'platform.date_display_format', 'DD/MM/YYYY', 0,
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set organization date default');

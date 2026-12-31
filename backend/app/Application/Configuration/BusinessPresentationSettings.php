@@ -93,7 +93,7 @@ final readonly class BusinessPresentationSettings
             ];
             $this->authority->verify('configuration.update', $actor, $before, $after, $reason);
             $fingerprint = hash('sha256', json_encode([
-                $scope->type, $scope->id->value, $key, $definition->version, $validated, $expectedRevision,
+                $scope->type, $scope->id->value, $key, $definition->version, $validated, $expectedRevision, $reason,
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             $outcome = $this->execution->execute(
                 'configuration', 'configuration.update', $scope->id->value, $requestKey->value,

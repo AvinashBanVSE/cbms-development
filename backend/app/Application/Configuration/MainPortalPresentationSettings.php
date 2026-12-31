@@ -71,7 +71,7 @@ final readonly class MainPortalPresentationSettings
             ];
             $this->authority->verify('configuration.update', $actor, $before, $after, $reason);
             $fingerprint = hash('sha256', json_encode([$portal->value, $key, $definition->version,
-                $validated, $expectedRevision], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                $validated, $expectedRevision, $reason], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             $outcome = $this->execution->execute(
                 'configuration', 'configuration.update', $portal->value, $requestKey->value,
                 $fingerprint, $actor->value,
