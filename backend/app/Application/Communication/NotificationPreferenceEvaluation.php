@@ -10,6 +10,7 @@ final readonly class NotificationPreferenceEvaluation
     /** @param list<string> $evidenceReferences */
     public function __construct(
         public string $recipientAccountReference,
+        public string $accountContextReference,
         public string $purpose,
         public string $channel,
         public NotificationPreferenceDecision $decision,

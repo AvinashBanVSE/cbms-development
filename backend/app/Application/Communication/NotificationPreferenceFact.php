@@ -13,12 +13,13 @@ final readonly class NotificationPreferenceFact
 
     public function __construct(
         public string $recipientAccountReference,
+        public string $accountContextReference,
         public string $scopeLevel,
         public string $scopeReference,
         public NotificationPreferenceValue $value,
         public string $evidenceReference,
     ) {
-        foreach ([$recipientAccountReference, $scopeReference, $evidenceReference] as $reference) {
+        foreach ([$recipientAccountReference, $accountContextReference, $scopeReference, $evidenceReference] as $reference) {
             if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
                 throw new InvalidArgumentException('Notification preference fact is unavailable.');
             }

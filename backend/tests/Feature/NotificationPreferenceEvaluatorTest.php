@@ -15,21 +15,22 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
 {
     public function test_matching_allow_is_reported_with_deterministic_evidence(): void
     {
-        $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:2'),
-            new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
+        $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'main:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:2'),
+            new NotificationPreferenceFact('account:1', 'main:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
         ], ['event' => ['event:ticket.updated']]);
 
         self::assertSame(NotificationPreferenceDecision::Allowed, $result->decision);
         self::assertSame(['pref:1', 'pref:2'], $result->evidenceReferences);
         self::assertSame('account:1', $result->recipientAccountReference);
+        self::assertSame('main:1', $result->accountContextReference);
     }
 
     public function test_broad_disable_cannot_be_overridden_by_narrow_allow(): void
     {
-        $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:event'),
-            new NotificationPreferenceFact('account:1', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:global'),
+        $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'main:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:event'),
+            new NotificationPreferenceFact('account:1', 'main:1', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:global'),
         ], ['event' => ['event:ticket.updated']]);
 
         self::assertSame(NotificationPreferenceDecision::Disabled, $result->decision);
@@ -38,9 +39,9 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
     public function test_missing_or_inherit_facts_remain_not_configured(): void
     {
         $evaluator = new NotificationPreferenceEvaluator;
-        $empty = $evaluator->evaluate('account:1', 'ticket.update', 'email', []);
-        $inherited = $evaluator->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Inherit, 'pref:inherit'),
+        $empty = $evaluator->evaluate('account:1', 'main:1', 'ticket.update', 'email', []);
+        $inherited = $evaluator->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'main:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Inherit, 'pref:inherit'),
         ]);
 
         self::assertSame(NotificationPreferenceDecision::NotConfigured, $empty->decision);
@@ -51,8 +52,8 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:2', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:other'),
+        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:2', 'main:1', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:other'),
         ]);
     }
 
@@ -60,16 +61,16 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new NotificationPreferenceFact('account:1', 'recipient', 'account:1', NotificationPreferenceValue::Allow, 'pref:1');
+        new NotificationPreferenceFact('account:1', 'main:1', 'recipient', 'account:1', NotificationPreferenceValue::Allow, 'pref:1');
     }
 
     public function test_duplicate_effective_scope_is_rejected_as_ambiguous(): void
     {
         $this->expectExceptionMessage('Notification preference facts are ambiguous.');
 
-        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
-            new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Disable, 'pref:2'),
+        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'main:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
+            new NotificationPreferenceFact('account:1', 'main:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Disable, 'pref:2'),
         ]);
     }
 
@@ -77,8 +78,17 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
     {
         $this->expectExceptionMessage('Notification preference facts are unavailable.');
 
-        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
-            new NotificationPreferenceFact('account:1', 'event', 'event:unrelated', NotificationPreferenceValue::Allow, 'pref:unrelated'),
+        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'main:1', 'event', 'event:unrelated', NotificationPreferenceValue::Allow, 'pref:unrelated'),
         ], ['event' => ['event:ticket.updated']]);
+    }
+
+    public function test_preference_from_another_account_context_is_rejected(): void
+    {
+        $this->expectExceptionMessage('Notification preference facts are unavailable.');
+
+        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'main:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'provider:1', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:other-context'),
+        ]);
     }
 }

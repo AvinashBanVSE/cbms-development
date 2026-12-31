@@ -14,12 +14,13 @@ final class NotificationPreferenceEvaluator
      */
     public function evaluate(
         string $recipientAccountReference,
+        string $accountContextReference,
         string $purpose,
         string $channel,
         array $facts,
         array $applicableScopeReferences = [],
     ): NotificationPreferenceEvaluation {
-        foreach ([$recipientAccountReference, $purpose, $channel] as $reference) {
+        foreach ([$recipientAccountReference, $accountContextReference, $purpose, $channel] as $reference) {
             if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
                 throw new InvalidArgumentException('Notification preference evaluation is unavailable.');
             }
@@ -53,6 +54,7 @@ final class NotificationPreferenceEvaluator
         foreach ($facts as $fact) {
             if (! $fact instanceof NotificationPreferenceFact
                 || $fact->recipientAccountReference !== $recipientAccountReference
+                || $fact->accountContextReference !== $accountContextReference
                 || ! in_array($fact->scopeReference, $applicableScopeReferences[$fact->scopeLevel] ?? [], true)) {
                 throw new InvalidArgumentException('Notification preference facts are unavailable.');
             }
@@ -75,6 +77,7 @@ final class NotificationPreferenceEvaluator
 
         return new NotificationPreferenceEvaluation(
             $recipientAccountReference,
+            $accountContextReference,
             $purpose,
             $channel,
             $decision,
