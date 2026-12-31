@@ -1,0 +1,122 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Communication\DatabaseInternalNotificationInboxWriter;
+use App\Application\Communication\RenderedMessage;
+use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class DatabaseInternalNotificationInboxWriterTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_in_app_delivery_persists_one_exact_context_bound_item_and_replay_is_idempotent(): void
+    {
+        $delivery = $this->delivery();
+        $writer = new DatabaseInternalNotificationInboxWriter;
+        $message = $this->message();
+        $actor = CanonicalIdentifier::generate();
+        $worker = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('claimed_by');
+        $worker = CanonicalIdentifier::fromString($worker);
+
+        $first = DB::transaction(fn (): string => $writer->persist($delivery, $worker, $message, $actor, 'persist internal notice'));
+        $replay = DB::transaction(fn (): string => $writer->persist($delivery, $worker, $message, $actor, 'persist internal notice'));
+
+        self::assertSame($first, $replay);
+        $item = DB::table('communication_notification_inbox_items')->where('id', $first)->first();
+        self::assertNotNull($item);
+        self::assertSame('recipient.fixture', $item->recipient_reference);
+        self::assertSame('main', $item->recipient_context_kind);
+        self::assertSame('portal.fixture', $item->recipient_context_reference);
+        self::assertSame('eligibility.fixture', $item->recipient_eligibility_evidence_reference);
+        self::assertSame('This is a test notification.', $item->content);
+        self::assertSame(hash('sha256', $item->content), $item->content_digest);
+    }
+
+    public function test_conflicting_replay_does_not_replace_persisted_content(): void
+    {
+        $delivery = $this->delivery();
+        $writer = new DatabaseInternalNotificationInboxWriter;
+        $actor = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::fromString(DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('claimed_by'));
+        DB::transaction(fn (): string => $writer->persist($delivery, $worker, $this->message(), $actor, 'persist internal notice'));
+
+        try {
+            DB::transaction(fn (): string => $writer->persist($delivery, $worker,
+                new RenderedMessage('template.notice', 1, 'in_app', 'support.ticket', 'en', 'text', 'Changed content.'),
+                $actor, 'persist internal notice'));
+            self::fail('A conflicting content replay was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Internal notification persistence replay conflicts.', $exception->getMessage());
+        }
+        self::assertSame('This is a test notification.', DB::table('communication_notification_inbox_items')
+            ->where('delivery_id', $delivery->value)->value('content'));
+    }
+
+    public function test_writer_rejects_non_in_app_and_expired_claims(): void
+    {
+        $writer = new DatabaseInternalNotificationInboxWriter;
+        $actor = CanonicalIdentifier::generate();
+        $emailDelivery = $this->delivery('email');
+        $worker = CanonicalIdentifier::fromString(DB::table('communication_notification_deliveries')
+            ->where('id', $emailDelivery->value)->value('claimed_by'));
+        try {
+            DB::transaction(fn (): string => $writer->persist($emailDelivery, $worker, $this->message(), $actor, 'persist internal notice'));
+            self::fail('An external delivery was persisted into the internal inbox.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Claimed In-app notification delivery is unavailable.', $exception->getMessage());
+        }
+
+        $expiredDelivery = $this->delivery('in_app', CarbonImmutable::now()->subMinute());
+        $expiredWorker = CanonicalIdentifier::fromString(DB::table('communication_notification_deliveries')
+            ->where('id', $expiredDelivery->value)->value('claimed_by'));
+        try {
+            DB::transaction(fn (): string => $writer->persist($expiredDelivery, $expiredWorker, $this->message(), $actor, 'persist internal notice'));
+            self::fail('An expired delivery claim was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Claimed In-app notification delivery is unavailable.', $exception->getMessage());
+        }
+    }
+
+    private function delivery(string $channel = 'in_app', ?CarbonImmutable $claimedUntil = null): CanonicalIdentifier
+    {
+        $id = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::table('communication_notification_deliveries')->insert([
+            'id' => $id->value,
+            'source_occurrence_id' => CanonicalIdentifier::generate()->value,
+            'policy_version_id' => CanonicalIdentifier::generate()->value,
+            'recipient_reference' => 'recipient.fixture',
+            'recipient_context_kind' => 'main',
+            'recipient_context_reference' => 'portal.fixture',
+            'recipient_eligibility_evidence_reference' => 'eligibility.fixture',
+            'purpose' => 'support.ticket',
+            'channel' => $channel,
+            'state' => 'processing',
+            'idempotency_key' => 'inbox-delivery-'.$id->value,
+            'revision' => 2,
+            'claimed_by' => $actor->value,
+            'claimed_until' => $claimedUntil ?? CarbonImmutable::now()->addMinutes(5),
+            'actor_reference' => $actor->value,
+            'reason' => 'claimed in-app delivery fixture',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return $id;
+    }
+
+    private function message(): RenderedMessage
+    {
+        return new RenderedMessage('template.notice', 1, 'in_app', 'support.ticket', 'en', 'text',
+            'This is a test notification.');
+    }
+}
