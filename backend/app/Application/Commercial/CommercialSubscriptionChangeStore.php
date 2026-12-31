@@ -6,6 +6,7 @@ namespace App\Application\Commercial;
 
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -98,6 +99,54 @@ final readonly class CommercialSubscriptionChangeStore
         }, 3);
     }
 
+    /** Withdraw one scheduled subscription change only before its effective time. */
+    public function withdrawBeforeEffectiveTime(
+        CanonicalIdentifier $order,
+        int $expectedRevision,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Scheduled commercial change is unavailable for withdrawal.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $operation = $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation');
+            $state = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'));
+            $currentRevision = $this->integerValue($this->rowValue($row, 'revision'));
+            if ($currentRevision !== $expectedRevision
+                && ! ($state === CommercialOrderState::Cancelled && $currentRevision === $expectedRevision + 1)) {
+                throw new InvalidArgumentException('Scheduled commercial change is unavailable for withdrawal.');
+            }
+            $terms = $this->decodeTerms($this->stringValue($this->rowValue($row, 'accepted_terms'),
+                'Commercial change terms'));
+            $changeType = is_string($terms['change_type'] ?? null)
+                ? CommercialSubscriptionChangeType::tryFrom($terms['change_type']) : null;
+            if ($changeType === null || $operation !== 'subscription.'.$changeType->value
+                || ! is_string($terms['current_subscription_id'] ?? null)
+                || ! is_int($terms['source_revision'] ?? null)
+                || ! is_string($terms['source_terms'] ?? null)
+                || ! is_array($terms['accepted_terms'] ?? null) || $terms['accepted_terms'] === []) {
+                throw new InvalidArgumentException('Scheduled commercial change terms are unavailable for withdrawal.');
+            }
+            $replay = $state === CommercialOrderState::Cancelled && $currentRevision === $expectedRevision + 1;
+            if (! $replay) {
+                if (! in_array($state, [CommercialOrderState::Draft, CommercialOrderState::Pending], true)) {
+                    throw new InvalidArgumentException('Scheduled commercial change is unavailable for withdrawal.');
+                }
+                $effectiveAt = $this->rowValue($row, 'effective_at');
+                if (! is_string($effectiveAt) || $effectiveAt === ''
+                    || CarbonImmutable::now()->gte(CarbonImmutable::parse($effectiveAt))) {
+                    throw new InvalidArgumentException('Scheduled commercial change can only be withdrawn before its effective time.');
+                }
+            }
+
+            return $this->orders->cancel($order, $expectedRevision, $actor, $reason);
+        }, 3);
+    }
+
     /** @param array<string,mixed> $acceptedTerms */
     private function assertTargetProduct(
         array $acceptedTerms,
@@ -181,6 +230,28 @@ final readonly class CommercialSubscriptionChangeStore
         if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
             throw new InvalidArgumentException('Commercial subscription accepted terms integrity check failed.');
         }
+    }
+
+    /** @return array<string,mixed> */
+    private function decodeTerms(string $encoded): array
+    {
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial change terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms) || array_is_list($terms)) {
+            throw new InvalidArgumentException('Commercial change terms are unavailable.');
+        }
+        $result = [];
+        foreach ($terms as $key => $value) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Commercial change terms are unavailable.');
+            }
+            $result[$key] = $value;
+        }
+
+        return $result;
     }
 
     private function integerValue(mixed $value): int

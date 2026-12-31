@@ -287,6 +287,48 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             ->value('operation_reference'));
     }
 
+    public function test_scheduled_subscription_change_can_be_withdrawn_before_effective_time_and_replayed(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:withdraw-before-cutoff',
+        ), $actor, 'schedule downgrade eligible for withdrawal');
+        $orders->submit($order, 1, $actor, 'submit scheduled downgrade');
+
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'withdraw scheduled downgrade before cutoff'));
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'replay scheduled downgrade withdrawal'));
+        self::assertSame('cancelled', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_scheduled_subscription_change_cannot_be_withdrawn_at_or_after_effective_time(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $effectiveAt = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            $effectiveAt, null, 'subscription-change:withdraw-at-cutoff',
+        ), $actor, 'schedule downgrade with fixed cutoff');
+        $orders->submit($order, 1, $actor, 'submit downgrade with fixed cutoff');
+        $this->travelTo($effectiveAt);
+
+        $this->expectExceptionMessage('Scheduled commercial change can only be withdrawn before its effective time.');
+        $changes->withdrawBeforeEffectiveTime($order, 2, $actor, 'reject withdrawal at cutoff');
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function activeSubscription(string $accountReference = 'commercial-account:customer-1',
         string $subjectReference = 'organization:customer-1'): array

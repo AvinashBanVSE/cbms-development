@@ -113,7 +113,36 @@ final readonly class CommercialOrderStore
     public function cancel(CanonicalIdentifier $order, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
-        return $this->transition($order, $expectedRevision, CommercialOrderState::Cancelled, $actor, $reason);
+        return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'),
+                'Commercial order state'));
+            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
+            if ($state === CommercialOrderState::Cancelled && $revision === $expectedRevision + 1
+                && DB::table('commercial_order_history')->where('order_id', $id)->where('revision', $revision)
+                    ->where('state', CommercialOrderState::Cancelled->value)->exists()) {
+                $snapshot = ['order_id' => $id, 'state' => CommercialOrderState::Cancelled->value,
+                    'revision' => $revision, 'replay' => true];
+                $this->authority->verify('commercial_orders.transition', $actor,
+                    ['order_id' => $id, 'state' => CommercialOrderState::Cancelled->value, 'revision' => $revision],
+                    $snapshot, $reason);
+
+                return $revision;
+            }
+            if ($revision !== $expectedRevision
+                || ! in_array($state, [CommercialOrderState::Draft, CommercialOrderState::Pending], true)) {
+                throw new InvalidArgumentException('Commercial order transition is unavailable.');
+            }
+
+            return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Cancelled, $actor, $reason);
+        }, 3);
     }
 
     public function expire(CanonicalIdentifier $order, int $expectedRevision,
