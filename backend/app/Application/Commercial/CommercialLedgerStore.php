@@ -21,7 +21,7 @@ final readonly class CommercialLedgerStore
     public function __construct(
         private AuthorityChangeGuard $authority,
         private CommercialLedgerPostingContractVerifier $postingContracts = new FailClosedCommercialLedgerPostingContractVerifier,
-        private CommercialLedgerPeriodGovernanceEvidenceVerifier $periodGovernance = new FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier,
+        private CommercialLedgerPeriodGovernanceEvidenceVerifier $periodGovernance = new DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier,
     ) {}
 
     public function registerAccount(

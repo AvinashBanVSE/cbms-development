@@ -221,6 +221,39 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         ])->count());
     }
 
+    public function test_new_upgrade_draft_locks_its_active_target_product_against_concurrent_deactivation(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Upgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
+                'subscription-change:upgrade-lock',
+            ), $actor, 'schedule upgrade with target catalogue lock');
+            $queries = DB::getQueryLog();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        self::assertSame('draft', DB::table('commercial_orders')->where('id', $order->value)->value('state'));
+        $targetProductLocks = array_filter($queries, static function (array $query): bool {
+            $sql = strtolower($query['query']);
+
+            return str_contains($sql, 'commercial_catalogues')
+                && str_contains($sql, 'commercial_catalogue_versions')
+                && str_contains($sql, 'for share')
+                && in_array('customer.pro', $query['bindings'], true);
+        });
+
+        self::assertCount(1, $targetProductLocks,
+            'A new change order must hold a shared lock on its exact active target Product/version.');
+    }
+
     public function test_rejects_changed_source_terms_before_creating_a_change_order(): void
     {
         [$actor, $subscription] = $this->activeSubscription();

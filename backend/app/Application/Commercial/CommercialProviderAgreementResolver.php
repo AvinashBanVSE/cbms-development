@@ -58,6 +58,41 @@ final class CommercialProviderAgreementResolver
         );
     }
 
+    /** Resolve immutable agreement terms already accepted by a live contract. */
+    public function resolveAccepted(
+        string $agreementReference,
+        int $agreementVersion,
+        string $providerReference,
+        string $productReference,
+    ): CommercialProviderAgreementSelection {
+        $this->reference($agreementReference, 'Commercial agreement reference');
+        $this->providerReference($providerReference);
+        $this->reference($productReference, 'Commercial agreement product reference');
+        if ($agreementVersion < 1) {
+            throw new InvalidArgumentException('Commercial agreement version is unavailable.');
+        }
+
+        $row = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::ProviderAgreement->value)
+            ->where('catalogues.stable_reference', $agreementReference)
+            ->where('versions.version', $agreementVersion)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->sharedLock()->first(['versions.definition']);
+        if ($row === null || ! is_string($row->definition)) {
+            throw new InvalidArgumentException('Commercial provider agreement is unavailable.');
+        }
+        $agreement = $this->definition($row->definition);
+        if ($agreement->providerReference !== $providerReference
+            || ($agreement->productReferences !== [] && ! in_array($productReference, $agreement->productReferences, true))) {
+            throw new InvalidArgumentException('Commercial provider agreement is unavailable.');
+        }
+
+        return new CommercialProviderAgreementSelection(
+            $agreementReference, $agreementVersion, $agreement, $agreement->effectiveFrom, $agreement->effectiveUntil,
+        );
+    }
+
     private function definition(string $value): CommercialProviderAgreementDefinition
     {
         try {

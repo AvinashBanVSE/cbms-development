@@ -32,10 +32,15 @@ final readonly class CommercialInitialProvisioningReceipt
 
     public function matches(TrustedContext $actor, CreationPlan $plan, string $attempt): bool
     {
+        $acceptedActor = $this->acceptanceBinding->actor;
+
         return $this->attemptReference === $attempt
-            && $this->acceptanceBinding->actor->account->value === $actor->account->value
-            && $this->acceptanceBinding->actor->context->value === $actor->context->value
-            && hash_equals($this->acceptanceBinding->plan->binding($actor), $plan->binding($actor))
+            && $acceptedActor->actor->value === $actor->actor->value
+            && $acceptedActor->account->value === $actor->account->value
+            && $acceptedActor->kind === $actor->kind
+            && $acceptedActor->purpose === $actor->purpose
+            && $acceptedActor->context->value === $actor->context->value
+            && hash_equals($this->acceptanceBinding->plan->binding($acceptedActor), $plan->binding($actor))
             && $this->acceptanceBinding->offer->subscription->subjectReference === $plan->business->value
             && $this->acceptanceBinding->offer->subscription->family === ($plan->kind->value === 'provider'
                 ? CommercialSubscriptionFamily::ServiceProvider : CommercialSubscriptionFamily::Customer);

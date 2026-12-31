@@ -89,6 +89,34 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         self::assertSame('uncertain', $reconciliations->report($first)['outcome']);
     }
 
+    public function test_unresolved_payment_on_an_unrelated_invoice_does_not_change_target_reconciliation(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $otherInvoice = (new CommercialInvoiceStore($this))->createDraft(new CommercialInvoiceDefinition(
+            'main-portal:direct', 'commercial-account:reconciliation-1', 'INR',
+            new DateTimeImmutable('2099-01-01T00:00:00+00:00'), [[
+                'line_reference' => 'line:unrelated', 'source_reference' => 'order:unrelated',
+                'product_reference' => 'customer.base', 'product_version' => 1,
+                'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 500,
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
+        ), $actor, 'create unrelated reconciliation invoice');
+        (new CommercialInvoiceStore($this))->issue($otherInvoice, 1, $actor, 'issue unrelated reconciliation invoice');
+        (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))->initiate(
+            new CommercialPaymentAttemptDefinition(
+                'main-portal:direct', $otherInvoice, 'method:manual', 500, 'INR', 'payment:unrelated-unresolved',
+            ), $actor, 'initiate payment on unrelated invoice',
+        );
+
+        $reconciliations = new CommercialPaymentReconciliationStore($this);
+        $reconciliation = $reconciliations->reconcileInvoice(new CommercialPaymentReconciliationDefinition(
+            'main-portal:direct', $invoice, 'reconciliation:unaffected-by-unrelated-payment',
+        ), $actor, 'reconcile target invoice only');
+
+        self::assertSame('matched', $reconciliations->report($reconciliation)['outcome']);
+        self::assertSame([], $reconciliations->report($reconciliation)['unresolved']);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {

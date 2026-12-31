@@ -19,6 +19,7 @@ use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
+use App\Application\Commercial\CommercialSupportPurpose;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
 use App\Application\Support\SupportSlaCycleType;
@@ -27,6 +28,8 @@ use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportSlaPolicyVersionLedger;
 use App\Application\Support\SupportTicketLedger;
+use App\Domain\AccountIdentity\AccountState;
+use App\Domain\BusinessIdentity\BusinessState;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -80,6 +83,96 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertSame(CommercialEntitlementEligibilityState::Missing, $decision->eligibility->state);
     }
 
+    public function test_basic_support_intersects_every_subscription_account_entity_state_and_registered_purpose(): void
+    {
+        $resolver = new CommercialSupportEntitlementResolver;
+        $allPurposes = CommercialSupportPurpose::cases();
+
+        foreach (CommercialSubscriptionState::cases() as $subscription) {
+            $subscriptionPurposes = match ($subscription) {
+                CommercialSubscriptionState::PendingActivation => [
+                    CommercialSupportPurpose::Intake, CommercialSupportPurpose::Activation,
+                    CommercialSupportPurpose::ContractSupport,
+                ],
+                CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod,
+                CommercialSubscriptionState::Active => $allPurposes,
+                CommercialSubscriptionState::Suspended => [
+                    CommercialSupportPurpose::Billing, CommercialSupportPurpose::Renewal,
+                    CommercialSupportPurpose::Security, CommercialSupportPurpose::Restoration,
+                ],
+                CommercialSubscriptionState::Expired => [
+                    CommercialSupportPurpose::Renewal, CommercialSupportPurpose::Billing,
+                    CommercialSupportPurpose::DataGovernance, CommercialSupportPurpose::Closure,
+                ],
+                CommercialSubscriptionState::Cancelled => [
+                    CommercialSupportPurpose::RemainingObligation, CommercialSupportPurpose::Complaint,
+                ],
+            };
+            foreach (AccountState::cases() as $account) {
+                $accountPurposes = match ($account) {
+                    AccountState::Active => $allPurposes,
+                    AccountState::Locked => [CommercialSupportPurpose::Recovery],
+                    AccountState::PendingVerification => [
+                        CommercialSupportPurpose::Setup, CommercialSupportPurpose::Verification,
+                        CommercialSupportPurpose::Intake,
+                    ],
+                    AccountState::Suspended, AccountState::Deactivated => array_values(array_filter(
+                        $allPurposes, static fn (CommercialSupportPurpose $purpose): bool => $purpose !== CommercialSupportPurpose::Ordinary,
+                    )),
+                    AccountState::Terminated => [],
+                };
+                foreach (BusinessState::cases() as $entity) {
+                    $entityPurposes = match ($entity) {
+                        BusinessState::Active => $allPurposes,
+                        BusinessState::Draft, BusinessState::PendingVerification, BusinessState::Deactivated => array_values(array_filter($allPurposes, static fn (CommercialSupportPurpose $purpose): bool => $purpose !== CommercialSupportPurpose::Ordinary,
+                        )),
+                        BusinessState::Suspended => [
+                            CommercialSupportPurpose::Restoration, CommercialSupportPurpose::Complaint,
+                            CommercialSupportPurpose::Security,
+                        ],
+                        BusinessState::Closed => [
+                            CommercialSupportPurpose::Historical, CommercialSupportPurpose::Financial,
+                            CommercialSupportPurpose::DataGovernance,
+                        ],
+                    };
+                    foreach ($allPurposes as $purpose) {
+                        $contractPurposes = in_array($subscription, [
+                            CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod,
+                        ], true) ? [$purpose] : [];
+                        $expected = in_array($purpose, $subscriptionPurposes, true)
+                            && in_array($purpose, $accountPurposes, true)
+                            && in_array($purpose, $entityPurposes, true);
+                        $actual = $resolver->basicApplicable(
+                            $subscription, $account, $entity, $purpose, [$purpose], $contractPurposes,
+                            $purpose !== CommercialSupportPurpose::Ordinary,
+                        );
+
+                        self::assertSame($expected, $actual,
+                            $subscription->value.' / '.$account->value.' / '.$entity->value.' / '
+                            .$purpose->name.' must follow the registered support-purpose intersection.');
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_basic_support_requires_independent_purpose_authority_and_a_qualified_restricted_route(): void
+    {
+        $resolver = new CommercialSupportEntitlementResolver;
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Active, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Ordinary, [], [], false,
+        ));
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Active, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Complaint, [CommercialSupportPurpose::Complaint], [], false,
+        ));
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Trial, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Intake, [CommercialSupportPurpose::Intake], [], true,
+        ));
+    }
+
     public function test_premium_catalogue_inclusion_alone_never_selects_a_contractual_target(): void
     {
         [, $id] = $this->subscriptionWithEntitlement();
@@ -100,6 +193,50 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla(
             $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
         ));
+    }
+
+    public function test_premium_sla_uses_the_exact_agreement_version_bound_to_accepted_subscription_terms(): void
+    {
+        $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.pinned-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.pinned-calendar', 'calendar_version' => 'v1',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $oldAgreementId = $this->stringValue(DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.support-provider')->value('id'));
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($oldAgreementId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'retire agreement from new sale');
+        $currentAgreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['customer.support-plan'], ['terms.support.v1'],
+            'portal.current-seller', 'portal.current-issuer', 'portal.current-collector',
+            'provider.current-beneficiary', 'INR', $start->subYears(1)->toDateTimeImmutable(),
+            $start->addYears(2)->toDateTimeImmutable(),
+        );
+        $currentVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.support-provider-current', 1,
+            $currentAgreement->toArray(),
+        ), $actor, 'register current agreement for future offers');
+        $catalogue->transitionVersion($currentVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish current agreement for future offers');
+        $currentAgreementId = $this->stringValue(DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.support-provider-current')->value('id'));
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($currentAgreementId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate current agreement for future offers');
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.pinned-policy', 'v1',
+            $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted SLA fixture policy');
+
+        $sla = (new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        );
+
+        self::assertNotNull($sla);
+        self::assertSame('agreement.support-provider', $sla->providerAgreementReference);
+        self::assertSame(1, $sla->providerAgreementVersion);
     }
 
     public function test_premium_measurement_requires_matching_contract_cycle_subject_and_calendar(): void
@@ -242,9 +379,18 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'commercial-account:support-1', 'provider.main',
         ), $actor, 'register support commercial account');
         $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $acceptedTerms = [
+            'terms_reference' => 'terms.support.v1',
+            'provider_agreement_reference' => 'agreement.support-provider',
+            'provider_agreement_version' => 1,
+            'provider_agreement' => $agreement->toArray(),
+        ];
+        if ($sla !== []) {
+            $acceptedTerms['support_sla'] = $sla;
+        }
         $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:support-1', 'commercial-account:support-1',
-            'customer.support-plan', 1, ['terms_reference' => 'terms.support.v1'] + ($sla === [] ? [] : ['support_sla' => $sla]),
+            'customer.support-plan', 1, $acceptedTerms,
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
         ), $actor, 'create support subscription');
         CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,

@@ -40,6 +40,9 @@ final readonly class CommercialInitialProvisioning
             || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)) {
             throw new InvalidArgumentException('Initial commercial creation context is unavailable.');
         }
+        if ($plan->selectedRegularCommercialOffer?->binding() !== $regular?->binding()) {
+            throw new InvalidArgumentException('Initial selected commercial offer binding is unavailable.');
+        }
         if ($regular === null && (! array_is_list($eligibleTrials) || count($eligibleTrials) !== 1)) {
             throw new InvalidArgumentException('Initial Trial selection is missing or ambiguous.');
         }
@@ -152,6 +155,8 @@ final readonly class CommercialInitialProvisioning
         ?CreationCapacity $capacity,
     ): void {
         if (DB::transactionLevel() < 1 || $business->value !== $plan->business->value
+            || $actor->purpose !== 'provisioning' || $actor->actor->value !== $actor->account->value
+            || ! $plan->permitsCreator($actor->kind, $actor->context)
             || ! in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
             throw new InvalidArgumentException('Initial commercial completion is unavailable.');
         }
