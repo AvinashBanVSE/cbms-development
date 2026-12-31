@@ -33,6 +33,34 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 {
     use DatabaseTransactions;
 
+    public function test_digest_operation_reasons_reject_control_characters_before_persistence(): void
+    {
+        $ledger = new NotificationDigestLedger;
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $actor): void {
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $ledger->openCollection(
+                        CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+                        CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'recipient-reference',
+                        CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
+                        'digest-control-reason-'.$index, $actor, $reason,
+                    );
+                    self::fail('A digest operation reason containing a control character was accepted.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Notification digest operation reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            $reasons = ["line\nbreak", "line\rbreak", "nul\0byte"];
+            self::assertSame(0, DB::table('communication_notification_digest_collections')
+                ->whereIn('reason', $reasons)->count());
+            self::assertSame(0, DB::table('communication_notification_digest_collection_history')
+                ->whereIn('reason', $reasons)->count());
+        });
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
