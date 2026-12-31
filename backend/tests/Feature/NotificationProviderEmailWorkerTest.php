@@ -51,6 +51,29 @@ final class NotificationProviderEmailWorkerTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public static function invalidHeaderControlValues(): array
+    {
+        return [
+            'sender display name tab' => ["\tCBMS", 'Account Holder', 'Security notice'],
+            'recipient display name DEL' => ['CBMS', "Account\x7f Holder", 'Security notice'],
+            'subject vertical tab' => ['CBMS', 'Account Holder', "Security\x0b notice"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidHeaderControlValues')]
+    public function test_provider_email_submission_rejects_ascii_control_characters_in_header_fields(
+        string $senderName,
+        string $recipientName,
+        string $subject,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Provider Email submission is unavailable.');
+        new ProviderEmailSubmission(
+            'attempt-reference', 'dispatch-key', 'sender@example.test', $senderName,
+            'recipient@example.test', $recipientName, $subject, 'Security notice body.',
+        );
+    }
+
     public function test_dispatch_input_rejects_an_email_address_not_bound_to_the_resolved_endpoint(): void
     {
         $this->expectExceptionMessage('Notification provider dispatch endpoint is unavailable or mismatched.');
