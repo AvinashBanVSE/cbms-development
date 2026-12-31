@@ -21,6 +21,8 @@ final class SupportNotificationExecutionContracts
 
     public const TICKET_ESCALATION = 'support.ticket.escalation';
 
+    public const TICKET_REQUEST_DECISION = 'support.ticket.request_decision';
+
     public static function register(EventRegistry $events): void
     {
         $events->register(self::TICKET_SUBMITTED, 'support', [
@@ -48,6 +50,12 @@ final class SupportNotificationExecutionContracts
             'ticket_reference' => 'non_empty_string',
             'escalation_reference' => 'non_empty_string',
             'state' => array_column(SupportEscalationState::cases(), 'value'),
+            'support_scope_reference' => 'non_empty_string',
+        ]);
+        $events->register(self::TICKET_REQUEST_DECISION, 'support', [
+            'ticket_reference' => 'non_empty_string',
+            'request_reference' => 'non_empty_string',
+            'decision' => [InternalAssistanceRequestState::Accepted->value, InternalAssistanceRequestState::Rejected->value],
             'support_scope_reference' => 'non_empty_string',
         ]);
     }
