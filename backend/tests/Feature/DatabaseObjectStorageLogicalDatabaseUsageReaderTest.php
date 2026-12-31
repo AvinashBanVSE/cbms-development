@@ -68,6 +68,43 @@ final class DatabaseObjectStorageLogicalDatabaseUsageReaderTest extends TestCase
         self::assertSame(4096, $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'read logical database evidence'));
     }
 
+    public function test_access_is_revalidated_after_external_measurement(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $authorizer = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public int $calls = 0;
+
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void
+            {
+                if (++$this->calls === 2) {
+                    throw new InvalidArgumentException('Object storage usage access changed during measurement.');
+                }
+            }
+        };
+        $reader = new DatabaseObjectStorageLogicalDatabaseUsageReader(
+            new class($context) implements ObjectStorageLogicalDatabaseUsageEvidenceProvider
+            {
+                public function __construct(private readonly CanonicalIdentifier $context) {}
+
+                public function evidenceForContext(string $contextKind, CanonicalIdentifier $context,
+                    CanonicalIdentifier $actor, string $reason): ObjectStorageLogicalDatabaseUsageEvidence
+                {
+                    return new ObjectStorageLogicalDatabaseUsageEvidence(
+                        $contextKind, $this->context, CanonicalIdentifier::generate(), 'logical-db.policy', 1, 4096,
+                        'isolated.logical-db.source', CanonicalIdentifier::generate(), CarbonImmutable::now(),
+                    );
+                }
+            },
+            $authorizer,
+        );
+
+        $this->expectExceptionMessage('usage access changed during measurement');
+        $reader->forContext('main', $context, $actor, 'revalidate logical database usage access');
+    }
+
     public function test_mismatched_context_evidence_fails_closed(): void
     {
         $reader = new DatabaseObjectStorageLogicalDatabaseUsageReader(

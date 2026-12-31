@@ -93,6 +93,10 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
             $total += $bytes;
         }
 
+        // The query and aggregation can outlive a grant. Recheck current access
+        // at the disclosure boundary before returning even an aggregate count.
+        $this->access->authorize($contextKind, $context, $actor, $reason);
+
         return $total;
     }
 

@@ -35,6 +35,9 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
         if ($measurement->contextKind !== $contextKind || $measurement->context->value !== $context->value) {
             throw new InvalidArgumentException('Object storage logical database measurement context mismatch.');
         }
+        // Authoritative measurement may involve a separate provider. Revalidate
+        // the caller's current scope before disclosing the byte count.
+        $this->access->authorize($contextKind, $context, $actor, $reason);
 
         return $measurement->logicalBytes;
     }

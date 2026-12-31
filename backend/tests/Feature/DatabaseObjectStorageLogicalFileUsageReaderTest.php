@@ -54,6 +54,28 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         ));
     }
 
+    public function test_access_is_revalidated_after_usage_aggregation(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:revoked-during-read', 'original', $context, 'document:revoked', 1, 12);
+        $authorizer = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public int $calls = 0;
+
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void
+            {
+                if (++$this->calls === 2) {
+                    throw new InvalidArgumentException('Object storage usage access changed during measurement.');
+                }
+            }
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($authorizer);
+
+        $this->expectExceptionMessage('usage access changed during measurement');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'revalidate logical file usage access');
+    }
+
     public function test_usage_isolated_by_exact_context_kind_even_when_ids_match(): void
     {
         $context = CanonicalIdentifier::generate();
