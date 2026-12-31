@@ -19,7 +19,8 @@ final readonly class SupportSlaNotificationProjectionReconciler
         string $reason,
         int $limit = 100,
     ): SupportSlaNotificationProjectionBatch {
-        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Support SLA warning reconciliation request is unavailable.');
         }
 
@@ -58,7 +59,8 @@ final readonly class SupportSlaNotificationProjectionReconciler
         string $reason,
         int $limit = 100,
     ): SupportSlaNotificationProjectionBatch {
-        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Support SLA breach reconciliation request is unavailable.');
         }
 

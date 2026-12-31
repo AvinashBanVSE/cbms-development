@@ -39,6 +39,38 @@ final class SupportSlaNotificationProjectionReconcilerTest extends TestCase impl
         $reconciler->reconcileWarnings(CanonicalIdentifier::generate(), 'invalid reconciliation', 501);
     }
 
+    public function test_warning_reconciliation_rejects_control_characters_in_reason(): void
+    {
+        $reconciler = new SupportSlaNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $reconciler->reconcileWarnings(CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in the warning reconciliation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA warning reconciliation request is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_breach_reconciliation_rejects_control_characters_in_reason(): void
+    {
+        $reconciler = new SupportSlaNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $reconciler->reconcileBreaches(CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in the breach reconciliation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA breach reconciliation request is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
