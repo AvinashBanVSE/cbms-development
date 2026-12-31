@@ -94,11 +94,13 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         [, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
 
-        try {
-            $store->createDraft($configuration, $actor, ' padded ');
-            self::fail('A padded policy reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Notification policy operation reason is invalid.', $exception->getMessage());
+        foreach ([' padded ', "line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $store->createDraft($configuration, $actor, $reason);
+                self::fail('An invalid policy reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy operation reason is invalid.', $exception->getMessage());
+            }
         }
 
         $created = $store->createDraft($configuration, $actor, 'register policy for review');
