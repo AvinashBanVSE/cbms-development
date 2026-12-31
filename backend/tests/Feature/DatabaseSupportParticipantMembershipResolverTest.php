@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Support\AuthorizedSupportParticipantOperations;
 use App\Application\Support\DatabaseSupportParticipantMembershipResolver;
+use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -60,6 +63,50 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         self::assertTrue($membership->matches(
             $ticket, $account->value, 'customer', $unit->value, 'support.ticket',
         ));
+    }
+
+    public function test_authorized_customer_participant_add_persists_exact_current_membership_evidence(): void
+    {
+        [$ticket, $account, $organization] = $this->customerTicket();
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+            /** @var list<string> */
+            public array $participants = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+                if ($operation !== 'support_participants.add'
+                    || ($after['record_type'] ?? null) !== 'support_ticket_participant'
+                    || ! is_string($after['participant_reference'] ?? null)) {
+                    throw new InvalidArgumentException('Support participant authority binding unavailable.');
+                }
+                $this->participants[] = $after['participant_reference'];
+                \App\Shared\Security\SecurityChangeFence::assertHeld();
+            }
+        };
+        $participant = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        (new AuthorizedSupportParticipantOperations(
+            new SupportParticipantLedger, new SupportTicketLedger, $guard,
+        ))->add(
+            $participant, $ticket, $account->value, 'customer', $organization->value,
+            'support.ticket', 'normal', 'support-customer-membership-workflow', $actor,
+            'grant eligible current customer participation',
+        );
+
+        self::assertSame(1, $guard->calls);
+        self::assertSame([$account->value], $guard->participants);
+        self::assertDatabaseHas('support_ticket_participants', [
+            'id' => $participant->value, 'ticket_id' => $ticket->value,
+            'participant_reference' => $account->value, 'participant_role' => 'customer',
+            'scope_reference' => $organization->value, 'purpose' => 'support.ticket',
+        ]);
+        self::assertStringStartsWith('support-membership.sha256:', (string) DB::table('support_ticket_participants')
+            ->where('id', $participant->value)->value('membership_evidence_reference'));
     }
 
     public function test_customer_membership_rejects_an_unbound_account_and_foreign_scope(): void
