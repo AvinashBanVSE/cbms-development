@@ -22,6 +22,7 @@ final readonly class ObjectStorageRetrievalCoordinator
         private ObjectStorageAccessAuthorizer $access,
         private ObjectStorageCapabilityGuard $capabilities,
         private ?ObjectStorageMetadataRepository $metadata = null,
+        private ?ObjectStorageScannerQualificationReader $scannerQualifications = null,
     ) {}
 
     public function retrieve(ObjectStorageAccessRequest $request): ObjectStorageOperationResult
@@ -79,6 +80,7 @@ final readonly class ObjectStorageRetrievalCoordinator
             || $version->versionReference === null) {
             throw new InvalidArgumentException('Object storage content version is unavailable.');
         }
+        $this->assertCurrentScannerQualification($version);
 
         $result = $this->adapter->readContent($request->reference, $version->versionReference);
         $this->assertContentBinding($request, $version->versionReference, $result);
@@ -131,6 +133,7 @@ final readonly class ObjectStorageRetrievalCoordinator
                 || $currentVersion->scannerReference === null || $currentVersion->scannerVersion === null) {
                 throw new InvalidArgumentException('Object storage content version changed during retrieval.');
             }
+            $this->assertCurrentScannerQualification($currentVersion);
         } catch (\Throwable $exception) {
             if (is_resource($content->stream)) {
                 fclose($content->stream);
@@ -139,6 +142,19 @@ final readonly class ObjectStorageRetrievalCoordinator
         }
 
         return $content;
+    }
+
+    private function assertCurrentScannerQualification(ObjectStorageMetadataVersion $version): void
+    {
+        if ($this->scannerQualifications === null
+            || $version->scannerReference === null || $version->scannerVersion === null) {
+            throw new InvalidArgumentException('Object storage scanner qualification is unavailable.');
+        }
+        $qualification = $this->scannerQualifications->current();
+        if ($qualification === null || $qualification->reference !== $version->scannerReference
+            || $qualification->version !== $version->scannerVersion) {
+            throw new InvalidArgumentException('Object storage scanner qualification is stale.');
+        }
     }
 
     private function assertReference(
