@@ -24,7 +24,7 @@ final readonly class ObjectStorageWriteWorkflow
             throw new \InvalidArgumentException('Object storage write reference mismatch.');
         }
         if ($reason === '' || $reason !== trim($reason) || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new \InvalidArgumentException('Object storage operation reason unavailable.');
         }
         $version = null;
