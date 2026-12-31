@@ -10,6 +10,8 @@ These entries bind only the stated source revisions and package boundaries. They
 
 For Support, derive and verify actual [Group 15](../../Normative/Group-15/15-Support-Service-Desk-and-Ticket-Management.md) operation, lifecycle, authorization, sender/brand, queue, SLA, diagnostic, migration and field projection contracts from qualified greenfield source. No source-derived claim before implementation.
 
+For current ownership and synchronization follow [Instructions §§7 and 9](../../../Instructions.md). Former repository publication, helper and candidate records describe only the cited revisions. Keep source bindings current and report deferred execution in the sole Status Register.
+
 ## GF-01A verified source-derived contracts
 
 The following entries are limited to the qualified GF-01A scaffold and do not create business authority:

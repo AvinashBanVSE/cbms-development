@@ -6,11 +6,23 @@ This is the sole current implementation, verification and acceptance status regi
 
 ## Current Owner authorization for Backend continuation
 
+The existing Goal remains **ACTIVE**. Apply [Instructions §§7 and 9](../../../Instructions.md) to the fifteen packages below. Integrated development belongs on `AvinashBanVSE/cbms-development` main. Separate assignment authority and actual dependencies govern parallel work. No Client work, provider delivery, public exposure or deployment is authorized here.
+
+Track **NOT STARTED**, **PARTIALLY IMPLEMENTED**, **SOURCE IMPLEMENTED** and **TEST SOURCE IMPLEMENTED** by requirement. Use **SOURCE DEVELOPMENT COMPLETE** only after mapping every applicable documented requirement to implementation and test source, including required migrations, persistence, authorization, validation, integrations, error and recovery paths, with no known source gap. Scaffolding and commit, file, line or test counts cannot establish completion or percentages.
+
+Record **VERIFICATION PENDING**, **VERIFIED**, **QUALIFIED**, **ACCEPTED** and **DEPLOYED** separately against actual scope and evidence. Operational acceptance may remain pending after source completion. Preserve machine schema and historical results. Reconcile provisional inventory and inherited summaries against actual source before advancing status.
+
+## Historical workflow and checkpoints before the requirement matrix
+
+Throughout this register, inherited candidate, helper, serial execution and publication instructions and dated authorizations are historical wherever superseded by A-13. Earlier “current” or “latest” claims refer to their recorded checkpoints only.
+
+### Historical Owner authorization for Backend continuation
+
 **Goal state: ACTIVE.** The existing CBMS Backend Goal is continuing on the authorized candidate branch; no replacement Goal is created.
 
 The current development instruction authorizes Backend-only continuation on the official candidate branch `candidate/gf04d-gf05c-continuous`, beginning from the verified remote source and the local platform-settings correction. The Owner-approved scope includes the remaining applicable GF-04D obligations, GF-05A, GF-05B, GF-05C, GF-06A–GF-06E and GF-07A–GF-07F, serially subject to every documented prerequisite, security, database, coverage, regression and independent-acceptance gate. This amendment corrects the earlier GF-05B/GF-05C omission; their existing source and evidence are preserved and their remaining Backend work is eligible under the same gates. The authorization does not approve Frontend, template/native-client work, provider send or delivery, public exposure, production deployment, promotion, force-push, or destructive reset. The historical stop-and-preservation record below is retained as audit evidence and is superseded only for this bounded current Backend continuation; it is not deleted or rewritten.
 
-## Current execution optimization amendment
+### Historical execution optimization amendment
 
 The existing Goal remains **ACTIVE**. The Owner-approved performance amendment is integrated into this sole Status Register and repository execution policy: development uses feature-sized batches, Level 1 focused feedback, Level 2 feature integration, and Level 3 mandatory full qualification/publication. The change classifier at `backend/tools/classify-change.sh` is reporting-only and fail-safe; it never skips a mandatory gate. Only a commit changing the sole Status Register path can be classified as administrative evidence-only. Workflow, instructions, scripts, source, tests, migrations, dependencies and normative documentation remain engineering-affecting and require full qualification. The external qualification helper freezes the current workflow checksum, so CI wiring was not changed in this batch; no permanent workflow modification is claimed. Completed qualified scope is frozen unless a demonstrated defect, security issue, omission, integration/regression failure, architectural inconsistency or approved requirement change reopens it. Exact qualified publication and CI identities remain separate from independent Management acceptance.
 
@@ -40,7 +52,7 @@ The latest published traceability checkpoints are independently bound to their o
 
 The external qualification helper is **EXTERNALLY BLOCKED for permanent revision management**, not for the current Goal. Direct inspection identified `/workspace/.cbms-backend-qualification/backend` as the entry point, with `ci-steps.py`, `receipt.py`, `results.py` and the guarded pre-push hook. It hard-codes the trusted `.github/workflows/backend.yml` checksum `3f84a5ebd4e5e13727b3ceb8da067b89c0579e929c9118fe88cd957663c4d50c` and binds receipts to exact source, tree, helper inputs, branch and clean state. No version-controlled source repository, provisioning manifest or maintenance owner for that mounted helper is exposed by the authorized checkout or available environment tools. Therefore no checksum, hook, workflow or trust baseline was edited. The minimum external action is for the helper maintainer to publish a reviewed compatible helper bundle or approved trust-baseline rotation, then verify a fresh environment provisioning, accepted and rejected revision cases, exact-source receipt binding and unchanged mandatory security gates. Current development continues using the unchanged trusted helper and fail-closed provider/serving boundaries.
 
-### Requirement completion matrix — current authorized Backend scope
+## Requirement completion matrix — current authorized Backend scope
 
 This incremental matrix selects work; normative requirements and the Roadmap remain authoritative. `Partial` means source-owned work remains; it is not acceptance.
 
