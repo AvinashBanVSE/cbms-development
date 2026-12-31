@@ -177,6 +177,8 @@ final class SupportMetricsReaderTest extends TestCase
 
         self::assertSame(0, $snapshot['tickets']['terminal']);
         self::assertSame(1, $snapshot['tickets']['unknown_state']);
+        self::assertSame(0, $snapshot['tickets']['cancelled']);
+        self::assertSame(0, $snapshot['tickets']['rejected']);
         self::assertSame(0, $snapshot['backlog']['open_count']);
         self::assertSame(0, $snapshot['backlog']['average_age_seconds']);
         self::assertSame(0, $snapshot['backlog']['oldest_age_seconds']);
