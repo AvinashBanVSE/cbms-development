@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -32,6 +33,7 @@ final readonly class AuthorizedSupportFeedbackOperations
         return DB::transaction(function () use (
             $feedback, $ticket, $ticketRevision, $respondent, $rating, $comment, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $ticketSnapshot = $this->tickets->snapshot($ticket);
             if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
                 throw new InvalidArgumentException('Support ticket is unavailable or stale.');
