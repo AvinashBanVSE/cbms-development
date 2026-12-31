@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -32,6 +33,7 @@ final readonly class AuthorizedSupportProblemOperations
             $problem, $problemReference, $affectedScopeReference, $summary, $currentUpdate,
             $coordinator, $idempotencyKey, $actor, $reason,
         ): void {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_problems.create', $actor, [], [
                 'record_family' => 'support', 'record_type' => 'support_problem', 'record_id' => $problem->value,
                 'problem_reference' => $problemReference, 'affected_scope_reference' => $affectedScopeReference,
@@ -57,6 +59,7 @@ final readonly class AuthorizedSupportProblemOperations
         return DB::transaction(function () use (
             $problem, $expectedRevision, $next, $currentUpdate, $rootCause, $evidenceReference, $actor, $reason,
         ): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($problem);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support problem is unavailable or stale.');

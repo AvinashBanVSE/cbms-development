@@ -40,7 +40,8 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
-                if (str_starts_with($operation, 'support_knowledge_articles.')) {
+                if (str_starts_with($operation, 'support_knowledge_articles.')
+                    || str_starts_with($operation, 'support_problems.')) {
                     SecurityChangeFence::assertHeld();
                 }
                 $this->operations[] = $operation;
