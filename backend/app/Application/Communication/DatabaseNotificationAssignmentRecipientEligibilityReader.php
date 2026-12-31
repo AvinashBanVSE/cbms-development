@@ -69,7 +69,10 @@ final readonly class DatabaseNotificationAssignmentRecipientEligibilityReader im
         }
         $evidence = 'notification-assignment.sha256:'.hash('sha256', implode("\0", [
             DatabaseRow::string($row, 'id'), $assignmentReference, (string) $assignmentVersion,
-            $ticket->value, $agent, $provider, $accountCandidate->eligibilityEvidenceReference,
+            $ticket->value, DatabaseRow::string($row, 'started_at'),
+            DatabaseRow::nullableString($row, 'ended_at') ?? '', $eventTimeBasis,
+            $occurredAt?->utc()->format('Y-m-d\\TH:i:s.uP') ?? '',
+            $agent, $provider, $accountCandidate->eligibilityEvidenceReference,
         ]));
         $candidate = new NotificationRecipientCandidate($agent, $context, $ticket->value, $evidence);
 

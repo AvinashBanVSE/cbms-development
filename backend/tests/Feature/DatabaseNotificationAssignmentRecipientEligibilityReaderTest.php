@@ -118,15 +118,24 @@ final class DatabaseNotificationAssignmentRecipientEligibilityReaderTest extends
             }
         };
         $reader = new DatabaseNotificationAssignmentRecipientEligibilityReader($accounts);
+        $eventAt = $assignmentStartedAt->addMicrosecond();
 
         self::assertSame([], $reader->currentEligibleAssignees(
             'ASN-000081', 1, 'support.ticket', $ticket->value,
             'support.communication', 'current_authorized', null,
         ));
-        self::assertCount(1, $reader->currentEligibleAssignees(
+        $eventEvidence = $reader->currentEligibleAssignees(
             'ASN-000081', 1, 'support.ticket', $ticket->value,
-            'support.communication', 'event', $assignmentStartedAt->addMicrosecond(),
-        ));
+            'support.communication', 'event', $eventAt,
+        );
+        $endedAssignment = DB::table('support_ticket_responsibilities')
+            ->where('assignment_reference', 'ASN-000081')->first();
+        self::assertCount(1, $eventEvidence);
+        self::assertSame('notification-assignment.sha256:'.hash('sha256', implode("\0", [
+            $endedAssignment->id, 'ASN-000081', '1', $ticket->value,
+            $endedAssignment->started_at, $endedAssignment->ended_at, 'event',
+            $eventAt->utc()->format('Y-m-d\\TH:i:s.uP'), $agent->value, $provider->value, 'account:eligible',
+        ])), $eventEvidence[0]->eligibilityEvidenceReference);
         self::assertSame([], $reader->currentEligibleAssignees(
             'ASN-000081', 1, 'support.ticket', $ticket->value,
             'support.communication', 'event', CarbonImmutable::now('UTC')->addSecond(),
