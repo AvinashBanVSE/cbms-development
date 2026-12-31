@@ -83,12 +83,25 @@ final readonly class CommercialPurchasedAddonStore
                 || $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
                     !== $replacement->commercialAccountReference
                 || $this->stringValue($this->rowValue($current, 'addon_reference'), 'Purchased add-on reference')
-                    !== $replacement->addonReference
-                || ! in_array($this->stringValue($this->rowValue($current, 'state'), 'Purchased add-on state'),
-                    [CommercialAddonState::Active->value, CommercialAddonState::Suspended->value], true)) {
+                    !== $replacement->addonReference) {
                 throw new InvalidArgumentException('Purchased add-on is unavailable for renewal.');
             }
             $this->definitionFromRow($current);
+            $existingRenewal = DB::table('commercial_purchased_addons')
+                ->where('replaces_addon_id', $definition->currentAddon->value)
+                ->lockForUpdate()->first();
+            if ($existingRenewal !== null) {
+                if (! $this->renewalMatches($existingRenewal, $replacement)) {
+                    throw new InvalidArgumentException('Purchased add-on renewal idempotency key conflicts.');
+                }
+
+                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
+                    'Purchased add-on renewal identity'));
+            }
+            if (! in_array($this->stringValue($this->rowValue($current, 'state'), 'Purchased add-on state'),
+                [CommercialAddonState::Active->value, CommercialAddonState::Suspended->value], true)) {
+                throw new InvalidArgumentException('Purchased add-on is unavailable for renewal.');
+            }
             $currentUntil = $this->rowValue($current, 'effective_until');
             if (! is_string($currentUntil)
                 || $replacement->effectiveFrom < CarbonImmutable::parse($currentUntil)->toDateTimeImmutable()) {
@@ -299,6 +312,31 @@ final readonly class CommercialPurchasedAddonStore
         if ($currentIndependent !== null && $currentIndependent !== $replacement->independentServiceReference) {
             throw new InvalidArgumentException('Purchased add-on renewal binding is unavailable.');
         }
+    }
+
+    private function renewalMatches(object $row, CommercialPurchasedAddonDefinition $replacement): bool
+    {
+        $existing = $this->definitionFromRow($row);
+
+        return $existing->type === $replacement->type
+            && $existing->subjectReference === $replacement->subjectReference
+            && $existing->commercialAccountReference === $replacement->commercialAccountReference
+            && $existing->addonReference === $replacement->addonReference
+            && $existing->addonVersion === $replacement->addonVersion
+            && $existing->baseSubscription?->value === $replacement->baseSubscription?->value
+            && $existing->independentServiceReference === $replacement->independentServiceReference
+            && $existing->termsFingerprint() === $replacement->termsFingerprint()
+            && $this->sameInstant($existing->effectiveFrom, $replacement->effectiveFrom)
+            && $this->sameInstant($existing->effectiveUntil, $replacement->effectiveUntil);
+    }
+
+    private function sameInstant(?\DateTimeImmutable $left, ?\DateTimeImmutable $right): bool
+    {
+        if ($left === null || $right === null) {
+            return $left === null && $right === null;
+        }
+
+        return $left->format('U.u') === $right->format('U.u');
     }
 
     private function isSubscriptionRenewalDescendant(string $subscriptionId, string $ancestorId): bool

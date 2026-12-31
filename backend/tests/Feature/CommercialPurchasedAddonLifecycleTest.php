@@ -199,6 +199,53 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->where('id', $renewal->value)->value('replaces_addon_id'));
     }
 
+    public function test_addon_renewal_replay_returns_the_exact_replacement_and_rejects_changed_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $current = $addons->createPending($this->definition($subscription), $actor,
+            'create idempotent add-on renewal source');
+        $addons->transition($current, 1, CommercialAddonState::Active, $actor,
+            'activate idempotent add-on renewal source');
+        $replacement = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.feature.analytics',
+            1,
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.addon.terms.v2'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $renewal = $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current, $replacement),
+            $actor, 'schedule idempotent add-on renewal');
+
+        self::assertSame($renewal->value, $addons->scheduleRenewal(
+            new CommercialPurchasedAddonRenewalDefinition($current, $replacement), $actor,
+            'replay idempotent add-on renewal',
+        )->value);
+        self::assertSame(1, DB::table('commercial_purchased_addons')
+            ->where('replaces_addon_id', $current->value)->count());
+
+        $changed = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.feature.analytics',
+            1,
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.addon.terms.v3'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $this->expectExceptionMessage('renewal idempotency key conflicts');
+        $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current, $changed), $actor,
+            'reject changed add-on renewal replay');
+    }
+
     public function test_addon_renewal_can_follow_the_recorded_base_subscription_renewal(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
