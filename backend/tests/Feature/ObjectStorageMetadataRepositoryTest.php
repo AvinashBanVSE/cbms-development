@@ -11,6 +11,7 @@ use App\Application\Storage\ObjectStorageContentScanResult;
 use App\Application\Storage\ObjectStorageContentScanState;
 use App\Application\Storage\ObjectStorageFileName;
 use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageMetadataSearch;
 use App\Application\Storage\ObjectStorageMetadataSnapshot;
 use App\Application\Storage\ObjectStorageMetadataVersion;
 use App\Application\Storage\ObjectStorageObjectKind;
@@ -85,6 +86,23 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             ObjectStorageFileName::fromString('invoice.pdf'),
             $context, $actor, 'replay same operation',
         ));
+        $search = new ObjectStorageMetadataSearch($repository, new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $matches = $search->byReferencePrefix('main.portal', 'object:', 'main', $context, $actor,
+            'search protected object metadata');
+        self::assertCount(1, $matches);
+        self::assertSame($object->value, $matches[0]->id->value);
+        $deniedSearch = new ObjectStorageMetadataSearch($repository, new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                throw new InvalidArgumentException('metadata search denied');
+            }
+        });
+        self::assertSame([], $deniedSearch->byReferencePrefix('main.portal', 'object:', 'main', $context, $actor,
+            'search denied object metadata'));
         self::assertCount(1, $history);
         self::assertSame(128, $history[0]->contentLength);
         self::assertSame('evidence:01JSTORAGE', $history[0]->evidenceReference);

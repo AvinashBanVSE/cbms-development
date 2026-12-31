@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Storage;
+
+use App\Shared\Database\DatabaseRow;
+use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+/** Bounded metadata-only search within one exact authorized context and storage scope. */
+final readonly class ObjectStorageMetadataSearch
+{
+    public function __construct(
+        private ObjectStorageMetadataRepository $metadata,
+        private ObjectStorageAccessAuthorizer $access,
+    ) {}
+
+    /** @return list<ObjectStorageMetadataSnapshot> */
+    public function byReferencePrefix(
+        string $scope,
+        string $referencePrefix,
+        string $contextKind,
+        CanonicalIdentifier $context,
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $maximumResults = 50,
+    ): array {
+        if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
+            || $maximumResults < 1 || $maximumResults > 100
+            || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500) {
+            throw new InvalidArgumentException('Object storage metadata search is unavailable.');
+        }
+        $searchReference = ObjectStorageReference::fromStrings($scope, $referencePrefix);
+        try {
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $searchReference, $actor, $context, 'storage.metadata.search',
+            ));
+        } catch (InvalidArgumentException) {
+            return [];
+        }
+
+        $rows = DB::table('object_storage_objects')
+            ->where('scope', $scope)
+            ->where('context_kind', $contextKind)
+            ->where('context_id', $context->value)
+            ->where('stable_reference', 'like', addcslashes($referencePrefix, '\\%_').'%')
+            ->orderBy('stable_reference')->limit($maximumResults + 1)
+            ->get(['scope', 'stable_reference']);
+        if ($rows->count() > $maximumResults) {
+            throw new InvalidArgumentException('Object storage metadata search requires a narrower prefix.');
+        }
+
+        $results = [];
+        foreach ($rows as $row) {
+            $reference = ObjectStorageReference::fromStrings(
+                DatabaseRow::string($row, 'scope'), DatabaseRow::string($row, 'stable_reference'),
+            );
+            try {
+                $this->access->authorize(new ObjectStorageAccessRequest(
+                    $reference, $actor, $context, 'storage.metadata.search',
+                ));
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+            $results[] = $this->metadata->inspect($reference, $context, $actor, $reason);
+        }
+
+        return $results;
+    }
+}
