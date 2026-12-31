@@ -77,6 +77,56 @@ final class CommercialAddonDefinitionTest extends TestCase
         self::assertFalse($definition->includesCapacity('capacity.users', 2));
     }
 
+    public function test_capacity_addon_version_binds_a_per_unit_contribution_to_exact_capacity_and_unit(): void
+    {
+        $definition = CommercialAddonDefinition::fromArray([
+            'addon_type' => 'capacity',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [],
+            'capacity_bindings' => [['capacity_reference' => 'capacity.users', 'capacity_version' => 3]],
+            'capacity_contributions' => [[
+                'capacity_reference' => 'capacity.users', 'capacity_version' => 3,
+                'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 4,
+            ]],
+            'independent_service_eligible' => false,
+        ]);
+
+        self::assertSame(4, $definition->contributionForCapacity('capacity.users', 3)?->perUnitContribution);
+        self::assertNull($definition->contributionForCapacity('capacity.users', 2));
+        self::assertSame('user', $definition->toArray()['capacity_contributions'][0]['measurement_unit']);
+    }
+
+    public function test_incomplete_or_unbound_capacity_contribution_is_rejected(): void
+    {
+        $base = [
+            'addon_type' => 'capacity',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [],
+            'capacity_bindings' => [['capacity_reference' => 'capacity.users', 'capacity_version' => 3]],
+            'independent_service_eligible' => false,
+        ];
+        foreach ([
+            [...$base, 'capacity_contributions' => []],
+            [...$base, 'capacity_contributions' => [[
+                'capacity_reference' => 'capacity.users', 'capacity_version' => 2,
+                'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 4,
+            ]]],
+            [...$base, 'capacity_contributions' => [[
+                'capacity_reference' => 'capacity.users', 'capacity_version' => 3,
+                'measurement_unit' => 'user', 'composition' => 'formula', 'per_unit_contribution' => 4,
+            ]]],
+        ] as $invalid) {
+            try {
+                CommercialAddonDefinition::fromArray($invalid);
+                self::fail('An invalid Add-on capacity contribution was accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
     public function test_quantity_policy_is_explicit_and_bounds_purchase_quantity(): void
     {
         $definition = CommercialAddonDefinition::fromArray([

@@ -21,14 +21,18 @@ final readonly class CommercialAddonDefinition
     /** @var list<array{capacity_reference:string,capacity_version:int}> */
     public array $capacityBindings;
 
+    /** @var list<CommercialAddonCapacityContribution> */
+    public array $capacityContributions;
+
     /** @param array<array-key,mixed> $value */
     public static function fromArray(array $value): self
     {
         $keys = ['addon_type', 'eligible_families', 'compatible_products', 'entitlement_bindings',
             'capacity_bindings', 'independent_service_eligible'];
+        $hasCapacityContributions = array_key_exists('capacity_contributions', $value);
         $quantityKeys = ['minimum_quantity', 'maximum_quantity', 'stackable'];
         $hasQuantityPolicy = array_intersect($quantityKeys, array_keys($value)) !== [];
-        if (array_diff(array_keys($value), [...$keys, ...$quantityKeys]) !== []
+        if (array_diff(array_keys($value), [...$keys, ...$quantityKeys, 'capacity_contributions']) !== []
             || array_diff($keys, array_keys($value)) !== []
             || ($hasQuantityPolicy && array_diff($quantityKeys, array_keys($value)) !== [])) {
             throw new InvalidArgumentException('Commercial add-on definition is unavailable.');
@@ -47,11 +51,13 @@ final readonly class CommercialAddonDefinition
         $products = $value['compatible_products'] ?? null;
         $entitlements = $value['entitlement_bindings'] ?? null;
         $capacities = $value['capacity_bindings'] ?? null;
+        $capacityContributions = $value['capacity_contributions'] ?? [];
         $independentServiceEligible = $value['independent_service_eligible'] ?? null;
         if ($type === null || ! is_array($families) || ! array_is_list($families)
             || ! is_array($products) || ! array_is_list($products)
             || ! is_array($entitlements) || ! array_is_list($entitlements)
             || ! is_array($capacities) || ! array_is_list($capacities)
+            || ! is_array($capacityContributions) || ! array_is_list($capacityContributions)
             || ! is_bool($independentServiceEligible)
             || ($independentServiceEligible && $type !== CommercialAddonType::Service)) {
             throw new InvalidArgumentException('Commercial add-on definition is unavailable.');
@@ -128,12 +134,34 @@ final readonly class CommercialAddonDefinition
         }
         usort($capacityBindings, static fn (array $left, array $right): int => [$left['capacity_reference'], $left['capacity_version']]
                 <=> [$right['capacity_reference'], $right['capacity_version']]);
+        $parsedContributions = [];
+        foreach ($capacityContributions as $contribution) {
+            if (! is_array($contribution)) {
+                throw new InvalidArgumentException('Commercial Add-on capacity contribution is unavailable.');
+            }
+            $parsed = CommercialAddonCapacityContribution::fromArray($contribution);
+            if (! in_array(['capacity_reference' => $parsed->capacityReference,
+                'capacity_version' => $parsed->capacityVersion], $capacityBindings, true)
+                || in_array($parsed->capacityReference, array_map(
+                    static fn (CommercialAddonCapacityContribution $item): string => $item->capacityReference,
+                    $parsedContributions), true)) {
+                throw new InvalidArgumentException('Commercial Add-on capacity contribution binding is unavailable.');
+            }
+            $parsedContributions[] = $parsed;
+        }
+        if ($hasCapacityContributions && count($parsedContributions) !== count($capacityBindings)) {
+            throw new InvalidArgumentException('Commercial Add-on capacity contributions are incomplete.');
+        }
+        usort($parsedContributions, static fn (CommercialAddonCapacityContribution $left,
+            CommercialAddonCapacityContribution $right): int => [$left->capacityReference, $left->capacityVersion]
+                <=> [$right->capacityReference, $right->capacityVersion]);
         if (! $independentOnly && $entitlementBindings === [] && $capacityBindings === []) {
             throw new InvalidArgumentException('Commercial add-on composition references are unavailable.');
         }
         usort($compatibleProducts, static fn (array $left, array $right): int => [$left['product_reference'], $left['product_version']] <=> [$right['product_reference'], $right['product_version']]);
 
         return new self($type, $eligibleFamilies, $compatibleProducts, $entitlementBindings, $capacityBindings,
+            $parsedContributions,
             $independentServiceEligible, $minimumQuantity, $maximumQuantity, $stackable);
     }
 
@@ -141,6 +169,7 @@ final readonly class CommercialAddonDefinition
      * @param  list<array{product_reference:string,product_version:int}>  $compatibleProducts
      * @param  list<array{entitlement_reference:string,entitlement_version:int}>  $entitlementBindings
      * @param  list<array{capacity_reference:string,capacity_version:int}>  $capacityBindings
+     * @param  list<CommercialAddonCapacityContribution>  $capacityContributions
      */
     private function __construct(
         public CommercialAddonType $type,
@@ -148,6 +177,7 @@ final readonly class CommercialAddonDefinition
         array $compatibleProducts,
         array $entitlementBindings,
         array $capacityBindings,
+        array $capacityContributions,
         public bool $independentServiceEligible,
         public int $minimumQuantity,
         public int $maximumQuantity,
@@ -170,6 +200,7 @@ final readonly class CommercialAddonDefinition
         $this->compatibleProducts = $compatibleProducts;
         $this->entitlementBindings = $entitlementBindings;
         $this->capacityBindings = $capacityBindings;
+        $this->capacityContributions = $capacityContributions;
     }
 
     public function providesEntitlement(string $reference, int $version): bool
@@ -205,6 +236,17 @@ final readonly class CommercialAddonDefinition
         return false;
     }
 
+    public function contributionForCapacity(string $reference, int $version): ?CommercialAddonCapacityContribution
+    {
+        foreach ($this->capacityContributions as $contribution) {
+            if ($contribution->capacityReference === $reference && $contribution->capacityVersion === $version) {
+                return $contribution;
+            }
+        }
+
+        return null;
+    }
+
     public function permitsQuantity(int $quantity): bool
     {
         return $quantity >= $this->minimumQuantity && $quantity <= $this->maximumQuantity;
@@ -238,6 +280,11 @@ final readonly class CommercialAddonDefinition
             'compatible_products' => $this->compatibleProducts,
             'entitlement_bindings' => $this->entitlementBindings,
             'capacity_bindings' => $this->capacityBindings,
+            ...($this->capacityContributions === [] ? [] : [
+                'capacity_contributions' => array_map(
+                    static fn (CommercialAddonCapacityContribution $contribution): array => $contribution->toArray(),
+                    $this->capacityContributions),
+            ]),
             'independent_service_eligible' => $this->independentServiceEligible,
             'minimum_quantity' => $this->minimumQuantity,
             'maximum_quantity' => $this->maximumQuantity,

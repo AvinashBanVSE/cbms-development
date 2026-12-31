@@ -12,13 +12,13 @@ use InvalidArgumentException;
 /** AR-04 allocation ledger; each operation runs under the exact pool row lock. */
 final class CapacityReservation
 {
-    public function reserve(string $pool, string $subject, string $attempt, int $seconds): string
+    public function reserve(string $pool, string $subject, string $attempt, int $seconds, ?int $effectiveLimit = null): string
     {
         if ($pool === '' || $subject === '' || $seconds < 1) {
             throw new InvalidArgumentException('Invalid allocation request.');
         }
 
-        return DB::transaction(function () use ($pool, $subject, $attempt, $seconds): string {
+        return DB::transaction(function () use ($pool, $subject, $attempt, $seconds, $effectiveLimit): string {
             $this->lockPending($attempt);
             $record = DB::table('capacity_pools')->where('pool_key', $pool)->lockForUpdate()->first();
             if ($record === null) {
@@ -43,7 +43,8 @@ final class CapacityReservation
             }
             $used = DB::table('capacity_allocations')->where('pool_key', $pool)
                 ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count();
-            if ($record->limit_value !== null && $used >= $record->limit_value) {
+            $limit = $effectiveLimit ?? $record->limit_value;
+            if ($limit !== null && $used >= $limit) {
                 throw new InvalidArgumentException('Capacity unavailable.');
             }
             $id = CanonicalIdentifier::generate()->value;

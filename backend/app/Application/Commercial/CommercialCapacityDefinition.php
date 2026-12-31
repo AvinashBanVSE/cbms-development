@@ -22,11 +22,15 @@ final readonly class CommercialCapacityDefinition
         public string $reservationReference,
         array $restrictionReferences,
         public ?int $reservationSeconds = null,
+        public ?string $measurementUnit = null,
     ) {
         self::identifier($measurementReference, 'Commercial capacity measurement reference');
         self::identifier($reservationReference, 'Commercial capacity reservation reference');
         if ($reservationSeconds !== null && $reservationSeconds < 1) {
             throw new InvalidArgumentException('Commercial capacity reservation validity is unavailable.');
+        }
+        if ($measurementUnit !== null && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $measurementUnit) !== 1) {
+            throw new InvalidArgumentException('Commercial capacity measurement unit is unavailable.');
         }
         $this->restrictionReferences = self::references($restrictionReferences);
     }
@@ -35,8 +39,8 @@ final readonly class CommercialCapacityDefinition
     public static function fromArray(array $value): self
     {
         $keys = ['kind', 'measurement_reference', 'reservation_reference', 'restriction_references'];
-        if (array_diff(array_keys($value), [...$keys, 'reservation_seconds']) !== []
-            || array_diff($keys, array_keys($value)) !== [] || count($value) > count($keys) + 1
+        if (array_diff(array_keys($value), [...$keys, 'reservation_seconds', 'measurement_unit']) !== []
+            || array_diff($keys, array_keys($value)) !== [] || count($value) > count($keys) + 2
             || ! is_string($value['kind'] ?? null) || ! is_string($value['measurement_reference'] ?? null)
             || ! is_string($value['reservation_reference'] ?? null) || ! is_array($value['restriction_references'] ?? null)) {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
@@ -49,13 +53,17 @@ final readonly class CommercialCapacityDefinition
             }
             $reservationSeconds = $configuredSeconds;
         }
+        $measurementUnit = $value['measurement_unit'] ?? null;
+        if ($measurementUnit !== null && ! is_string($measurementUnit)) {
+            throw new InvalidArgumentException('Commercial capacity measurement unit is unavailable.');
+        }
         $kind = CommercialCapacityKind::tryFrom($value['kind']);
         if ($kind === null) {
             throw new InvalidArgumentException('Commercial capacity kind is unavailable.');
         }
 
         return new self($kind, $value['measurement_reference'], $value['reservation_reference'],
-            $value['restriction_references'], $reservationSeconds);
+            $value['restriction_references'], $reservationSeconds, $measurementUnit);
     }
 
     /** @return array<string,mixed> */
@@ -69,6 +77,9 @@ final readonly class CommercialCapacityDefinition
         ];
         if ($this->reservationSeconds !== null) {
             $value['reservation_seconds'] = $this->reservationSeconds;
+        }
+        if ($this->measurementUnit !== null) {
+            $value['measurement_unit'] = $this->measurementUnit;
         }
 
         return $value;
