@@ -8,10 +8,12 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialChargebackExecutionDefinition;
+use App\Application\Commercial\CommercialChargebackExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialChargebackExecutionState;
 use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialChargebackExecutionWorker;
+use App\Application\Commercial\CommercialChargebackOutcomeInquiryAdapter;
 use App\Application\Commercial\CommercialChargebackProviderAdapter;
 use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialInvoiceDefinition;
@@ -276,6 +278,42 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame(CommercialChargebackExecutionState::Processing->value,
             $chargebacks->snapshot($transport)['state']);
         self::assertSame(1, $failingProvider->calls);
+    }
+
+    public function test_reconciliation_inquires_exact_processing_chargeback_and_records_verified_outcome(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 300, 'INR', 'chargeback:reconcile',
+        ), $actor, 'prepare chargeback reconciliation');
+        self::assertSame(2, $chargebacks->process($chargeback, 1, $actor, 'persist Processing before lost response'));
+        $provider = new class implements CommercialChargebackOutcomeInquiryAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $inquired = null;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->inquired = $binding;
+
+                return new CommercialChargebackExecutionOutcomeEvidence(CommercialChargebackExecutionState::Successful,
+                    'provider:chargeback-reconcile', 300, 'INR', 'evidence:chargeback-reconcile');
+            }
+        };
+
+        self::assertSame(3, (new CommercialChargebackExecutionReconciliationWorker($chargebacks, $provider))
+            ->reconcile($chargeback, 2, $actor, 'reconcile uncertain chargeback outcome'));
+        self::assertNotNull($provider->inquired);
+        self::assertSame($chargeback->value, $provider->inquired->executionReference);
+        self::assertSame(CommercialChargebackExecutionState::Processing->value, $provider->inquired->state);
+        self::assertSame(CommercialChargebackExecutionState::Successful->value,
+            $chargebacks->snapshot($chargeback)['state']);
     }
 
     public function test_chargeback_reservation_counts_existing_refunds_and_replays_safely(): void

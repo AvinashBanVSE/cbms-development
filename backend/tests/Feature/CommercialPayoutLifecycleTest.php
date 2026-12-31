@@ -7,8 +7,10 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialPayoutDefinition;
+use App\Application\Commercial\CommercialPayoutExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialPayoutExecutionWorker;
 use App\Application\Commercial\CommercialPayoutOutcomeEvidence;
+use App\Application\Commercial\CommercialPayoutOutcomeInquiryAdapter;
 use App\Application\Commercial\CommercialPayoutProviderAdapter;
 use App\Application\Commercial\CommercialPayoutState;
 use App\Application\Commercial\CommercialPayoutStore;
@@ -212,6 +214,43 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertNull($worker->execute($payout, 1, $actor, 'retain uncertain payout outcome'));
         self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
         self::assertSame(1, $provider->calls);
+    }
+
+    public function test_reconciliation_inquires_exact_processing_payout_and_records_verified_outcome(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:reconcile', 'obligation:reconcile', 'provider:reconcile', 500, 'INR',
+        ), $actor, 'register reconciliation payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:reconcile', 'provider:reconcile', 'bank:reconcile', 'INR',
+            [['obligation_reference' => 'obligation:reconcile', 'amount_minor' => 500]], 'payout:reconcile',
+        ), $actor, 'prepare payout reconciliation');
+        self::assertSame(2, $payouts->process($payout, 1, $actor, 'persist payout Processing before lost response'));
+        $provider = new class implements CommercialPayoutOutcomeInquiryAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $inquired = null;
+
+            public function methodReference(): string
+            {
+                return 'bank:reconcile';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                $this->inquired = $binding;
+
+                return new CommercialPayoutOutcomeEvidence(CommercialPayoutState::Successful,
+                    'bank:reconcile:transfer', 500, 'INR', 'evidence:reconcile:transfer');
+            }
+        };
+
+        self::assertSame(3, (new CommercialPayoutExecutionReconciliationWorker($payouts, $provider))
+            ->reconcile($payout, 2, $actor, 'reconcile uncertain payout outcome'));
+        self::assertNotNull($provider->inquired);
+        self::assertSame($payout->value, $provider->inquired->executionReference);
+        self::assertSame(CommercialPayoutState::Processing->value, $provider->inquired->state);
+        self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
     }
 
     public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
