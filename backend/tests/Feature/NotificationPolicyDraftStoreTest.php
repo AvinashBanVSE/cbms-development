@@ -206,6 +206,33 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
     }
 
+    public function test_delivery_retry_execution_rejects_delivery_without_policy_binding(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $ledger = new NotificationDeliveryLedger;
+        DB::transaction(function () use ($actor, $delivery, $ledger): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'unbound-policy-retry-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize unbound retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare retry attempt');
+            $ledger->transitionAttempt($attempt, 1, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::NotDispatched, $actor, 'close not dispatched attempt');
+        });
+
+        try {
+            (new NotificationDeliveryRetryExecution($ledger, new NotificationPolicyDraftStore($this)))
+                ->requeueAfterDefiniteOutcome($delivery, 2, $actor, 'reject retry without policy binding');
+            self::fail('A delivery without a policy version was retried.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery has no bound policy version for controlled retry.',
+                $exception->getMessage());
+        }
+        self::assertSame(NotificationDeliveryState::Processing->value,
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+    }
+
     public function test_active_policy_selects_and_replaces_effective_version_generations(): void
     {
         $actor = CanonicalIdentifier::generate();
