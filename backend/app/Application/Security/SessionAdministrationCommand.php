@@ -10,6 +10,8 @@ use InvalidArgumentException;
 /** Immutable explicit selection; no queue or writer may expand it. */
 final readonly class SessionAdministrationCommand
 {
+    private const MAX_REQUEST_KEY_BYTES = 150;
+
     /** @var non-empty-list<SessionAdministrationTarget> */
     public array $targets;
 
@@ -27,7 +29,8 @@ final readonly class SessionAdministrationCommand
         public ?CanonicalIdentifier $preview = null,
     ) {
         new SessionAdministrationIntent($operation, $account, $targets, $reason);
-        if ($targets === [] || ($operation->bulk() && $preview === null) || $requestKey === '') {
+        if ($targets === [] || ($operation->bulk() && $preview === null) || $requestKey === ''
+            || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
             throw new InvalidArgumentException('Invalid session administration command.');
         }
         $this->targets = $targets;

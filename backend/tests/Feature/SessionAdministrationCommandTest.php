@@ -204,6 +204,26 @@ final class SessionAdministrationCommandTest extends TestCase
         }
     }
 
+    public function test_request_key_length_matches_the_persisted_execution_identity_limit(): void
+    {
+        $account = CanonicalIdentifier::generate();
+        $target = new SessionAdministrationTarget(CanonicalIdentifier::generate(), 1);
+        $confirmation = CanonicalIdentifier::generate();
+        $proof = new SessionAdministrationProof('fresh-password', null);
+
+        $command = new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account,
+            [$target], 'Reason', str_repeat('k', 150), $confirmation, $proof);
+        self::assertSame(150, strlen($command->requestKey));
+
+        try {
+            new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account,
+                [$target], 'Reason', str_repeat('k', 151), $confirmation, $proof);
+            self::fail('A request key beyond the persisted execution identity limit was accepted.');
+        } catch (InvalidArgumentException) {
+            self::addToAssertionCount(1);
+        }
+    }
+
     public function test_event_registration_is_idempotent_for_the_same_owner_and_rejects_owner_conflicts(): void
     {
         $events = new EventRegistry;
