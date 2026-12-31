@@ -116,6 +116,24 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
         }
     }
 
+    public function test_applicability_evidence_reference_rejects_control_bytes(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        foreach (["membership\x01evidence", "membership\x7Fevidence"] as $reference) {
+            try {
+                new NotificationPolicyApplicabilityEvidence(
+                    $policy->policyId, $policy->versionId, $policy->effectiveGeneration, $occurrence->id,
+                    $occurrence->context['type'], $occurrence->context['reference'],
+                    $policy->configuration->applicability, true, $reference,
+                    $occurrence->occurredAt->addSeconds(1),
+                );
+                self::fail('A control byte was accepted in notification applicability evidence reference.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy applicability evidence is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_applicability_evidence_for_another_generation_or_context_fails_closed(): void
     {
         [$policy, $occurrence] = $this->fixtures();
