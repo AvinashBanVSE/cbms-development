@@ -33,6 +33,7 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
 
     public function test_order_requires_exact_terms_execution_evidence_before_completion(): void
     {
+        $this->travelTo(new DateTimeImmutable('2099-01-01T00:00:00Z'));
         [$actor, $definition] = $this->definition();
         $orders = new CommercialOrderStore($this);
         $order = $orders->createDraft($definition, $actor, 'create commercial order');
@@ -53,6 +54,32 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialOrderState::Completed->value,
             DB::table('commercial_orders')->where('id', $order->value)->value('state'));
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+    }
+
+    public function test_execution_window_and_schedule_are_bound_to_the_original_order(): void
+    {
+        [$actor, $definition] = $this->definition('order:window', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $orders = new CommercialOrderStore($this);
+        $id = $orders->createDraft($definition, $actor, 'capture schedule');
+        $orders->submit($id, 1, $actor, 'submit schedule');
+        $evidence = new CommercialOrderExecutionEvidence($definition->operationReference,
+            $definition->termsFingerprint, 'result:window');
+        foreach (['1998-12-31T23:59:59Z', '2000-01-01T00:00:00Z'] as $time) {
+            $this->travelTo(new DateTimeImmutable($time));
+            try {
+                $orders->complete($id, 2, $evidence, $actor, 'reject out of window');
+                self::fail('Order executed outside its window.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('execution window', $error->getMessage());
+            }
+            self::assertSame(2, $orders->snapshot($id)['revision']);
+        }
+        $this->expectExceptionMessage('idempotency key conflicts');
+        $orders->createDraft(new CommercialOrderDefinition(
+            $definition->contextReference, $definition->commercialAccountReference,
+            $definition->subjectReference, $definition->operationReference, $definition->acceptedTerms,
+            $definition->effectiveAt, null, $definition->idempotencyKey,
+        ), $actor, 'reject removal of expiry');
     }
 
     public function test_pending_order_can_cancel_or_expire_but_terminal_orders_cannot_revive(): void

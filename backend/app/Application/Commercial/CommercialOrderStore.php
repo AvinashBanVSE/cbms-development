@@ -56,6 +56,8 @@ final readonly class CommercialOrderStore
                         !== $definition->subjectReference
                     || $this->stringValue($this->rowValue($existing, 'operation_reference'), 'Commercial order operation')
                         !== $definition->operationReference
+                    || $this->schedule($existing, 'effective_at') != $definition->effectiveAt
+                    || $this->schedule($existing, 'expires_at') != $definition->expiresAt
                     || $this->stringValue($this->rowValue($existing, 'accepted_terms_fingerprint'), 'Commercial order terms')
                         !== $definition->termsFingerprint) {
                     throw new InvalidArgumentException('Commercial order idempotency key conflicts.');
@@ -84,7 +86,7 @@ final readonly class CommercialOrderStore
                 'subject_reference' => $definition->subjectReference, 'operation_reference' => $definition->operationReference,
                 'accepted_terms' => $this->encode($definition->acceptedTerms),
                 'accepted_terms_fingerprint' => $definition->termsFingerprint,
-                'effective_at' => $definition->effectiveAt, 'expires_at' => $definition->expiresAt,
+                'effective_at' => $definition->effectiveAt?->format('Y-m-d\TH:i:s.uP'), 'expires_at' => $definition->expiresAt?->format('Y-m-d\TH:i:s.uP'),
                 'idempotency_key' => $definition->idempotencyKey, 'state' => CommercialOrderState::Draft->value,
                 'revision' => 1, 'actor_reference' => $actor->value, 'reason' => $reason,
                 'created_at' => now(), 'updated_at' => now(),
@@ -162,6 +164,12 @@ final readonly class CommercialOrderStore
                     !== $evidence->termsFingerprint) {
                 throw new InvalidArgumentException('Commercial order execution evidence is unavailable.');
             }
+            $now = CarbonImmutable::now();
+            $start = $this->schedule($row, 'effective_at');
+            $expiry = $this->schedule($row, 'expires_at');
+            if (($start !== null && $now < $start) || ($expiry !== null && $now >= $expiry)) {
+                throw new InvalidArgumentException('Commercial order is outside its execution window.');
+            }
             $snapshot = ['order_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
@@ -221,6 +229,13 @@ final readonly class CommercialOrderStore
         return $next;
     }
 
+    private function schedule(object $row, string $field): ?CarbonImmutable
+    {
+        $value = $this->rowValue($row, $field);
+
+        return $value === null ? null : CarbonImmutable::parse($this->stringValue($value, 'Commercial order schedule'));
+    }
+
     private function lockOrder(CanonicalIdentifier $order, int $expectedRevision): object
     {
         $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
@@ -238,8 +253,8 @@ final readonly class CommercialOrderStore
         return ['order_id' => $id, 'context_reference' => $definition->contextReference,
             'commercial_account_reference' => $definition->commercialAccountReference,
             'subject_reference' => $definition->subjectReference, 'operation_reference' => $definition->operationReference,
-            'accepted_terms_fingerprint' => $definition->termsFingerprint, 'effective_at' => $definition->effectiveAt?->format(DATE_ATOM),
-            'expires_at' => $definition->expiresAt?->format(DATE_ATOM), 'state' => $state->value, 'revision' => $revision];
+            'accepted_terms_fingerprint' => $definition->termsFingerprint, 'effective_at' => $definition->effectiveAt?->format('Y-m-d\TH:i:s.uP'),
+            'expires_at' => $definition->expiresAt?->format('Y-m-d\TH:i:s.uP'), 'state' => $state->value, 'revision' => $revision];
     }
 
     /** @return array<string,mixed> */
