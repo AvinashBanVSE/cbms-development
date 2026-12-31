@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -109,7 +110,32 @@ final readonly class CommercialInvoiceStore
 
     public function issue(CanonicalIdentifier $invoice, int $expectedRevision, CanonicalIdentifier $actor, string $reason): int
     {
-        return $this->transition($invoice, $expectedRevision, CommercialInvoiceState::Open, $actor, $reason);
+        $this->requireReason($reason);
+        $execution = app(ExecutionTransaction::class);
+        $revision = $execution->execute(
+            'commercial',
+            'commercial.invoice.issue',
+            'invoice:'.$invoice->value,
+            'revision:'.$expectedRevision,
+            hash('sha256', json_encode([$invoice->value, $expectedRevision], JSON_THROW_ON_ERROR)),
+            $actor->value,
+            function (string $attempt) use ($invoice, $expectedRevision, $actor, $reason, $execution): string {
+                $revision = $this->transition($invoice, $expectedRevision, CommercialInvoiceState::Open,
+                    $actor, $reason);
+                $snapshot = $this->snapshot($invoice);
+                $execution->recordEvent($attempt, CommercialEventContracts::INVOICE_ISSUED, 'commercial', [
+                    'invoice_id' => $invoice->value,
+                    'commercial_account_reference' => $snapshot['commercial_account_reference'],
+                ]);
+
+                return (string) $revision;
+            },
+            onCommittedReplay: function () use ($invoice, $expectedRevision, $actor, $reason): void {
+                $this->assertIssueReplay($invoice, $expectedRevision, $actor, $reason);
+            },
+        );
+
+        return (int) $revision;
     }
 
     public function markPastDue(CanonicalIdentifier $invoice, int $expectedRevision,
@@ -223,6 +249,50 @@ final readonly class CommercialInvoiceStore
             return $this->applyTransition($this->lockInvoice($invoice, $issued), $issued,
                 CommercialInvoiceState::Open, CommercialInvoiceState::Paid, $actor, $reason);
         }, 3);
+    }
+
+    private function assertIssueReplay(CanonicalIdentifier $invoice, int $expectedRevision,
+        CanonicalIdentifier $actor, string $reason): void
+    {
+        SecurityChangeFence::acquire();
+        $row = DB::table('commercial_invoices')->where('id', $invoice->value)->first();
+        if ($row === null) {
+            throw new InvalidArgumentException('Commercial invoice replay is unavailable.');
+        }
+        $this->assertInvoiceDefinitionIntegrity($row);
+        $expectedAccount = $this->stringValue($this->rowValue($row, 'commercial_account_reference'),
+            'Commercial invoice account');
+        $openHistory = DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)
+            ->where('revision', $expectedRevision + 1)->where('state', CommercialInvoiceState::Open->value)
+            ->where('actor_reference', $actor->value)->where('reason', $reason)->exists();
+        if (! $openHistory) {
+            throw new InvalidArgumentException('Commercial invoice issue replay is unavailable.');
+        }
+        $this->authority->verify('commercial_invoices.transition', $actor, [
+            'invoice_id' => $invoice->value, 'state' => CommercialInvoiceState::Draft->value,
+            'revision' => $expectedRevision,
+        ], [
+            'invoice_id' => $invoice->value, 'from_state' => CommercialInvoiceState::Draft->value,
+            'to_state' => CommercialInvoiceState::Open->value, 'revision' => $expectedRevision + 1,
+            'replay' => true,
+        ], $reason);
+
+        if ($this->integerValue($this->rowValue($row, 'total_minor')) === 0) {
+            $paidHistory = DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)
+                ->where('revision', $expectedRevision + 2)->where('state', CommercialInvoiceState::Paid->value)
+                ->where('actor_reference', $actor->value)->where('reason', $reason)->exists();
+            if (! $paidHistory) {
+                throw new InvalidArgumentException('Commercial invoice issue replay is unavailable.');
+            }
+            $this->authority->verify('commercial_invoices.transition', $actor, [
+                'invoice_id' => $invoice->value, 'state' => CommercialInvoiceState::Open->value,
+                'revision' => $expectedRevision + 1,
+            ], [
+                'invoice_id' => $invoice->value, 'from_state' => CommercialInvoiceState::Open->value,
+                'to_state' => CommercialInvoiceState::Paid->value, 'revision' => $expectedRevision + 2,
+                'replay' => true,
+            ], $reason);
+        }
     }
 
     /** @param list<CommercialInvoiceState> $allowedFrom */

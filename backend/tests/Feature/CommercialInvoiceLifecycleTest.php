@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceGovernanceEvidence;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
@@ -50,10 +51,25 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
             new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'),
         ), $actor, 'record accepted zero terms');
         self::assertSame(3, $store->issue($invoice, 1, $actor, 'issue zero payable'));
+        $attempt = DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.invoice.issue')->where('context_key', 'invoice:'.$invoice->value)
+            ->where('request_key', 'revision:1')->first();
+        self::assertNotNull($attempt);
+        self::assertSame('committed', $attempt->status);
+        $outbox = DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('event', CommercialEventContracts::INVOICE_ISSUED)->first();
+        self::assertNotNull($outbox);
+        self::assertSame([
+            'invoice_id' => $invoice->value,
+            'commercial_account_reference' => 'commercial-account:invoice-1',
+        ], json_decode($outbox->payload, true, 512, JSON_THROW_ON_ERROR));
         self::assertSame('paid', $store->snapshot($invoice)['state']);
         self::assertSame(['draft', 'open', 'paid'], DB::table('commercial_invoice_history')
             ->where('invoice_id', $invoice->value)->orderBy('revision')->pluck('state')->all());
         self::assertFalse(DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->exists());
+        self::assertSame(3, $store->issue($invoice, 1, $actor, 'issue zero payable'));
+        self::assertSame(1, DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('event', CommercialEventContracts::INVOICE_ISSUED)->count());
         $this->expectException(InvalidArgumentException::class);
         $store->issue($invoice, 3, $actor, 'reject duplicate issue');
     }
@@ -97,6 +113,10 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertSame(3, $store->markPastDue($invoice, 2, $actor, 'mark invoice past due'));
         self::assertSame('past_due', $store->snapshot($invoice)['state']);
         self::assertSame(3, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+        self::assertSame(2, $store->issue($invoice, 1, $actor, 'issue accepted invoice'));
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', CommercialEventContracts::INVOICE_ISSUED)
+            ->whereRaw("payload->>'invoice_id' = ?", [$invoice->value])->count());
     }
 
     public function test_database_rejects_invoice_state_transitions_that_skip_the_lifecycle(): void
