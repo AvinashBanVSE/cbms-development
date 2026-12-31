@@ -14,6 +14,8 @@ use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentReconciliationDefinition;
+use App\Application\Commercial\CommercialPaymentReconciliationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -65,6 +67,66 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         $allocation->allocate($attempt, $invoice, 500, $actor, 'allocate exact invoice total');
         $this->expectExceptionMessage('already allocated');
         $allocation->allocate($attempt, $invoice, 1, $actor, 'reject duplicate allocation');
+    }
+
+    public function test_one_payment_splits_only_within_account_and_reconciles_without_double_counting(): void
+    {
+        [$actor, $first] = $this->fixtures();
+        $second = $this->additionalInvoice($actor, 'commercial-account:allocation-1', 'order:two');
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:other', 'main-portal:direct',
+        ), $actor, 'register separate account');
+        $other = $this->additionalInvoice($actor, 'commercial-account:other', 'order:other');
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this), $actor, $first, 1500, 'payment:split');
+        $store = new CommercialPaymentAllocationStore($this);
+        $store->allocate($payment, $first, 900, $actor, 'first share');
+        foreach ([[$other, 600], [$second, 601]] as [$invoice, $amount]) {
+            try {
+                $store->allocate($payment, $invoice, $amount, $actor, 'deny invalid split');
+                self::fail('Invalid payment split accepted.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('allocation is unavailable', $error->getMessage());
+            }
+        }
+        $store->allocate($payment, $second, 600, $actor, 'remaining share');
+        $reports = new CommercialPaymentReconciliationStore($this);
+        foreach ([[$first, 900], [$second, 600]] as [$invoice, $share]) {
+            $report = $reports->report($reports->reconcileInvoice(new CommercialPaymentReconciliationDefinition(
+                'main-portal:direct', $invoice, 'reconcile:'.$share,
+            ), $actor, 'reconcile invoice share'));
+            self::assertSame('matched', $report['outcome']);
+            self::assertSame($share, $report['allocated_total_minor']);
+            self::assertSame($share, $report['successful_payment_total_minor']);
+            self::assertSame([], $report['observations']);
+        }
+    }
+
+    public function test_partial_allocation_at_due_cutoff_preserves_past_due_until_full_payment(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $this->travelTo(new DateTimeImmutable('2099-01-01T00:00:00Z'));
+        $payments = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAllocationStore($this);
+        foreach ([[500, 'past_due'], [1000, 'paid']] as [$amount, $expected]) {
+            $payment = $this->successfulPayment($payments, $actor, $invoice, $amount, 'payment:'.$expected);
+            $store->allocate($payment, $invoice, $amount, $actor, 'apply overdue payment');
+            self::assertSame($expected, DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        }
+    }
+
+    private function additionalInvoice(CanonicalIdentifier $actor, string $account, string $source): CanonicalIdentifier
+    {
+        $store = new CommercialInvoiceStore($this);
+        $invoice = $store->createDraft(new CommercialInvoiceDefinition(
+            'main-portal:direct', $account, 'INR', new DateTimeImmutable('2099-01-01T00:00:00Z'), [[
+                'line_reference' => 'line:split', 'source_reference' => $source,
+                'product_reference' => 'customer.base', 'product_version' => 1,
+                'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
+            ]],
+        ), $actor, 'draft second invoice');
+        $store->issue($invoice, 1, $actor, 'issue second invoice');
+
+        return $invoice;
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

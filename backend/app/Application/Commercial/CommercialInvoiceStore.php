@@ -69,7 +69,7 @@ final readonly class CommercialInvoiceStore
             $row = $this->lockInvoice($invoice, $expectedRevision);
             $state = CommercialInvoiceState::from($this->stringValue($this->rowValue($row, 'state'),
                 'Commercial invoice state'));
-            if ($state !== CommercialInvoiceState::Open
+            if (! in_array($state, [CommercialInvoiceState::Open, CommercialInvoiceState::PartiallyPaid], true)
                 || CarbonImmutable::now()->lt(CarbonImmutable::parse($this->stringValue($this->rowValue($row,
                     'due_at'), 'Commercial invoice due time')))) {
                 throw new InvalidArgumentException('Commercial invoice is not past due.');

@@ -7,11 +7,12 @@ namespace App\Application\Commercial;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
 
-/** Atomically allocates one authoritative successful payment to its invoice. */
+/** Atomically allocates successful payment funds across compatible invoices. */
 final readonly class CommercialPaymentAllocationStore
 {
     public function __construct(private AuthorityChangeGuard $authority) {}
@@ -36,14 +37,20 @@ final readonly class CommercialPaymentAllocationStore
             if ($attemptRow === null || $invoiceRow === null
                 || $this->stringValue($this->rowValue($attemptRow, 'state'), 'Commercial payment state')
                     !== CommercialPaymentAttemptState::Successful->value
-                || $this->stringValue($this->rowValue($attemptRow, 'invoice_id'), 'Commercial payment invoice')
-                    !== $invoice->value) {
+                || $attemptRow->context_reference !== $invoiceRow->context_reference
+                || $attemptRow->currency !== $invoiceRow->currency
+                || ! DB::table('commercial_invoices')->where('id', $attemptRow->invoice_id)
+                    ->where('commercial_account_reference', $invoiceRow->commercial_account_reference)
+                    ->where('context_reference', $invoiceRow->context_reference)
+                    ->where('currency', $invoiceRow->currency)->exists()) {
                 throw new InvalidArgumentException('Commercial payment allocation is unavailable.');
             }
-            if (DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value)->exists()) {
+            $prior = DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value);
+            if ((clone $prior)->where('invoice_id', $invoice->value)->exists()) {
                 throw new InvalidArgumentException('Commercial payment attempt is already allocated.');
             }
-            if ($amountMinor > $this->integerValue($this->rowValue($attemptRow, 'amount_minor'))
+            $used = $this->integerValue($prior->sum('amount_minor'));
+            if ($amountMinor > $this->integerValue($this->rowValue($attemptRow, 'amount_minor')) - $used
                 || ! in_array($this->stringValue($this->rowValue($invoiceRow, 'state'), 'Commercial invoice state'),
                     [CommercialInvoiceState::Open->value, CommercialInvoiceState::PastDue->value,
                         CommercialInvoiceState::PartiallyPaid->value], true)) {
@@ -57,9 +64,13 @@ final readonly class CommercialPaymentAllocationStore
             }
 
             $id = CanonicalIdentifier::generate();
+            $due = CarbonImmutable::parse($this->stringValue($invoiceRow->due_at, 'Commercial invoice due time'));
             $nextState = $allocated + $amountMinor === $total
-                ? CommercialInvoiceState::Paid : CommercialInvoiceState::PartiallyPaid;
-            $snapshot = ['allocation_id' => $id->value, 'payment_attempt_id' => $attempt->value,
+                ? CommercialInvoiceState::Paid
+                : (CarbonImmutable::now()->gte($due) ? CommercialInvoiceState::PastDue : CommercialInvoiceState::PartiallyPaid);
+            $snapshot = ['context_reference' => $invoiceRow->context_reference,
+                'commercial_account_reference' => $invoiceRow->commercial_account_reference,
+                'payment_invoice_id' => $attemptRow->invoice_id, 'allocation_id' => $id->value, 'payment_attempt_id' => $attempt->value,
                 'invoice_id' => $invoice->value, 'amount_minor' => $amountMinor, 'state' => $nextState->value];
             $this->authority->verify('commercial_payment_allocations.create', $actor, [], $snapshot, $reason);
             DB::table('commercial_payment_allocations')->insert([

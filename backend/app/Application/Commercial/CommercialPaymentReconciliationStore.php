@@ -34,10 +34,21 @@ final readonly class CommercialPaymentReconciliationStore
                 throw new InvalidArgumentException('Commercial reconciliation invoice is unavailable.');
             }
 
-            $payments = DB::table('commercial_payment_attempts')->where('invoice_id', $definition->invoice->value)
-                ->orderBy('id')->get();
             $allocations = DB::table('commercial_payment_allocations')
                 ->where('invoice_id', $definition->invoice->value)->orderBy('id')->get();
+            $payments = DB::table('commercial_payment_attempts')
+                ->where('context_reference', $definition->contextReference)
+                ->whereIn('invoice_id', DB::table('commercial_invoices')->select('id')
+                    ->where('context_reference', $definition->contextReference)
+                    ->where('commercial_account_reference', $invoice->commercial_account_reference))
+                ->where(function ($query) use ($definition, $allocations): void {
+                    $query->where('invoice_id', $definition->invoice->value)
+                        ->orWhereIn('id', $allocations->pluck('payment_attempt_id'));
+                })->orderBy('id')->get();
+            $totals = DB::table('commercial_payment_allocations')
+                ->whereIn('payment_attempt_id', $payments->pluck('id'))
+                ->groupBy('payment_attempt_id')->selectRaw('payment_attempt_id, sum(amount_minor) as allocated')
+                ->pluck('allocated', 'payment_attempt_id');
             $paymentById = [];
             foreach ($payments as $payment) {
                 $paymentId = $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity');
@@ -81,12 +92,19 @@ final readonly class CommercialPaymentReconciliationStore
                 $state = $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state');
                 if ($state === CommercialPaymentAttemptState::Successful->value) {
                     $amount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
-                    $successfulTotal = $this->safeAdd($successfulTotal, $amount);
-                    $allocated = $allocatedByPayment[$paymentId] ?? 0;
-                    if ($allocated < $amount) {
+                    $allocated = $this->integerValue($totals->get($paymentId, 0));
+                    $origin = $payment->invoice_id === $definition->invoice->value;
+                    // Attribute residual funds once, to the originating invoice.
+                    $share = $allocatedByPayment[$paymentId] ?? 0;
+                    if ($allocated > $amount) {
+                        $exceptions[] = ['kind' => 'payment_over_allocated', 'payment_attempt_id' => $paymentId];
+                    }
+                    if ($origin && $allocated < $amount) {
+                        $share = $this->safeAdd($share, $amount - $allocated);
                         $observations[] = ['kind' => 'successful_payment_unallocated', 'payment_attempt_id' => $paymentId,
                             'amount_minor' => $amount - $allocated];
                     }
+                    $successfulTotal = $this->safeAdd($successfulTotal, $share);
                 } elseif (in_array($state, [CommercialPaymentAttemptState::Initiated->value,
                     CommercialPaymentAttemptState::Processing->value], true)) {
                     $unresolved[] = ['kind' => 'payment_outcome_unresolved', 'payment_attempt_id' => $paymentId,
@@ -122,6 +140,7 @@ final readonly class CommercialPaymentReconciliationStore
                 'outcome' => $outcome->value, 'exceptions' => $exceptions, 'unresolved' => $unresolved,
                 'observations' => $observations];
             $sourceFingerprint = hash('sha256', $this->encode([
+                'allocation_totals' => $totals->sortKeys()->all(),
                 'invoice_revision' => $this->integerValue($this->rowValue($invoice, 'revision')),
                 'payments' => array_map(fn (object $payment): array => [
                     'id' => $this->rowValue($payment, 'id'), 'revision' => $this->rowValue($payment, 'revision'),
