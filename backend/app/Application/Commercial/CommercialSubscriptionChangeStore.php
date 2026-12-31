@@ -24,6 +24,10 @@ final readonly class CommercialSubscriptionChangeStore
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
+        if ($definition->type === CommercialSubscriptionChangeType::Amendment) {
+            throw new InvalidArgumentException('Commercial subscription amendment execution contract is unavailable.');
+        }
+
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $subscription = DB::table('commercial_subscriptions')

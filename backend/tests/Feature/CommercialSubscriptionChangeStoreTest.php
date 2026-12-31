@@ -45,6 +45,31 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_amendment_cannot_create_an_order_without_defined_execution_semantics(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription,
+                CommercialSubscriptionChangeType::Amendment,
+                ['terms_reference' => 'accepted.amendment.v1'],
+                now()->toDateTimeImmutable(), null, 'subscription-change:undefined-amendment',
+            ), $actor, 'reject amendment without execution contract');
+            self::fail('An amendment with no defined execution semantics created a pending order.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Commercial subscription amendment execution contract is unavailable.',
+                $exception->getMessage(),
+            );
+        }
+
+        self::assertSame(0, DB::table('commercial_orders')->count());
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+    }
+
     public function test_executes_an_accepted_immediate_upgrade_and_replays_the_completed_order(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
@@ -95,7 +120,9 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $sourceCutover = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
             ->where('revision', 2)->first();
         self::assertNotNull($sourceCutover);
+        self::assertIsString($sourceCutover->snapshot);
         $sourceCutoverSnapshot = json_decode($sourceCutover->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($sourceCutoverSnapshot);
         self::assertSame('immediate_upgrade_cutover', $sourceCutoverSnapshot['event']);
         self::assertSame($fingerprint, $sourceCutoverSnapshot['change_order_terms_fingerprint']);
         self::assertSame($replacementRow->id, $sourceCutoverSnapshot['replacement_subscription_id']);
@@ -485,7 +512,9 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $sourceCutover = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
             ->where('revision', 2)->first();
         self::assertNotNull($sourceCutover);
+        self::assertIsString($sourceCutover->snapshot);
         $sourceSnapshot = json_decode($sourceCutover->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($sourceSnapshot);
         self::assertSame('scheduled_replacement_cutover', $sourceSnapshot['event']);
         self::assertSame('downgrade', $sourceSnapshot['change_type']);
         self::assertSame($fingerprint, $sourceSnapshot['change_order_terms_fingerprint']);
