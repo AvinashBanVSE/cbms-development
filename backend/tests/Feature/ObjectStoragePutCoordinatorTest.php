@@ -50,6 +50,28 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame(1, $scanner->scanCalls);
     }
 
+    public function test_put_rejects_control_characters_in_declared_media_type_before_scan_or_write(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter($this->operationResult(ObjectStorageOperationState::Committed, $reference));
+        $scanner = new PutScanner($this->passedScan());
+
+        foreach (["application/pdf\r\nX-Injected: yes", "application/pdf\0"] as $mediaType) {
+            try {
+                $this->coordinator($adapter, $scanner)->put(
+                    $this->accessRequest($reference), $this->request($reference), $this->content(),
+                    ObjectStorageFileName::fromString('invoice.pdf'), $mediaType,
+                );
+                self::fail('A control character was accepted in the declared media type.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage media type unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $scanner->scanCalls);
+        self::assertSame(0, $adapter->putCalls);
+    }
+
     public function test_committed_put_returns_only_after_authorization_scan_and_capability_checks(): void
     {
         $reference = $this->reference();

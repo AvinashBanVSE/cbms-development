@@ -45,7 +45,8 @@ final readonly class ObjectStoragePutCoordinator
             throw new InvalidArgumentException('Object storage content metadata mismatch.');
         }
         if ($declaredMediaType === '' || trim($declaredMediaType) !== $declaredMediaType
-            || str_contains($declaredMediaType, "\0") || mb_strlen($declaredMediaType) > 255) {
+            || preg_match('/[\x00-\x1F\x7F]/', $declaredMediaType) === 1
+            || mb_strlen($declaredMediaType) > 255) {
             throw new InvalidArgumentException('Object storage media type unavailable.');
         }
 
