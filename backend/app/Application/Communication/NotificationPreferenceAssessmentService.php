@@ -8,7 +8,7 @@ namespace App\Application\Communication;
 final readonly class NotificationPreferenceAssessmentService
 {
     public function __construct(
-        private DatabaseNotificationPreferenceFactStore $facts,
+        private NotificationPreferenceFactStore $facts,
         private NotificationPreferenceEvaluator $evaluator,
     ) {}
 
