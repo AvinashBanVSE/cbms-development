@@ -14,6 +14,7 @@ use App\Application\Communication\NotificationConsentPurposeContract;
 use App\Application\Communication\NotificationConsentPurposeRegistry;
 use App\Application\Communication\NotificationProviderEmailDispatchInput;
 use App\Application\Communication\NotificationProviderEmailWorker;
+use App\Application\Communication\NotificationProviderRouteDispatchAdmission;
 use App\Application\Communication\NotificationPreferenceAssessmentService;
 use App\Application\Communication\NotificationPreferenceEvaluator;
 use App\Application\Communication\NotificationPreferenceFact;
@@ -158,14 +159,16 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         );
 
         $startedAt = CarbonImmutable::now('UTC');
+        $routeAdmission = $this->routeAdmission();
         (new NotificationProviderEmailWorker($ledger, $registry, $credentials,
             $endpointReader = $this->endpointReader($recipient, $endpoint),
-            $this->eligibilityService(assertAdmissionFence: true)))->dispatch(
+            $this->eligibilityService(assertAdmissionFence: true), $routeAdmission))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             'submit generic notification',
         );
 
         self::assertSame(1, $adapter->calls);
+        self::assertSame(2, $routeAdmission->calls);
         self::assertSame(2, $endpointReader->calls);
         $observedAt = DB::table('communication_notification_delivery_evidence')
             ->where('attempt_id', $attempt->value)->where('evidence_type', 'dispatch_submitted')->value('observed_at');
@@ -235,10 +238,15 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         );
 
         (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials,
-            $this->endpointReader($recipient, $endpoint), $this->eligibilityService()))->dispatch(
+            $this->endpointReader($recipient, $endpoint), $this->eligibilityService(), $this->routeAdmission()))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             'reject changed recipient binding',
         );
+    }
+
+    private function routeAdmission(): TestNotificationProviderRouteDispatchAdmission
+    {
+        return new TestNotificationProviderRouteDispatchAdmission;
     }
 
     private function endpointReader(
@@ -320,5 +328,15 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             ),
             new NotificationPreferenceAssessmentService($preferenceFacts, new NotificationPreferenceEvaluator),
         );
+    }
+}
+
+final class TestNotificationProviderRouteDispatchAdmission implements NotificationProviderRouteDispatchAdmission
+{
+    public int $calls = 0;
+
+    public function assertCurrent(array $snapshot): void
+    {
+        $this->calls++;
     }
 }

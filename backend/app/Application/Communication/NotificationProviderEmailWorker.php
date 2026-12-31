@@ -21,13 +21,18 @@ use Throwable;
  */
 final readonly class NotificationProviderEmailWorker
 {
+    private NotificationProviderRouteDispatchAdmission $routes;
+
     public function __construct(
         private NotificationDeliveryLedger $deliveries,
         private ProviderAdapterRegistry $adapters,
         private ProviderEmailCredentialResolver $credentials,
         private NotificationRecipientEndpointReader $endpoints,
         private NotificationRecipientDeliveryEligibilityService $eligibility,
-    ) {}
+        ?NotificationProviderRouteDispatchAdmission $routes = null,
+    ) {
+        $this->routes = $routes ?? new DatabaseNotificationProviderRouteDispatchAdmission($adapters);
+    }
 
     public function dispatch(
         CanonicalIdentifier $attempt,
@@ -51,6 +56,7 @@ final readonly class NotificationProviderEmailWorker
                 $worker,
             );
             $this->assertExactBinding($snapshot, $input, $connection);
+            $this->routes->assertCurrent($snapshot);
             $this->assertCurrentEligibility($snapshot, $input);
             $this->deliveries->bindRecipientEndpoint(
                 $attempt,
@@ -96,6 +102,7 @@ final readonly class NotificationProviderEmailWorker
                 $worker,
             );
             $this->assertExactBinding($snapshot, $input, $connection);
+            $this->routes->assertCurrent($snapshot);
             $this->assertCurrentEligibility($snapshot, $input);
             if ($snapshot['recipient_endpoint_reference'] !== $input->recipientEndpointReference) {
                 throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');
