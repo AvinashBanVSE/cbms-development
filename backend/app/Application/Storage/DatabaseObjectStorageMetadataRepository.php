@@ -236,6 +236,16 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         $this->access->authorize(new ObjectStorageAccessRequest(
             $reference, $actor, $context, 'storage.metadata.append_version'));
 
+        // Only a confirmed provider write with a clean scan may enter the
+        // ordinary version catalogue. Rejected, quarantined, unavailable, or
+        // uncertain content must never become the object's current version.
+        if ($operation->state !== ObjectStorageOperationState::Committed) {
+            throw new InvalidArgumentException('Object storage version requires a committed operation.');
+        }
+        if ($scan->state !== ObjectStorageContentScanState::Passed) {
+            throw new InvalidArgumentException('Object storage version requires passed content validation.');
+        }
+
         return DB::transaction(function () use ($reference, $request, $operation, $scan, $fileName, $context): int {
             $object = DB::table('object_storage_objects')->where('scope', $reference->scope)
                 ->where('stable_reference', $reference->stableId)

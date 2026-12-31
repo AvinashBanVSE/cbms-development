@@ -148,6 +148,60 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_version_persistence_rejects_uncertain_provider_outcomes(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JUNCERTAIN');
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+
+        $this->expectExceptionMessage('Object storage version requires a committed operation.');
+
+        $repository->appendVersion(
+            $reference,
+            $this->putRequest($reference, ObjectStorageObjectKind::Original),
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Uncertain, $reference, CanonicalIdentifier::generate(),
+            ),
+            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JUNCERTAIN', 'clean'),
+            null,
+            $context,
+            CanonicalIdentifier::generate(),
+            'reject uncertain storage outcome',
+        );
+    }
+
+    public function test_version_persistence_rejects_quarantined_content(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JQUARANTINE');
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+
+        $this->expectExceptionMessage('Object storage version requires passed content validation.');
+
+        $repository->appendVersion(
+            $reference,
+            $this->putRequest($reference, ObjectStorageObjectKind::Original),
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate(),
+            ),
+            new ObjectStorageContentScanResult(
+                ObjectStorageContentScanState::Quarantined, 'scan:01JQUARANTINE', 'malware_suspected',
+            ),
+            null,
+            $context,
+            CanonicalIdentifier::generate(),
+            'keep quarantined content out of accessible versions',
+        );
+    }
+
     public function test_copy_like_storage_placements_require_logical_lineage(): void
     {
         $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
