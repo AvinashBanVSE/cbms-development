@@ -7,10 +7,12 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Authorization\RoleOwner;
 use App\Application\Configuration\BusinessPresentationSettings;
+use App\Application\Configuration\BusinessPresentationSettingsGateway;
 use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
 use App\Application\Configuration\MainPortalPresentationSettings;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
+use App\Application\Execution\TrustedContext;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -206,6 +208,60 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         }
         self::assertSame(1, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
+    }
+
+    public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void
+    {
+        $portal = $this->installedPortal();
+        $provider = $this->activeBusiness('provider');
+        $organization = $this->activeBusiness('organization');
+        $sibling = $this->activeBusiness('organization');
+        $unit = $this->activeBusiness('shop', $organization);
+        $writer = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class),
+            $this,
+            new ExecutionTransaction(new EventRegistry),
+        ));
+
+        $providerContext = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'provider', $provider->id, 'configuration',
+        );
+        self::assertSame(1, $writer->set($providerContext, $provider, 'platform.time_display_format',
+            '24-hour', 0, CanonicalIdentifier::generate(), 'set own provider format'));
+
+        $organizationContext = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            $organization->id, 'configuration',
+        );
+        self::assertSame(1, $writer->set($organizationContext, $organization, 'platform.week_start_day',
+            'Sunday', 0, CanonicalIdentifier::generate(), 'set own organization week start'));
+        self::assertSame(1, $writer->set($organizationContext, $unit, 'platform.week_start_day',
+            'Saturday', 0, CanonicalIdentifier::generate(), 'set direct unit week start'));
+        $unitContext = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'unit', $unit->id, 'configuration',
+        );
+        self::assertSame(1, $writer->set($unitContext, $unit, 'platform.date_display_format',
+            'YYYY-MM-DD', 0, CanonicalIdentifier::generate(), 'set own unit date format'));
+
+        foreach ([[$organizationContext, $sibling], [$providerContext, $organization],
+            [$organizationContext, $provider]] as [$context, $scope]) {
+            try {
+                $writer->set($context, $scope, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+                    CanonicalIdentifier::generate(), 'reject cross-scope setting write');
+                self::fail('A business setting write crossed its authenticated context boundary.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Business presentation setting scope is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(4, count($this->verified));
+        self::assertSame($provider->id->value, $this->verified[0]['after']['scope_id']);
+        self::assertSame($organization->id->value, $this->verified[1]['after']['scope_id']);
+        self::assertSame($unit->id->value, $this->verified[2]['after']['scope_id']);
+        self::assertSame($unit->id->value, $this->verified[3]['after']['scope_id']);
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $sibling->id->value)->count());
+        self::assertTrue(DB::table('main_portal_identity')->where('id', $portal->value)->exists());
     }
 
     public function test_provider_organization_and_unit_resolve_time_and_week_settings_without_cross_scope_leakage(): void
