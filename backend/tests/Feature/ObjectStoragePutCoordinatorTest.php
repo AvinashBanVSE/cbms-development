@@ -94,6 +94,55 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame($scanner->contentSha256, $adapter->contentSha256);
     }
 
+    public function test_authorization_is_rechecked_after_scan_before_provider_write(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter($this->operationResult(ObjectStorageOperationState::Committed, $reference));
+        $authorizer = new RevocableObjectStorageAccessAuthorizer;
+        $scanner = new class($authorizer, $reference) implements ObjectStorageContentScanner
+        {
+            public function __construct(
+                private readonly RevocableObjectStorageAccessAuthorizer $authorizer,
+                private readonly ObjectStorageReference $reference,
+            ) {}
+
+            public function scan(
+                ObjectStorageReference $reference,
+                ObjectStorageFileName $fileName,
+                string $declaredMediaType,
+                int $contentLength,
+                string $sha256,
+                \App\Application\Storage\ObjectStoragePutContent $content,
+            ): ObjectStorageContentScanResult {
+                $this->authorizer->revoke();
+
+                return ObjectStorageContentScanResult::forRequest(
+                    ObjectStorageContentScanState::Passed,
+                    'scan:revoked-during-scan',
+                    'clean',
+                    $this->reference,
+                    $fileName,
+                    $declaredMediaType,
+                    $contentLength,
+                    $sha256,
+                );
+            }
+        };
+        $coordinator = new ObjectStoragePutCoordinator($adapter, $authorizer, $scanner,
+            new ObjectStorageCapabilityGuard);
+
+        try {
+            $coordinator->put($this->accessRequest($reference), $this->request($reference), $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf');
+            self::fail('A provider write proceeded after access was revoked during scan.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Storage authority was revoked during scan.', $exception->getMessage());
+        }
+
+        self::assertSame(2, $authorizer->calls);
+        self::assertSame(0, $adapter->putCalls);
+    }
+
     public function test_put_rejects_passed_scan_evidence_bound_to_another_filename(): void
     {
         $reference = $this->reference();
@@ -355,6 +404,26 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
             : null;
 
         return new ObjectStorageOperationResult($state, $reference, CanonicalIdentifier::generate(), $digest, $digest);
+    }
+}
+
+final class RevocableObjectStorageAccessAuthorizer implements ObjectStorageAccessAuthorizer
+{
+    public int $calls = 0;
+
+    private bool $revoked = false;
+
+    public function authorize(ObjectStorageAccessRequest $request): void
+    {
+        $this->calls++;
+        if ($this->revoked) {
+            throw new InvalidArgumentException('Storage authority was revoked during scan.');
+        }
+    }
+
+    public function revoke(): void
+    {
+        $this->revoked = true;
     }
 }
 

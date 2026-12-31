@@ -81,6 +81,12 @@ final readonly class ObjectStoragePutCoordinator
             throw new InvalidArgumentException('Object storage content validation unavailable.');
         }
 
+        // Scanning can cross an external boundary or take long enough for a
+        // grant to change. Recheck authorization and provider capability after
+        // scan completion, immediately before reserving or writing the object.
+        $this->access->authorize($accessRequest);
+        $this->capabilities->require($this->adapter->definition(), $required);
+
         $result = null;
         if ($reserveBeforeDispatch !== null) {
             $reserved = $reserveBeforeDispatch(
