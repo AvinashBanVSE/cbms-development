@@ -802,6 +802,71 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame('pending', DB::table('execution_attempts')->where('id', $attempt)->value('status'));
     }
 
+    public function test_failure_after_initial_subscription_and_user_reservation_rolls_back_the_creation_boundary(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.rollback',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(),
+            'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $accountBinding = hash('sha256', 'initial-account-binding-rollback');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:creation:rollback', 'activation:master-14.8'));
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
+        $attempt = CanonicalIdentifier::generate();
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+
+        $rolledBack = false;
+        try {
+            DB::transaction(function () use ($trusted, $business, $plan, $attempt, $legal, $professional): void {
+                DB::table('business_legal_identities')->insert([
+                    'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                DB::table('business_professional_identities')->insert([
+                    'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                DB::table('business_entities')->insert([
+                    'id' => $business->value, 'kind' => 'organization',
+                    'professional_identity_id' => $professional->value, 'state' => 'Draft', 'version' => 1,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                DB::table('service_provider_relationships')->insert([
+                    'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+                    'effective_at' => DB::raw('clock_timestamp()'),
+                ]);
+                DB::table('execution_attempts')->insert([
+                    'id' => $attempt->value, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+                    'context_key' => $trusted->context->value, 'request_key' => $attempt->value,
+                    'status' => 'pending', 'request_binding' => $plan->binding($trusted),
+                    'fingerprint' => hash('sha256', $attempt->value), 'created_at' => now(),
+                ]);
+
+                (new CommercialInitialProvisioning(
+                    $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
+                ))->establishConfiguredTrial($trusted, $plan, $attempt->value,
+                    'establish initial Trial before simulated account writer failure');
+
+                throw new InvalidArgumentException('Synthetic initial account writer failure.');
+            });
+        } catch (InvalidArgumentException $exception) {
+            $rolledBack = $exception->getMessage() === 'Synthetic initial account writer failure.';
+        }
+        self::assertTrue($rolledBack);
+
+        self::assertDatabaseMissing('business_entities', ['id' => $business->value]);
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->count());
+        self::assertSame(0, DB::table('commercial_subscription_history')
+            ->whereRaw("snapshot->>'subject_reference' = ?", [$business->value])->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $attempt->value)->count());
+        self::assertDatabaseMissing('execution_attempts', ['id' => $attempt->value]);
+    }
+
     private function storeWithActiveProduct(CanonicalIdentifier $actor): CommercialCatalogueDefinitionStore
     {
         $catalogue = new CommercialCatalogueDefinitionStore($this);
