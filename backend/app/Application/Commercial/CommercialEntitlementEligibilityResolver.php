@@ -31,7 +31,7 @@ final class CommercialEntitlementEligibilityResolver
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
                 null, $subscription, [], 'Subscription is unavailable.');
         }
-        $this->assertAcceptedTermsIntegrity($row);
+        $acceptedTerms = $this->assertAcceptedTermsIntegrity($row);
         $catalogue = $this->publishedEntitlement($entitlementReference);
         if ($catalogue === null) {
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
@@ -68,6 +68,24 @@ final class CommercialEntitlementEligibilityResolver
                 $entitlement, $subscription,
                 ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
                 'Entitlement is not included in the published product.');
+        }
+        $policyKey = match ($state) {
+            CommercialSubscriptionState::Trial => 'trial_entitlement_references',
+            CommercialSubscriptionState::GracePeriod => 'grace_entitlement_references',
+            default => null,
+        };
+        if ($policyKey !== null) {
+            $policy = $this->acceptedEntitlementPolicy($acceptedTerms, $policyKey);
+            if ($policy === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                    'Trial or Grace entitlement policy is unavailable.');
+            }
+            if (! in_array($entitlementReference, $policy, true)) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                    'Entitlement is excluded by accepted Trial or Grace terms.');
+            }
         }
 
         return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Effective,
@@ -138,7 +156,8 @@ final class CommercialEntitlementEligibilityResolver
             && ($until === null || $when->lt($this->dateValue($until, 'Subscription effective end')));
     }
 
-    private function assertAcceptedTermsIntegrity(object $row): void
+    /** @return array<string,mixed> */
+    private function assertAcceptedTermsIntegrity(object $row): array
     {
         $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Subscription accepted terms');
         try {
@@ -146,13 +165,14 @@ final class CommercialEntitlementEligibilityResolver
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Subscription accepted terms are unavailable.', previous: $exception);
         }
+        $acceptedTerms = $this->mapValue($terms, 'Subscription accepted terms');
         $definition = new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'), 'Subscription family')),
             $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
             $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Subscription account'),
             $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
             $this->integerValue($this->rowValue($row, 'product_version')),
-            $this->mapValue($terms, 'Subscription accepted terms'),
+            $acceptedTerms,
             $this->dateValue($this->rowValue($row, 'effective_from'), 'Subscription effective start'),
             $this->rowValue($row, 'effective_until') === null ? null
                 : $this->dateValue($this->rowValue($row, 'effective_until'), 'Subscription effective end'),
@@ -162,6 +182,27 @@ final class CommercialEntitlementEligibilityResolver
         if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
             throw new InvalidArgumentException('Subscription accepted terms integrity check failed.');
         }
+
+        return $acceptedTerms;
+    }
+
+    /** @param array<string,mixed> $terms
+     * @return list<string>|null
+     */
+    private function acceptedEntitlementPolicy(array $terms, string $key): ?array
+    {
+        if (! array_key_exists($key, $terms) || ! is_array($terms[$key]) || ! array_is_list($terms[$key])) {
+            return null;
+        }
+        $references = [];
+        foreach ($terms[$key] as $reference) {
+            if (! is_string($reference) || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $reference) !== 1) {
+                return null;
+            }
+            $references[] = $reference;
+        }
+
+        return $references;
     }
 
     /** @param list<string> $sources */

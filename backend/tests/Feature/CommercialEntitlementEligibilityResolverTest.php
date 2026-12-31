@@ -73,6 +73,38 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.missing')->state);
     }
 
+    public function test_trial_and_grace_entitlements_require_explicit_accepted_term_policy(): void
+    {
+        [, $subscription] = $this->subscriptionWithEntitlement();
+        $resolver = new CommercialEntitlementEligibilityResolver;
+        foreach ([
+            CommercialSubscriptionState::Trial->value => 'trial_entitlement_references',
+            CommercialSubscriptionState::GracePeriod->value => 'grace_entitlement_references',
+        ] as $state => $policyKey) {
+            $terms = ['terms_reference' => 'approved.terms.v1', $policyKey => ['feature.portal']];
+            $this->setSubscriptionStateAndTerms($subscription, CommercialSubscriptionState::from($state), $terms);
+            self::assertSame(CommercialEntitlementEligibilityState::Effective,
+                $resolver->resolve($subscription, 'feature.portal')->state);
+
+            $terms[$policyKey] = [];
+            $this->setSubscriptionStateAndTerms($subscription, CommercialSubscriptionState::from($state), $terms);
+            self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
+                $resolver->resolve($subscription, 'feature.portal')->state);
+        }
+    }
+
+    public function test_trial_or_grace_without_accepted_entitlement_policy_fails_closed(): void
+    {
+        [, $subscription] = $this->subscriptionWithEntitlement();
+        $this->setSubscriptionStateAndTerms($subscription, CommercialSubscriptionState::Trial,
+            ['terms_reference' => 'approved.terms.v1']);
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::Missing, $resolved->state);
+        self::assertSame('Trial or Grace entitlement policy is unavailable.', $resolved->reason);
+    }
+
     public function test_missing_subscription_and_empty_reference_fail_closed(): void
     {
         $resolver = new CommercialEntitlementEligibilityResolver;
@@ -209,5 +241,24 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
             $actor, 'activate entitled subscription');
 
         return [$actor, $subscription];
+    }
+
+    /** @param array<string,mixed> $terms */
+    private function setSubscriptionStateAndTerms(
+        CanonicalIdentifier $subscription,
+        CommercialSubscriptionState $state,
+        array $terms,
+    ): void {
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:entitled-1', 'commercial-account:entitled-1',
+            'customer.entitled-plan', 1, $terms,
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'state' => $state->value,
+            'accepted_terms' => $definition->canonicalTerms(),
+            'accepted_terms_fingerprint' => $definition->termsFingerprint(),
+        ]);
     }
 }
