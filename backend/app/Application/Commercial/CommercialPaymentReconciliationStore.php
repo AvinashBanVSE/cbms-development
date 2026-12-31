@@ -42,10 +42,10 @@ final readonly class CommercialPaymentReconciliationStore
             // Target-invoice allocations remain stable because this transaction
             // holds the invoice row lock and allocation writers lock it too.
             $payments = DB::table('commercial_payment_attempts as payments')
+                ->join('commercial_invoices as payment_invoices', 'payment_invoices.id', '=', 'payments.invoice_id')
                 ->where('payments.context_reference', $definition->contextReference)
-                ->whereIn('payments.invoice_id', DB::table('commercial_invoices')->select('id')
-                    ->where('context_reference', $definition->contextReference)
-                    ->where('commercial_account_reference', $invoice->commercial_account_reference))
+                ->where('payment_invoices.context_reference', $definition->contextReference)
+                ->where('payment_invoices.commercial_account_reference', $invoice->commercial_account_reference)
                 ->where(function (Builder $query) use ($definition, $paymentIds): void {
                     $query->where('payments.invoice_id', $definition->invoice->value);
                     if ($paymentIds !== []) {
