@@ -7,11 +7,17 @@ namespace App\Application\Support;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
 
-/** Reads persisted Support review and investigation records that prohibit automatic closure. */
+/** Applies authoritative legal, complaint, incident, problem and investigation fences to automatic closure. */
 final readonly class SupportResolutionClosureFence
 {
+    public function __construct(
+        private SupportResolutionLegalRestrictionReader $legalRestrictions = new FailClosedSupportResolutionLegalRestrictionReader,
+    ) {}
+
     public function blocksAutomaticClosure(CanonicalIdentifier $ticket): bool
     {
+        $this->legalRestrictions->assertNoActiveRestriction($ticket);
+
         if (DB::table('support_complaint_reviews')->where('ticket_id', $ticket->value)
             ->lockForUpdate()->first(['id']) !== null) {
             return true;

@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Support\SupportResolutionAutoCloser;
 use App\Application\Support\SupportResolutionAutoClosureRunner;
+use App\Application\Support\SupportResolutionClosureFence;
+use App\Application\Support\SupportResolutionLegalRestrictionReader;
 use App\Application\Support\MajorIncidentLedger;
 use App\Application\Support\SupportOperationalTicketLinkLedger;
 use App\Application\Support\SupportTicketState;
@@ -200,6 +202,21 @@ final class SupportResolutionAutoCloserTest extends TestCase
         }
     }
 
+    public function test_automatic_closure_fails_closed_without_authoritative_legal_restriction_facts(): void
+    {
+        [$ticket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-LEGAL-UNKNOWN');
+
+        try {
+            (new SupportResolutionAutoCloser($this->allowChanges(), closureFence: new SupportResolutionClosureFence))
+                ->closeIfDue($ticket, $resolvedAt->addDays(7), $actor, 'reject unknown legal restriction state');
+            self::fail('Automatic closure proceeded without authoritative legal restriction facts.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support legal restriction authority is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(SupportTicketState::Resolved->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
     private function closer(?AuthorityChangeGuard $guard = null): SupportResolutionAutoCloser
     {
         $guard ??= new class implements AuthorityChangeGuard
@@ -208,7 +225,21 @@ final class SupportResolutionAutoCloserTest extends TestCase
                 array $after, string $reason): void {}
         };
 
-        return new SupportResolutionAutoCloser($guard);
+        return new SupportResolutionAutoCloser($guard, closureFence: new SupportResolutionClosureFence(
+            new class implements SupportResolutionLegalRestrictionReader
+            {
+                public function assertNoActiveRestriction(CanonicalIdentifier $ticket): void {}
+            },
+        ));
+    }
+
+    private function allowChanges(): AuthorityChangeGuard
+    {
+        return new class implements AuthorityChangeGuard
+        {
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void {}
+        };
     }
 
     /** @return array{0:CanonicalIdentifier,1:CanonicalIdentifier,2:CarbonImmutable} */
