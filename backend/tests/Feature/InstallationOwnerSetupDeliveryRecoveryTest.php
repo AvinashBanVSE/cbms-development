@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Installation\InstallationOwnerSetup;
+use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Application\Installation\InstallationStagingPlan;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,16 @@ final class InstallationOwnerSetupDeliveryRecoveryTest extends TestCase
 
         DB::transaction(function (): void {
             app(InstallationOwnerSetup::class)->sendOtp($this->plan(), 'session', 'installation.email');
+        });
+    }
+
+    public function test_delivery_reconciliation_is_exposed_only_through_independent_setup_boundary(): void
+    {
+        $this->expectExceptionMessage('Independent setup transaction required.');
+
+        DB::transaction(function (): void {
+            app(ProtectedInstallationOwnerSetupContract::class)
+                ->reconcileDelivery($this->plan(), 'installation.temporary');
         });
     }
 
