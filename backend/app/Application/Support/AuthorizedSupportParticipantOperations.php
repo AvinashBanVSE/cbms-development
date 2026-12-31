@@ -6,15 +6,21 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
 
 /** Applies central authority before participant grants, revocations or reads. */
 final readonly class AuthorizedSupportParticipantOperations
 {
+    private SupportParticipantMembershipResolver $membership;
+
     public function __construct(
         private SupportParticipantLedger $ledger,
         private SupportTicketLedger $tickets,
         private AuthorityChangeGuard $authority,
-    ) {}
+        ?SupportParticipantMembershipResolver $membership = null,
+    ) {
+        $this->membership = $membership ?? new FailClosedSupportParticipantMembershipResolver;
+    }
 
     public function add(
         CanonicalIdentifier $participant,
@@ -28,12 +34,19 @@ final readonly class AuthorizedSupportParticipantOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
+        $membership = $this->membership->resolve(
+            $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
+        );
+        if (! $membership->matches($ticket, $participantReference, $participantRole, $scopeReference, $purpose)) {
+            throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+        }
         $before = $this->tickets->snapshot($ticket);
         $this->authority->verify('support_participants.add', $actor, $before, [
             ...$before, 'record_family' => 'support', 'record_type' => 'support_ticket_participant',
             'record_id' => $participant->value, 'ticket_id' => $ticket->value,
             'participant_reference' => $participantReference, 'participant_role' => $participantRole,
             'scope_reference' => $scopeReference, 'purpose' => $purpose, 'classification' => $classification,
+            'membership_evidence_reference' => $membership->membershipEvidenceReference,
         ], $reason);
 
         return $this->ledger->add(
