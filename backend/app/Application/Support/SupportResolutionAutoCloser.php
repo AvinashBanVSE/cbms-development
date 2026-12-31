@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Support;
 
+use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,7 @@ use InvalidArgumentException;
 final readonly class SupportResolutionAutoCloser
 {
     public function __construct(
+        private AuthorityChangeGuard $authority,
         private SupportResolutionReminderSchedule $schedule = new SupportResolutionReminderSchedule,
         private SupportTicketLedger $tickets = new SupportTicketLedger,
         private SupportResolutionClosureFence $closureFence = new SupportResolutionClosureFence,
@@ -60,6 +62,16 @@ final readonly class SupportResolutionAutoCloser
             if ($this->closureFence->blocksAutomaticClosure($ticket)) {
                 return null;
             }
+
+            $before = $this->tickets->snapshot($ticket);
+            if (($before['revision'] ?? null) !== (int) $row->revision
+                || ($before['state'] ?? null) !== SupportTicketState::Resolved->value) {
+                return null;
+            }
+            $this->authority->verify('support_tickets.transition', $actor, $before, [
+                ...$before, 'state' => SupportTicketState::Closed->value,
+                'revision' => (int) $row->revision + 1,
+            ], $reason);
 
             return $this->tickets->transition(
                 $ticket, (int) $row->revision, SupportTicketState::Closed, $actor, $reason,
