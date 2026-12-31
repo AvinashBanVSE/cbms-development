@@ -107,7 +107,8 @@ final class NotificationDeliveryLedger
             'purpose' => $purpose, 'channel' => $channel, 'state' => NotificationDeliveryState::Pending->value,
             'idempotency_key' => $idempotencyKey, 'revision' => 1, 'suppression_reason' => null,
             'claimed_by' => null, 'claimed_until' => null, 'actor_reference' => $actor->value,
-            'reason' => $reason, 'valid_until' => $validUntil, 'created_at' => $now, 'updated_at' => $now,
+            'reason' => $reason, 'valid_until' => $validUntil, 'next_retry_at' => null,
+            'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->deliveryHistory($delivery->value, 1, null, NotificationDeliveryState::Pending->value,
             $actor, $reason, $this->deliverySnapshot($delivery->value, $occurrence?->value, $policyVersion?->value,
@@ -158,21 +159,26 @@ final class NotificationDeliveryLedger
         $claimedBy = $row === null ? null : DatabaseRow::nullableString($row, 'claimed_by');
         $claimedUntil = $row === null ? null : DatabaseRow::nullableString($row, 'claimed_until');
         $validUntil = $row === null ? null : DatabaseRow::nullableString($row, 'valid_until');
+        $nextRetryAt = $row === null ? null : DatabaseRow::nullableString($row, 'next_retry_at');
+        $now = CarbonImmutable::now('UTC');
         if ($row === null || $rowState !== NotificationDeliveryState::Pending->value
             || $claimedBy !== null || $claimedUntil !== null
-            || ($validUntil !== null && CarbonImmutable::parse($validUntil)->lessThanOrEqualTo(CarbonImmutable::now()))) {
+            || ($validUntil !== null && CarbonImmutable::parse($validUntil)->lessThanOrEqualTo($now))
+            || ($nextRetryAt !== null && CarbonImmutable::parse($nextRetryAt)->greaterThan($now))) {
             throw new InvalidArgumentException('Pending notification delivery is unavailable.');
         }
         $this->validateCompletedIntentBinding($row);
         $revision = $rowRevision + 1;
         $rowId = DatabaseRow::string($row, 'id');
+        $snapshot = $this->rowSnapshot($row, NotificationDeliveryState::Processing->value, $revision);
+        $snapshot['next_retry_at'] = null;
         $this->deliveryHistory($rowId, $revision, $rowState,
             NotificationDeliveryState::Processing->value, $worker, $reason,
-            $this->rowSnapshot($row, NotificationDeliveryState::Processing->value, $revision));
+            $snapshot);
         DB::table('communication_notification_deliveries')->where('id', $rowId)->update([
             'state' => NotificationDeliveryState::Processing->value, 'revision' => $revision,
             'claimed_by' => $worker->value, 'claimed_until' => $leaseUntil, 'actor_reference' => $worker->value,
-            'reason' => $reason, 'updated_at' => now(),
+            'reason' => $reason, 'next_retry_at' => null, 'updated_at' => now(),
         ]);
 
         return $revision;
@@ -1047,7 +1053,7 @@ final class NotificationDeliveryLedger
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
             || ! in_array(DatabaseRow::string($row, 'state'), [NotificationDeliveryState::Processing->value,
-                NotificationDeliveryState::AwaitingEvidence->value, NotificationDeliveryState::Failed->value], true)) {
+                NotificationDeliveryState::AwaitingEvidence->value], true)) {
             throw new InvalidArgumentException('Notification delivery is unavailable or stale for controlled retry.');
         }
         $attempt = DB::table('communication_notification_delivery_attempts')
@@ -1105,13 +1111,21 @@ final class NotificationDeliveryLedger
             throw new InvalidArgumentException('Conflicting notification delivery evidence requires reconciliation.');
         }
 
-        $validUntil = DatabaseRow::nullableString($row, 'valid_until');
-        $next = $validUntil !== null
-            && CarbonImmutable::parse($validUntil)->lessThanOrEqualTo(CarbonImmutable::now())
-            ? NotificationDeliveryState::Expired
-            : NotificationDeliveryState::Pending;
+        $now = CarbonImmutable::now('UTC');
+        $validUntilValue = DatabaseRow::nullableString($row, 'valid_until');
+        $validUntil = $validUntilValue === null ? null : CarbonImmutable::parse($validUntilValue)->utc();
+        if ($validUntil !== null && $validUntil->lessThanOrEqualTo($now)) {
+            return $this->transitionDeliveryLocked($row, NotificationDeliveryState::Expired, $actor, $reason);
+        }
+        $retryAt = $policy->nextRetryAt(
+            DatabaseRow::integer($attempt, 'sequence'),
+            CarbonImmutable::parse(DatabaseRow::string($row, 'created_at'))->utc(),
+            $now,
+            $validUntil,
+        );
+        $next = $retryAt === null ? NotificationDeliveryState::Failed : NotificationDeliveryState::Pending;
 
-        return $this->transitionDeliveryLocked($row, $next, $actor, $reason);
+        return $this->transitionDeliveryLocked($row, $next, $actor, $reason, $retryAt);
     }
 
     public function releaseExpiredClaim(
@@ -1159,7 +1173,7 @@ final class NotificationDeliveryLedger
     }
 
     private function transitionDeliveryLocked(object $row, NotificationDeliveryState $next,
-        CanonicalIdentifier $actor, string $reason): int
+        CanonicalIdentifier $actor, string $reason, ?CarbonImmutable $nextRetryAt = null): int
     {
         $current = NotificationDeliveryState::from(DatabaseRow::string($row, 'state'));
         $rowRevision = DatabaseRow::integer($row, 'revision');
@@ -1167,13 +1181,17 @@ final class NotificationDeliveryLedger
             throw new InvalidArgumentException('Notification delivery transition is unavailable.');
         }
         $rowId = DatabaseRow::string($row, 'id');
+        $scheduledRetry = $nextRetryAt?->utc()->format('Y-m-d H:i:s.uP');
+        $snapshot = $this->rowSnapshot($row, $next->value, $rowRevision + 1);
+        $snapshot['next_retry_at'] = $scheduledRetry;
         $this->deliveryHistory($rowId, $rowRevision + 1, $current->value, $next->value, $actor, $reason,
-            $this->rowSnapshot($row, $next->value, $rowRevision + 1));
+            $snapshot);
         DB::table('communication_notification_deliveries')->where('id', $rowId)->update([
             'state' => $next->value, 'revision' => $rowRevision + 1,
             'claimed_by' => $next === NotificationDeliveryState::Processing ? DatabaseRow::nullableString($row, 'claimed_by') : null,
             'claimed_until' => $next === NotificationDeliveryState::Processing ? DatabaseRow::nullableString($row, 'claimed_until') : null,
-            'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
+            'actor_reference' => $actor->value, 'reason' => $reason,
+            'next_retry_at' => $scheduledRetry, 'updated_at' => now(),
         ]);
 
         return $rowRevision + 1;
@@ -1212,6 +1230,7 @@ final class NotificationDeliveryLedger
             'recipient_consumer_reference' => DatabaseRow::nullableString($row, 'recipient_consumer_reference'),
             'state' => $state, 'suppression_reason' => DatabaseRow::nullableString($row, 'suppression_reason'),
             'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
+            'next_retry_at' => DatabaseRow::nullableString($row, 'next_retry_at'),
             'revision' => $revision];
     }
 
@@ -1234,7 +1253,7 @@ final class NotificationDeliveryLedger
             'recipient_context_kind' => $recipientContextKind,
             'recipient_context_reference' => $recipientContextReference,
             'recipient_consumer_reference' => $recipientConsumerReference,
-            'channel' => $channel,
+            'channel' => $channel, 'next_retry_at' => null,
             'state' => $state, 'revision' => $revision];
     }
 

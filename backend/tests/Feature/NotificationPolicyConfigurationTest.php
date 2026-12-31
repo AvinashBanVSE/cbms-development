@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Communication\NotificationDeliveryRetryPolicy;
 use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyState;
 use App\Application\Communication\NotificationPolicyVersionState;
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -36,8 +38,11 @@ final class NotificationPolicyConfigurationTest extends TestCase
         $base = $this->configuration(['mode' => 'self']);
         $configured = NotificationPolicyConfiguration::fromArray([
             ...$base->toArray(), 'maximum_delivery_retries' => 2,
+            'delivery_retry_interval_seconds' => 60, 'maximum_delivery_retry_age_seconds' => 3600,
         ]);
         self::assertSame(2, $configured->maximumDeliveryRetries);
+        self::assertSame(60, $configured->deliveryRetryIntervalSeconds);
+        self::assertSame(3600, $configured->maximumDeliveryRetryAgeSeconds);
         self::assertTrue($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(2));
         self::assertFalse($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(3));
 
@@ -46,6 +51,36 @@ final class NotificationPolicyConfigurationTest extends TestCase
         $restoredLegacy = NotificationPolicyConfiguration::fromArray($legacy);
         self::assertSame(0, $restoredLegacy->maximumDeliveryRetries);
         self::assertFalse($restoredLegacy->deliveryRetryPolicy()->allowsRetryAfterAttempt(1));
+    }
+
+    public function test_enabled_retry_requires_explicit_positive_age_larger_than_fixed_interval(): void
+    {
+        $base = $this->configuration(['mode' => 'self'])->toArray();
+        foreach ([
+            [...$base, 'maximum_delivery_retries' => 1],
+            [...$base, 'maximum_delivery_retries' => 1,
+                'delivery_retry_interval_seconds' => 60, 'maximum_delivery_retry_age_seconds' => 60],
+        ] as $invalid) {
+            try {
+                NotificationPolicyConfiguration::fromArray($invalid);
+                self::fail('Enabled retries without a valid bounded schedule were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy configuration is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_fixed_retry_schedule_obeys_attempt_age_and_delivery_validity_bounds(): void
+    {
+        $createdAt = CarbonImmutable::parse('2026-01-01T00:00:00+00:00');
+        $policy = new NotificationDeliveryRetryPolicy(2, 60, 900);
+
+        $scheduled = $policy->nextRetryAt(1, $createdAt, $createdAt->addMinutes(10), null);
+        self::assertSame('2026-01-01T00:11:00+00:00', $scheduled?->format(DATE_ATOM));
+        self::assertNull($policy->nextRetryAt(3, $createdAt, $createdAt->addMinutes(10), null));
+        self::assertNull($policy->nextRetryAt(1, $createdAt, $createdAt->addMinutes(14)->addSeconds(30), null));
+        self::assertNull($policy->nextRetryAt(1, $createdAt, $createdAt,
+            $createdAt->addSeconds(30)));
     }
 
     public function test_negative_delivery_retry_limit_is_rejected(): void
