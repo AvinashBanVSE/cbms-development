@@ -10,6 +10,8 @@ use App\Application\Execution\TrustedIngressProvider;
 use App\Application\Installation\InstallationAttempt;
 use App\Application\Installation\InstallationAttemptStatus;
 use App\Application\Installation\InstallationFinalizationAdmission;
+use App\Application\Installation\ProtectedInstallationCommitResult;
+use App\Application\Installation\ProtectedInstallationFinalizationWriter;
 use App\Application\Installation\InstallationInput;
 use App\Application\Installation\InstallationOwnerSetupStatus;
 use App\Application\Installation\InstallationSecretVerification;
@@ -576,6 +578,75 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             ->assertJsonPath('confirmation_fingerprint', $admission->confirmationFingerprint)
             ->assertJsonPath('serving', false)
             ->assertJsonMissingPath('confirmation');
+    }
+
+    public function test_finalization_handler_executes_the_atomic_writer_after_admission(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $owner = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $verification = new InstallationSecretVerification($target, CanonicalIdentifier::generate()->value, 2, 'qualified-operator');
+        $plan = new InstallationStagingPlan(
+            $target, $verification->secretId, 2, 'qualified-operator',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4),
+            'console-authorization', 'Example Legal', 'Private Limited', 'Trading name', 'verified-association',
+            [$owner], $account, 'owner@example.test', 'both_required', hash('sha256', 'installation-finalize-input'),
+        );
+        $reconciliation = new InstallationStagingReconciliation(
+            $target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
+        );
+        $admission = new InstallationFinalizationAdmission(
+            $target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
+            hash('sha256', 'confirmation'), CarbonImmutable::now(),
+        );
+        $committed = new ProtectedInstallationCommitResult(
+            $target, CanonicalIdentifier::generate(), $account, 'AB1234',
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2,
+        );
+        $attempt = $this->createMock(ProtectedInstallationAttemptContract::class);
+        $attempt->expects(self::once())->method('verify')->willReturn($verification);
+        $staging = $this->createMock(ProtectedInstallationStagingContract::class);
+        $staging->expects(self::once())->method('prepare')->willReturn($plan);
+        $staging->expects(self::once())->method('reconcile')->with($plan, $verification)->willReturn($reconciliation);
+        $admissions = $this->createMock(ProtectedInstallationFinalizationAdmissionContract::class);
+        $admissions->expects(self::once())->method('admit')->with(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'finalize-request-01',
+        )->willReturn($admission);
+        $writer = $this->createMock(ProtectedInstallationFinalizationWriter::class);
+        $writer->expects(self::once())->method('commit')->with(
+            $plan, $reconciliation, $admission, 'finalize-request-01',
+        )->willReturn($committed);
+        $context = $this->createMock(ProtectedInstallationContext::class);
+        $context->method('operatorReference')->willReturn('qualified-operator');
+        $context->method('verifierKey')->willReturn('protected-verifier-key');
+        $ingress = $this->createMock(TrustedIngressProvider::class);
+        $ingress->method('resolve')->willReturn($plan->ingress);
+        $this->app->instance(ProtectedInstallationAttemptContract::class, $attempt);
+        $this->app->instance(ProtectedInstallationStagingContract::class, $staging);
+        $this->app->instance(ProtectedInstallationFinalizationAdmissionContract::class, $admissions);
+        $this->app->instance(ProtectedInstallationFinalizationWriter::class, $writer);
+        $this->app->instance(ProtectedInstallationContext::class, $context);
+        $this->app->instance(TrustedIngressProvider::class, $ingress);
+        $request = Request::create('/api/v1/protected-console/'.$target->value.'/installation/finalize', 'POST', [
+            'secret' => 'synthetic-installation-secret', 'request_key' => 'finalize-request-01',
+            'confirmation' => 'Confirm exact protected installation target',
+            'operator_authorization' => 'console-authorization', 'legal_name' => 'Example Legal',
+            'legal_form' => 'Private Limited', 'professional_name' => 'Trading name',
+            'professional_association_reference' => 'verified-association', 'owners' => [$owner->value],
+            'account_subject' => $account->value, 'email' => 'owner@example.test', 'credential_mode' => 'both_required',
+        ]);
+
+        $response = app(ProtectedConsoleInstallationController::class)->finalize($request, $target->value);
+
+        self::assertSame([
+            'target' => $target->value,
+            'portal' => $committed->portal->value,
+            'owner_account' => $account->value,
+            'generation' => 2,
+            'status' => 'installed',
+            'serving' => false,
+        ], $response->getData(true));
+        self::assertArrayNotHasKey('user_code', $response->getData(true));
     }
 
     public function test_finalize_admission_route_fails_closed_without_trusted_platform_ingress(): void

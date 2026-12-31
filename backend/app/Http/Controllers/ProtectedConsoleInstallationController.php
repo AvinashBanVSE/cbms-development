@@ -12,6 +12,7 @@ use App\Application\Installation\InstallationStagingPlan;
 use App\Application\Installation\ProtectedInstallationAttemptContract;
 use App\Application\Installation\ProtectedInstallationContext;
 use App\Application\Installation\ProtectedInstallationFinalizationAdmissionContract;
+use App\Application\Installation\ProtectedInstallationFinalizationWriter;
 use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Application\Installation\ProtectedInstallationStagingContract;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -33,6 +34,7 @@ final class ProtectedConsoleInstallationController extends Controller
         private readonly TrustedIngressProvider $ingress,
         private readonly ProtectedInstallationFinalizationAdmissionContract $finalization,
         private readonly ProtectedInstallationOwnerSetupContract $ownerSetup,
+        private readonly ProtectedInstallationFinalizationWriter $finalizationWriter,
     ) {}
 
     public function begin(Request $request, string $target): JsonResponse
@@ -344,6 +346,35 @@ final class ProtectedConsoleInstallationController extends Controller
             'input_fingerprint' => $admission->inputFingerprint,
             'confirmation_fingerprint' => $admission->confirmationFingerprint,
             'admitted_at' => $admission->admittedAt->toIso8601String(),
+            'serving' => false,
+        ]);
+    }
+
+    /** Execute the separately admitted, atomic, still non-serving installation commit. */
+    public function finalize(Request $request, string $target): JsonResponse
+    {
+        $data = $request->validate([
+            'request_key' => ['required', 'string', 'max:255'],
+            'confirmation' => ['required', 'string', 'max:255'],
+        ]);
+        [$plan, $verification] = $this->prepareStage($request, $target);
+        $reconciliation = $this->staging->reconcile($plan, $verification);
+        $admission = $this->finalization->admit(
+            $plan,
+            $reconciliation,
+            $this->string($data, 'confirmation'),
+            $this->string($data, 'request_key'),
+        );
+        $committed = $this->finalizationWriter->commit(
+            $plan, $reconciliation, $admission, $this->string($data, 'request_key'),
+        );
+
+        return response()->json([
+            'target' => $committed->target->value,
+            'portal' => $committed->portal->value,
+            'owner_account' => $committed->account->value,
+            'generation' => $committed->generation,
+            'status' => 'installed',
             'serving' => false,
         ]);
     }
