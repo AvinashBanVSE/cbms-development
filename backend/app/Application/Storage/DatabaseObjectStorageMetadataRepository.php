@@ -274,6 +274,7 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 'scan_state' => $scan->state->value,
                 'version_reference' => $operation->versionReference,
                 'evidence_reference' => $operation->evidenceReference ?? $scan->evidenceReference,
+                'scan_evidence_reference' => $scan->evidenceReference,
                 'created_at' => now(),
             ]);
             DB::table('object_storage_objects')->where('id', DatabaseRow::string($object, 'id'))->update([
@@ -335,6 +336,7 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             ObjectStorageContentScanState::from(DatabaseRow::string($version, 'scan_state')),
             $versionReference,
             $evidenceReference,
+            DatabaseRow::nullableString($version, 'scan_evidence_reference'),
         );
     }
 }

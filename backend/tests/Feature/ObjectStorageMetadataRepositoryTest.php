@@ -72,9 +72,11 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('invoice.pdf', $snapshot->latestVersion->fileName->value);
         self::assertSame('version:01JSTORAGE', $snapshot->latestVersion->versionReference);
         self::assertSame('evidence:01JSTORAGE', $snapshot->latestVersion->evidenceReference);
+        self::assertSame('scan:01JSTORAGE', $snapshot->latestVersion->scanEvidenceReference);
         self::assertCount(1, $history);
         self::assertSame(128, $history[0]->contentLength);
         self::assertSame('evidence:01JSTORAGE', $history[0]->evidenceReference);
+        self::assertSame('scan:01JSTORAGE', $history[0]->scanEvidenceReference);
     }
 
     public function test_metadata_inspection_requires_authorization_before_database_access(): void
@@ -405,6 +407,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 ObjectStorageContentScanState::Passed,
                 'version:01JTEST',
                 'evidence:01JTEST',
+                'scan:01JTEST',
             ),
         );
 
