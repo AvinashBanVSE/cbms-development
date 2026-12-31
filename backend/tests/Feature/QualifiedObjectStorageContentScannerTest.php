@@ -130,4 +130,45 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
             $content->contentLength, $content->sha256, $content,
         );
     }
+
+    public function test_non_clear_inspection_outcomes_never_become_passed_scan_evidence(): void
+    {
+        $content = ObjectStoragePutContent::fromBytes('payload');
+        $reference = ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST');
+        $fileName = ObjectStorageFileName::fromString('trace.txt');
+        foreach ([
+            [ObjectStorageInspectionOutcome::Malicious, ObjectStorageContentScanState::Rejected],
+            [ObjectStorageInspectionOutcome::Unavailable, ObjectStorageContentScanState::Unavailable],
+        ] as [$outcome, $expected]) {
+            $scanner = new QualifiedObjectStorageContentScanner(
+                new class implements ObjectStorageScannerQualificationReader {
+                    public function current(): ?ObjectStorageScannerQualification
+                    {
+                        return new ObjectStorageScannerQualification('scanner:reviewed', 'version-3');
+                    }
+                },
+                new class($outcome, $content) implements ObjectStorageContentInspector {
+                    public function __construct(
+                        private readonly ObjectStorageInspectionOutcome $outcome,
+                        private readonly ObjectStoragePutContent $content,
+                    ) {}
+
+                    public function inspect(ObjectStorageReference $reference, ObjectStorageFileName $requestedFileName, string $declaredMediaType, ObjectStoragePutContent $content): ObjectStorageContentInspection
+                    {
+                        return new ObjectStorageContentInspection(
+                            $this->outcome, 'scan:evidence-outcome', 'inspection_result',
+                            $requestedFileName->value, $declaredMediaType,
+                            $this->content->contentLength, $this->content->sha256,
+                        );
+                    }
+                },
+            );
+
+            $result = $scanner->scan(
+                $reference, $fileName, 'text/plain', $content->contentLength, $content->sha256, $content,
+            );
+            self::assertSame($expected, $result->state);
+            self::assertNotSame(ObjectStorageContentScanState::Passed, $result->state);
+        }
+    }
 }
