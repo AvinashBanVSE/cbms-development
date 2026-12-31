@@ -163,8 +163,23 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'id' => $measurement->value, 'ticket_id' => $ticket->value,
             'policy_reference' => 'test.bound-policy', 'policy_version' => 'v1',
             'calendar_reference' => 'test.bound-calendar', 'calendar_version' => 'v2',
+            'provider_agreement_reference' => 'agreement.support-provider', 'provider_agreement_version' => 1,
             'elapsed_seconds' => 60,
         ]);
+        $operations = new AuthorizedSupportSlaMeasurementOperations(
+            new SupportSlaMeasurementLedger, $tickets, $this,
+        );
+        try {
+            $operations->record(
+                $measurement, $ticket, 1, 'cycle:premium-1', $cycle, SupportSlaMeasurementOutcome::Met,
+                'test.bound-policy', 'v1', 'test.bound-calendar', 'v2', 'Asia/Kolkata',
+                $start->addMinute(), 60, 'support-sla-key:premium-1', $actor,
+                'reject conflicting Provider Agreement replay', 'agreement.other-provider', 1,
+            );
+            self::fail('A measurement replay with a different Provider Agreement was accepted.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Support SLA measurement idempotency binding conflicts.', $exception->getMessage());
+        }
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Premium SLA ticket binding is unavailable.');
         $adapter->recordPremium(

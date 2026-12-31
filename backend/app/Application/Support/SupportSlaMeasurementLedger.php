@@ -31,6 +31,8 @@ final readonly class SupportSlaMeasurementLedger
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $providerAgreementReference = null,
+        ?int $providerAgreementVersion = null,
     ): CanonicalIdentifier {
         $this->requireTransaction();
         if ($ticketRevision < 1) {
@@ -54,6 +56,14 @@ final readonly class SupportSlaMeasurementLedger
         if ($outcome === SupportSlaMeasurementOutcome::Started && $elapsedSeconds !== null) {
             throw new InvalidArgumentException('Support SLA started measurement cannot contain an elapsed interval.');
         }
+        if (($providerAgreementReference === null) !== ($providerAgreementVersion === null)
+            || ($providerAgreementReference !== null && ($providerAgreementVersion < 1))) {
+            throw new InvalidArgumentException('Support SLA Provider Agreement binding is unavailable.');
+        }
+        if ($providerAgreementReference !== null) {
+            $this->requireReference($providerAgreementReference, 150,
+                'Support SLA Provider Agreement reference is unavailable.');
+        }
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
 
@@ -70,6 +80,7 @@ final readonly class SupportSlaMeasurementLedger
                 $existing, $measurement, $ticket, $ticketRevision, $cycleReference, $cycleType,
                 $outcome, $policyReference, $policyVersion, $calendarReference, $calendarVersion,
                 $calendarTimezone, $eventAt, $elapsedSeconds, $actor, $reason,
+                $providerAgreementReference, $providerAgreementVersion,
             )) {
                 throw new InvalidArgumentException('Support SLA measurement idempotency binding conflicts.');
             }
@@ -85,6 +96,8 @@ final readonly class SupportSlaMeasurementLedger
             'cycle_reference' => $cycleReference, 'cycle_type' => $cycleType->value, 'outcome' => $outcome->value,
             'policy_reference' => $policyReference, 'policy_version' => $policyVersion,
             'calendar_reference' => $calendarReference, 'calendar_version' => $calendarVersion,
+            'provider_agreement_reference' => $providerAgreementReference,
+            'provider_agreement_version' => $providerAgreementVersion,
             'calendar_timezone' => $calendarTimezone, 'event_at' => CarbonImmutable::instance($eventAt)->utc(),
             'elapsed_seconds' => $elapsedSeconds, 'idempotency_key' => $idempotencyKey,
             'actor_reference' => $actor->value, 'reason' => $reason,
@@ -110,8 +123,11 @@ final readonly class SupportSlaMeasurementLedger
         ?int $elapsedSeconds,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $providerAgreementReference,
+        ?int $providerAgreementVersion,
     ): bool {
         $existingElapsed = DatabaseRow::nullableInteger($existing, 'elapsed_seconds');
+        $existingAgreementVersion = DatabaseRow::nullableInteger($existing, 'provider_agreement_version');
 
         return DatabaseRow::string($existing, 'id') === $measurement->value
             && DatabaseRow::string($existing, 'ticket_id') === $ticket->value
@@ -123,6 +139,8 @@ final readonly class SupportSlaMeasurementLedger
             && DatabaseRow::string($existing, 'policy_version') === $policyVersion
             && DatabaseRow::string($existing, 'calendar_reference') === $calendarReference
             && DatabaseRow::string($existing, 'calendar_version') === $calendarVersion
+            && DatabaseRow::nullableString($existing, 'provider_agreement_reference') === $providerAgreementReference
+            && $existingAgreementVersion === $providerAgreementVersion
             && DatabaseRow::string($existing, 'calendar_timezone') === $calendarTimezone
             && DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'event_at'), $eventAt)
             && $existingElapsed === $elapsedSeconds;

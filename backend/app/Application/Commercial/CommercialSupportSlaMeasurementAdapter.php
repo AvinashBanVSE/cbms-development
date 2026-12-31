@@ -68,6 +68,7 @@ final readonly class CommercialSupportSlaMeasurementAdapter
                 $sla->policyReference, $sla->policyVersion, $sla->calendarReference,
                 $sla->calendarVersion, 'Asia/Kolkata', $start, $eventAt,
                 $countableIntervals, $customerWaitIntervals, $outcome, $idempotencyKey, $actor, $reason,
+                $sla->providerAgreementReference, $sla->providerAgreementVersion,
             );
         }, 3);
     }

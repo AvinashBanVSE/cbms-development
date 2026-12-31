@@ -109,7 +109,8 @@ final readonly class CommercialSupportEntitlementResolver
             }
 
             return new CommercialSupportSla(
-                $termsReference, $reference, $version,
+                $termsReference, $agreement->agreementReference, $agreement->agreementVersion,
+                $reference, $version,
                 $this->reference($binding['calendar_reference'] ?? null, 150),
                 $this->reference($binding['calendar_version'] ?? null, 80),
                 SupportSlaThresholdPolicy::fromStoredRow($policy),

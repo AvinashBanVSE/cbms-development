@@ -45,6 +45,8 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $providerAgreementReference = null,
+        ?int $providerAgreementVersion = null,
     ): CanonicalIdentifier {
         $end = CarbonImmutable::instance($eventAt);
         $elapsedSeconds = ($this->intervalCalculator ?? new SupportSlaCountableIntervalCalculator)->secondsForPolicy(
@@ -59,6 +61,7 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
             $measurement, $ticket, $ticketRevision, $cycleReference, $policy->cycleType, $outcome,
             $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
             $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
+            $providerAgreementReference, $providerAgreementVersion,
         );
     }
 
@@ -79,7 +82,16 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $providerAgreementReference = null,
+        ?int $providerAgreementVersion = null,
     ): CanonicalIdentifier {
+        if (($providerAgreementReference === null) !== ($providerAgreementVersion === null)
+            || ($providerAgreementReference !== null && ($providerAgreementReference === ''
+                || trim($providerAgreementReference) !== $providerAgreementReference
+                || mb_strlen($providerAgreementReference) > 150 || $providerAgreementVersion === null
+                || $providerAgreementVersion < 1))) {
+            throw new InvalidArgumentException('Support SLA Provider Agreement binding is unavailable.');
+        }
         $before = $this->tickets->snapshot($ticket);
         $this->authority->verify('support_sla_measurements.record', $actor, $before, [
             ...$before,
@@ -89,6 +101,8 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
             'cycle_type' => $cycleType->value, 'outcome' => $outcome->value,
             'policy_reference' => $policyReference, 'policy_version' => $policyVersion,
             'calendar_reference' => $calendarReference, 'calendar_version' => $calendarVersion,
+            'provider_agreement_reference' => $providerAgreementReference,
+            'provider_agreement_version' => $providerAgreementVersion,
             'calendar_timezone' => $calendarTimezone, 'event_at' => $eventAt->format(DATE_ATOM),
             'elapsed_seconds' => $elapsedSeconds,
         ], $reason);
@@ -97,6 +111,7 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
             $measurement, $ticket, $ticketRevision, $cycleReference, $cycleType, $outcome,
             $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
             $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
+            $providerAgreementReference, $providerAgreementVersion,
         );
     }
 }

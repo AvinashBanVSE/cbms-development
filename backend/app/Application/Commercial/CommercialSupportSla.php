@@ -15,6 +15,8 @@ final readonly class CommercialSupportSla
 {
     public function __construct(
         public string $termsReference,
+        public string $providerAgreementReference,
+        public int $providerAgreementVersion,
         public string $policyReference,
         public string $policyVersion,
         public string $calendarReference,
