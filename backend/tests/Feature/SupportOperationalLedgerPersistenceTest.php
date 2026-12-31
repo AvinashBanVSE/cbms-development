@@ -36,6 +36,16 @@ final class SupportOperationalLedgerPersistenceTest extends TestCase
                 'Payment service disruption.', 'Investigation started.', $coordinator,
                 'major-incident-key-1', $actor, 'record major incident',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $incidents->transition($incident, 1, MajorIncidentState::Investigating,
+                        'Evidence collection started.', 'incident-evidence-unsafe', $actor, $reason);
+                    self::fail('A control character was accepted in a major incident reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Major incident operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(1, DB::table('support_major_incident_history')->where('incident_id', $incident->value)->count());
             $incidents->transition(
                 $incident, 1, MajorIncidentState::Investigating, 'Evidence collection started.',
                 'incident-evidence-1', $actor, 'start incident investigation',
@@ -87,6 +97,16 @@ final class SupportOperationalLedgerPersistenceTest extends TestCase
                 'Use the protected recovery flow.', 'knowledge-article-key-1', $author,
                 'create knowledge draft',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $articles->transition($article, 1, KnowledgeArticleState::Published,
+                        'article-review-unsafe', $author, $reason);
+                    self::fail('A control character was accepted in a knowledge article reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Knowledge article operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(1, DB::table('support_knowledge_article_history')->where('article_id', $article->value)->count());
             $articles->transition(
                 $article, 1, KnowledgeArticleState::Published, 'article-review-1', $author,
                 'publish reviewed article',

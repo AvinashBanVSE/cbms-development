@@ -34,7 +34,8 @@ final readonly class SupportKnowledgeArticleSearch
         }
         if ($query === '' || trim($query) !== $query || mb_strlen($query) > 100
             || str_contains($query, "\0") || $reason === '' || trim($reason) !== $reason
-            || mb_strlen($reason) > 500 || $maximumResults < 1 || $maximumResults > 50) {
+            || mb_strlen($reason) > 500 || preg_match('/[\r\n\x00]/', $reason) === 1
+            || $maximumResults < 1 || $maximumResults > 50) {
             throw new InvalidArgumentException('Support knowledge article search is unavailable.');
         }
 

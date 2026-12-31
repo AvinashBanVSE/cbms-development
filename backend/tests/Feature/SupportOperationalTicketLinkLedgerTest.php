@@ -48,6 +48,16 @@ final class SupportOperationalTicketLinkLedgerTest extends TestCase
                 'Identified.', CanonicalIdentifier::generate(), 'support-problem-key-10', $actor,
                 'materialize link problem',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $links->linkMajorIncident(CanonicalIdentifier::generate(), $ticket, 1, $incident,
+                        'support-link-unsafe-'.$index, $actor, $reason);
+                    self::fail('A control character was accepted in an operational ticket-link reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support operational ticket-link operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(0, DB::table('support_operational_ticket_links')->where('ticket_id', $ticket->value)->count());
             $links->linkMajorIncident(
                 $incidentLink, $ticket, 1, $incident, 'support-link-key-10', $actor,
                 'link incident to ticket',

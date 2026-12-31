@@ -11,6 +11,7 @@ use App\Application\Support\SupportKnowledgeArticleSearch;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class SupportKnowledgeArticleSearchTest extends TestCase
@@ -53,6 +54,33 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
         (new SupportKnowledgeArticleSearch)->search(
             'guide', 'provider-a', 'customer', null, CanonicalIdentifier::generate(), 'deny unqualified search',
         );
+    }
+
+    public function test_search_rejects_control_characters_in_reason_before_authorization(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $access = new class implements SupportKnowledgeArticleReadAuthorizer
+        {
+            public int $calls = 0;
+
+            public function authorize(CanonicalIdentifier $actor, string $publicationScopeReference,
+                string $audienceReference, ?string $brandReference, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $search = new SupportKnowledgeArticleSearch($access);
+
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $search->search('guide', 'provider-a', 'customer', null, $actor, $reason);
+                self::fail('A control character was accepted in a knowledge search reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support knowledge article search is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $access->calls);
     }
 
     private function materialize(
