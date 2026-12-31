@@ -92,6 +92,8 @@ final class SessionSettingDefinitionsTest extends TestCase
         self::assertSame(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
             $inventory['platform.week_start_day']['allowedValues']);
         self::assertSame(['INR'], $inventory['platform.currency']['allowedValues']);
+        self::assertSame(['main', 'provider', 'organization', 'unit'], $inventory['platform.currency']['contexts']);
+        self::assertSame(['main', 'provider', 'organization', 'unit'], $inventory['platform.date_display_format']['contexts']);
 
         self::assertTrue($date->inheritable);
         self::assertTrue($date->overridable);

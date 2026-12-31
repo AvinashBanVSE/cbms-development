@@ -42,6 +42,7 @@ final readonly class InitializationInventory
                 'type' => $definition->type, 'default' => $definition->default,
                 'effective' => $effective->value, 'effectiveSource' => $effective->source,
                 'definitionVersion' => $definition->version, 'valueVersion' => $effective->valueVersion,
+                'contexts' => $definition->contexts,
                 'inheritable' => $definition->inheritable, 'overridable' => $definition->overridable,
                 'minimum' => $definition->minimum, 'maximum' => $definition->maximum,
                 'allowedValues' => $definition->allowedValues,
