@@ -95,6 +95,27 @@ final readonly class CommercialPaymentAttemptStore
         return $this->transition($attempt, $expectedRevision, CommercialPaymentAttemptState::Processing, $actor, $reason);
     }
 
+    public function markProcessingForExecution(
+        CanonicalIdentifier $attempt,
+        int $expectedRevision,
+        CanonicalIdentifier $actor,
+        string $reason,
+        CommercialPaymentExecutionAdmission $admission,
+    ): int {
+        return DB::transaction(function () use ($attempt, $expectedRevision, $actor, $reason, $admission): int {
+            $row = $this->lockAttempt($attempt, $expectedRevision);
+            $invoiceId = $this->stringValue($this->rowValue($row, 'invoice_id'), 'Commercial payment invoice');
+            $invoice = DB::table('commercial_invoices')->where('id', $invoiceId)->lockForUpdate()->first();
+            if ($invoice === null) {
+                throw new InvalidArgumentException('Commercial payment invoice is unavailable for execution.');
+            }
+            $admission->assertEligible($this->outcomeBinding($row));
+
+            return $this->transition($attempt, $expectedRevision, CommercialPaymentAttemptState::Processing,
+                $actor, $reason);
+        }, 3);
+    }
+
     public function recordOutcome(CanonicalIdentifier $attempt, int $expectedRevision,
         CommercialPaymentOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {

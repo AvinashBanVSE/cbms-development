@@ -19,12 +19,18 @@ use App\Application\Commercial\CommercialPaymentExecutionWorker;
 use App\Application\Commercial\CommercialPaymentOutcomeBinding;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
 use App\Application\Commercial\CommercialPaymentProviderAdapter;
+use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
+use App\Application\Commercial\CommercialRefundExecutionStore;
+use App\Application\Commercial\DatabaseCommercialPaymentExecutionAdmission;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -173,6 +179,104 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(1, $provider->calls);
         $this->expectExceptionMessage('Commercial payment provider binding is unavailable.');
         $worker->execute($attempt, 2, $actor, 'do not retry uncertain provider execution');
+    }
+
+    public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $first = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 800, 'INR', 'payment:worker-hold-first',
+        ), $actor, 'initiate first held collection');
+        $second = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 800, 'INR', 'payment:worker-hold-second',
+        ), $actor, 'initiate second held collection');
+        $unknownProvider = new class implements CommercialPaymentProviderAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $unknownProvider);
+        self::assertNull($worker->execute($first, 1, $actor, 'retain uncertain first collection'));
+
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $secondWorker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $provider);
+        try {
+            $secondWorker->execute($second, 1, $actor, 'deny over-reserving collection');
+            self::fail('A second provider execution exceeded the available invoice balance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment amount exceeds the currently available invoice balance.',
+                $exception->getMessage());
+        }
+
+        self::assertSame(0, $provider->calls);
+        self::assertSame('initiated', $attempts->snapshot($second)['state']);
+    }
+
+    public function test_database_admission_reduces_unallocated_payment_hold_after_partial_refund(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $existing = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1000, 'INR', 'payment:worker-partial-refund-source',
+        ), $actor, 'initiate unallocated refundable Payment');
+        $attempts->recordOutcome($existing, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:worker-partial-refund-source', 1000, 'INR',
+            'evidence:worker-partial-refund-source',
+        ), $actor, 'confirm unallocated refundable Payment');
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $existing, 400, 'INR', 'refund:worker-partial-refund-source',
+        ), $actor, 'initiate partial refund before another collection');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:worker-partial-refund-source-outcome', 400, 'INR',
+            'evidence:worker-partial-refund-source-outcome',
+        ), $actor, 'confirm partial refund before another collection');
+        $next = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 700, 'INR', 'payment:worker-after-partial-refund',
+        ), $actor, 'initiate collection against remaining balance');
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $provider);
+
+        self::assertNull($worker->execute($next, 1, $actor,
+            'process collection after partial refund released unallocated funds'));
+        self::assertSame('processing', $attempts->snapshot($next)['state']);
     }
 
     public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void

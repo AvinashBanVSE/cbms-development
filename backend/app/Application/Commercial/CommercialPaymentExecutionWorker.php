@@ -33,9 +33,9 @@ final readonly class CommercialPaymentExecutionWorker
             || $binding->methodReference !== $methodReference) {
             throw new \InvalidArgumentException('Commercial payment provider binding is unavailable.');
         }
-        $this->admission->assertEligible($binding);
-
-        $processingRevision = $this->attempts->markProcessing($attempt, $expectedRevision, $actor, $reason);
+        $processingRevision = $this->attempts->markProcessingForExecution(
+            $attempt, $expectedRevision, $actor, $reason, $this->admission,
+        );
         $processing = $this->attempts->executionBinding($attempt);
         if ($processing->state !== CommercialPaymentAttemptState::Processing
             || $processing->revision !== $processingRevision
