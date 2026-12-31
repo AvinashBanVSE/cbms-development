@@ -158,6 +158,23 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         DB::statement('SET CONSTRAINTS commercial_payout_parent_history_alignment IMMEDIATE');
     }
 
+    public function test_database_rejects_a_payout_amount_that_differs_from_its_allocations(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:allocation-guard', 'provider:one', 500, 'INR',
+        ), $actor, 'register payout allocation guard obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:allocation-guard', 'amount_minor' => 500]], 'payout:key:allocation-guard',
+        ), $actor, 'create payout for allocation guard');
+
+        DB::table('commercial_payouts')->where('id', $payout->value)->update(['amount_minor' => 400]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_payout_parent_allocation_alignment IMMEDIATE');
+    }
+
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();
