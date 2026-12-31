@@ -669,6 +669,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             $materialized = (new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
                 new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+                $this,
             ))->materialize($ticket, $policy, $actor, 'materialize support feedback event');
         });
 

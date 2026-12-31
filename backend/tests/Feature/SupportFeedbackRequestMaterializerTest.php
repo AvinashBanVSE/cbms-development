@@ -25,11 +25,20 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase implements A
 {
     use DatabaseTransactions;
 
+    /** @var list<array{operation:string,actor:?string,before:array<string,mixed>,after:array<string,mixed>,reason:string}> */
+    private array $materializationCalls = [];
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($operation === 'support_feedback_requests.materialize') {
+            $this->materializationCalls[] = [
+                'operation' => $operation, 'actor' => $actor->value,
+                'before' => $before, 'after' => $after, 'reason' => $reason,
+            ];
+        }
     }
 
     public function test_materializes_one_exact_closed_feedback_request_idempotently_without_dispatch(): void
@@ -52,9 +61,31 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase implements A
             $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve feedback materializer ticket');
             $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close feedback materializer ticket');
 
+            $deniedAuthority = new class implements AuthorityChangeGuard
+            {
+                public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                    array $after, string $reason): void
+                {
+                    throw new \InvalidArgumentException('Support feedback request authority denied.');
+                }
+            };
+            try {
+                (new SupportFeedbackRequestMaterializer(
+                    new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
+                    new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+                    $deniedAuthority,
+                ))->materialize($ticket, $policy, $actor, 'deny feedback request materialization');
+                self::fail('Unauthorized feedback request materialization succeeded.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('Support feedback request authority denied.', $exception->getMessage());
+            }
+            self::assertSame(0, DB::table('communication_notification_schedule_occurrences')
+                ->where('idempotency_key', 'support_feedback_request_'.$ticket->value.'_4')->count());
+
             $materializer = new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
                 new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+                $this,
             );
             $first = $materializer->materialize($ticket, $policy, $actor, 'materialize feedback request');
             $second = $materializer->materialize($ticket, $policy, $actor, 'replay feedback request');
@@ -71,6 +102,17 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase implements A
             self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $first['occurrence'])->count());
             self::assertSame(0, DB::table('communication_notification_intents')
                 ->where('idempotency_key', 'support_feedback_request_'.$ticket->value.'_4')->count());
+            self::assertCount(2, $this->materializationCalls);
+            foreach ($this->materializationCalls as $call) {
+                self::assertSame('support_feedback_requests.materialize', $call['operation']);
+                self::assertSame($actor->value, $call['actor']);
+                self::assertSame($ticket->value, $call['before']['record_id']);
+                self::assertSame('organization-feedback-materializer', $call['before']['scope_reference']);
+                self::assertSame(4, $call['before']['revision']);
+                self::assertSame($call['before'], array_intersect_key($call['after'], $call['before']));
+                self::assertSame(4, $call['after']['closed_revision']);
+                self::assertSame($policy->value, $call['after']['policy_version_reference']);
+            }
         });
     }
 
@@ -93,6 +135,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase implements A
             $materializer = new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
                 new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+                $this,
             );
 
             self::assertNull($materializer->materialize(
@@ -126,6 +169,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase implements A
             (new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
                 new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+                $this,
             ))->materialize($ticket, $policy, $actor, 'reject missing feedback event contract');
             self::fail('Feedback schedule was materialized without its registered event contract.');
         } catch (\InvalidArgumentException $exception) {

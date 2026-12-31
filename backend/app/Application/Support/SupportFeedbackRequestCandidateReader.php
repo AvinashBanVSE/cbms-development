@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Support;
 
+use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -12,12 +13,12 @@ use InvalidArgumentException;
 /** Identifies one eligible feedback-request candidate without sending or mutating support records. */
 final readonly class SupportFeedbackRequestCandidateReader
 {
-    /** @return array{ticket:string,closed_revision:int,closed_at:CarbonImmutable,idempotency_key:string}|null */
+    /** @return array{ticket:string,closed_revision:int,ticket_revision:int,scope_reference:string,closed_at:CarbonImmutable,idempotency_key:string}|null */
     public function eligible(CanonicalIdentifier $ticket): ?array
     {
         return DB::transaction(function () use ($ticket): ?array {
             $row = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first([
-                'state', 'revision',
+                'state', 'revision', 'scope_reference',
             ]);
             if ($row === null || ! is_numeric($row->revision ?? null)) {
                 throw new InvalidArgumentException('Support ticket is unavailable for feedback request planning.');
@@ -50,6 +51,8 @@ final readonly class SupportFeedbackRequestCandidateReader
 
             return [
                 'ticket' => $ticket->value, 'closed_revision' => (int) $closure->revision,
+                'ticket_revision' => (int) $row->revision,
+                'scope_reference' => DatabaseRow::string($row, 'scope_reference'),
                 'closed_at' => $closedAt,
                 'idempotency_key' => 'support_feedback_request_'.$ticket->value.'_'.(int) $closure->revision,
             ];
