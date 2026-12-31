@@ -139,6 +139,41 @@ final readonly class ReferenceDataImportBatch
         return new self($dataset, $version, $sourceReference, hash('sha256', $contents), $records);
     }
 
+    /** Reconstitute a stored canonical snapshot and validate its complete shape. */
+    public static function fromCanonicalJson(string $snapshot): self
+    {
+        try {
+            $value = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Reference-data snapshot is unavailable.', previous: $exception);
+        }
+        if (! is_array($value) || array_is_list($value)
+            || array_diff(array_keys($value), ['dataset', 'version', 'source_reference', 'source_digest', 'records']) !== []
+            || array_diff(['dataset', 'version', 'source_reference', 'source_digest', 'records'], array_keys($value)) !== []
+            || ! is_string($value['dataset'] ?? null) || ! is_int($value['version'] ?? null)
+            || ! is_string($value['source_reference'] ?? null) || ! is_string($value['source_digest'] ?? null)
+            || ! is_array($value['records'] ?? null) || ! array_is_list($value['records'])) {
+            throw new InvalidArgumentException('Reference-data snapshot is unavailable.');
+        }
+
+        $records = [];
+        foreach ($value['records'] as $record) {
+            if (! is_array($record) || array_is_list($record)
+                || array_diff(array_keys($record), ['dataset', 'code', 'label', 'parent_code']) !== []
+                || array_diff(['dataset', 'code', 'label', 'parent_code'], array_keys($record)) !== []
+                || ! is_string($record['dataset'] ?? null) || ! is_string($record['code'] ?? null)
+                || ! is_string($record['label'] ?? null) || ! array_key_exists('parent_code', $record)
+                || ($record['parent_code'] !== null && ! is_string($record['parent_code']))) {
+                throw new InvalidArgumentException('Reference-data snapshot is unavailable.');
+            }
+            $records[] = new ReferenceDataImportRecord(
+                $record['dataset'], $record['code'], $record['label'], $record['parent_code'],
+            );
+        }
+
+        return new self($value['dataset'], $value['version'], $value['source_reference'], $value['source_digest'], $records);
+    }
+
     private static function assertWellFormedCsv(string $contents): void
     {
         $state = 'field_start';
