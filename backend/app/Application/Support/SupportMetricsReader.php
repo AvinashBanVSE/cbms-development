@@ -104,10 +104,17 @@ final readonly class SupportMetricsReader
         $unknownState = $tickets->filter(static fn (object $ticket): bool => ! $statesAtCutoff->has(
             DatabaseRow::string($ticket, 'id'),
         ))->count();
-        $ages = $tickets->filter(static fn (object $ticket): bool => ! in_array(
-            (string) $statesAtCutoff->get(DatabaseRow::string($ticket, 'id')),
-            ['resolved', 'closed', 'cancelled', 'rejected'], true,
-        ))->map(static function (object $ticket) use ($asOf): int {
+        // Unknown cutoff state is reported independently above. It must not be
+        // counted as an open ticket or contribute an invented backlog age.
+        $ages = $tickets->filter(static function (object $ticket) use ($statesAtCutoff): bool {
+            $id = DatabaseRow::string($ticket, 'id');
+            if (! $statesAtCutoff->has($id)) {
+                return false;
+            }
+
+            return ! in_array((string) $statesAtCutoff->get($id),
+                ['resolved', 'closed', 'cancelled', 'rejected'], true);
+        })->map(static function (object $ticket) use ($asOf): int {
             $createdAt = CarbonImmutable::parse(DatabaseRow::string($ticket, 'created_at'));
 
             return max(0, $asOf->getTimestamp() - $createdAt->getTimestamp());
