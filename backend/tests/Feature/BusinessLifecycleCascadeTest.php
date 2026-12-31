@@ -66,7 +66,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
         self::assertFalse($plan->snapshot->children[1]->changedByOperation);
         self::assertFalse($plan->snapshot->children[2]->changedByOperation);
         self::assertFalse($plan->snapshot->children[3]->changedByOperation);
-        self::assertSame(4, $plan->snapshot->children[0]->priorVersion);
+        self::assertSame(3, $plan->snapshot->children[0]->priorVersion);
         self::assertSame(4, $plan->snapshot->children[0]->appliedVersion);
     }
 
