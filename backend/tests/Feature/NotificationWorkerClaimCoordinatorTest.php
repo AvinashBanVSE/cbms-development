@@ -146,6 +146,28 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
         });
     }
 
+    public function test_due_retry_batch_requires_an_owned_transaction_and_a_bounded_limit(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $worker = CanonicalIdentifier::generate();
+
+        try {
+            $coordinator->claimDueRetries($worker, CarbonImmutable::now()->addMinute(), 'claim outside transaction');
+            self::fail('Scheduled retries were claimed outside their owning transaction.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification worker claim work requires its owning transaction.', $exception->getMessage());
+        }
+
+        try {
+            DB::transaction(fn () => $coordinator->claimDueRetries(
+                $worker, CarbonImmutable::now()->addMinute(), 'reject excessive retry batch', 101,
+            ));
+            self::fail('An excessive scheduled retry batch was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification retry claim limit is unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_expired_occurrence_and_intent_claims_are_released_together(): void
     {
         $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
