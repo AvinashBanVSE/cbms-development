@@ -19,6 +19,8 @@ final class SupportNotificationExecutionContracts
 
     public const TICKET_ASSIGNMENT_CHANGED = 'support.ticket.assignment.changed';
 
+    public const TICKET_ESCALATION = 'support.ticket.escalation';
+
     public static function register(EventRegistry $events): void
     {
         $events->register(self::TICKET_SUBMITTED, 'support', [
@@ -40,6 +42,12 @@ final class SupportNotificationExecutionContracts
         $events->register(self::TICKET_ASSIGNMENT_CHANGED, 'support', [
             'ticket_reference' => 'non_empty_string',
             'assignment_reference' => 'non_empty_string',
+            'support_scope_reference' => 'non_empty_string',
+        ]);
+        $events->register(self::TICKET_ESCALATION, 'support', [
+            'ticket_reference' => 'non_empty_string',
+            'escalation_reference' => 'non_empty_string',
+            'state' => array_column(SupportEscalationState::cases(), 'value'),
             'support_scope_reference' => 'non_empty_string',
         ]);
     }

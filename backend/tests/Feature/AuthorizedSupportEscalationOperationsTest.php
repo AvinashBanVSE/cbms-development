@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedSupportEscalationOperations;
 use App\Application\Support\SupportEscalationLedger;
 use App\Application\Support\SupportEscalationState;
+use App\Application\Support\SupportNotificationExecutionContracts;
+use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -39,7 +43,12 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
                 }
             }
         };
-        $operations = new AuthorizedSupportEscalationOperations(new SupportEscalationLedger, $guard);
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
+        $tickets = new SupportTicketLedger;
+        $operations = new AuthorizedSupportEscalationOperations(
+            new SupportEscalationLedger, $guard, $tickets, new ExecutionTransaction($events),
+        );
         $escalation = CanonicalIdentifier::generate();
         $ticket = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
@@ -67,8 +76,24 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             );
             $operations->transition($escalation, 1, SupportEscalationState::Accepted, $actor, 'accept authorized escalation');
         });
+        $operations->create(
+            $escalation, 'ESC-000003', $ticket, 'hierarchical', 'desk-65', 'desk-66',
+            '{"minimum_context":"service-impact"}', 'support-escalation-key-65', $actor,
+            'create authorized escalation',
+        );
 
         self::assertSame(['support_escalations.create', 'support_escalations.transition'], $guard->operations);
         self::assertSame([3, 3], $guard->transactionLevels);
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)->count());
+        $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'ticket_reference' => 'TKT-000065',
+            'escalation_reference' => 'ESC-000003',
+            'state' => SupportEscalationState::Pending->value,
+            'support_scope_reference' => 'organization-65',
+        ], $payload);
     }
 }
