@@ -147,6 +147,28 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertSame(3, $store->snapshot($invoice)['revision']);
     }
 
+    public function test_database_rejects_revision_changes_without_a_state_transition(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $invoice = $store->createDraft($this->definition(now()->addDay()->toDateTimeImmutable()),
+            $actor, 'create invoice before revision-only transition check');
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'revision' => 2,
+                ]);
+            });
+            self::fail('The database accepted a revision change without a state transition.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice revision requires a state transition',
+                $exception->getMessage());
+        }
+
+        self::assertSame('draft', $store->snapshot($invoice)['state']);
+        self::assertSame(1, $store->snapshot($invoice)['revision']);
+    }
+
     public function test_rejects_persisted_invoice_lines_that_do_not_match_the_canonical_snapshot(): void
     {
         [$actor, $store] = $this->fixtures();
