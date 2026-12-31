@@ -322,6 +322,35 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->count());
     }
 
+    public function test_trial_activation_rejects_duplicate_accepted_entitlement_references(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $base = $this->definition();
+        $subscription = $store->createPending(new CommercialSubscriptionDefinition(
+            $base->family,
+            $base->subjectReference,
+            $base->commercialAccountReference,
+            $base->productReference,
+            $base->productVersion,
+            array_replace($base->acceptedTerms,
+                ['trial_entitlement_references' => ['feature.portal', 'feature.portal']]),
+            $base->effectiveFrom,
+            $base->effectiveUntil,
+        ), $actor, 'reject duplicate accepted Trial entitlements');
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor,
+                'reject duplicate Trial entitlement references');
+            self::fail('Trial activation accepted duplicate entitlement references.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Accepted subscription entitlement policy is unavailable.', $exception->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
+    }
+
     public function test_trial_cannot_become_active_without_a_separate_conversion_evidence_path(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
