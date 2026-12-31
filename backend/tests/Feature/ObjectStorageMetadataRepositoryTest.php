@@ -235,6 +235,60 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         ));
     }
 
+    public function test_metadata_search_limit_counts_only_authorized_results(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        foreach (['object:search-a', 'object:search-b', 'object:search-c'] as $stableId) {
+            $repository->registerObject(
+                ObjectStorageReference::fromStrings('main.portal', $stableId),
+                ObjectStorageObjectKind::Original, 'main', $context, $actor,
+                'register metadata search limit fixture',
+            );
+        }
+
+        $search = static function (array $eligible) use ($repository, $context, $actor): ObjectStorageMetadataSearch {
+            $access = new class($eligible) implements ObjectStorageAccessAuthorizer
+            {
+                /** @param list<string> $eligible */
+                public function __construct(private array $eligible) {}
+
+                public function authorize(ObjectStorageAccessRequest $request): void
+                {
+                    if ($request->reference->stableId === 'object:search-'
+                        || in_array($request->reference->stableId, $this->eligible, true)) {
+                        return;
+                    }
+
+                    throw new InvalidArgumentException('metadata candidate is not visible');
+                }
+            };
+
+            return new ObjectStorageMetadataSearch($repository, $access);
+        };
+
+        // More raw candidates than the requested limit must not disclose that
+        // hidden objects exist or force a narrower-prefix response.
+        $visible = $search(['object:search-b'])->byReferencePrefix(
+            'main.portal', 'object:search-', 'main', $context, $actor,
+            'search visible object metadata', 1,
+        );
+        self::assertCount(1, $visible);
+        self::assertSame('object:search-b', $visible[0]->logicalReference->stableId);
+
+        // The limit still applies once the caller can actually see too many
+        // results, even when the excess candidate appears after hidden rows.
+        $this->expectExceptionMessage('Object storage metadata search requires a narrower prefix.');
+        $search(['object:search-a', 'object:search-c'])->byReferencePrefix(
+            'main.portal', 'object:search-', 'main', $context, $actor,
+            'search too many visible object metadata results', 1,
+        );
+    }
+
     public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');

@@ -42,41 +42,48 @@ final readonly class ObjectStorageMetadataSearch
             return [];
         }
 
-        $rows = DB::table('object_storage_objects')
-            ->where('scope', $scope)
-            ->where('context_kind', $contextKind)
-            ->where('context_id', $context->value)
-            ->where('stable_reference', 'like', addcslashes($referencePrefix, '\\%_').'%')
-            ->orderBy('stable_reference')->limit($maximumResults + 1)
-            ->get(['scope', 'stable_reference']);
-        if ($rows->count() > $maximumResults) {
-            throw new InvalidArgumentException('Object storage metadata search requires a narrower prefix.');
-        }
-
         $results = [];
-        foreach ($rows as $row) {
-            $reference = ObjectStorageReference::fromStrings(
-                DatabaseRow::string($row, 'scope'), DatabaseRow::string($row, 'stable_reference'),
-            );
-            try {
-                $this->access->authorize(new ObjectStorageAccessRequest(
-                    $reference, $actor, $context, 'storage.metadata.search',
-                ));
-            } catch (InvalidArgumentException) {
-                continue;
+        $after = null;
+        do {
+            $query = DB::table('object_storage_objects')
+                ->where('scope', $scope)
+                ->where('context_kind', $contextKind)
+                ->where('context_id', $context->value)
+                ->where('stable_reference', 'like', addcslashes($referencePrefix, '\\%_').'%');
+            if ($after !== null) {
+                $query->where('stable_reference', '>', $after);
             }
-            $snapshot = $this->metadata->inspect($reference, $context, $actor, $reason);
-            // Metadata reads can outlive the authority decision made before
-            // inspection. Recheck immediately before exposing the snapshot.
-            try {
-                $this->access->authorize(new ObjectStorageAccessRequest(
-                    $reference, $actor, $context, 'storage.metadata.search',
-                ));
-            } catch (InvalidArgumentException) {
-                continue;
+            // Page through raw candidates so denied objects cannot influence
+            // the visible-result limit or reveal their count through an error.
+            $rows = $query->orderBy('stable_reference')->limit(100)->get(['scope', 'stable_reference']);
+            foreach ($rows as $row) {
+                $after = DatabaseRow::string($row, 'stable_reference');
+                $reference = ObjectStorageReference::fromStrings(
+                    DatabaseRow::string($row, 'scope'), $after,
+                );
+                try {
+                    $this->access->authorize(new ObjectStorageAccessRequest(
+                        $reference, $actor, $context, 'storage.metadata.search',
+                    ));
+                } catch (InvalidArgumentException) {
+                    continue;
+                }
+                $snapshot = $this->metadata->inspect($reference, $context, $actor, $reason);
+                // Metadata reads can outlive the authority decision made before
+                // inspection. Recheck immediately before exposing the snapshot.
+                try {
+                    $this->access->authorize(new ObjectStorageAccessRequest(
+                        $reference, $actor, $context, 'storage.metadata.search',
+                    ));
+                } catch (InvalidArgumentException) {
+                    continue;
+                }
+                $results[] = $snapshot;
+                if (count($results) > $maximumResults) {
+                    throw new InvalidArgumentException('Object storage metadata search requires a narrower prefix.');
+                }
             }
-            $results[] = $snapshot;
-        }
+        } while ($rows->count() === 100);
 
         return $results;
     }
