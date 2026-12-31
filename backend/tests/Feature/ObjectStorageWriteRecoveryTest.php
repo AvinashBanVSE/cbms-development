@@ -76,10 +76,12 @@ final class ObjectStorageWriteRecoveryTest extends TestCase
         $access = new class implements ObjectStorageAccessAuthorizer
         {
             public ?string $purpose = null;
+            public int $authorizationCalls = 0;
 
             public function authorize(ObjectStorageAccessRequest $request): void
             {
                 $this->purpose = $request->purpose;
+                $this->authorizationCalls++;
             }
         };
         $journal = $this->createMock(ObjectStorageWriteJournal::class);
@@ -97,6 +99,7 @@ final class ObjectStorageWriteRecoveryTest extends TestCase
 
         self::assertSame(ObjectStorageOperationState::Committed, $recovered->state);
         self::assertSame('storage.write.reconcile', $access->purpose);
+        self::assertSame(2, $access->authorizationCalls);
         self::assertNotNull($adapter->request);
         self::assertSame($operationId, $adapter->request->operationId);
         self::assertSame($sha256, $adapter->request->sha256);
@@ -125,6 +128,45 @@ final class ObjectStorageWriteRecoveryTest extends TestCase
         );
 
         self::assertSame(ObjectStorageOperationState::Unavailable, $result->state);
+    }
+
+    public function test_revoked_access_after_provider_reconciliation_prevents_metadata_commit(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('organization.files', 'object:revoked-recovery');
+        $actor = CanonicalIdentifier::generate();
+        $context = CanonicalIdentifier::generate();
+        $operationId = CanonicalIdentifier::generate();
+        $snapshot = $this->snapshot($reference, $context, $operationId, hash('sha256', 'recoverable bytes'), 5);
+        $result = new ObjectStorageOperationResult(ObjectStorageOperationState::Committed,
+            $reference, $operationId, 'provider-version:revoked', 'provider-evidence:revoked');
+        $adapter = new RecoveryStorageAdapter($result);
+        $access = new class implements ObjectStorageAccessAuthorizer
+        {
+            private int $calls = 0;
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                $this->calls++;
+                if ($this->calls === 2) {
+                    throw new InvalidArgumentException('Storage recovery authority was revoked.');
+                }
+            }
+        };
+        $journal = $this->createMock(ObjectStorageWriteJournal::class);
+        $journal->expects(self::once())->method('inspect')->willReturn($snapshot);
+        $journal->expects(self::never())->method('reconcileVersion');
+
+        try {
+            (new ObjectStorageWriteRecovery($adapter, $access, $journal))->reconcile(
+                new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
+                5,
+                'reject recovery after authority revocation',
+            );
+            self::fail('Metadata recovery committed after access was revoked during provider reconciliation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Storage recovery authority was revoked.', $exception->getMessage());
+        }
+        self::assertSame(1, $adapter->reconcileCalls);
     }
 
     public function test_stale_or_noncurrent_versions_are_rejected_before_provider_reconciliation(): void

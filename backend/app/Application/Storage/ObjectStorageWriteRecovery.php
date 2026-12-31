@@ -52,6 +52,10 @@ final readonly class ObjectStorageWriteRecovery
             $stored->operationId,
         );
         $result = $this->adapter->reconcilePut($put);
+        // Provider reconciliation can outlive a grant. Revalidate before either
+        // exposing the outcome or committing it into the durable metadata journal.
+        $this->access->authorize(new ObjectStorageAccessRequest(
+            $request->reference, $request->actor, $request->context, 'storage.write.reconcile'));
         if ($result->reference->key() !== $request->reference->key()
             || $result->operationId->value !== $stored->operationId->value) {
             throw new InvalidArgumentException('Object storage write recovery binding mismatch.');
