@@ -67,8 +67,10 @@ final readonly class SupportSlaCalendarDefinition
         }
 
         ksort($normalized, SORT_NUMERIC);
+        $normalizedHolidayDates = array_keys($normalizedHolidays);
+        sort($normalizedHolidayDates, SORT_STRING);
         $this->weeklyHours = $normalized;
-        $this->holidays = array_keys($normalizedHolidays);
+        $this->holidays = $normalizedHolidayDates;
     }
 
     /** @return list<SupportSlaInterval> */
@@ -101,5 +103,17 @@ final readonly class SupportSlaCalendarDefinition
         }
 
         return $intervals;
+    }
+
+    /** @return array<int,list<array{start:string,end:string}>> */
+    public function weeklyHours(): array
+    {
+        return $this->weeklyHours;
+    }
+
+    /** @return list<string> */
+    public function holidays(): array
+    {
+        return $this->holidays;
     }
 }
