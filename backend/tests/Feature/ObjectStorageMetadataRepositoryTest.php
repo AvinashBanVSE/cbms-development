@@ -103,6 +103,19 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         });
         self::assertSame([], $deniedSearch->byReferencePrefix('main.portal', 'object:', 'main', $context, $actor,
             'search denied object metadata'));
+        self::assertSame([], $search->byReferencePrefix('main.portal', 'object:', 'main',
+            CanonicalIdentifier::generate(), $actor, 'search another context metadata'));
+        $candidateDeniedSearch = new ObjectStorageMetadataSearch($repository, new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                if ($request->reference->stableId !== 'object:') {
+                    throw new InvalidArgumentException('candidate search denied');
+                }
+            }
+        });
+        self::assertSame([], $candidateDeniedSearch->byReferencePrefix('main.portal', 'object:', 'main',
+            $context, $actor, 'search candidate denied metadata'));
         self::assertCount(1, $history);
         self::assertSame(128, $history[0]->contentLength);
         self::assertSame('evidence:01JSTORAGE', $history[0]->evidenceReference);
