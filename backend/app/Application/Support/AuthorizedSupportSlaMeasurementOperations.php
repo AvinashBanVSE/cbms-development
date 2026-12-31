@@ -72,6 +72,38 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         });
     }
 
+    /** Derive countable time from the exact supplied calendar version and persist its interval evidence atomically. */
+    public function recordFromCalendar(
+        CanonicalIdentifier $measurement,
+        CanonicalIdentifier $ticket,
+        int $ticketRevision,
+        string $cycleReference,
+        SupportSlaThresholdPolicy $policy,
+        string $policyReference,
+        string $policyVersion,
+        SupportSlaCalendarDefinition $calendar,
+        string $calendarTimezone,
+        CarbonImmutable $start,
+        DateTimeInterface $eventAt,
+        array $customerWaitIntervals,
+        SupportSlaMeasurementOutcome $outcome,
+        string $idempotencyKey,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        if ($calendarTimezone !== SupportSlaCalendarDefinition::TIMEZONE) {
+            throw new InvalidArgumentException('Support SLA calendar timezone is unavailable.');
+        }
+        $end = CarbonImmutable::instance($eventAt);
+
+        return $this->recordFromIntervals(
+            $measurement, $ticket, $ticketRevision, $cycleReference, $policy,
+            $policyReference, $policyVersion, $calendar->reference, $calendar->version,
+            $calendarTimezone, $start, $eventAt, $calendar->intervalsBetween($start, $end),
+            $customerWaitIntervals, $outcome, $idempotencyKey, $actor, $reason,
+        );
+    }
+
     public function record(
         CanonicalIdentifier $measurement,
         CanonicalIdentifier $ticket,

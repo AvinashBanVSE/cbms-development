@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Support\SupportSlaCountableIntervalCalculator;
+use App\Application\Support\SupportSlaCalendarDefinition;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
 use App\Application\Support\SupportSlaThresholdPolicy;
@@ -74,5 +75,29 @@ final class SupportSlaThresholdPolicyTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new SupportSlaThresholdPolicy(SupportSlaCycleType::Resolution, 100, ['0', '0.5000'], false);
+    }
+
+    public function test_versioned_ist_calendar_applies_weekly_hours_and_explicit_holidays(): void
+    {
+        $calendar = new SupportSlaCalendarDefinition('calendar-india', 'v3', [
+            1 => [['start' => '09:00', 'end' => '12:00'], ['start' => '13:00', 'end' => '17:00']],
+            2 => [['start' => '09:00', 'end' => '17:00']],
+        ], ['2027-01-04']);
+        $intervals = $calendar->intervalsBetween(
+            CarbonImmutable::parse('2027-01-04 09:00:00 Asia/Kolkata'),
+            CarbonImmutable::parse('2027-01-05 11:00:00 Asia/Kolkata'),
+        );
+
+        self::assertCount(1, $intervals);
+        self::assertSame('2027-01-05T03:30:00.000000Z', $intervals[0]->start->format('Y-m-d\\TH:i:s.u\\Z'));
+        self::assertSame('2027-01-05T05:30:00.000000Z', $intervals[0]->end->format('Y-m-d\\TH:i:s.u\\Z'));
+    }
+
+    public function test_calendar_rejects_overlapping_or_reversed_hours(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new SupportSlaCalendarDefinition('calendar-india', 'v3', [
+            1 => [['start' => '09:00', 'end' => '12:00'], ['start' => '11:00', 'end' => '17:00']],
+        ]);
     }
 }
