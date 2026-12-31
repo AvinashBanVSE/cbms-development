@@ -29,6 +29,7 @@ use App\Application\Communication\SmtpEmailProviderAdapter;
 use App\Application\Communication\SymfonySmtpEmailTransportFactory;
 use App\Application\Communication\ZohoCpaasEmailEvidenceAdapter;
 use App\Application\Communication\ZohoCpaasEmailProviderAdapter;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Configuration\ConfigurationInitialization;
 use App\Application\Configuration\DatabaseConfigurationSafeguards;
 use App\Application\Configuration\MainPortalConfigurationGateway;
@@ -206,6 +207,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(EventRegistry::class, static function (): EventRegistry {
             $events = new EventRegistry;
             SecurityEventContracts::register($events);
+            CommercialEventContracts::register($events);
 
             return $events;
         });
