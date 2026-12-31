@@ -150,6 +150,23 @@ final class NotificationPolicyConfigurationTest extends TestCase
         $this->configuration(['mode' => 'self', 'entity_ids' => []]);
     }
 
+    public function test_selected_and_snapshot_applicability_reject_missing_or_malformed_membership_lists(): void
+    {
+        foreach ([
+            ['mode' => 'selected_entities'],
+            ['mode' => 'current_snapshot'],
+            ['mode' => 'selected_entities', 'entity_ids' => '018f4b1b-2f5a-7e45-9c6d-2c2a4a8fd000'],
+            ['mode' => 'selected_entities', 'entity_ids' => []],
+        ] as $applicability) {
+            try {
+                $this->configuration($applicability);
+                self::fail('Malformed entity applicability was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Selected notification applicability requires entity identifiers.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_policy_versions_only_publish_or_discard_from_draft(): void
     {
         self::assertTrue(NotificationPolicyVersionState::Draft->allowsTransitionTo(NotificationPolicyVersionState::Published));

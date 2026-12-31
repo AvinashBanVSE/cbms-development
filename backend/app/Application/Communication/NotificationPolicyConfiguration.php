@@ -130,7 +130,8 @@ final readonly class NotificationPolicyConfiguration
             return ['mode' => $mode, 'membership_reference' => $value['membership_reference']];
         }
 
-        if (count($value) !== 2 || ! is_array($value['entity_ids']) || ! array_is_list($value['entity_ids'])
+        if (count($value) !== 2 || ! array_key_exists('entity_ids', $value)
+            || ! is_array($value['entity_ids']) || ! array_is_list($value['entity_ids'])
             || $value['entity_ids'] === []) {
             throw new InvalidArgumentException('Selected notification applicability requires entity identifiers.');
         }
