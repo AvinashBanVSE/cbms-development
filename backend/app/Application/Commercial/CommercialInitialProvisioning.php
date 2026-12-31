@@ -53,13 +53,13 @@ final readonly class CommercialInitialProvisioning
             || ($offer->capacity->providerCustomer !== null) !== ($provider !== null)) {
             throw new InvalidArgumentException('Initial commercial offering does not match the creation plan.');
         }
-        $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity);
-        if ($target === CommercialSubscriptionState::Trial) {
-            $this->assertPublishedTrialEntitlements($definition->acceptedTerms, $product);
-        }
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
+            $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity);
+            if ($target === CommercialSubscriptionState::Trial) {
+                $this->assertPublishedTrialEntitlements($definition->acceptedTerms, $product);
+            }
             if (DB::table('execution_attempts')->where('id', $attempt)->where('owner', 'business-identity')
                 ->where('operation', $plan->operation())->where('context_key', $actor->context->value)
                 ->where('request_binding', $plan->binding($actor))->where('status', 'pending')->lockForUpdate()->first() === null
