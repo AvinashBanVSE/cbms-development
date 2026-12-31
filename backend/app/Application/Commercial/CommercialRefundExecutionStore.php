@@ -115,6 +115,9 @@ final readonly class CommercialRefundExecutionStore
         if ($observed === null) {
             throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
         }
+        if ($this->isExactRecordedOutcome($observed, $expectedRevision, $evidence)) {
+            return $this->replayRecordedOutcome($refund, $expectedRevision, $evidence, $actor, $reason);
+        }
         $binding = $this->outcomeBinding($observed);
         if (! in_array($binding->state, [CommercialRefundExecutionState::Pending->value,
             CommercialRefundExecutionState::Processing->value], true)
@@ -128,7 +131,17 @@ final readonly class CommercialRefundExecutionStore
 
         return DB::transaction(function () use ($refund, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
-            $row = $this->lockRefund($refund, $expectedRevision);
+            $row = DB::table('commercial_refund_executions')->where('id', $refund->value)
+                ->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
+            }
+            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+            }
+            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
+            }
             if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
                 throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
             }
@@ -176,6 +189,45 @@ final readonly class CommercialRefundExecutionStore
 
             return $next;
         }, 3);
+    }
+
+    private function isExactRecordedOutcome(object $row, int $expectedRevision,
+        CommercialRefundExecutionOutcomeEvidence $evidence): bool
+    {
+        return (new CommercialExecutionOutcomeReplayGuard)->matches(
+            $row, 'commercial_refund_execution_history', 'refund_execution_id', 'refund_id', $expectedRevision,
+            $evidence->outcome->value, $evidence->providerReference, $evidence->amountMinor,
+            $evidence->currency, $evidence->evidenceReference,
+        );
+    }
+
+    private function replayRecordedOutcome(CanonicalIdentifier $refund, int $expectedRevision,
+        CommercialRefundExecutionOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        return DB::transaction(function () use ($refund, $expectedRevision, $evidence, $actor, $reason): int {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_refund_executions')->where('id', $refund->value)
+                ->lockForUpdate()->first();
+            if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                throw new InvalidArgumentException('Commercial refund outcome replay conflicts.');
+            }
+
+            return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+        }, 3);
+    }
+
+    private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,
+        CommercialRefundExecutionOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial refund execution identity');
+        $revision = $expectedRevision + 1;
+        $snapshot = ['refund_id' => $id, 'provider_reference' => $evidence->providerReference,
+            'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
+            'revision' => $revision, 'replay' => true];
+        $this->authority->verify('commercial_refund_executions.outcome', $actor,
+            ['refund_id' => $id, 'state' => $evidence->outcome->value, 'revision' => $revision], $snapshot, $reason);
+
+        return $revision;
     }
 
     private function outcomeBinding(object $row): CommercialExecutionOutcomeBinding

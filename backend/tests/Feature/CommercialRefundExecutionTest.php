@@ -79,9 +79,11 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             'main-portal:direct', $payment, 1000, 'INR', 'refund:remaining',
         );
         $full = $refunds->initiate($fullDefinition, $actor, 'initiate remaining refund');
-        $refunds->recordOutcome($full, 1, new CommercialRefundExecutionOutcomeEvidence(
+        $fullEvidence = new CommercialRefundExecutionOutcomeEvidence(
             CommercialRefundExecutionState::Successful, 'provider:refund-remaining', 1000, 'INR', 'evidence:refund-remaining',
-        ), $actor, 'confirm remaining refund');
+        );
+        self::assertSame(2, $refunds->recordOutcome($full, 1, $fullEvidence, $actor, 'confirm remaining refund'));
+        self::assertSame(2, $refunds->recordOutcome($full, 1, $fullEvidence, $actor, 'replay confirmed full refund'));
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         try {

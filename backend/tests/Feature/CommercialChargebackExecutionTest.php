@@ -94,13 +94,19 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
             'main-portal:direct', $payment, 1500, 'INR', 'chargeback:full-reversal',
         ), $actor, 'reserve full confirmed chargeback');
-        $chargebacks->recordOutcome($chargeback, 1, new CommercialChargebackExecutionOutcomeEvidence(
+        $evidence = new CommercialChargebackExecutionOutcomeEvidence(
             CommercialChargebackExecutionState::Successful, 'provider:full-chargeback', 1500, 'INR',
             'evidence:full-chargeback',
-        ), $actor, 'confirm full chargeback');
+        );
+        self::assertSame(2, $chargebacks->recordOutcome($chargeback, 1, $evidence, $actor,
+            'confirm full chargeback'));
+        self::assertSame(2, $chargebacks->recordOutcome($chargeback, 1, $evidence, $actor,
+            'replay confirmed full chargeback'));
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_chargeback_execution_history')
+            ->where('chargeback_execution_id', $chargeback->value)->count());
         $history = DB::table('commercial_payment_attempt_history')->where('attempt_id', $payment->value)
             ->where('state', CommercialPaymentAttemptState::ReversedRefunded->value)->first();
         self::assertNotNull($history);

@@ -117,6 +117,9 @@ final readonly class CommercialChargebackExecutionStore
         if ($observed === null) {
             throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
         }
+        if ($this->isExactRecordedOutcome($observed, $expectedRevision, $evidence)) {
+            return $this->replayRecordedOutcome($chargeback, $expectedRevision, $evidence, $actor, $reason);
+        }
         $binding = $this->outcomeBinding($observed);
         if (! in_array($binding->state, [CommercialChargebackExecutionState::Pending->value,
             CommercialChargebackExecutionState::Processing->value], true)
@@ -130,7 +133,17 @@ final readonly class CommercialChargebackExecutionStore
 
         return DB::transaction(function () use ($chargeback, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
-            $row = $this->lockChargeback($chargeback, $expectedRevision);
+            $row = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)
+                ->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial chargeback execution is unavailable for transition.');
+            }
+            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+            }
+            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial chargeback execution is unavailable for transition.');
+            }
             if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
                 throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
             }
@@ -179,6 +192,47 @@ final readonly class CommercialChargebackExecutionStore
 
             return $next;
         }, 3);
+    }
+
+    private function isExactRecordedOutcome(object $row, int $expectedRevision,
+        CommercialChargebackExecutionOutcomeEvidence $evidence): bool
+    {
+        return (new CommercialExecutionOutcomeReplayGuard)->matches(
+            $row, 'commercial_chargeback_execution_history', 'chargeback_execution_id', 'chargeback_id',
+            $expectedRevision,
+            $evidence->outcome->value, $evidence->providerReference, $evidence->amountMinor,
+            $evidence->currency, $evidence->evidenceReference,
+        );
+    }
+
+    private function replayRecordedOutcome(CanonicalIdentifier $chargeback, int $expectedRevision,
+        CommercialChargebackExecutionOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        return DB::transaction(function () use ($chargeback, $expectedRevision, $evidence, $actor, $reason): int {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)
+                ->lockForUpdate()->first();
+            if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                throw new InvalidArgumentException('Commercial chargeback outcome replay conflicts.');
+            }
+
+            return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+        }, 3);
+    }
+
+    private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,
+        CommercialChargebackExecutionOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial chargeback execution identity');
+        $revision = $expectedRevision + 1;
+        $snapshot = ['chargeback_id' => $id, 'provider_reference' => $evidence->providerReference,
+            'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
+            'revision' => $revision, 'replay' => true];
+        $this->authority->verify('commercial_chargeback_executions.outcome', $actor,
+            ['chargeback_id' => $id, 'state' => $evidence->outcome->value, 'revision' => $revision],
+            $snapshot, $reason);
+
+        return $revision;
     }
 
     private function outcomeBinding(object $row): CommercialExecutionOutcomeBinding

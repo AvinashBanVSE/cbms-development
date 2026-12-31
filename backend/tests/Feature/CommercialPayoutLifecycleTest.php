@@ -72,9 +72,11 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame(2, DB::table('commercial_payout_allocations')->where('payout_id', $payout->value)->count());
 
         $payouts->process($payout, 1, $actor, 'begin verified payout execution');
-        $payouts->recordOutcome($payout, 2, new CommercialPayoutOutcomeEvidence(
+        $evidence = new CommercialPayoutOutcomeEvidence(
             CommercialPayoutState::Successful, 'provider-payout:one', 1000, 'INR', 'evidence:payout:one',
-        ), $actor, 'record confirmed payout');
+        );
+        self::assertSame(3, $payouts->recordOutcome($payout, 2, $evidence, $actor, 'record confirmed payout'));
+        self::assertSame(3, $payouts->recordOutcome($payout, 2, $evidence, $actor, 'replay confirmed payout'));
         self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
         self::assertSame(3, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
     }
