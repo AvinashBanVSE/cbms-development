@@ -11,7 +11,7 @@ use InvalidArgumentException;
 /** Plans exact Organization cascades and causation-checked child restoration. */
 final class BusinessLifecycleCascade
 {
-    /** @param list<BusinessLifecycleEntityVersion> $children */
+    /** @param list<mixed> $children */
     public static function restrictChildren(
         BusinessLifecycleEntityVersion $parent,
         array $children,
@@ -93,7 +93,7 @@ final class BusinessLifecycleCascade
      * Restore only children still at the exact state, version, and causation recorded by the snapshot.
      * Independently changed children are returned in preservedEntries and receive no transition.
      *
-     * @param  list<BusinessLifecycleEntityVersion>  $currentChildren
+     * @param  list<mixed>  $currentChildren
      */
     public static function restoreChildren(
         BusinessLifecycleEntityVersion $parent,
