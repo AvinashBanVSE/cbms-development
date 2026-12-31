@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\RoleOwner;
+use App\Application\Configuration\BusinessPresentationSettings;
 use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
 use App\Application\Configuration\MainPortalPresentationSettings;
 use App\Application\Execution\EventRegistry;
@@ -23,10 +25,15 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
     /** @var list<array{operation:string,actor:?string,before:array<string,mixed>,after:array<string,mixed>,reason:string}> */
     private array $verified = [];
 
+    private bool $denyChanges = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertSame('configuration.update', $operation);
+        if ($this->denyChanges) {
+            throw new InvalidArgumentException('Synthetic configuration permission denied.');
+        }
         $this->verified[] = [
             'operation' => $operation, 'actor' => $actor?->value,
             'before' => $before, 'after' => $after, 'reason' => $reason,
@@ -68,29 +75,76 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertCount(2, $this->verified);
     }
 
-    public function test_presentation_defaults_inherit_into_provider_organization_and_unit_contexts(): void
+    public function test_provider_and_organization_unit_overrides_follow_separate_governance_paths(): void
     {
         $portal = $this->installedPortal();
-        $actor = CanonicalIdentifier::generate();
-        $settings = new MainPortalPresentationSettings(
-            app(\App\Shared\Configuration\TypedConfiguration::class),
-            $this,
-            new ExecutionTransaction(new EventRegistry),
-        );
-        $settings->set($portal, 'platform.date_display_format', 'YYYY-MM-DD', 0,
-            $actor, CanonicalIdentifier::generate(), 'set inherited Main Portal display default');
-        $reader = new DatabaseMainPortalPresentationSettingReader(
-            app(\App\Shared\Configuration\TypedConfiguration::class),
-        );
+        $typed = app(\App\Shared\Configuration\TypedConfiguration::class);
+        $execution = new ExecutionTransaction(new EventRegistry);
+        $main = new MainPortalPresentationSettings($typed, $this, $execution);
+        $main->set($portal, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set Main Portal date default');
 
-        foreach (['provider', 'organization', 'unit'] as $context) {
-            $inherited = $reader->inherited($context);
-            self::assertSame($portal->value, $inherited['scope']->value);
-            self::assertSame('YYYY-MM-DD', $inherited['settings']['platform.date_display_format']->value);
-            self::assertSame('inherited', $inherited['settings']['platform.date_display_format']->source);
-            self::assertSame(1, $inherited['settings']['platform.date_display_format']->valueVersion);
-            self::assertSame(1, $inherited['revisions']['platform.date_display_format'][$portal->value]);
+        $provider = $this->activeBusiness('provider');
+        $organization = $this->activeBusiness('organization');
+        $unrelatedOrganization = $this->activeBusiness('organization');
+        $shop = $this->activeBusiness('shop', $organization);
+        $writer = new BusinessPresentationSettings($typed, $this, $execution);
+        $providerActor = CanonicalIdentifier::generate();
+        $providerRequest = CanonicalIdentifier::generate();
+        $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+            $providerActor, $providerRequest, 'set provider date preference');
+        self::assertSame(1, $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+            $providerActor, $providerRequest, 'set provider date preference'));
+        self::assertSame(1, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $provider->id->value)->where('setting_key', 'platform.date_display_format')->count());
+        $writer->set($organization, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set organization date default');
+
+        $reader = new DatabaseMainPortalPresentationSettingReader($typed);
+        $providerEffective = $reader->forOwner($provider);
+        $shopInherited = $reader->forOwner($shop);
+        self::assertSame('YYYY-MM-DD', $providerEffective['settings']['platform.date_display_format']->value);
+        self::assertSame($provider->id->value, $providerEffective['sources']['platform.date_display_format']);
+        self::assertSame('DD/MM/YYYY', $shopInherited['settings']['platform.date_display_format']->value);
+        self::assertSame($organization->id->value, $shopInherited['sources']['platform.date_display_format']);
+        self::assertSame(1, $shopInherited['revisions']['platform.date_display_format'][$organization->id->value]);
+        $unrelated = $reader->forOwner($unrelatedOrganization);
+        self::assertSame('DD/MM/YYYY', $unrelated['settings']['platform.date_display_format']->value);
+        self::assertSame('inherited', $unrelated['settings']['platform.date_display_format']->source);
+        self::assertSame($portal->value, $unrelated['sources']['platform.date_display_format']);
+
+        $writer->set($shop, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set shop date override');
+        $shopEffective = $reader->forOwner($shop);
+        self::assertSame('YYYY-MM-DD', $shopEffective['settings']['platform.date_display_format']->value);
+        self::assertSame($shop->id->value, $shopEffective['sources']['platform.date_display_format']);
+        self::assertSame(1, $shopEffective['revisions']['platform.date_display_format'][$organization->id->value]);
+        self::assertSame(1, $shopEffective['revisions']['platform.date_display_format'][$shop->id->value]);
+
+        try {
+            $writer->set($shop, 'platform.date_display_format', 'MM/DD/YYYY', 1,
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'reject invalid date setting');
+            self::fail('An unsupported business presentation value was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Invalid setting value.', $exception->getMessage());
         }
+        try {
+            $writer->set($shop, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'reject stale date setting');
+            self::fail('A stale business presentation revision was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business presentation setting is stale.', $exception->getMessage());
+        }
+        $this->denyChanges = true;
+        try {
+            $writer->set($organization, 'platform.date_display_format', 'YYYY-MM-DD', 1,
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'reject unauthorized date setting');
+            self::fail('An unauthorized business presentation change was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Synthetic configuration permission denied.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
     }
 
     public function test_main_portal_presentation_setting_rejects_invalid_and_stale_changes(): void
@@ -155,5 +209,40 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         ]);
 
         return $portal;
+    }
+
+    private function activeBusiness(string $kind, ?RoleOwner $parent = null): RoleOwner
+    {
+        $isUnit = in_array($kind, ['distributor', 'shop'], true);
+        if (! in_array($kind, ['provider', 'organization', 'distributor', 'shop'], true)
+            || $isUnit !== ($parent !== null) || ($parent !== null && $parent->type !== 'organization')) {
+            throw new InvalidArgumentException('Invalid synthetic business parent.');
+        }
+        $owner = new RoleOwner($kind, CanonicalIdentifier::generate());
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        $at = now('UTC');
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Synthetic presentation business', 'legal_form' => 'Company',
+            'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Synthetic presentation business',
+            'legal_identity_id' => $legal->value, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $owner->id->value, 'kind' => $kind,
+            'parent_organization_id' => $parent?->id->value,
+            'professional_identity_id' => $professional->value, 'state' => 'Draft', 'version' => 1,
+            'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('business_entities')->where('id', $owner->id->value)->update([
+            'state' => 'Active', 'version' => 2,
+            'lifecycle_operation_id' => CanonicalIdentifier::generate()->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate presentation fixture',
+            'lifecycle_effective_at' => $at, 'updated_at' => $at,
+        ]);
+
+        return $owner;
     }
 }
