@@ -400,7 +400,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             $operations->transition($ticket, 2, SupportTicketState::InProgress, $actor, 'reject unassigned triage');
             self::fail('An unassigned ticket entered In Progress.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Support ticket requires current responsibility before triage.', $exception->getMessage());
+            self::assertSame('Support ticket requires current responsibility for this operation.', $exception->getMessage());
         }
         self::assertSame(2, $guard->calls);
         self::assertSame(SupportTicketState::Submitted->value,
@@ -438,6 +438,45 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         }
         self::assertSame(1, $guard->calls);
         self::assertSame(SupportTicketState::Submitted->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
+    public function test_responsible_desk_is_required_to_mark_customer_wait(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $operations = $this->operations($guard);
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $operations->create(
+            $ticket, 'TKT-000101', 'question', 'Question', 'Please advise.',
+            'requester-101', 'account-101', 'organization-101', 'unit-101', 'provider-101', 'provider-101',
+            'support-ticket-key-101', $actor, 'create unassigned ticket',
+        );
+        $operations->assessTriage($ticket, 1, SupportTicketImpact::Low, SupportTicketUrgency::Low,
+            $actor, 'triage unassigned ticket');
+        DB::transaction(fn () => (new SupportTicketLedger)->transition(
+            $ticket, 2, SupportTicketState::InProgress, $actor, 'materialize active test fixture',
+        ));
+
+        try {
+            $operations->transition($ticket, 3, SupportTicketState::AwaitingCustomer, $actor,
+                'request necessary customer information');
+            self::fail('An unassigned ticket entered customer waiting.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket requires current responsibility for this operation.',
+                $exception->getMessage());
+        }
+        self::assertSame(2, $guard->calls);
+        self::assertSame(SupportTicketState::InProgress->value,
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
     }
 

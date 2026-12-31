@@ -136,9 +136,15 @@ final readonly class AuthorizedSupportTicketOperations
                     if (($before['triaged_at'] ?? null) === null) {
                         throw new InvalidArgumentException('Support ticket requires triage before entering progress.');
                     }
+                }
+                $requiresCurrentResponsibility = (
+                    ($before['state'] ?? null) === SupportTicketState::Submitted->value
+                    && $next === SupportTicketState::InProgress
+                ) || in_array($next, [SupportTicketState::AwaitingCustomer, SupportTicketState::AwaitingExternal], true);
+                if ($requiresCurrentResponsibility) {
                     $responsibility = $this->responsibilities->currentSnapshot($ticket);
                     if ($responsibility === null) {
-                        throw new InvalidArgumentException('Support ticket requires current responsibility before triage.');
+                        throw new InvalidArgumentException('Support ticket requires current responsibility for this operation.');
                     }
                     $before['current_responsibility'] = $responsibility;
                 }
