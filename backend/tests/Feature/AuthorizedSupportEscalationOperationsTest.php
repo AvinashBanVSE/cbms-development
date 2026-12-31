@@ -30,12 +30,15 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             public array $operations = [];
             /** @var list<int> */
             public array $transactionLevels = [];
+            /** @var list<array<string,mixed>> */
+            public array $afterFacts = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
+                $this->afterFacts[] = $after;
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_escalation'
                     || ($after['source_ticket_id'] ?? null) === null) {
@@ -102,6 +105,9 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
 
         self::assertSame(['support_escalations.create', 'support_escalations.transition'], $guard->operations);
         self::assertSame([3, 3], $guard->transactionLevels);
+        self::assertSame(hash('sha256', '{"minimum_context":"service-impact"}'),
+            $guard->afterFacts[0]['authorized_payload_fingerprint']);
+        self::assertArrayNotHasKey('authorized_payload', $guard->afterFacts[0]);
         self::assertSame(2, DB::table('durable_outbox')
             ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)->count());
         $payload = json_decode((string) DB::table('durable_outbox')
@@ -123,5 +129,38 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             'state' => SupportEscalationState::Pending->value,
             'support_scope_reference' => 'organization-65',
         ], $creationPayload);
+    }
+
+    public function test_invalid_escalation_payload_is_rejected_before_authority_evaluation(): void
+    {
+        $authorityCalls = 0;
+        $guard = new class($authorityCalls) implements AuthorityChangeGuard
+        {
+            public function __construct(private int &$authorityCalls) {}
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->authorityCalls++;
+            }
+        };
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
+        $operations = new AuthorizedSupportEscalationOperations(
+            new SupportEscalationLedger, $guard, new SupportTicketLedger, new ExecutionTransaction($events),
+        );
+
+        try {
+            $operations->create(
+                CanonicalIdentifier::generate(), 'ESC-000099', CanonicalIdentifier::generate(), 'functional',
+                'desk-99', 'desk-100', '[]', 'support-escalation-invalid-payload', CanonicalIdentifier::generate(),
+                'reject non-object escalation payload',
+            );
+            self::fail('A non-object escalation payload was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support escalation payload must be an object.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $authorityCalls);
     }
 }

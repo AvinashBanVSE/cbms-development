@@ -9,6 +9,7 @@ use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
+use JsonException;
 
 /** Applies central authority before an escalation is created or transitions state. */
 final readonly class AuthorizedSupportEscalationOperations
@@ -32,6 +33,7 @@ final readonly class AuthorizedSupportEscalationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
+        $payloadFingerprint = $this->payloadFingerprint($authorizedPayload);
         $fingerprint = hash('sha256', json_encode([
             'escalation' => $escalation->value,
             'reference' => $escalationReference,
@@ -56,6 +58,7 @@ final readonly class AuthorizedSupportEscalationOperations
                     'record_id' => $escalation->value, 'escalation_reference' => $escalationReference,
                     'source_ticket_id' => $sourceTicket->value, 'purpose' => $purpose,
                     'sender_reference' => $senderReference, 'receiving_desk_reference' => $receivingDeskReference,
+                    'authorized_payload_fingerprint' => $payloadFingerprint,
                     'state' => SupportEscalationState::Pending->value, 'revision' => 1,
                 ], $reason);
                 $this->ledger->create(
@@ -75,6 +78,21 @@ final readonly class AuthorizedSupportEscalationOperations
                 return new ExecutionOutcome('created:'.$escalation->value, ['outcome' => 'pending']);
             },
         );
+    }
+
+    private function payloadFingerprint(string $payload): string
+    {
+        try {
+            $decoded = json_decode($payload, false, 512, JSON_THROW_ON_ERROR);
+            if (! is_object($decoded)) {
+                throw new InvalidArgumentException('Support escalation payload must be an object.');
+            }
+            $canonical = json_encode($decoded, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Support escalation payload is unavailable.', previous: $exception);
+        }
+
+        return hash('sha256', $canonical);
     }
 
     public function transition(
