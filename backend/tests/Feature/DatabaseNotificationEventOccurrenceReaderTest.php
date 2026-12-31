@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\DatabaseNotificationEventOccurrenceReader;
+use App\Application\Communication\NotificationEventCatalogueStore;
+use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationEventDefinitionState;
+use App\Application\Communication\NotificationEventOccurrenceStore;
+use App\Application\Communication\NotificationRecipientCapabilityContract;
+use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase implements AuthorityChangeGuard
+{
+    use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
+
+    public function test_registered_consumer_receives_occurrence_bound_to_historical_contract(): void
+    {
+        [$eventId, $occurrenceId] = $this->recordOccurrence();
+        $occurrence = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
+            $occurrenceId, 'notification.worker',
+        );
+        $request = $occurrence->recipientSelectionRequest($this->capability());
+
+        self::assertSame($eventId->value, $occurrence->definitionId->value);
+        self::assertSame('account.owner.created', $occurrence->code);
+        self::assertSame('accounts.owner', $occurrence->producer);
+        self::assertSame('main', $request->context['type']);
+        self::assertSame($occurrence->actorReference, $request->actorReference);
+        self::assertSame('account.security', $request->purpose);
+        self::assertSame(['notification.worker'], $occurrence->definition->consumers);
+    }
+
+    public function test_unregistered_consumer_cannot_read_occurrence_for_selection(): void
+    {
+        [, $occurrenceId] = $this->recordOccurrence();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Notification occurrence consumer is not registered.');
+        (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer($occurrenceId, 'other.worker');
+    }
+
+    public function test_empty_optional_payload_round_trips_as_an_object(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $event = $catalogue->register('account.owner.pinged', 'Owner pinged', 'Owner ping event',
+            $this->emptyPayloadContract(), $actor, 'register owner ping event');
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'owner ping event reviewed'], $actor, 'activate reviewed owner ping event');
+        $occurrenceId = CanonicalIdentifier::generate();
+        (new NotificationEventOccurrenceStore($this))->recordCommitted(
+            $occurrenceId, $event, 2, 'account.security',
+            ['type' => 'main', 'reference' => CanonicalIdentifier::generate()->value], [],
+            CarbonImmutable::now()->addSeconds(5), 'success', null, null, null, null, $actor,
+            'record empty owner ping event',
+        );
+
+        $loaded = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
+            $occurrenceId, 'notification.worker',
+        );
+
+        self::assertSame([], $loaded->payload);
+    }
+
+    private function recordOccurrence(): array
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $event = $catalogue->register('account.owner.created', 'Owner created', 'Owner creation event',
+            $this->contract(), $actor, 'register owner event');
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'event contract reviewed'], $actor, 'activate reviewed owner event');
+        $occurrence = CanonicalIdentifier::generate();
+        (new NotificationEventOccurrenceStore($this))->recordCommitted(
+            $occurrence,
+            $event,
+            2,
+            'account.security',
+            ['type' => 'main', 'reference' => CanonicalIdentifier::generate()->value],
+            ['owner_id' => CanonicalIdentifier::generate()->value],
+            CarbonImmutable::now()->addSeconds(5),
+            'success',
+            null,
+            null,
+            null,
+            null,
+            $actor,
+            'record committed owner event',
+        );
+
+        return [$event, $occurrence];
+    }
+
+    private function capability(): NotificationRecipientCapabilityContract
+    {
+        return new NotificationRecipientCapabilityContract(
+            'account.owner.recipient', 'specific_user', 'main', 'account.security',
+            'current verified user', 'authoritative user identity',
+        );
+    }
+
+    private function contract(): NotificationEventDefinitionContract
+    {
+        return new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+            'owner_id' => ['type' => 'uuid', 'classification' => 'sensitive', 'source' => 'accounts',
+                'allowed_purposes' => ['account.security'], 'required' => true],
+        ], [], ['account.owner.recipient'], [], ['notification.worker'], ['account.security'], 'sensitive', [
+            'account.owner.recipient' => [
+                'selector_family' => 'specific_user', 'context' => 'main', 'purpose' => 'account.security',
+                'eligibility' => 'current verified user', 'data_access' => 'authoritative user identity',
+                'event_time_basis' => 'event',
+            ],
+        ]);
+    }
+
+    private function emptyPayloadContract(): NotificationEventDefinitionContract
+    {
+        return new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [], [], [], [],
+            ['notification.worker'], ['account.security'], 'normal');
+    }
+}

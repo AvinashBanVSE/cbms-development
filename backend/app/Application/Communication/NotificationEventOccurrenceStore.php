@@ -147,11 +147,11 @@ final readonly class NotificationEventOccurrenceStore
     /** @param array<array-key,mixed> $value */
     private function jsonObject(array $value, string $message): string
     {
-        if (array_is_list($value)) {
+        if ($value !== [] && array_is_list($value)) {
             throw new InvalidArgumentException($message);
         }
         try {
-            return json_encode($this->sort($value), JSON_THROW_ON_ERROR);
+            return json_encode($value === [] ? (object) [] : $this->sort($value), JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
             throw new InvalidArgumentException($message, previous: $exception);
         }

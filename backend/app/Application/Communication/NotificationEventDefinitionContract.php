@@ -123,7 +123,7 @@ final readonly class NotificationEventDefinitionContract
             || self::containsProtectedKey($context)) {
             throw new InvalidArgumentException('Event occurrence context is unavailable.');
         }
-        if (array_is_list($payload) || self::containsProtectedKey($payload)) {
+        if (($payload !== [] && array_is_list($payload)) || self::containsProtectedKey($payload)) {
             throw new InvalidArgumentException('Event occurrence payload is unavailable.');
         }
         foreach ($payload as $name => $value) {
