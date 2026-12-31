@@ -101,10 +101,22 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
             ->where('event', CommercialEventContracts::REFUND_SUCCESSFUL)
             ->whereRaw("payload->>'refund_execution_id' = ?", [$full->value])->count());
-        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
-            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
         self::assertNotNull($paymentRecord);
+        $reversal = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$full->value])->first();
+        self::assertNotNull($reversal);
+        self::assertSame([
+            'payment_id' => $paymentRecord->id,
+            'execution_id' => $full->value,
+            'execution_kind' => 'refund',
+        ], json_decode($reversal->payload, true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$full->value])->count());
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value, $paymentRecord->state);
         self::assertSame(2, DB::table('commercial_payment_history')->where('payment_id', $paymentRecord->id)->count());
         try {
