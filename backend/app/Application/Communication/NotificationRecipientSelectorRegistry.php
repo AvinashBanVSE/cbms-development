@@ -40,16 +40,17 @@ final class NotificationRecipientSelectorRegistry
         if ($selector->family() !== $capability->selectorFamily) {
             throw new InvalidArgumentException('Notification recipient selector capability is unavailable.');
         }
-        $existing = $this->capabilitySelectors[$capability->code] ?? null;
+        $key = $this->capabilityKey($capability);
+        $existing = $this->capabilitySelectors[$key] ?? null;
         if ($existing !== null && $existing !== $selector) {
             throw new InvalidArgumentException('Notification recipient selector capability is already registered.');
         }
-        $this->capabilitySelectors[$capability->code] = $selector;
+        $this->capabilitySelectors[$key] = $selector;
     }
 
     public function resolve(NotificationRecipientSelectionRequest $request): NotificationRecipientSelection
     {
-        $selector = $this->capabilitySelectors[$request->capability->code]
+        $selector = $this->capabilitySelectors[$this->capabilityKey($request->capability)]
             ?? $this->selectors[$request->capability->selectorFamily]
             ?? null;
         if ($selector === null) {
@@ -83,5 +84,10 @@ final class NotificationRecipientSelectorRegistry
             (string) $request->context['reference'],
             array_values($unique),
         );
+    }
+
+    private function capabilityKey(NotificationRecipientCapabilityContract $capability): string
+    {
+        return hash('sha256', $capability->code."\0".json_encode($capability->toArray(), JSON_THROW_ON_ERROR));
     }
 }

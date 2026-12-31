@@ -111,6 +111,47 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
         self::assertSame('subject-account', $subjectSelection->recipients[0]->reference);
     }
 
+    public function test_capability_bindings_are_isolated_by_the_complete_contract(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $requests = [];
+        foreach ([
+            'account facts' => 'account-recipient',
+            'delegated account facts' => 'delegate-recipient',
+        ] as $dataAccess => $recipient) {
+            $capability = new NotificationRecipientCapabilityContract(
+                'security.account', 'actor_subject', 'main', 'account.security',
+                'eligible event identity', $dataAccess,
+            );
+            $event = new NotificationEventDefinitionContract(
+                'security', 'security.session', ['main'], [], [], ['security.account'], [],
+                ['security.notification'], ['account.security'], 'sensitive',
+                ['security.account' => $capability->toArray()],
+            );
+            $request = new NotificationRecipientSelectionRequest(
+                $event, $capability, 'account.security', ['type' => 'main', 'reference' => 'portal-1'], [],
+            );
+            $requests[$dataAccess] = $request;
+            $registry->registerForCapability($capability, new class($recipient) implements NotificationRecipientSelector
+            {
+                public function __construct(private readonly string $recipient) {}
+
+                public function family(): string { return 'actor_subject'; }
+
+                public function resolve(NotificationRecipientSelectionRequest $request): array
+                {
+                    return [new NotificationRecipientCandidate(
+                        $this->recipient, $request->capability->context,
+                        $request->context['reference'], 'eligibility:'.$this->recipient,
+                    )];
+                }
+            });
+        }
+
+        self::assertSame('account-recipient', $registry->resolve($requests['account facts'])->recipients[0]->reference);
+        self::assertSame('delegate-recipient', $registry->resolve($requests['delegated account facts'])->recipients[0]->reference);
+    }
+
     public function test_unregistered_capability_does_not_inherit_another_capability_binding(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
