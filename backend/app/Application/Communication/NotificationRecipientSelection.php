@@ -19,10 +19,12 @@ final readonly class NotificationRecipientSelection
         public string $purpose,
         public string $contextReference,
         public array $recipients,
+        public ?string $consumerReference = null,
     ) {
         if ($capability->purpose !== $purpose
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $contextReference) !== 1
-            || ! array_is_list($recipients)) {
+            || ! array_is_list($recipients)
+            || ($consumerReference !== null && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $consumerReference) !== 1)) {
             throw new InvalidArgumentException('Notification recipient selection is unavailable.');
         }
         $this->capability = $capability->code;

@@ -62,6 +62,7 @@ final class NotificationRecipientSelectorRegistry
             $request->purpose,
             (string) $request->context['reference'],
             array_values($unique),
+            $request->consumerReference,
         );
     }
 

@@ -110,6 +110,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
             self::assertSame($intent->value, $resolved->intent->value);
             self::assertSame($occurrence->value, $resolved->occurrence->value);
             self::assertSame($version->value, $resolved->policyVersion->value);
+            self::assertSame('notification.worker', $resolved->consumerReference);
             self::assertSame('account.security', $resolved->purpose);
             self::assertSame('email', $resolved->channel->channel);
             self::assertSame(1, $resolved->channel->generation);

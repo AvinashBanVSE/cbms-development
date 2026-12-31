@@ -24,6 +24,16 @@ use PHPUnit\Framework\TestCase;
 
 final class NotificationRecipientSelectionServiceTest extends TestCase
 {
+    public function test_selection_request_rejects_an_unregistered_consumer_binding(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Notification recipient selection consumer is unavailable.');
+
+        $this->occurrence()->recipientSelectionRequest(
+            $this->capability(), consumerReference: 'unregistered.consumer',
+        );
+    }
+
     public function test_active_policy_selects_its_bound_capability_for_matching_occurrence(): void
     {
         $occurrence = $this->occurrence();
@@ -120,6 +130,8 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         self::assertSame($policyId->value, $policies->requestedPolicy);
         self::assertSame($this->capability()->code, $result->capability);
         self::assertSame($this->capability()->code, $versionBound->capability);
+        self::assertSame('notification.worker', $result->consumerReference);
+        self::assertSame('notification.worker', $versionBound->consumerReference);
         self::assertSame($this->capability()->code, $selector->request?->capability->code);
         self::assertSame('account.security', $selector->request?->purpose);
         $eventSelections = $service->selectForEvent($occurrence->id);

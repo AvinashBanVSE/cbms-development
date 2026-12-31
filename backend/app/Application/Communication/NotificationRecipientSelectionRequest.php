@@ -26,6 +26,7 @@ final readonly class NotificationRecipientSelectionRequest
         public ?string $workflowStageReference = null,
         public ?int $workflowStageVersion = null,
         public ?CarbonImmutable $occurredAt = null,
+        public ?string $consumerReference = null,
     ) {
         $registeredCapability = $this->event->recipientCapabilityInventory[$this->capability->code] ?? null;
         if ($registeredCapability === null || $registeredCapability !== $this->capability->toArray()) {
@@ -36,6 +37,10 @@ final readonly class NotificationRecipientSelectionRequest
         if ($this->capability->purpose !== $this->purpose
             || ($this->context['type'] ?? null) !== $this->capability->context) {
             throw new InvalidArgumentException('Notification recipient selection context is unavailable.');
+        }
+        if ($consumerReference !== null && (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $consumerReference) !== 1
+            || ! in_array($consumerReference, $this->event->consumers, true))) {
+            throw new InvalidArgumentException('Notification recipient selection consumer is unavailable.');
         }
         foreach ([$actorReference, $subjectReference, $recordReference, $assignmentReference,
             $workflowReference, $workflowStageReference] as $reference) {

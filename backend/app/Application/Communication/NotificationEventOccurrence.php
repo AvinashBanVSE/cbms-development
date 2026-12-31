@@ -36,6 +36,7 @@ final readonly class NotificationEventOccurrence
         ?string $workflowReference = null,
         ?string $workflowStageReference = null,
         ?int $workflowStageVersion = null,
+        ?string $consumerReference = null,
     ): NotificationRecipientSelectionRequest {
         return new NotificationRecipientSelectionRequest(
             $this->definition,
@@ -52,6 +53,7 @@ final readonly class NotificationEventOccurrence
             $workflowStageReference,
             $workflowStageVersion,
             $this->occurredAt,
+            $consumerReference,
         );
     }
 }
