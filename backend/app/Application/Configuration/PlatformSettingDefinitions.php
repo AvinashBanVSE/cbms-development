@@ -42,9 +42,34 @@ final class PlatformSettingDefinitions
         }
 
         foreach ([
-            'platform.date_display_format' => 'DD/MM/YYYY',
-            'platform.time_display_format' => '12-hour AM/PM',
-            'platform.week_start_day' => 'Monday',
+            'platform.date_display_format' => [
+                'DD/MM/YYYY', ['DD/MM/YYYY', 'YYYY-MM-DD'],
+            ],
+            'platform.time_display_format' => [
+                '12-hour AM/PM', ['12-hour AM/PM', '24-hour'],
+            ],
+            'platform.week_start_day' => [
+                'Monday', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+            ],
+        ] as $key => [$default, $allowedValues]) {
+            $configuration->register(new SettingDefinition(
+                key: $key,
+                owner: 'platform',
+                source: 'Master §6B.3(B)',
+                type: 'string',
+                default: $default,
+                contexts: ['main', 'provider', 'organization', 'unit'],
+                inheritable: true,
+                overridable: true,
+                version: 1,
+                initialCategory: 'approved-default',
+                authority: 'Main Portal configuration governance',
+                acceptance: 'MPI.R004, MPI.R006–R007',
+                allowedValues: $allowedValues,
+            ));
+        }
+
+        foreach ([
             'platform.general_working_week' => 'Monday-Saturday',
             'platform.general_weekly_holiday' => 'Sunday',
             'platform.financial_year' => 'April-March',
