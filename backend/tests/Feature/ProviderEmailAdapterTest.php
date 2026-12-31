@@ -239,12 +239,12 @@ final class ProviderEmailAdapterTest extends TestCase
         self::assertStringNotContainsString('person@example.test', print_r($result, true));
     }
 
-    public function test_delivery_requires_returned_attempt_and_nonblank_event_time(): void
+    public function test_delivery_requires_returned_attempt_and_valid_event_time(): void
     {
         Http::preventStrayRequests();
         $sequence = Http::fakeSequence('https://api.zeptomail.eu/v1.1/email*');
         $info = ['email_reference' => 'zoho-email-701', 'to' => [['address' => 'person@example.test']]];
-        foreach (['2026-12-20T07:00:00Z', ' '] as $time) {
+        foreach (['2026-12-20T07:00:00Z', ' ', 'not-a-timestamp'] as $time) {
             $sequence->push(['status' => 'success', 'data' => ['logs' => [[
                 'email_info' => $info,
                 'email_delivery_details' => ['delivered' => [[
@@ -257,11 +257,11 @@ final class ProviderEmailAdapterTest extends TestCase
         $adapter = new ZohoCpaasEmailEvidenceAdapter(app(Factory::class));
         $inquiry = new ProviderEmailEvidenceInquiry('attempt-04d-1', 'person@example.test');
         $credential = new ProviderEmailEvidenceCredential('credential.zoho.logs', 5, 'synthetic-oauth-token');
-        for ($i = 0; $i < 2; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $result = $adapter->inquire($inquiry, $this->zohoEvidenceConnection(), $credential);
             self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown, $result->state);
         }
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_zoho_email_logs_keep_missing_mismatched_and_ambiguous_evidence_unresolved(): void
@@ -322,6 +322,28 @@ final class ProviderEmailAdapterTest extends TestCase
         self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown, $malformed->state);
         self::assertSame(ProviderEmailEvidenceState::ConflictingEvidence, $multiple->state);
         self::assertCount(2, Http::recorded());
+    }
+
+    public function test_zoho_delivery_evidence_rejects_offsets_outside_rfc3339_range(): void
+    {
+        Http::preventStrayRequests();
+        Http::fakeSequence('https://api.zeptomail.eu/v1.1/email*')
+            ->push($this->zohoDeliveryEvidencePayload('2026-12-20T07:00:00+24:00'), 200)
+            ->push($this->zohoDeliveryEvidencePayload('2026-12-20T07:00:00+23:60'), 200)
+            ->push($this->zohoDeliveryEvidencePayload('2026-12-20T07:00:00+05:30'), 200);
+
+        $adapter = new ZohoCpaasEmailEvidenceAdapter(app(Factory::class));
+        $connection = $this->zohoEvidenceConnection();
+        $credential = new ProviderEmailEvidenceCredential('credential.zoho.logs', 5, 'synthetic-oauth-token');
+        $inquiry = new ProviderEmailEvidenceInquiry('attempt-04d-1', 'person@example.test');
+
+        self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown,
+            $adapter->inquire($inquiry, $connection, $credential)->state);
+        self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown,
+            $adapter->inquire($inquiry, $connection, $credential)->state);
+        self::assertSame(ProviderEmailEvidenceState::ConfirmedDelivered,
+            $adapter->inquire($inquiry, $connection, $credential)->state);
+        self::assertCount(3, Http::recorded());
     }
 
     public function test_confirmed_non_delivery_evidence_requires_an_exact_provider_reference(): void
@@ -458,6 +480,21 @@ final class ProviderEmailAdapterTest extends TestCase
     private function submission(): ProviderEmailSubmission
     {
         return new ProviderEmailSubmission('attempt-04d-1', 'delivery-04d-1', 'sender@example.test', 'CBMS', 'person@example.test', 'Account Holder', 'Recovery completed', 'Administrative recovery was completed.');
+    }
+
+    /** @return array{status: string, data: array{logs: list<array<string, mixed>>}} */
+    private function zohoDeliveryEvidencePayload(string $time): array
+    {
+        return ['status' => 'success', 'data' => ['logs' => [[
+            'email_info' => [
+                'email_reference' => 'zoho-email-701',
+                'client_reference' => 'attempt-04d-1',
+                'to' => [['address' => 'person@example.test']],
+            ],
+            'email_delivery_details' => ['delivered' => [[
+                'recipient' => 'person@example.test', 'time' => $time,
+            ]]],
+        ]]]];
     }
 
     private function zohoConnection(ZohoCpaasDataCenter $dataCenter = ZohoCpaasDataCenter::Europe): ProviderEmailConnection

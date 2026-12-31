@@ -16,6 +16,13 @@ final readonly class DatabaseProtectedInstallationReadinessComponentProvider
         InstallationStagingPlan $plan,
         InstallationStagingReconciliation $reconciliation,
     ): ProtectedInstallationReadinessEvidenceComponent {
+        if ($plan->target->value !== $reconciliation->target->value
+            || $plan->secretId !== $reconciliation->secretId
+            || $plan->generation !== $reconciliation->generation
+            || $plan->inputFingerprint !== $reconciliation->inputFingerprint
+            || ! hash_equals($plan->computedFingerprint(), $plan->inputFingerprint)) {
+            throw new InvalidArgumentException('Protected installation database readiness binding is unavailable.');
+        }
         $validUntil = $this->database->assertReady($plan, $reconciliation);
         if ($validUntil->lessThanOrEqualTo(CarbonImmutable::now())) {
             throw new InvalidArgumentException('Protected installation database readiness is expired.');
