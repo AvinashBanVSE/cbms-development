@@ -532,7 +532,7 @@ final class CommercialCatalogueDefinitionStore
         }
         (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
 
-        foreach (array_filter([$offer->userCapacityReference, $offer->providerCustomerCapacityReference]) as $pool) {
+        foreach ([$offer->userCapacityReference] as $pool) {
             $matches = 0;
             foreach ($product->capacityReferences as $reference) {
                 $encoded = DB::table('commercial_catalogues as catalogues')
@@ -553,6 +553,37 @@ final class CommercialCatalogueDefinitionStore
             }
             if ($matches !== 1) {
                 throw new InvalidArgumentException('Initial offer capacity must be uniquely included in its product.');
+            }
+        }
+        if ($offer->providerCustomerCapacityReference !== null) {
+            $providerCapacityExists = false;
+            $seen = [];
+            $versions = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderBy('catalogues.stable_reference')->orderByDesc('versions.version')
+                ->get(['catalogues.stable_reference', 'versions.definition']);
+            foreach ($versions as $version) {
+                $reference = $this->stringValue($this->rowValue($version, 'stable_reference'),
+                    'Initial Provider customer capacity reference');
+                if (isset($seen[$reference])) {
+                    continue;
+                }
+                $seen[$reference] = true;
+                $encoded = $this->rowValue($version, 'definition');
+                if (! is_string($encoded)) {
+                    continue;
+                }
+                $capacity = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+                if ($capacity->kind === CommercialCapacityKind::Client
+                    && $capacity->reservationReference === $offer->providerCustomerCapacityReference) {
+                    $providerCapacityExists = true;
+                    break;
+                }
+            }
+            if (! $providerCapacityExists) {
+                throw new InvalidArgumentException('Initial Provider customer capacity definition is unavailable.');
             }
         }
     }
