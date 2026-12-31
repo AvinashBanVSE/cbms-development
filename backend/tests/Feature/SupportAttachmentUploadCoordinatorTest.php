@@ -169,6 +169,43 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame(1, $delegate->calls);
     }
 
+    public function test_pending_attachment_idempotency_rejects_replacement_content_after_storage_failure(): void
+    {
+        [, , $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Passed);
+        $writer = new FailOnceSupportUploadWriter(new SupportUploadWriter($request, ObjectStorageContentScanState::Passed));
+        $coordinator = $this->coordinator($writer);
+        try {
+            $coordinator->upload($request);
+            self::fail('The synthetic transient failure was ignored.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('temporary provider outage', $exception->getMessage());
+        }
+
+        $replacement = ObjectStoragePutContent::fromBytes(str_repeat('r', $content->contentLength));
+        $replacementRequest = new SupportAttachmentUploadRequest(
+            $request->attachment, $request->attachmentReference, $request->ticket,
+            $request->storageAccess,
+            new ObjectStoragePutRequest($reference, $request->storagePut->kind,
+                $replacement->contentLength, $replacement->sha256, $request->storagePut->formatVersion,
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference),
+            $replacement, $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+            $request->attachmentIdempotencyKey, 'attachment-pending-replacement-key-1',
+            $request->checkedAt, $request->actor, 'reject changed pending upload content',
+        );
+
+        try {
+            $coordinator->upload($replacementRequest);
+            self::fail('Pending attachment accepted replacement content under the original idempotency key.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support attachment idempotency binding conflicts.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $writer->calls);
+        self::assertSame('pending_validation', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
+        self::assertSame('sha256:'.$content->sha256,
+            DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('content_digest'));
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
