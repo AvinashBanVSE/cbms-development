@@ -111,6 +111,7 @@ final readonly class AuthorizedSupportTicketOperations
         SupportTicketState $next,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $customerWaitAction = null,
     ): int {
         $fingerprint = hash('sha256', json_encode([
             'ticket' => $ticket->value,
@@ -118,6 +119,7 @@ final readonly class AuthorizedSupportTicketOperations
             'next_state' => $next->value,
             'actor' => $actor->value,
             'reason' => $reason,
+            'customer_wait_action' => $customerWaitAction,
         ], JSON_THROW_ON_ERROR));
         $requestKey = hash('sha256', json_encode([
             'support.ticket.transition', $ticket->value, $expectedRevision, $next->value,
@@ -125,11 +127,23 @@ final readonly class AuthorizedSupportTicketOperations
         $outcome = $this->execution->execute(
             'support', 'support.ticket.transition', $ticket->value, $requestKey,
             $fingerprint, $actor->value,
-            function (string $attempt) use ($ticket, $expectedRevision, $next, $actor, $reason): ExecutionOutcome {
+            function (string $attempt) use (
+                $ticket, $expectedRevision, $next, $actor, $reason, $customerWaitAction,
+            ): ExecutionOutcome {
                 SecurityChangeFence::acquire();
                 $before = $this->ledger->snapshot($ticket);
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+                }
+                if ($next === SupportTicketState::AwaitingCustomer
+                    && ($customerWaitAction === null || $customerWaitAction === ''
+                        || trim($customerWaitAction) !== $customerWaitAction
+                        || mb_strlen($customerWaitAction) > 500
+                        || preg_match('/[\r\n\x00]/', $customerWaitAction) === 1)) {
+                    throw new InvalidArgumentException('A specific Support customer action is required.');
+                }
+                if ($next !== SupportTicketState::AwaitingCustomer && $customerWaitAction !== null) {
+                    throw new InvalidArgumentException('Support customer wait action is unavailable for this transition.');
                 }
                 if (($before['state'] ?? null) === SupportTicketState::Submitted->value
                     && $next === SupportTicketState::InProgress) {
@@ -150,9 +164,12 @@ final readonly class AuthorizedSupportTicketOperations
                 }
                 $this->authority->verify('support_tickets.transition', $actor, $before, [
                     ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                    'customer_wait_action' => $customerWaitAction,
                 ], $reason);
 
-                $revision = $this->ledger->transition($ticket, $expectedRevision, $next, $actor, $reason);
+                $revision = $this->ledger->transition(
+                    $ticket, $expectedRevision, $next, $actor, $reason, $customerWaitAction,
+                );
                 $event = match ($next) {
                     SupportTicketState::AwaitingCustomer =>
                         SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER,

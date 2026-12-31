@@ -266,7 +266,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             $tickets->transition($awaitingTicket, 1, SupportTicketState::InProgress, $actor,
                 'start awaiting support event ticket');
             $tickets->transition($awaitingTicket, 2, SupportTicketState::AwaitingCustomer, $actor,
-                'await customer support event ticket');
+                'await customer support event ticket', 'provide the requested account reference');
         });
 
         $submittedHistory = DB::table('support_ticket_history')->where('ticket_id', $submittedTicket->value)

@@ -177,7 +177,15 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             $operations->transition($ticket, 2, SupportTicketState::InProgress, $actor, 'authorized triage');
             $operations->transition(
                 $ticket, 3, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+                'provide the current order number and the date the issue began',
             );
+            self::assertSame('provide the current order number and the date the issue began',
+                DB::table('support_tickets')->where('id', $ticket->value)->value('customer_wait_action'));
+            $waitHistory = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->where('revision', 4)->value('snapshot');
+            self::assertIsString($waitHistory);
+            self::assertSame('provide the current order number and the date the issue began',
+                json_decode($waitHistory, true, flags: JSON_THROW_ON_ERROR)['customer_wait_action']);
             $operations->transition(
                 $ticket, 4, SupportTicketState::InProgress, $actor, 'customer response received',
             );
@@ -190,6 +198,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         );
         $operations->transition(
             $ticket, 3, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+            'provide the current order number and the date the issue began',
         );
         $operations->transition($ticket, 6, SupportTicketState::InProgress, $actor, 'verified reopening');
 
@@ -204,6 +213,8 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame('queue-eligible', $guard->calls[2]['before']['current_responsibility']['queue_reference']);
         self::assertSame('support_tickets.transition', $guard->calls[3]['operation']);
         self::assertSame(SupportTicketState::AwaitingCustomer->value, $guard->calls[3]['after']['state']);
+        self::assertSame('provide the current order number and the date the issue began',
+            $guard->calls[3]['after']['customer_wait_action']);
         self::assertSame(SupportTicketState::Resolved->value, $guard->calls[5]['after']['state']);
         self::assertSame(SupportTicketState::InProgress->value, $guard->calls[6]['after']['state']);
         self::assertSame([3, 3, 3, 3, 3, 3, 3], $guard->transactionLevels);
@@ -478,6 +489,47 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame(2, $guard->calls);
         self::assertSame(SupportTicketState::InProgress->value,
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
+    public function test_customer_wait_requires_a_specific_persisted_action(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $operations = $this->operations($guard);
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($operations, $ticket, $actor): void {
+            $operations->create(
+                $ticket, 'TKT-000102', 'question', 'Question', 'Please advise.',
+                'requester-102', 'account-102', 'organization-102', 'unit-102', 'provider-102', 'provider-102',
+                'support-ticket-key-102', $actor, 'create customer wait test ticket',
+            );
+            $operations->assessTriage($ticket, 1, SupportTicketImpact::Low, SupportTicketUrgency::Low,
+                $actor, 'triage customer wait test ticket');
+            $this->assignResponsibility($ticket, 2, $actor);
+            $operations->transition($ticket, 2, SupportTicketState::InProgress, $actor,
+                'start customer wait test ticket');
+        });
+
+        try {
+            $operations->transition($ticket, 3, SupportTicketState::AwaitingCustomer, $actor,
+                'await customer response');
+            self::fail('A customer wait without a specific action was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('A specific Support customer action is required.', $exception->getMessage());
+        }
+        self::assertSame(3, $guard->calls);
+        self::assertSame(SupportTicketState::InProgress->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+        self::assertNull(DB::table('support_tickets')->where('id', $ticket->value)->value('customer_wait_action'));
     }
 
     private function assignResponsibility(CanonicalIdentifier $ticket, int $revision, CanonicalIdentifier $actor): void
