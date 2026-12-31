@@ -671,6 +671,200 @@ final readonly class CommercialSubscriptionStore
         }, 3);
     }
 
+    /** Convert a live Trial at the accepted server-time boundary into separately accepted paid terms. */
+    public function convertTrialImmediately(
+        CommercialTrialConversionDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+        string $activationConditionReference,
+        string $activationEvidenceReference,
+    ): CanonicalIdentifier {
+        return DB::transaction(function () use (
+            $definition,
+            $actor,
+            $reason,
+            $activationConditionReference,
+            $activationEvidenceReference,
+        ): CanonicalIdentifier {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $replacement = $definition->replacement;
+            $this->lockSubject($replacement);
+            CommercialEntitlementScopeLock::acquire(
+                $replacement->subjectReference,
+                $replacement->commercialAccountReference,
+            );
+            $current = DB::table('commercial_subscriptions')->where('id', $definition->currentTrial->value)
+                ->lockForUpdate()->first();
+            if ($current === null
+                || $this->stringValue($this->rowValue($current, 'family'), 'Commercial subscription family')
+                    !== $replacement->family->value
+                || $this->stringValue($this->rowValue($current, 'subject_reference'), 'Commercial subscription subject')
+                    !== $replacement->subjectReference
+                || $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
+                    !== $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial Trial is unavailable for immediate conversion.');
+            }
+            $this->assertAcceptedTermsIntegrity($current);
+            $fingerprint = $this->stringValue($this->rowValue($current, 'accepted_terms_fingerprint'),
+                'Commercial Trial terms fingerprint');
+            $selection = $definition->selection;
+            $currentOffer = (new CommercialOfferResolver)->resolve(
+                $selection->agreement->definition->providerReference,
+                $selection->price->productReference,
+                $selection->price->productVersion,
+                $selection->price->commercialContextReference,
+                $selection->price->eligibilityReference,
+                $selection->termReference,
+                $replacement->effectiveFrom,
+            );
+            if ($currentOffer->snapshot() !== $selection->snapshot()) {
+                throw new InvalidArgumentException('Accepted Trial conversion terms have changed.');
+            }
+            $this->trialConversionVerifier->verify(new CommercialTrialConversionAcceptanceBinding(
+                $definition->currentTrial,
+                $definition->expectedRevision,
+                $fingerprint,
+                $replacement,
+                $selection,
+                $actor,
+                $definition->acceptanceReference,
+            ));
+
+            $existing = DB::table('commercial_subscriptions')
+                ->where('replaces_subscription_id', $definition->currentTrial->value)
+                ->lockForUpdate()->first();
+            if ($existing !== null) {
+                $this->assertAcceptedTermsIntegrity($existing);
+                $child = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial conversion subscription identity'));
+                $trialRevision = $this->integerValue($this->rowValue($current, 'revision'));
+                if ($trialRevision !== $definition->expectedRevision + 1
+                    || $this->stringValue($this->rowValue($current, 'state'), 'Commercial Trial state')
+                        !== CommercialSubscriptionState::Expired->value
+                    || ! $this->renewalMatches($existing, $replacement)
+                    || ! $this->hasImmediateConversionHistory($current, $existing, $definition, $actor,
+                        $activationConditionReference, $activationEvidenceReference)) {
+                    throw new InvalidArgumentException('Commercial Trial conversion idempotency key conflicts.');
+                }
+                $state = CommercialSubscriptionState::from($this->stringValue(
+                    $this->rowValue($existing, 'state'), 'Commercial conversion subscription state',
+                ));
+                $this->authority->verify('commercial_subscriptions.convert_trial', $actor, [
+                    'trial_subscription_id' => $definition->currentTrial->value,
+                    'trial_revision' => $definition->expectedRevision,
+                    'trial_terms_fingerprint' => $fingerprint,
+                ], [
+                    'replacement_subscription_id' => $child->value,
+                    'replacement_state' => $state->value,
+                    'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
+                    'replacement_offer' => $selection->snapshot(),
+                    'acceptance_reference' => $definition->acceptanceReference,
+                ], $reason);
+
+                return $child;
+            }
+
+            if ($this->integerValue($this->rowValue($current, 'revision')) !== $definition->expectedRevision
+                || $this->stringValue($this->rowValue($current, 'state'), 'Commercial Trial state')
+                    !== CommercialSubscriptionState::Trial->value) {
+                throw new InvalidArgumentException('Commercial Trial is unavailable for immediate conversion.');
+            }
+            $effectiveFromValue = $this->rowValue($current, 'effective_from');
+            $effectiveUntilValue = $this->rowValue($current, 'effective_until');
+            if (! is_string($effectiveFromValue) || ! is_string($effectiveUntilValue)) {
+                throw new InvalidArgumentException('Commercial Trial term is unavailable for immediate conversion.');
+            }
+            $trialStartsAt = CarbonImmutable::parse($effectiveFromValue);
+            $trialEndsAt = CarbonImmutable::parse($effectiveUntilValue);
+            $now = CarbonImmutable::now();
+            if ($now->lt($trialStartsAt) || ! $now->lt($trialEndsAt)
+                || $replacement->effectiveFrom->format('U') !== $now->format('U')
+                || $replacement->effectiveFrom < $trialStartsAt
+                || $replacement->effectiveFrom >= $trialEndsAt) {
+                throw new InvalidArgumentException('Commercial Trial conversion must begin at the current effective time.');
+            }
+
+            $this->assertActivePublishedProduct($replacement);
+            $this->assertRenewalAddonCompatibility($replacement, $definition->currentTrial->value);
+            $paidSubscription = CanonicalIdentifier::generate();
+            $after = [
+                'replacement_subscription_id' => $paidSubscription->value,
+                'replacement_state' => CommercialSubscriptionState::Active->value,
+                'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
+                'replacement_offer' => $selection->snapshot(),
+                'acceptance_reference' => $definition->acceptanceReference,
+                'activation_condition_reference' => $activationConditionReference,
+                'activation_evidence_reference' => $activationEvidenceReference,
+                'effective_from' => CommercialInstant::encode($replacement->effectiveFrom),
+            ];
+            $before = [
+                'trial_subscription_id' => $definition->currentTrial->value,
+                'trial_revision' => $definition->expectedRevision,
+                'trial_terms_fingerprint' => $fingerprint,
+            ];
+            $this->authority->verify('commercial_subscriptions.convert_trial', $actor, $before, $after, $reason);
+
+            $nextTrialRevision = $definition->expectedRevision + 1;
+            $trialAfter = $this->rowSnapshot($current, CommercialSubscriptionState::Expired, $nextTrialRevision) + [
+                'event' => 'immediate_paid_conversion',
+                'previous_effective_until' => CommercialInstant::encode($trialEndsAt->toDateTimeImmutable()),
+                'effective_until' => CommercialInstant::encode($replacement->effectiveFrom),
+                'paid_subscription_id' => $paidSubscription->value,
+                'acceptance_reference' => $definition->acceptanceReference,
+                'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
+            ];
+            DB::table('commercial_subscriptions')->where('id', $definition->currentTrial->value)->update([
+                'effective_until' => $replacement->effectiveFrom,
+                'state' => CommercialSubscriptionState::Expired->value,
+                'revision' => $nextTrialRevision,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'updated_at' => now(),
+            ]);
+            $this->history($definition->currentTrial->value, $nextTrialRevision, CommercialSubscriptionState::Trial,
+                CommercialSubscriptionState::Expired, $actor, $reason, $trialAfter);
+
+            $pending = $this->definitionSnapshot($paidSubscription->value, $replacement,
+                CommercialSubscriptionState::PendingActivation, 1, $definition->currentTrial->value) + [
+                    'event' => 'immediate_paid_conversion',
+                    'acceptance_reference' => $definition->acceptanceReference,
+                ];
+            DB::table('commercial_subscriptions')->insert([
+                'id' => $paidSubscription->value,
+                'family' => $replacement->family->value,
+                'subject_reference' => $replacement->subjectReference,
+                'commercial_account_reference' => $replacement->commercialAccountReference,
+                'product_reference' => $replacement->productReference,
+                'product_version' => $replacement->productVersion,
+                'accepted_terms' => $replacement->canonicalTerms(),
+                'accepted_terms_fingerprint' => $replacement->termsFingerprint(),
+                'effective_from' => $replacement->effectiveFrom,
+                'effective_until' => $replacement->effectiveUntil,
+                'replaces_subscription_id' => $definition->currentTrial->value,
+                'state' => CommercialSubscriptionState::PendingActivation->value,
+                'revision' => 1,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $this->history($paidSubscription->value, 1, null, CommercialSubscriptionState::PendingActivation,
+                $actor, $reason, $pending);
+            $activation = new CommercialSubscriptionActivationBinding(
+                $paidSubscription,
+                1,
+                $replacement,
+                $actor,
+                $activationConditionReference,
+                $activationEvidenceReference,
+            );
+            $this->transition($paidSubscription, 1, CommercialSubscriptionState::Active, $actor, $reason, $activation);
+
+            return $paidSubscription;
+        }, 3);
+    }
+
     /** @return array<string,mixed> */
     public function snapshot(CanonicalIdentifier $subscription): array
     {
@@ -708,6 +902,54 @@ final readonly class CommercialSubscriptionStore
                 === $replacement->termsFingerprint()
             && $this->sameInstant($this->rowValue($row, 'effective_from'), $replacement->effectiveFrom)
             && $this->sameInstant($effectiveUntil, $replacement->effectiveUntil);
+    }
+
+    private function hasImmediateConversionHistory(
+        object $trial,
+        object $paidSubscription,
+        CommercialTrialConversionDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $activationConditionReference,
+        string $activationEvidenceReference,
+    ): bool {
+        $trialId = $this->stringValue($this->rowValue($trial, 'id'), 'Commercial Trial identity');
+        $paidId = $this->stringValue($this->rowValue($paidSubscription, 'id'),
+            'Commercial conversion subscription identity');
+        $trialHistory = DB::table('commercial_subscription_history')
+            ->where('subscription_id', $trialId)
+            ->where('revision', $definition->expectedRevision + 1)
+            ->where('from_state', CommercialSubscriptionState::Trial->value)
+            ->where('to_state', CommercialSubscriptionState::Expired->value)
+            ->first();
+        $pendingHistory = DB::table('commercial_subscription_history')
+            ->where('subscription_id', $paidId)->where('revision', 1)
+            ->where('to_state', CommercialSubscriptionState::PendingActivation->value)->first();
+        $activeHistory = DB::table('commercial_subscription_history')
+            ->where('subscription_id', $paidId)
+            ->where('to_state', CommercialSubscriptionState::Active->value)
+            ->whereRaw("snapshot->'activation_evidence' IS NOT NULL")
+            ->orderByDesc('revision')->first();
+        if ($trialHistory === null || $pendingHistory === null || $activeHistory === null
+            || $this->stringValue($this->rowValue($trialHistory, 'actor_reference'), 'Conversion actor') !== $actor->value) {
+            return false;
+        }
+        $trialSnapshot = $this->decodeTerms($this->stringValue($this->rowValue($trialHistory, 'snapshot'),
+            'Commercial Trial conversion history'));
+        $pendingSnapshot = $this->decodeTerms($this->stringValue($this->rowValue($pendingHistory, 'snapshot'),
+            'Commercial paid conversion history'));
+        $activeSnapshot = $this->decodeTerms($this->stringValue($this->rowValue($activeHistory, 'snapshot'),
+            'Commercial paid activation history'));
+        $activation = $activeSnapshot['activation_evidence'] ?? null;
+
+        return ($trialSnapshot['event'] ?? null) === 'immediate_paid_conversion'
+            && ($trialSnapshot['paid_subscription_id'] ?? null) === $paidId
+            && ($trialSnapshot['acceptance_reference'] ?? null) === $definition->acceptanceReference
+            && ($pendingSnapshot['event'] ?? null) === 'immediate_paid_conversion'
+            && ($pendingSnapshot['acceptance_reference'] ?? null) === $definition->acceptanceReference
+            && is_array($activation)
+            && ($activation['actor_reference'] ?? null) === $actor->value
+            && ($activation['activation_condition_reference'] ?? null) === $activationConditionReference
+            && ($activation['evidence_reference'] ?? null) === $activationEvidenceReference;
     }
 
     private function sameInstant(mixed $stored, ?\DateTimeImmutable $expected): bool
