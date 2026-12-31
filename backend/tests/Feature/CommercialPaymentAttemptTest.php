@@ -74,6 +74,12 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         ), $actor, 'record verified payment outcome'));
         self::assertSame('successful', $store->snapshot($attempt)['state']);
         self::assertSame('open', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
+        self::assertNotNull($payment);
+        self::assertNotSame($attempt->value, $payment->id);
+        self::assertSame($invoice->value, $payment->invoice_id);
+        self::assertSame('provider:payment-1', $payment->provider_reference);
+        self::assertSame('evidence:payment-1', $payment->evidence_reference);
     }
 
     public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void
@@ -91,6 +97,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'record payment callback'));
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'replay payment callback'));
         self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+        self::assertSame(1, DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->count());
 
         $this->deniedOperation = 'commercial_payment_attempts.outcome';
         try {
@@ -154,6 +161,22 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 
         self::assertSame('initiated', $store->snapshot($attempt)['state']);
         self::assertSame(1, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+    }
+
+    public function test_failed_attempt_does_not_create_a_payment_record(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $store->initiate(new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice,
+            'method:manual', 1500, 'INR', 'payment:key-failed-no-record'), $actor,
+            'prepare payment attempt that will fail');
+
+        $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Failed, 'provider:declined', 1500, 'INR', 'evidence:declined',
+        ), $actor, 'record authoritative failed outcome');
+
+        self::assertSame('failed', $store->snapshot($attempt)['state']);
+        self::assertFalse(DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->exists());
     }
 
     public function test_idempotent_initiation_replay_returns_the_existing_attempt_after_invoice_is_paid(): void

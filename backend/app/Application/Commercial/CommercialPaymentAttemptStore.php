@@ -149,9 +149,25 @@ final readonly class CommercialPaymentAttemptStore
             }
             $next = $expectedRevision + 1;
             $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payment attempt identity');
+            $paymentId = $evidence->outcome === CommercialPaymentAttemptState::Successful
+                ? CanonicalIdentifier::generate() : null;
             $outcomeSnapshot = ['attempt_id' => $id, 'provider_reference' => $evidence->providerReference,
                 'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
                 'revision' => $next];
+            if ($paymentId !== null) {
+                $invoice = DB::table('commercial_invoices')->where('id', $row->invoice_id)->sharedLock()->first();
+                if ($invoice === null || $invoice->context_reference !== $context
+                    || $invoice->currency !== $evidence->currency) {
+                    throw new InvalidArgumentException('Successful commercial payment invoice binding is unavailable.');
+                }
+                $paymentSnapshot = ['payment_id' => $paymentId->value, 'attempt_id' => $id,
+                    'invoice_id' => $row->invoice_id, 'context_reference' => $context,
+                    'commercial_account_reference' => $invoice->commercial_account_reference,
+                    'method_reference' => $method, 'amount_minor' => $evidence->amountMinor,
+                    'currency' => $evidence->currency, 'provider_reference' => $evidence->providerReference,
+                    'evidence_reference' => $evidence->evidenceReference];
+                $outcomeSnapshot['payment'] = $paymentSnapshot;
+            }
             SecurityChangeFence::acquire();
             $this->authority->verify('commercial_payment_attempts.outcome', $actor,
                 ['attempt_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision],
@@ -163,6 +179,23 @@ final readonly class CommercialPaymentAttemptStore
                 'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
             ]);
             $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
+            if ($paymentId !== null) {
+                DB::table('commercial_payments')->insert([
+                    'id' => $paymentId->value,
+                    'payment_attempt_id' => $id,
+                    'context_reference' => $context,
+                    'commercial_account_reference' => $invoice->commercial_account_reference,
+                    'invoice_id' => $row->invoice_id,
+                    'method_reference' => $method,
+                    'amount_minor' => $evidence->amountMinor,
+                    'currency' => $evidence->currency,
+                    'provider_reference' => $evidence->providerReference,
+                    'evidence_reference' => $evidence->evidenceReference,
+                    'actor_reference' => $actor->value,
+                    'reason' => $reason,
+                    'created_at' => now(),
+                ]);
+            }
 
             return $next;
         }, 3);
@@ -235,12 +268,26 @@ final readonly class CommercialPaymentAttemptStore
             return false;
         }
 
-        return is_array($snapshot)
+        $matches = is_array($snapshot)
             && ($snapshot['attempt_id'] ?? null) === $id
             && ($snapshot['provider_reference'] ?? null) === $evidence->providerReference
             && ($snapshot['evidence_reference'] ?? null) === $evidence->evidenceReference
             && ($snapshot['outcome'] ?? null) === $evidence->outcome->value
             && ($snapshot['revision'] ?? null) === $revision;
+        if (! $matches || $evidence->outcome !== CommercialPaymentAttemptState::Successful) {
+            return $matches;
+        }
+
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $id)->first();
+
+        return $payment !== null
+            && $payment->invoice_id === $this->rowValue($row, 'invoice_id')
+            && $payment->context_reference === $this->rowValue($row, 'context_reference')
+            && $payment->method_reference === $this->rowValue($row, 'method_reference')
+            && $this->integerValue($payment->amount_minor) === $evidence->amountMinor
+            && $payment->currency === $evidence->currency
+            && $payment->provider_reference === $evidence->providerReference
+            && $payment->evidence_reference === $evidence->evidenceReference;
     }
 
     /** @return array<string,mixed> */
