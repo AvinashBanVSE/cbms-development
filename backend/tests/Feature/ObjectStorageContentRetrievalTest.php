@@ -231,6 +231,41 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $coordinator->retrieveContent($this->request($reference, $context), 'reject superseded content');
     }
 
+    public function test_content_is_not_exposed_when_access_is_revoked_after_provider_read(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $authorizationCalls = 0;
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class($authorizationCalls) implements ObjectStorageAccessAuthorizer
+            {
+                public function __construct(private int &$authorizationCalls) {}
+
+                public function authorize(ObjectStorageAccessRequest $request): void
+                {
+                    if (++$this->authorizationCalls === 2) {
+                        throw new InvalidArgumentException('Storage access was revoked after provider read.');
+                    }
+                }
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, 'provider-version:01JCONTENT')),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject revoked retrieval');
+            self::fail('Content was returned after access was revoked.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Storage access was revoked after provider read.', $exception->getMessage());
+        }
+        self::assertSame(2, $authorizationCalls);
+        self::assertSame(1, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
+    }
+
     private function request(ObjectStorageReference $reference, CanonicalIdentifier $context): ObjectStorageAccessRequest
     {
         return new ObjectStorageAccessRequest($reference, CanonicalIdentifier::generate(), $context, 'storage.retrieve');
