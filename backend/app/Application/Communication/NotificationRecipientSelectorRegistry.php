@@ -10,26 +10,7 @@ use InvalidArgumentException;
 final class NotificationRecipientSelectorRegistry
 {
     /** @var array<string,NotificationRecipientSelector> */
-    private array $selectors = [];
-
-    /** @var array<string,NotificationRecipientSelector> */
     private array $capabilitySelectors = [];
-
-    public function register(NotificationRecipientSelector $selector): void
-    {
-        $family = $selector->family();
-        if (! in_array($family, [
-            'specific_user', 'role', 'designated_administrator', 'actor_subject', 'record',
-            'assignment', 'context', 'workflow', 'external',
-        ], true)) {
-            throw new InvalidArgumentException('Notification recipient selector family is unavailable.');
-        }
-        $existing = $this->selectors[$family] ?? null;
-        if ($existing !== null && $existing !== $selector) {
-            throw new InvalidArgumentException('Notification recipient selector family is already registered.');
-        }
-        $this->selectors[$family] = $selector;
-    }
 
     /** Register a development-controlled selector for one exact event capability. */
     public function registerForCapability(
@@ -50,9 +31,7 @@ final class NotificationRecipientSelectorRegistry
 
     public function resolve(NotificationRecipientSelectionRequest $request): NotificationRecipientSelection
     {
-        $selector = $this->capabilitySelectors[$this->capabilityKey($request->capability)]
-            ?? $this->selectors[$request->capability->selectorFamily]
-            ?? null;
+        $selector = $this->capabilitySelectors[$this->capabilityKey($request->capability)] ?? null;
         if ($selector === null) {
             throw new InvalidArgumentException('Notification recipient selector is unavailable.');
         }

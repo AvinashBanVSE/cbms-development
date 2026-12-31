@@ -92,7 +92,7 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
             }
         };
         $selectors = new NotificationRecipientSelectorRegistry;
-        $selectors->register($selector);
+        $selectors->registerForCapability($this->capability(), $selector);
         $service = new NotificationRecipientSelectionService(
             $occurrences, $selectors, 'notification.worker', $policies, $this->applicabilityResolver(),
         );

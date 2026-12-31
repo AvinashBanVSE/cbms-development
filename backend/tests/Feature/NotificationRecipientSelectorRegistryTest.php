@@ -17,7 +17,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
     public function test_registered_selector_returns_sorted_deduplicated_exact_context_recipients(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string
             {
@@ -34,7 +35,7 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             }
         });
 
-        $selection = $registry->resolve($this->request());
+        $selection = $registry->resolve($request);
 
         self::assertSame(['user:01', 'user:02'], array_map(
             static fn (NotificationRecipientCandidate $recipient): string => $recipient->reference,
@@ -47,7 +48,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
     public function test_numeric_recipient_references_use_the_selection_byte_order(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string
             {
@@ -63,7 +65,7 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             }
         });
 
-        $selection = $registry->resolve($this->request());
+        $selection = $registry->resolve($request);
 
         self::assertSame(['10', '2'], array_map(
             static fn (NotificationRecipientCandidate $recipient): string => $recipient->reference,
@@ -191,7 +193,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
     public function test_selector_output_for_another_context_is_rejected(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string
             {
@@ -206,13 +209,14 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
 
         $this->expectExceptionMessage('Notification recipient candidate context is unavailable.');
 
-        $registry->resolve($this->request());
+        $registry->resolve($request);
     }
 
     public function test_selector_output_for_another_exact_context_is_rejected(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string
             {
@@ -227,13 +231,14 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
 
         $this->expectExceptionMessage('Notification recipient candidate context is unavailable.');
 
-        $registry->resolve($this->request());
+        $registry->resolve($request);
     }
 
     public function test_selector_output_with_conflicting_duplicate_evidence_is_rejected(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string
             {
@@ -251,7 +256,7 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
 
         $this->expectExceptionMessage('Notification recipient candidate evidence is ambiguous.');
 
-        $registry->resolve($this->request());
+        $registry->resolve($request);
     }
 
     public function test_policy_capability_must_match_the_exact_event_inventory(): void
