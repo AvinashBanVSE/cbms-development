@@ -128,6 +128,13 @@ final class DatabaseNotificationSpecificUserEligibilityReaderTest extends TestCa
         self::assertSame($account->value, $current[0]->reference);
         self::assertSame($portal->value, $current[0]->contextReference);
         self::assertSame([], $foreignScope);
+
+        DB::table('authorization_role_assignments')->where('id', $assignment->value)->update([
+            'ended_at' => CarbonImmutable::now('UTC'),
+        ]);
+        self::assertSame([], $reader->eligibleCandidates(
+            $role->value, 'main', $portal->value, 'account.security', 'event', $occurredAt,
+        ));
     }
 
     public function test_context_reader_selects_only_accounts_bound_to_the_requested_portal(): void

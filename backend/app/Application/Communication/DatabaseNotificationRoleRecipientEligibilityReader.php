@@ -47,13 +47,10 @@ final readonly class DatabaseNotificationRoleRecipientEligibilityReader implemen
         $roleQuery = DB::table('authorization_roles')->where('id', $role->value)
             ->where('owner_id', $scope->value)->whereIn('owner_kind', $ownerKinds);
         $roleRow = $roleQuery->first(['owner_kind', 'state', 'version']);
-        if ($roleRow === null) {
+        if ($roleRow === null || DatabaseRow::string($roleRow, 'state') !== 'Active') {
             return [];
         }
         if ($eventTimeBasis === 'current_authorized') {
-            if (DatabaseRow::string($roleRow, 'state') !== 'Active') {
-                return [];
-            }
             $roleVersion = DatabaseRow::integer($roleRow, 'version');
         } else {
             $version = DB::table('authorization_role_versions')->where('role_id', $role->value)
@@ -66,6 +63,9 @@ final readonly class DatabaseNotificationRoleRecipientEligibilityReader implemen
         }
 
         $assignments = DB::table('authorization_role_assignments')->where('role_id', $role->value)
+            // Event-time membership determines who was eligible when the event
+            // occurred, but a terminated assignment cannot authorize dispatch now.
+            ->whereNull('ended_at')
             ->where('created_at', '<=', $at)
             ->where(static function ($query) use ($at): void {
                 $query->whereNull('ended_at')->orWhere('ended_at', '>', $at);
@@ -81,6 +81,7 @@ final readonly class DatabaseNotificationRoleRecipientEligibilityReader implemen
             }
             $evidence = 'notification-role.sha256:'.hash('sha256', implode("\0", [
                 $role->value, DatabaseRow::string($roleRow, 'owner_kind'), (string) $roleVersion,
+                (string) DatabaseRow::integer($roleRow, 'version'),
                 DatabaseRow::string($assignment, 'id'), DatabaseRow::string($assignment, 'created_at'),
                 DatabaseRow::nullableString($assignment, 'ended_at') ?? '', $candidate->eligibilityEvidenceReference,
             ]));
