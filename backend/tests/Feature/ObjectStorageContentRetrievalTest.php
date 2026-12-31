@@ -71,6 +71,60 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
     }
 
+    public function test_content_with_missing_scanner_identity_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context,
+                $this->version($bytes, 'provider-version:01JCONTENT', scannerReference: null, scannerVersion: null)),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject unbound scan evidence');
+            self::fail('Content without scanner identity was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $adapter->readCalls);
+    }
+
+    public function test_content_with_missing_scan_evidence_reference_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context,
+                $this->version($bytes, 'provider-version:01JCONTENT', scanEvidenceReference: null)),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject missing scan evidence');
+            self::fail('Content without scan evidence reference was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $adapter->readCalls);
+    }
+
     public function test_content_retrieval_rejects_control_characters_in_reason_before_authorization_or_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
@@ -215,6 +269,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             strlen('newer object bytes'), hash('sha256', 'newer object bytes'), 'v1', false, null,
             ObjectStorageOperationState::Committed, ObjectStorageContentScanState::Passed,
             'provider-version:01JCONTENT-2', 'evidence:01JCONTENT-2', 'scan-evidence:01JCONTENT-2',
+            'scanner:synthetic', 'v1',
         );
         $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
         $coordinator = new ObjectStorageRetrievalCoordinator(
@@ -229,6 +284,68 @@ final class ObjectStorageContentRetrievalTest extends TestCase
 
         $this->expectExceptionMessage('Object storage content version changed during retrieval.');
         $coordinator->retrieveContent($this->request($reference, $context), 'reject superseded content');
+    }
+
+    public function test_content_is_not_exposed_when_scanner_evidence_changes_during_retrieval(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $version = $this->version($bytes, 'provider-version:01JCONTENT');
+        $changedEvidence = $this->version(
+            $bytes, 'provider-version:01JCONTENT', scannerReference: 'scanner:replacement', scannerVersion: 'v2',
+        );
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version, $changedEvidence),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject changed scanner evidence');
+            self::fail('Content with changed scanner evidence was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version changed during retrieval.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
+    }
+
+    public function test_content_is_not_exposed_when_scan_record_changes_during_retrieval(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $version = $this->version($bytes, 'provider-version:01JCONTENT');
+        $changedEvidence = $this->version(
+            $bytes, 'provider-version:01JCONTENT', scanEvidenceReference: 'scan-evidence:replacement',
+        );
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version, $changedEvidence),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject changed scan record');
+            self::fail('Content with changed scan evidence was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version changed during retrieval.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
     }
 
     public function test_content_is_not_exposed_when_access_is_revoked_after_provider_read(): void
@@ -271,7 +388,13 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         return new ObjectStorageAccessRequest($reference, CanonicalIdentifier::generate(), $context, 'storage.retrieve');
     }
 
-    private function version(string $bytes, string $versionReference): ObjectStorageMetadataVersion
+    private function version(
+        string $bytes,
+        string $versionReference,
+        ?string $scannerReference = 'scanner:synthetic',
+        ?string $scannerVersion = 'v1',
+        ?string $scanEvidenceReference = 'scan-evidence:01JCONTENT',
+    ): ObjectStorageMetadataVersion
     {
         return new ObjectStorageMetadataVersion(
             CanonicalIdentifier::generate(),
@@ -287,7 +410,9 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             ObjectStorageContentScanState::Passed,
             $versionReference,
             'evidence:01JCONTENT',
-            'scan-evidence:01JCONTENT',
+            $scanEvidenceReference,
+            $scannerReference,
+            $scannerVersion,
         );
     }
 

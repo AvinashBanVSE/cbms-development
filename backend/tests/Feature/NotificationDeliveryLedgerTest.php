@@ -1518,6 +1518,51 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         });
     }
 
+    public function test_authenticated_callback_after_expired_pre_dispatch_claim_is_rejected(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 5,
+            'credential.expired-claim', 2, 'sender.expired-claim',
+        );
+
+        DB::transaction(function () use ($ledger, $delivery, $worker, $connection, $route): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-expired-claim', 'account.security',
+                'email', 'expired-pre-dispatch-callback-key', CarbonImmutable::now()->addHour(), $worker,
+                'materialize expired pre-dispatch callback delivery');
+            $ledger->claimPending($delivery, $worker, CarbonImmutable::now()->addMinute(),
+                'claim expired pre-dispatch callback delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $worker,
+                'prepare expired pre-dispatch callback attempt', $route);
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)
+                ->update(['claimed_until' => CarbonImmutable::now()->subMinute()]);
+            $ledger->releaseExpiredClaim($delivery, 2, $worker,
+                'cancel expired pre-dispatch callback attempt');
+            $callback = new AuthenticatedProviderCallbackEvidence(
+                $connection->value, 5, 'provider-event.after-cancel', 'notification-attempt.'.$attempt->value,
+                hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                'provider-message.after-cancel', CarbonImmutable::now()->subSeconds(2),
+            );
+
+            try {
+                $ledger->recordAuthenticatedProviderCallback($callback, $worker,
+                    'reject callback for cancelled pre-dispatch attempt');
+                self::fail('A provider callback for a cancelled pre-dispatch attempt was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider callback binding is unavailable or stale.',
+                    $exception->getMessage());
+            }
+            self::assertSame(NotificationDeliveryAttemptState::Cancelled->value,
+                DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
+            self::assertSame(0, DB::table('communication_notification_delivery_evidence')
+                ->where('attempt_id', $attempt->value)->count());
+        });
+    }
+
     public function test_expired_claim_with_dispatching_attempt_remains_blocked(): void
     {
         $ledger = new NotificationDeliveryLedger;

@@ -124,6 +124,24 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject uncertain usage');
     }
 
+    public function test_usage_requires_persisted_scan_evidence_and_scanner_identity(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject('object:unbound-scan', 'original', $context, 'document:unbound-scan', 1, 12);
+        DB::table('object_storage_versions')->where('object_id', $object->value)->update([
+            'scan_evidence_reference' => null,
+            'scanner_reference' => null,
+            'scanner_version' => null,
+        ]);
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+        });
+
+        $this->expectExceptionMessage('logical file evidence unavailable');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject incomplete scan evidence');
+    }
+
     public function test_conflicting_duplicate_logical_sizes_fail_closed(): void
     {
         $context = CanonicalIdentifier::generate();
@@ -168,6 +186,9 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
             'encryption_key_reference' => 'key:object-01',
             'operation_state' => 'committed',
             'scan_state' => 'passed',
+            'scan_evidence_reference' => 'scan-evidence:synthetic',
+            'scanner_reference' => 'scanner:synthetic',
+            'scanner_version' => 'v1',
             'version_reference' => null,
             'evidence_reference' => null,
             'created_at' => now(),
@@ -192,7 +213,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         int $bytes,
         string $operationState = 'committed',
         string $contextKind = 'main',
-    ): void {
+    ): CanonicalIdentifier {
         $objectId = CanonicalIdentifier::generate();
         DB::table('object_storage_objects')->insert([
             'id' => $objectId->value,
@@ -218,9 +239,14 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
             'encryption_key_reference' => 'key:object-01',
             'operation_state' => $operationState,
             'scan_state' => 'passed',
+            'scan_evidence_reference' => 'scan-evidence:'.hash('sha256', $reference),
+            'scanner_reference' => 'scanner:synthetic',
+            'scanner_version' => 'v1',
             'version_reference' => null,
             'evidence_reference' => null,
             'created_at' => now(),
         ]);
+
+        return $objectId;
     }
 }

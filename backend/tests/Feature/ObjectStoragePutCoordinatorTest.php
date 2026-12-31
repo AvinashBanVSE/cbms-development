@@ -157,6 +157,8 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
                     $declaredMediaType,
                     $contentLength,
                     $sha256,
+                    'scanner:synthetic',
+                    'v1',
                 );
             }
         };
@@ -246,6 +248,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
                 return ObjectStorageContentScanResult::forRequest(
                     ObjectStorageContentScanState::Passed, 'scan:wrong-name', 'clean', $this->reference,
                     ObjectStorageFileName::fromString('different.pdf'), $declaredMediaType, $contentLength, $sha256,
+                    'scanner:synthetic', 'v1',
                 );
             }
         };
@@ -473,7 +476,8 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
 
     private function passedScan(): ObjectStorageContentScanResult
     {
-        return new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JPUT', 'clean');
+        return new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JPUT', 'clean',
+            scannerReference: 'scanner:synthetic', scannerVersion: 'v1');
     }
 
     private function content(): ObjectStoragePutContent
@@ -546,6 +550,8 @@ final class PutScanner implements ObjectStorageContentScanner
         return ObjectStorageContentScanResult::forRequest(
             $this->result->state, $this->result->evidenceReference, $this->result->reasonCode,
             $reference, $fileName, $declaredMediaType, $contentLength, $sha256,
+            $this->result->scannerReference, $this->result->scannerVersion,
+            $this->result->actualFileName, $this->result->actualMediaType,
         );
     }
 }

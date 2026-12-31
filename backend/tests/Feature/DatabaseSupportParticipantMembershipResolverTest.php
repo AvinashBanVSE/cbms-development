@@ -68,6 +68,21 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         ));
     }
 
+    public function test_suspended_customer_unit_cannot_establish_current_support_membership(): void
+    {
+        [$ticket, $account, $unit] = $this->customerTicket(true);
+        DB::table('business_entities')->where('id', $unit->value)->update([
+            'state' => 'Suspended', 'version' => 3, 'lifecycle_operation_id' => CanonicalIdentifier::generate()->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'suspend customer unit fixture',
+            'lifecycle_effective_at' => CarbonImmutable::now('UTC'), 'updated_at' => CarbonImmutable::now('UTC'),
+        ]);
+
+        $this->expectExceptionMessage('Support participant membership evidence is unavailable.');
+        (new DatabaseSupportParticipantMembershipResolver)->resolve(
+            $ticket, $account->value, 'customer', $unit->value, 'support.ticket',
+        );
+    }
+
     public function test_authorized_customer_participant_add_persists_exact_current_membership_evidence(): void
     {
         [$ticket, $account, $organization] = $this->customerTicket();

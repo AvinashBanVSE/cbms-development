@@ -10,6 +10,16 @@ use App\Application\Storage\ObjectStorageAdapter;
 use App\Application\Storage\ObjectStorageAdapterDefinition;
 use App\Application\Storage\ObjectStorageCapability;
 use App\Application\Storage\ObjectStorageCapabilityGuard;
+use App\Application\Storage\ObjectStorageContentReadResult;
+use App\Application\Storage\ObjectStorageContentReader;
+use App\Application\Storage\ObjectStorageContentScanResult;
+use App\Application\Storage\ObjectStorageContentScanState;
+use App\Application\Storage\ObjectStorageFileName;
+use App\Application\Storage\ObjectStorageMetadataRepository;
+use App\Application\Storage\ObjectStorageMetadataSnapshot;
+use App\Application\Storage\ObjectStorageMetadataVersion;
+use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
@@ -158,6 +168,98 @@ final class ObjectStorageRetrievalCoordinatorTest extends TestCase
         self::assertSame(0, $adapter->inspectCalls);
     }
 
+    public static function incompleteScanBindings(): array
+    {
+        return [
+            'missing evidence reference' => [null, 'scanner.fixture', 'version.1'],
+            'missing scanner identity' => ['scan.fixture', null, 'version.1'],
+            'missing scanner version' => ['scan.fixture', 'scanner.fixture', null],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('incompleteScanBindings')]
+    public function test_content_retrieval_rejects_passed_scan_without_complete_binding(
+        ?string $scanEvidenceReference,
+        ?string $scannerReference,
+        ?string $scannerVersion,
+    ): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JRETRIEVE');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $version = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), null, 1, null, 0, hash('sha256', ''), 'format.v1', false,
+            null, ObjectStorageOperationState::Committed, ObjectStorageContentScanState::Passed,
+            'version:01JRETRIEVE', 'evidence:01JRETRIEVE', $scanEvidenceReference, $scannerReference, $scannerVersion,
+        );
+        $snapshot = new ObjectStorageMetadataSnapshot(
+            CanonicalIdentifier::generate(), $reference, ObjectStorageLogicalReference::fromReference($reference),
+            ObjectStorageObjectKind::Original, 'main', $context, 1, $version,
+        );
+        $metadata = new class($snapshot) implements ObjectStorageMetadataRepository
+        {
+            public function __construct(private ObjectStorageMetadataSnapshot $snapshot) {}
+
+            public function reconcileVersion(
+                ObjectStorageReference $reference, int $version, ObjectStorageOperationResult $result,
+                CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason,
+            ): void {}
+
+            public function history(
+                ObjectStorageReference $reference, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason,
+            ): array {
+                return [];
+            }
+
+            public function inspect(
+                ObjectStorageReference $reference, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason,
+            ): ObjectStorageMetadataSnapshot {
+                return $this->snapshot;
+            }
+
+            public function registerObject(
+                ObjectStorageReference $reference, ObjectStorageObjectKind $kind, string $contextKind,
+                CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason,
+                ?ObjectStorageLogicalReference $logicalReference = null,
+            ): CanonicalIdentifier {
+                throw new InvalidArgumentException('Not used by retrieval test metadata.');
+            }
+
+            public function appendVersion(
+                ObjectStorageReference $reference, ObjectStoragePutRequest $request,
+                ObjectStorageOperationResult $operation, ObjectStorageContentScanResult $scan,
+                ?ObjectStorageFileName $fileName, string $declaredMediaType, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason,
+            ): int {
+                throw new InvalidArgumentException('Not used by retrieval test metadata.');
+            }
+        };
+        $adapter = new RetrievalAdapter(new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate(),
+            'version:01JRETRIEVE', 'evidence:01JRETRIEVE',
+        ));
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $metadata,
+        );
+
+        try {
+            $coordinator->retrieveContent(new ObjectStorageAccessRequest($reference, $context, $actor, 'storage.retrieve'),
+                'reject unbound scan result');
+            self::fail('A content version without scan evidence was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, $adapter->contentReadCalls);
+    }
+
     private function coordinator(RetrievalAdapter $adapter): ObjectStorageRetrievalCoordinator
     {
         return new ObjectStorageRetrievalCoordinator(
@@ -181,11 +283,13 @@ final class ObjectStorageRetrievalCoordinatorTest extends TestCase
     }
 }
 
-final class RetrievalAdapter implements ObjectStorageAdapter
+final class RetrievalAdapter implements ObjectStorageAdapter, ObjectStorageContentReader
 {
     public int $inspectCalls = 0;
 
     public int $reconcileCalls = 0;
+
+    public int $contentReadCalls = 0;
 
     /** @param list<ObjectStorageCapability>|null $capabilities */
     public function __construct(
@@ -228,6 +332,17 @@ final class RetrievalAdapter implements ObjectStorageAdapter
         $this->reconcileCalls++;
 
         return $this->reconciliation ?? $this->inspection;
+    }
+
+    public function readContent(ObjectStorageReference $reference, string $versionReference): ObjectStorageContentReadResult
+    {
+        $this->contentReadCalls++;
+        $stream = fopen('php://memory', 'r+');
+
+        return new ObjectStorageContentReadResult(new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate(),
+            $versionReference, 'evidence:01JRETRIEVE',
+        ), $stream);
     }
 
     public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult

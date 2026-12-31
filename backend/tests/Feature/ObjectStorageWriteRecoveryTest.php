@@ -200,7 +200,7 @@ final class ObjectStorageWriteRecoveryTest extends TestCase
         $stored = new ObjectStorageMetadataVersion(
             CanonicalIdentifier::generate(), $operation, $version, null, $contentLength, $sha256, 'object.v1', false,
             null, ObjectStorageOperationState::Uncertain, ObjectStorageContentScanState::Passed,
-            null, null, 'scan:stored-recovery',
+            null, null, 'scan:stored-recovery', 'scanner:synthetic', 'v1',
         );
 
         return new ObjectStorageMetadataSnapshot(

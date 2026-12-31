@@ -91,7 +91,8 @@ final readonly class DatabaseSupportParticipantMembershipResolver implements Sup
         if (DatabaseRow::string($ticketRow, 'scope_reference') !== $scope->value) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }
-        $entity = DB::table('business_entities')->where('id', $scope->value)->first(['kind']);
+        $entity = DB::table('business_entities')->where('id', $scope->value)
+            ->where('state', 'Active')->sharedLock()->first(['kind']);
         if ($entity === null) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }

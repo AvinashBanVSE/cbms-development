@@ -475,7 +475,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 'key:object-01',
             ),
             new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $otherReference, CanonicalIdentifier::generate()),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean'),
+            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean',
+                scannerReference: 'scanner:synthetic', scannerVersion: 'v1'),
             null,
             'application/pdf',
             CanonicalIdentifier::generate(),
@@ -502,7 +503,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             new ObjectStorageOperationResult(
                 ObjectStorageOperationState::Uncertain, $reference, CanonicalIdentifier::generate(),
             ),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JUNCERTAIN', 'clean'),
+            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JUNCERTAIN', 'clean',
+                scannerReference: 'scanner:synthetic', scannerVersion: 'v1'),
             null,
             'application/pdf',
             $context,
@@ -940,6 +942,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 'version:01JTEST',
                 'evidence:01JTEST',
                 'scan:01JTEST',
+                'scanner:synthetic',
+                'v1',
             ),
         );
 

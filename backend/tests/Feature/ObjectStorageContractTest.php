@@ -133,12 +133,21 @@ final class ObjectStorageContractTest extends TestCase
             ['scan:01JTEST', 'Not-valid'],
         ] as [$evidenceReference, $reasonCode]) {
             try {
-                new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, $evidenceReference, $reasonCode);
+                new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, $evidenceReference, $reasonCode,
+                    scannerReference: 'scanner:synthetic', scannerVersion: 'v1');
                 self::fail('An invalid object-storage scan result was accepted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Object storage scan result unavailable.', $exception->getMessage());
             }
         }
+    }
+
+    public function test_passed_scan_result_requires_identified_scanner_and_version(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage scan result unavailable.');
+
+        new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean');
     }
 
     public function test_request_bound_scan_can_carry_provider_neutral_scanner_identity_and_observed_metadata(): void

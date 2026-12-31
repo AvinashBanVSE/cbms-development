@@ -42,7 +42,8 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
             $reference, ObjectStorageObjectKind::Original, $content->contentLength,
             $content->sha256, 'object.v1', false,
         );
-        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean');
+        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean',
+            scannerReference: 'scanner:workflow', scannerVersion: 'v1');
         $adapter = new WorkflowStorageAdapter;
         $metadata = $this->createMock(ObjectStorageWriteJournal::class);
         $metadata->expects(self::once())->method('reserveUncertainVersion')->willReturnCallback(
@@ -116,6 +117,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         $this->expectExceptionMessage('Object storage write reference mismatch.');
         $this->workflow($adapter, new ObjectStorageContentScanResult(
             ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean',
+            scannerReference: 'scanner:workflow', scannerVersion: 'v1',
         ), $metadata)->write(
             new ObjectStorageAccessRequest($different, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'storage.create'),
             $request,
@@ -143,6 +145,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
 
         $workflow = $this->workflow($adapter, new ObjectStorageContentScanResult(
             ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean',
+            scannerReference: 'scanner:workflow', scannerVersion: 'v1',
         ), $metadata);
         foreach (["invalid\r\nreason", "invalid\x01reason", "invalid\x7Freason"] as $reason) {
             try {
@@ -168,7 +171,8 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
             $reference, ObjectStorageObjectKind::Original, $content->contentLength,
             $content->sha256, 'object.v1', false,
         );
-        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:recovery', 'clean');
+        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:recovery', 'clean',
+            scannerReference: 'scanner:workflow', scannerVersion: 'v1');
         $adapter = new WorkflowStorageAdapter;
         $metadata = $this->createMock(ObjectStorageWriteJournal::class);
         $metadata->expects(self::once())->method('reserveUncertainVersion')->willReturn(1);
@@ -238,6 +242,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         try {
             $this->workflow($adapter, new ObjectStorageContentScanResult(
                 ObjectStorageContentScanState::Passed, 'scan:retry', 'clean',
+                scannerReference: 'scanner:workflow', scannerVersion: 'v1',
             ), $metadata)->write(
                 new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
                 $request, $content, ObjectStorageFileName::fromString('pending.pdf'),
@@ -268,6 +273,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
             $request->sha256, $request->formatVersion, false, null, ObjectStorageOperationState::Committed,
             ObjectStorageContentScanState::Passed, 'provider-version:committed', 'provider-evidence:committed',
             'scan:committed',
+            'scanner:workflow', 'v1',
         );
         $adapter = new WorkflowStorageAdapter;
         $metadata = $this->createMock(ObjectStorageWriteJournal::class);
@@ -277,6 +283,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
 
         $result = $this->workflow($adapter, new ObjectStorageContentScanResult(
             ObjectStorageContentScanState::Passed, 'scan:replay', 'clean',
+            scannerReference: 'scanner:workflow', scannerVersion: 'v1',
         ), $metadata)->write(
             new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
             $request, $content, $name, 'application/pdf', 'replay committed operation safely',
@@ -307,6 +314,8 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
                 return ObjectStorageContentScanResult::forRequest(
                     $this->result->state, $this->result->evidenceReference, $this->result->reasonCode,
                     $reference, $fileName, $declaredMediaType, $contentLength, $sha256,
+                    $this->result->scannerReference, $this->result->scannerVersion,
+                    $this->result->actualFileName, $this->result->actualMediaType,
                 );
             }
         };

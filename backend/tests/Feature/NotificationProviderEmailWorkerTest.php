@@ -208,6 +208,103 @@ final class NotificationProviderEmailWorkerTest extends TestCase
                 ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
     }
 
+    public function test_provider_transport_exception_is_persisted_as_uncertain_without_blind_retry(): void
+    {
+        $adapter = new class implements ProviderEmailAdapter
+        {
+            public int $calls = 0;
+
+            public function identity(): string
+            {
+                return 'test.notification_uncertain_provider';
+            }
+
+            public function version(): int
+            {
+                return 1;
+            }
+
+            public function submit(
+                ProviderEmailSubmission $submission,
+                ProviderEmailConnection $connection,
+                ProviderEmailCredential $credential,
+            ): ProviderEmailSubmissionResult {
+                $this->calls++;
+
+                throw new \RuntimeException('synthetic lost provider response');
+            }
+        };
+        $registry = new ProviderAdapterRegistry;
+        $registry->register(new ProviderAdapterDefinition(
+            'test.notification_uncertain_provider', 1,
+            [ProviderChannel::Email->value => [ProviderAdapterCapability::Dispatch]],
+            emailAdapter: $adapter,
+        ));
+        $actor = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $connectionId = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 3, $connectionId, 7, 'credential.uncertain', 4,
+            'sender.uncertain',
+        );
+        $connection = new ProviderEmailConnection(
+            'test.notification_uncertain_provider', 1, $connectionId->value, 7, 'credential.uncertain', 4,
+            new SmtpEmailConnectionSettings('smtp.example.test', 2525, SmtpEmailTlsMode::StartTls),
+        );
+        $credential = ProviderEmailCredential::smtp('credential.uncertain', 4, 'synthetic-user', 'synthetic-secret');
+        $credentials = new class($credential) implements ProviderEmailCredentialResolver
+        {
+            public function __construct(private ProviderEmailCredential $credential) {}
+
+            public function resolve(ProviderEmailConnection $connection): ProviderEmailCredential
+            {
+                return $this->credential;
+            }
+        };
+        $ledger = new NotificationDeliveryLedger;
+        $attempt = DB::transaction(function () use ($ledger, $delivery, $actor, $route): CanonicalIdentifier {
+            $ledger->materializePending($delivery, null, null, 'account-recipient', 'account.security',
+                'email', 'uncertain-provider-response-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize uncertain provider response', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                'claim uncertain provider response');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor,
+                'prepare uncertain provider response', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin uncertain provider response');
+
+            return $attempt;
+        });
+        $submission = new ProviderEmailSubmission(
+            'notification-attempt.'.$attempt->value, 'notification_delivery_'.$delivery->value.'_1',
+            'sender@example.test', 'CBMS', 'person@example.test', 'Account Holder',
+            'Account security notice', 'Account security notice body.',
+        );
+        $recipient = new NotificationRecipientCandidate(
+            'account-recipient', 'main', 'portal.fixture', 'eligibility.fixture',
+        );
+        $endpoint = new NotificationRecipientEndpoint(
+            $recipient->reference, 'email', 'email-endpoint.'.str_repeat('d', 64), 'person@example.test',
+        );
+        $input = new NotificationProviderEmailDispatchInput(
+            $submission, $recipient, $endpoint,
+            $this->deliveryEligibility($recipient, $endpoint->endpointReference, $route->contextId->value),
+            $route->route->value, 3, 'sender.uncertain',
+        );
+
+        (new NotificationProviderEmailWorker(
+            $ledger, $registry, $credentials, $this->endpointReader($recipient, $endpoint),
+            $this->eligibilityService(), $this->routeAdmission(),
+        ))->dispatch($attempt, 2, 2, $actor, $input, $connection, $actor,
+            'persist uncertain provider response');
+
+        self::assertSame(1, $adapter->calls);
+        self::assertSame(NotificationDeliveryAttemptState::AwaitingEvidence->value,
+            DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
+        self::assertSame('outcome_unknown', DB::table('communication_notification_delivery_evidence')
+            ->where('attempt_id', $attempt->value)->value('evidence_type'));
+    }
+
     public function test_generic_dispatch_rejects_a_changed_recipient_context_before_endpoint_lookup(): void
     {
         $connectionId = CanonicalIdentifier::generate();
