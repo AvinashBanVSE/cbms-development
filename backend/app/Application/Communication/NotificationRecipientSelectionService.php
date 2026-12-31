@@ -40,6 +40,37 @@ final readonly class NotificationRecipientSelectionService
         return $this->selectors->resolve($request);
     }
 
+    /** @return list<NotificationPolicyRecipientSelection> */
+    public function selectForEvent(
+        CanonicalIdentifier $occurrence,
+        ?string $subjectReference = null,
+        ?string $assignmentReference = null,
+        ?int $assignmentVersion = null,
+        ?string $workflowReference = null,
+        ?string $workflowStageReference = null,
+        ?int $workflowStageVersion = null,
+    ): array {
+        if ($this->policies === null) {
+            throw new InvalidArgumentException('Notification policy runtime reader is unavailable.');
+        }
+        $event = $this->occurrences->forRegisteredConsumer($occurrence, $this->consumerReference);
+        $policies = $this->policies->activeForEvent(
+            $event->definitionId, $event->definitionRevision, $event->purpose,
+        );
+        $results = [];
+        foreach ($policies as $policy) {
+            $results[] = new NotificationPolicyRecipientSelection(
+                $policy,
+                $this->selectUsingPolicy(
+                    $event, $policy, $subjectReference, $assignmentReference, $assignmentVersion,
+                    $workflowReference, $workflowStageReference, $workflowStageVersion,
+                ),
+            );
+        }
+
+        return $results;
+    }
+
     /** Resolve selection from the exact active policy bound to this occurrence. */
     public function selectForPolicy(
         CanonicalIdentifier $occurrence,
@@ -56,8 +87,27 @@ final readonly class NotificationRecipientSelectionService
         }
         $event = $this->occurrences->forRegisteredConsumer($occurrence, $this->consumerReference);
         $selection = $this->policies->currentForPolicy($policy);
-        if ($selection->policyId->value !== $policy->value
-            || $event->definitionId->value !== $selection->configuration->eventDefinition->value
+        if ($selection->policyId->value !== $policy->value) {
+            throw new InvalidArgumentException('Notification occurrence does not match the active policy.');
+        }
+
+        return $this->selectUsingPolicy(
+            $event, $selection, $subjectReference, $assignmentReference, $assignmentVersion,
+            $workflowReference, $workflowStageReference, $workflowStageVersion,
+        );
+    }
+
+    private function selectUsingPolicy(
+        NotificationEventOccurrence $event,
+        NotificationPolicyRuntimeSelection $selection,
+        ?string $subjectReference,
+        ?string $assignmentReference,
+        ?int $assignmentVersion,
+        ?string $workflowReference,
+        ?string $workflowStageReference,
+        ?int $workflowStageVersion,
+    ): NotificationRecipientSelection {
+        if ($event->definitionId->value !== $selection->configuration->eventDefinition->value
             || $event->definitionRevision !== $selection->configuration->eventDefinitionRevision
             || $event->purpose !== $selection->configuration->purpose
             || $event->definition->toArray() !== $selection->eventDefinition->toArray()) {

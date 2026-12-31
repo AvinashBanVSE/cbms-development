@@ -104,23 +104,32 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         $runtime = new NotificationPolicyRuntimeSelection(
             $policyId, $versionId, $configuration, $occurrence->definition, 1, 2, 3,
         );
-        $policies = new class($runtime) implements NotificationPolicyEffectiveVersionReader
+        $independentPolicyId = CanonicalIdentifier::generate();
+        $independentRuntime = new NotificationPolicyRuntimeSelection(
+            $independentPolicyId, CanonicalIdentifier::generate(), $configuration, $occurrence->definition, 1, 2, 1,
+        );
+        $policies = new class([$runtime, $independentRuntime]) implements NotificationPolicyEffectiveVersionReader
         {
             public ?string $requestedPolicy = null;
 
-            public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
+            /** @param list<NotificationPolicyRuntimeSelection> $runtimes */
+            public function __construct(private array $runtimes) {}
 
             public function activeForEvent(CanonicalIdentifier $eventDefinition, int $eventDefinitionRevision,
                 string $purpose): array
             {
-                return [$this->runtime];
+                return $this->runtimes;
             }
 
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
                 $this->requestedPolicy = $policy->value;
-
-                return $this->runtime;
+                foreach ($this->runtimes as $runtime) {
+                    if ($runtime->policyId->value === $policy->value) {
+                        return $runtime;
+                    }
+                }
+                throw new \InvalidArgumentException('Test notification policy is unavailable.');
             }
         };
         $selector = new class implements NotificationRecipientSelector
@@ -147,6 +156,14 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         self::assertSame($this->capability()->code, $result->capability);
         self::assertSame($this->capability()->code, $selector->request?->capability->code);
         self::assertSame('account.security', $selector->request?->purpose);
+        $eventSelections = $service->selectForEvent($occurrence->id);
+        self::assertCount(2, $eventSelections);
+        self::assertSame([$policyId->value, $independentPolicyId->value], array_map(
+            static fn (NotificationPolicyRecipientSelection $selection): string => $selection->policy->policyId->value,
+            $eventSelections,
+        ));
+        self::assertSame($this->capability()->code, $eventSelections[0]->recipients->capability);
+        self::assertSame($this->capability()->code, $eventSelections[1]->recipients->capability);
     }
 
     public function test_active_policy_condition_mismatch_returns_no_recipients_without_selector_dispatch(): void
