@@ -59,7 +59,7 @@ final readonly class CommercialSupportSlaMeasurementAdapter
             }
             $providerContext = DB::table('commercial_accounts')
                 ->where('stable_reference', $commercialAccountReference)
-                ->value('provider_context_reference');
+                ->sharedLock()->value('provider_context_reference');
             if (! is_string($providerContext) || $providerContext === ''
                 || DatabaseRow::string($row, 'current_provider_reference') !== $providerContext) {
                 throw new InvalidArgumentException('Premium SLA current provider route is unavailable.');
