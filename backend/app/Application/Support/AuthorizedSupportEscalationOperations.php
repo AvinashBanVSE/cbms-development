@@ -62,11 +62,9 @@ final readonly class AuthorizedSupportEscalationOperations
                     $escalation, $escalationReference, $sourceTicket, $purpose, $senderReference,
                     $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
                 );
-                $this->execution->recordEvent(
+                SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
-                    SupportNotificationExecutionContracts::TICKET_ESCALATION,
-                    'support',
-                    [
+                    SupportNotificationExecutionContracts::TICKET_ESCALATION, [
                         'ticket_reference' => $ticketSnapshot['ticket_reference'],
                         'escalation_reference' => $escalationReference,
                         'state' => SupportEscalationState::Pending->value,
@@ -108,11 +106,9 @@ final readonly class AuthorizedSupportEscalationOperations
                     ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
                 ], $reason);
                 $revision = $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
-                $this->execution->recordEvent(
+                SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
-                    SupportNotificationExecutionContracts::TICKET_ESCALATION,
-                    'support',
-                    [
+                    SupportNotificationExecutionContracts::TICKET_ESCALATION, [
                         'ticket_reference' => $ticketSnapshot['ticket_reference'],
                         'escalation_reference' => $before['escalation_reference'],
                         'state' => $next->value,

@@ -82,11 +82,9 @@ final readonly class AuthorizedInternalAssistanceOperations
 
                 $revision = $this->ledger->transition($request, $expectedRevision, $next, $actor, $reason);
                 if (in_array($next, [InternalAssistanceRequestState::Accepted, InternalAssistanceRequestState::Rejected], true)) {
-                    $this->execution->recordEvent(
+                    SupportNotificationExecutionContracts::record($this->execution,
                         $attempt,
-                        SupportNotificationExecutionContracts::TICKET_REQUEST_DECISION,
-                        'support',
-                        [
+                        SupportNotificationExecutionContracts::TICKET_REQUEST_DECISION, [
                             'ticket_reference' => $ticketSnapshot['ticket_reference'],
                             'request_reference' => $before['request_reference'],
                             'decision' => $next->value,

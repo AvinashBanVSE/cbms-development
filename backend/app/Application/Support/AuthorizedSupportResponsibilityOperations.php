@@ -66,11 +66,9 @@ final readonly class AuthorizedSupportResponsibilityOperations
                     $responsibility, $ticket, $ticketRevision, $assignmentReference,
                     $deskReference, $queueReference, $agentReference, $idempotencyKey, $actor, $reason,
                 );
-                $this->execution->recordEvent(
+                SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
-                    SupportNotificationExecutionContracts::TICKET_ASSIGNMENT_CHANGED,
-                    'support',
-                    [
+                    SupportNotificationExecutionContracts::TICKET_ASSIGNMENT_CHANGED, [
                         'ticket_reference' => $ticketSnapshot['ticket_reference'],
                         'assignment_reference' => $assignmentReference,
                         'support_scope_reference' => $ticketSnapshot['scope_reference'],

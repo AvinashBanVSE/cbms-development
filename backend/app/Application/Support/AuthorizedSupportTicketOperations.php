@@ -74,11 +74,9 @@ final readonly class AuthorizedSupportTicketOperations
                     $accountContextReference, $scopeReference, $affectedEntityReference,
                     $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
                 );
-                $this->execution->recordEvent(
+                SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
-                    SupportNotificationExecutionContracts::TICKET_SUBMITTED,
-                    'support',
-                    [
+                    SupportNotificationExecutionContracts::TICKET_SUBMITTED, [
                         'ticket_reference' => $ticketReference,
                         'state' => SupportTicketState::Submitted->value,
                         'support_scope_reference' => $scopeReference,
@@ -144,7 +142,7 @@ final readonly class AuthorizedSupportTicketOperations
                     } elseif ($next === SupportTicketState::Rejected) {
                         $payload['rejection_revision'] = $revision;
                     }
-                    $this->execution->recordEvent($attempt, $event, 'support', $payload);
+                    SupportNotificationExecutionContracts::record($this->execution, $attempt, $event, $payload);
                 }
 
                 return new ExecutionOutcome('transitioned:'.$ticket->value.':'.$revision.':'.$next->value, [

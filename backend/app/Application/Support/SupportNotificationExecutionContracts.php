@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\Support;
 
 use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
+use InvalidArgumentException;
 
 /** Exact durable-outbox payload contracts for source-owned Support events. */
 final class SupportNotificationExecutionContracts
@@ -34,6 +36,80 @@ final class SupportNotificationExecutionContracts
     public const TICKET_REQUEST_DECISION = 'support.ticket.request_decision';
 
     public const MAJOR_INCIDENT_UPDATED = 'support.major_incident.updated';
+
+    /** @param array<string,mixed> $payload */
+    public static function record(
+        ExecutionTransaction $execution,
+        string $attempt,
+        string $event,
+        array $payload,
+    ): void {
+        self::assertPayload($event, $payload);
+        $execution->recordEvent($attempt, $event, 'support', $payload);
+    }
+
+    /** @param array<string,mixed> $payload */
+    public static function assertPayload(string $event, array $payload): void
+    {
+        $scope = ['ticket_reference' => 'non_empty_string', 'support_scope_reference' => 'non_empty_string'];
+        $contract = match ($event) {
+            self::TICKET_SUBMITTED => $scope + ['state' => [SupportTicketState::Submitted->value]],
+            self::TICKET_AWAITING_CUSTOMER => $scope + ['state' => [SupportTicketState::AwaitingCustomer->value]],
+            self::TICKET_RESOLVED => $scope + ['state' => [SupportTicketState::Resolved->value]],
+            self::TICKET_REOPENED => $scope + ['state' => [SupportTicketState::InProgress->value]],
+            self::TICKET_CLOSED => $scope + [
+                'state' => [SupportTicketState::Closed->value], 'close_revision' => 'positive_integer',
+            ],
+            self::TICKET_CANCELLED => $scope + [
+                'state' => [SupportTicketState::Cancelled->value], 'close_revision' => 'positive_integer',
+            ],
+            self::TICKET_REJECTED => $scope + [
+                'state' => [SupportTicketState::Rejected->value], 'rejection_revision' => 'positive_integer',
+            ],
+            self::TICKET_CUSTOMER_REPLY, self::TICKET_AGENT_REPLY => $scope + [
+                'message_reference' => 'non_empty_string', 'conversation_revision' => 'positive_integer',
+            ],
+            self::TICKET_ASSIGNMENT_CHANGED => $scope + ['assignment_reference' => 'non_empty_string'],
+            self::TICKET_ESCALATION => $scope + [
+                'escalation_reference' => 'non_empty_string',
+                'state' => array_column(SupportEscalationState::cases(), 'value'),
+            ],
+            self::TICKET_REQUEST_DECISION => $scope + [
+                'request_reference' => 'non_empty_string',
+                'decision' => [
+                    InternalAssistanceRequestState::Accepted->value,
+                    InternalAssistanceRequestState::Rejected->value,
+                ],
+            ],
+            self::MAJOR_INCIDENT_UPDATED => [
+                'incident_reference' => 'non_empty_string',
+                'severity' => ['P1', 'P2', 'P3', 'P4'],
+                'state' => array_column(MajorIncidentState::cases(), 'value'),
+                'affected_scope_reference' => 'non_empty_string',
+                'sanitized_update' => 'non_empty_string',
+            ],
+            default => throw new InvalidArgumentException('Support notification event is unavailable.'),
+        };
+        $actual = array_keys($payload);
+        $expected = array_keys($contract);
+        sort($actual);
+        sort($expected);
+        if ($actual !== $expected) {
+            throw new InvalidArgumentException('Support notification event payload is unavailable.');
+        }
+        foreach ($contract as $field => $rule) {
+            $value = $payload[$field];
+            $valid = match (true) {
+                $rule === 'non_empty_string' => is_string($value) && $value !== '' && trim($value) === $value,
+                $rule === 'positive_integer' => is_int($value) && $value > 0,
+                is_array($rule) && is_string($value) => in_array($value, $rule, true),
+                default => false,
+            };
+            if (! $valid) {
+                throw new InvalidArgumentException('Support notification event payload is unavailable.');
+            }
+        }
+    }
 
     public static function register(EventRegistry $events): void
     {

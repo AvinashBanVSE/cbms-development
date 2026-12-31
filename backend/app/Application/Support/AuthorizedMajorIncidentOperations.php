@@ -58,8 +58,7 @@ final readonly class AuthorizedMajorIncidentOperations
                     $incident, $incidentReference, $affectedScopeReference, $severity, $summary,
                     $sanitizedUpdate, $coordinator, $idempotencyKey, $actor, $reason,
                 );
-                $this->execution->recordEvent($attempt, SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED,
-                    'support', [
+                SupportNotificationExecutionContracts::record($this->execution, $attempt, SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED, [
                         'incident_reference' => $incidentReference,
                         'severity' => $severity,
                         'state' => MajorIncidentState::Reported->value,
@@ -109,8 +108,7 @@ final readonly class AuthorizedMajorIncidentOperations
                 $revision = $this->ledger->transition(
                     $incident, $expectedRevision, $next, $sanitizedUpdate, $evidenceReference, $actor, $reason,
                 );
-                $this->execution->recordEvent($attempt, SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED,
-                    'support', [
+                SupportNotificationExecutionContracts::record($this->execution, $attempt, SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED, [
                         'incident_reference' => $before['incident_reference'],
                         'severity' => $before['severity'],
                         'state' => $next->value,

@@ -103,11 +103,9 @@ final readonly class AuthorizedSupportConversationOperations
                     $visibilityContextReference, null, $participant, $body, $idempotencyKey, $actor, $reason,
                     $participant, $authorRole->value,
                 );
-                $this->execution->recordEvent(
+                SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
-                    $authorRole->notificationEvent(),
-                    'support',
-                    [
+                    $authorRole->notificationEvent(), [
                         'ticket_reference' => $ticketSnapshot['ticket_reference'],
                         'message_reference' => $messageReference,
                         'conversation_revision' => $ticketRevision,
