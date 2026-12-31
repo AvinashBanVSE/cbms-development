@@ -13,6 +13,7 @@ use App\Application\Support\SupportEscalationState;
 use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -36,6 +37,7 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 $this->afterFacts[] = $after;

@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use InvalidArgumentException;
 use JsonException;
 
@@ -52,6 +53,7 @@ final readonly class AuthorizedSupportEscalationOperations
                 $escalation, $escalationReference, $sourceTicket, $purpose, $senderReference,
                 $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
             ): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $ticketSnapshot = $this->tickets->snapshot($sourceTicket);
                 $this->authority->verify('support_escalations.create', $actor, $ticketSnapshot, [
                     'record_family' => 'support', 'record_type' => 'support_escalation',
@@ -115,6 +117,7 @@ final readonly class AuthorizedSupportEscalationOperations
             'support', 'support.escalation.transition', $escalation->value, $idempotencyKey,
             $fingerprint, $actor->value,
             function (string $attempt) use ($escalation, $expectedRevision, $next, $actor, $reason): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $before = $this->ledger->snapshot($escalation);
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support escalation is unavailable or stale.');
