@@ -91,9 +91,11 @@ final class DatabaseNotificationAssignmentRecipientEligibilityReaderTest extends
         ));
     }
 
-    public function test_ended_assignment_is_not_reintroduced_after_reassignment(): void
+    public function test_event_time_basis_uses_assignment_interval_while_current_basis_uses_active_assignment(): void
     {
         [$ticket, , $agent, $provider] = $this->assignedTicket(true);
+        $assignmentStartedAt = CarbonImmutable::parse(DB::table('support_ticket_responsibilities')
+            ->where('assignment_reference', 'ASN-000081')->value('started_at'));
         $actor = CanonicalIdentifier::generate();
         DB::transaction(function () use ($ticket, $agent, $actor): void {
             (new SupportResponsibilityLedger)->assign(
@@ -120,6 +122,18 @@ final class DatabaseNotificationAssignmentRecipientEligibilityReaderTest extends
         self::assertSame([], $reader->currentEligibleAssignees(
             'ASN-000081', 1, 'support.ticket', $ticket->value,
             'support.communication', 'current_authorized', null,
+        ));
+        self::assertCount(1, $reader->currentEligibleAssignees(
+            'ASN-000081', 1, 'support.ticket', $ticket->value,
+            'support.communication', 'event', $assignmentStartedAt->addMicrosecond(),
+        ));
+        self::assertSame([], $reader->currentEligibleAssignees(
+            'ASN-000081', 1, 'support.ticket', $ticket->value,
+            'support.communication', 'event', CarbonImmutable::now('UTC')->addSecond(),
+        ));
+        self::assertSame([], $reader->currentEligibleAssignees(
+            'ASN-000081', 1, 'support.ticket', $ticket->value,
+            'support.communication', 'event', $assignmentStartedAt->subMicrosecond(),
         ));
     }
 
