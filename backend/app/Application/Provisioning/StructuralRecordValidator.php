@@ -63,6 +63,8 @@ final class StructuralRecordValidator
         $this->requireTransaction();
         $row = DB::table('main_portal_identity')->where('id', $portal->value)->lockForUpdate()->first();
         if ($row === null || ! DB::table('main_portal_professional_identity')->where('portal_id', $portal->value)->exists() ||
+            ! DB::table('ownership_sets')->where('id', $row->ownership_set_id)
+                ->where('business_type', 'main')->where('business_id', $portal->value)->exists() ||
             ! DB::table('ownership_links')->where('set_id', $row->ownership_set_id)->exists() ||
             ! DB::table('protected_root_identity')->where('portal_id', $portal->value)
                 ->where('account_id', $account->value)->exists() ||

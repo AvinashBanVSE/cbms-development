@@ -403,6 +403,23 @@ final class AtomicCreationContractTest extends TestCase
         }
         DB::table('credential_identities')->insert(['user_id' => $account->value]);
         $validator->portal($portal, $account);
+        $misboundSet = $this->id();
+        DB::table('ownership_sets')->insert([
+            'id' => $misboundSet->value, 'business_type' => 'main', 'business_id' => $this->id()->value,
+            'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('ownership_links')->insert([
+            'id' => $this->id()->value, 'set_id' => $misboundSet->value,
+            'owner_id' => $owner->value, 'created_at' => now(),
+        ]);
+        DB::table('main_portal_identity')->where('id', $portal->value)
+            ->update(['ownership_set_id' => $misboundSet->value]);
+        try {
+            $validator->portal($portal, $account);
+            $this->fail('A misbound Main ownership set was accepted.');
+        } catch (InvalidArgumentException) {
+            $this->assertTrue(true);
+        }
         $this->expectException(InvalidArgumentException::class);
         $validator->portal($portal, $this->id());
     }
