@@ -289,6 +289,52 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_metadata_search_continues_past_hidden_candidates_across_pages(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        for ($index = 0; $index < 101; $index++) {
+            $repository->registerObject(
+                ObjectStorageReference::fromStrings('main.portal', sprintf('object:page-%03d', $index)),
+                ObjectStorageObjectKind::Original, 'main', $context, $actor,
+                'register paged metadata search fixture',
+            );
+        }
+        $visibleReference = 'object:page-101';
+        $repository->registerObject(
+            ObjectStorageReference::fromStrings('main.portal', $visibleReference),
+            ObjectStorageObjectKind::Original, 'main', $context, $actor,
+            'register visible paged metadata search fixture',
+        );
+        $access = new class($visibleReference) implements ObjectStorageAccessAuthorizer
+        {
+            public function __construct(private string $visibleReference) {}
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                if ($request->reference->stableId === 'object:page-'
+                    || $request->reference->stableId === $this->visibleReference) {
+                    return;
+                }
+
+                throw new InvalidArgumentException('metadata candidate is not visible');
+            }
+        };
+        $search = new ObjectStorageMetadataSearch($repository, $access);
+
+        $matches = $search->byReferencePrefix(
+            'main.portal', 'object:page-', 'main', $context, $actor,
+            'search visible object after hidden page', 1,
+        );
+
+        self::assertCount(1, $matches);
+        self::assertSame($visibleReference, $matches[0]->reference->stableId);
+    }
+
     public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');
