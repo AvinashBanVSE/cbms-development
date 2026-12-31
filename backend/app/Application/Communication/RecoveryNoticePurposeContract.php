@@ -41,8 +41,6 @@ final class RecoveryNoticePurposeContract
 
     public const BASIS_IDENTITY = 'security.required_recovery_communication';
 
-    public const CONSENT_CONTRACT_REFERENCE = 'security.recovery_notice.contract.v1';
-
     public const BASIS_SOURCE = 'Group 12 §10.2–10.3 required security communication';
 
     public static function consentPurposeContract(): NotificationConsentPurposeContract
@@ -50,7 +48,7 @@ final class RecoveryNoticePurposeContract
         return new NotificationConsentPurposeContract(
             self::PURPOSE,
             self::CONSENT_REQUIRED,
-            self::CONSENT_CONTRACT_REFERENCE,
+            'security.recovery_notice.contract.v1',
             self::BASIS_IDENTITY,
         );
     }

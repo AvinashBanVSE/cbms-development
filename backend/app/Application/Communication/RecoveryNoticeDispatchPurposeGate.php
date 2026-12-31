@@ -16,7 +16,7 @@ final class RecoveryNoticeDispatchPurposeGate
         if ($purpose !== RecoveryNoticePurposeContract::PURPOSE
             || $contract->purpose !== RecoveryNoticePurposeContract::PURPOSE
             || $contract->consentRequired !== RecoveryNoticePurposeContract::CONSENT_REQUIRED
-            || $contract->contractReference !== RecoveryNoticePurposeContract::CONSENT_CONTRACT_REFERENCE
+            || $contract->contractReference !== 'security.recovery_notice.contract.v1'
             || $contract->independentBasisReference !== RecoveryNoticePurposeContract::BASIS_IDENTITY
             || RecoveryNoticePurposeContract::REQUIRED !== true
             || RecoveryNoticePurposeContract::INDEPENDENT_BASIS_REQUIRED !== true

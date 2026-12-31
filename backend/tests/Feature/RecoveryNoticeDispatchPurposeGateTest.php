@@ -31,7 +31,7 @@ final class RecoveryNoticeDispatchPurposeGateTest extends TestCase
             new NotificationConsentPurposeContract(
                 RecoveryNoticePurposeContract::PURPOSE,
                 false,
-                RecoveryNoticePurposeContract::CONSENT_CONTRACT_REFERENCE,
+                'security.recovery_notice.contract.v1',
                 'security.unapproved_basis',
             ),
         );
