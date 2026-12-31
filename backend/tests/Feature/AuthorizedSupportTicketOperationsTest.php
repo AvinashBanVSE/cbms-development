@@ -196,6 +196,16 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'requester-7', 'account-7', 'organization-7', 'unit-7', 'provider-7', 'provider-7',
             'support-ticket-key-7', $actor, 'authorized ticket create',
         );
+        try {
+            $operations->create(
+                $ticket, 'TKT-000007', 'question', 'Question', 'Please advise.',
+                'requester-7', 'account-7', 'organization-7', 'unit-7', 'provider-7', 'provider-7',
+                'support-ticket-key-7', $actor, 'replay with a different audit reason',
+            );
+            self::fail('A Support ticket request key was rebound to a different audit reason.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Attempt conflict or uncertain outcome.', $exception->getMessage());
+        }
         $operations->transition(
             $ticket, 3, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
             'provide the current order number and the date the issue began',

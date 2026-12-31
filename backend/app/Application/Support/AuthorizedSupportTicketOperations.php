@@ -57,6 +57,7 @@ final readonly class AuthorizedSupportTicketOperations
             'current_provider_reference' => $currentProviderReference,
             'reported_impact' => $reportedImpact?->value,
             'reported_urgency' => $reportedUrgency?->value,
+            'reason' => $reason,
         ], JSON_THROW_ON_ERROR));
 
         $this->execution->execute(
