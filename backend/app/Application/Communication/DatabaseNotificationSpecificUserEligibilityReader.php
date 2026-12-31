@@ -33,7 +33,13 @@ final class DatabaseNotificationSpecificUserEligibilityReader implements Notific
             return null;
         }
         $at = $eventTimeBasis === 'event' ? $occurredAt->utc() : CarbonImmutable::now('UTC');
-        $accountFact = $this->activeAccountFact($account, $eventTimeBasis, $at);
+        $currentAccountFact = $this->activeAccountFact($account, 'current_authorized', CarbonImmutable::now('UTC'));
+        if ($currentAccountFact === null) {
+            return null;
+        }
+        $accountFact = $eventTimeBasis === 'event'
+            ? $this->activeAccountFact($account, 'event', $at)
+            : $currentAccountFact;
         if ($accountFact === null) {
             return null;
         }
@@ -45,6 +51,8 @@ final class DatabaseNotificationSpecificUserEligibilityReader implements Notific
             $account->value,
             $accountFact['operation_id'],
             (string) $accountFact['version'],
+            $currentAccountFact['operation_id'],
+            (string) $currentAccountFact['version'],
             $context,
             $scope->value,
             $purpose,

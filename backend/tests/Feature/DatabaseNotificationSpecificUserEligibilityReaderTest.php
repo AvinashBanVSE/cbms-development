@@ -60,6 +60,34 @@ final class DatabaseNotificationSpecificUserEligibilityReaderTest extends TestCa
         ));
     }
 
+    public function test_event_time_selection_still_requires_the_account_to_be_currently_active(): void
+    {
+        [$account, $portal, $occurredAt] = $this->activeMainAccount();
+        $reader = new DatabaseNotificationSpecificUserEligibilityReader;
+        self::assertNotNull($reader->eligibleCandidate(
+            $account->value, 'main', $portal->value, 'account.security', 'event', $occurredAt,
+        ));
+
+        $suspension = CanonicalIdentifier::generate();
+        $suspendedAt = CarbonImmutable::now('UTC');
+        DB::table('user_account_history')->insert([
+            'operation_id' => $suspension->value, 'user_id' => $account->value,
+            'prior_state' => 'Active', 'next_state' => 'Suspended', 'version' => 3,
+            'actor_reference' => 'fixture-owner', 'reason' => 'Suspend isolated eligibility fixture',
+            'effective_at' => $suspendedAt, 'recorded_at' => $suspendedAt,
+        ]);
+        DB::table('user_masters')->where('id', $account->value)->update([
+            'state' => 'Suspended', 'version' => 3, 'lifecycle_operation_id' => $suspension->value,
+            'lifecycle_actor' => 'fixture-owner', 'lifecycle_reason' => 'Suspend isolated eligibility fixture',
+            'lifecycle_at' => $suspendedAt,
+        ]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertNull($reader->eligibleCandidate(
+            $account->value, 'main', $portal->value, 'account.security', 'event', $occurredAt,
+        ));
+    }
+
     public function test_role_reader_resolves_only_active_exact_scope_assignments(): void
     {
         [$account, $portal, $occurredAt] = $this->activeMainAccount();
