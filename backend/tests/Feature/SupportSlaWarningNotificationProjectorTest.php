@@ -9,6 +9,7 @@ use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
 use App\Application\Communication\SupportNotificationEventOccurrenceProjector;
+use App\Application\Communication\SupportSlaWarningNotificationProjectionReconciler;
 use App\Application\Support\SupportNotificationEventCatalog;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaMeasurementLedger;
@@ -28,6 +29,15 @@ use Tests\TestCase;
 final class SupportSlaWarningNotificationProjectorTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function test_reconciliation_rejects_unbounded_batch_requests(): void
+    {
+        $reconciler = new SupportSlaWarningNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $this->expectExceptionMessage('Support SLA warning reconciliation request is unavailable.');
+        $reconciler->reconcile(CanonicalIdentifier::generate(), 'invalid reconciliation', 501);
+    }
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
@@ -79,11 +89,19 @@ final class SupportSlaWarningNotificationProjectorTest extends TestCase implemen
             throw new InvalidArgumentException('SLA warning identity evidence is unavailable.');
         }
         $warning = CanonicalIdentifier::fromString($warningValue);
-        $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($warning->value,
-            $projector->projectSlaWarning($warning, $actor, 'project SLA warning event')->value);
-        self::assertSame($warning->value,
-            $projector->projectSlaWarning($warning, $actor, 'replay SLA warning event')->value);
+        $reconciler = new SupportSlaWarningNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $batch = $reconciler->reconcile($actor, 'reconcile SLA warning event', 1);
+        self::assertSame([$warning->value], array_map(
+            static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected,
+        ));
+        self::assertSame([], $batch->deferred);
+
+        $replayedBatch = $reconciler->reconcile($actor, 'replay SLA warning reconciliation', 1);
+        self::assertSame([], $replayedBatch->projected);
+        self::assertSame([], $replayedBatch->deferred);
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payloadValue = DB::table('communication_event_occurrences')->value('payload');
