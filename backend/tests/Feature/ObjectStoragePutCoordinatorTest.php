@@ -72,6 +72,41 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame($scanner->contentSha256, $adapter->contentSha256);
     }
 
+    public function test_put_rejects_passed_scan_evidence_bound_to_another_filename(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter($this->operationResult(ObjectStorageOperationState::Committed, $reference));
+        $scanner = new class($reference) implements ObjectStorageContentScanner
+        {
+            public function __construct(private readonly ObjectStorageReference $reference) {}
+
+            public function scan(
+                ObjectStorageReference $reference,
+                ObjectStorageFileName $fileName,
+                string $declaredMediaType,
+                int $contentLength,
+                string $sha256,
+                \App\Application\Storage\ObjectStoragePutContent $content,
+            ): ObjectStorageContentScanResult {
+                return ObjectStorageContentScanResult::forRequest(
+                    ObjectStorageContentScanState::Passed, 'scan:wrong-name', 'clean', $this->reference,
+                    ObjectStorageFileName::fromString('different.pdf'), $declaredMediaType, $contentLength, $sha256,
+                );
+            }
+        };
+
+        try {
+            $this->coordinator($adapter, $scanner)->put(
+                $this->accessRequest($reference), $this->request($reference), $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+            );
+            self::fail('A scan for a different filename was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage scan evidence does not match the write request.', $exception->getMessage());
+        }
+        self::assertSame(0, $adapter->putCalls);
+    }
+
     public function test_metadata_must_match_the_exact_rewindable_content_before_scan_or_write(): void
     {
         $reference = $this->reference();
@@ -286,7 +321,10 @@ final class PutScanner implements ObjectStorageContentScanner
             fclose($stream);
         }
 
-        return $this->result;
+        return ObjectStorageContentScanResult::forRequest(
+            $this->result->state, $this->result->evidenceReference, $this->result->reasonCode,
+            $reference, $fileName, $declaredMediaType, $contentLength, $sha256,
+        );
     }
 }
 

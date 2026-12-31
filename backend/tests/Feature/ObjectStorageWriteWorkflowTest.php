@@ -47,13 +47,17 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         $metadata = $this->createMock(ObjectStorageWriteJournal::class);
         $metadata->expects(self::once())->method('reserveUncertainVersion')->willReturnCallback(
             function ($storedReference, $storedRequest, $storedScan, $fileName, $storedContext, $storedActor, $reason) use (
-                $reference, $request, $scan, $actor, $context, $adapter,
+                $reference, $request, $actor, $context, $adapter,
             ): int {
                 self::assertSame(0, $adapter->putCalls, 'The durable write reservation must precede provider dispatch.');
                 self::assertSame($reference->key(), $storedReference->key());
                 self::assertSame($request, $storedRequest);
-                self::assertSame($scan, $storedScan);
                 self::assertSame('supporting-document.pdf', $fileName->value);
+                self::assertSame(ObjectStorageContentScanState::Passed, $storedScan->state);
+                self::assertSame('scan:workflow', $storedScan->evidenceReference);
+                self::assertTrue($storedScan->matchesRequest(
+                    $reference, $fileName, 'application/pdf', $request->contentLength, $request->sha256,
+                ));
                 self::assertSame($context, $storedContext);
                 self::assertSame($actor, $storedActor);
                 self::assertSame('retain approved upload evidence', $reason);
@@ -88,7 +92,10 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         );
 
         self::assertSame(4, $result->version);
-        self::assertSame($scan, $result->scan);
+        self::assertTrue($result->scan->matchesRequest(
+            $reference, ObjectStorageFileName::fromString('supporting-document.pdf'),
+            'application/pdf', $request->contentLength, $request->sha256,
+        ));
         self::assertSame(1, $adapter->putCalls);
     }
 
@@ -265,7 +272,10 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
                 string $sha256,
                 ObjectStoragePutContent $content,
             ): ObjectStorageContentScanResult {
-                return $this->result;
+                return ObjectStorageContentScanResult::forRequest(
+                    $this->result->state, $this->result->evidenceReference, $this->result->reasonCode,
+                    $reference, $fileName, $declaredMediaType, $contentLength, $sha256,
+                );
             }
         };
         $access = new class implements ObjectStorageAccessAuthorizer

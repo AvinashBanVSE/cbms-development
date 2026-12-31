@@ -72,6 +72,10 @@ final readonly class ObjectStoragePutCoordinator
             $request->sha256,
             $content,
         );
+        if (! $scan->matchesRequest($request->reference, $fileName, $declaredMediaType,
+            $request->contentLength, $request->sha256)) {
+            throw new InvalidArgumentException('Object storage scan evidence does not match the write request.');
+        }
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
             throw new InvalidArgumentException('Object storage content validation unavailable.');
         }

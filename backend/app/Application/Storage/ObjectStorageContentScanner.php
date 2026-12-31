@@ -7,7 +7,8 @@ namespace App\Application\Storage;
 /**
  * Provider-neutral content-validation boundary. Implementations must inspect
  * actual content, type, size, filename and malware evidence; client flags are
- * not accepted as scan results.
+ * not accepted as scan results. Returned evidence must use
+ * ObjectStorageContentScanResult::forRequest() with these exact inputs.
  */
 interface ObjectStorageContentScanner
 {
