@@ -116,6 +116,40 @@ final class SupportSlaThresholdPolicyTest extends TestCase
         self::assertSame(5400, $calculator->secondsForEvidence($evidence, true));
     }
 
+    public function test_interval_evidence_digest_is_canonical_for_equivalent_overlapping_windows(): void
+    {
+        $first = new SupportSlaIntervalEvidence([
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 10:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 12:00:00 Asia/Kolkata'),
+            ),
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 09:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 11:00:00 Asia/Kolkata'),
+            ),
+        ], [
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 15:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 16:00:00 Asia/Kolkata'),
+            ),
+        ]);
+        $equivalent = new SupportSlaIntervalEvidence([
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 09:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 12:00:00 Asia/Kolkata'),
+            ),
+        ], [
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 15:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 16:00:00 Asia/Kolkata'),
+            ),
+        ]);
+
+        self::assertCount(1, $first->countableIntervals);
+        self::assertSame($equivalent->canonicalJson(), $first->canonicalJson());
+        self::assertSame($equivalent->digest(), $first->digest());
+    }
+
     public function test_zero_or_duplicate_thresholds_are_rejected(): void
     {
         $this->expectException(InvalidArgumentException::class);

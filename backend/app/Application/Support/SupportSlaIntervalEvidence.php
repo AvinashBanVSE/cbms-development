@@ -19,8 +19,8 @@ final readonly class SupportSlaIntervalEvidence
     /** @param list<mixed> $countableIntervals @param list<mixed> $customerWaitIntervals */
     public function __construct(array $countableIntervals, array $customerWaitIntervals)
     {
-        $this->countableIntervals = self::validate($countableIntervals);
-        $this->customerWaitIntervals = self::validate($customerWaitIntervals);
+        $this->countableIntervals = self::normalize($countableIntervals);
+        $this->customerWaitIntervals = self::normalize($customerWaitIntervals);
     }
 
     /** @return array{countable:list<array{start_at:string,end_at:string}>,customer_wait:list<array{start_at:string,end_at:string}>} */
@@ -47,7 +47,7 @@ final readonly class SupportSlaIntervalEvidence
     }
 
     /** @param array<array-key,mixed> $intervals @return list<SupportSlaInterval> */
-    private static function validate(array $intervals): array
+    private static function normalize(array $intervals): array
     {
         if (! array_is_list($intervals)) {
             throw new InvalidArgumentException('Support SLA interval evidence is unavailable.');
@@ -58,7 +58,28 @@ final readonly class SupportSlaIntervalEvidence
             }
         }
 
-        return $intervals;
+        usort($intervals, static function (SupportSlaInterval $left, SupportSlaInterval $right): int {
+            if ($left->start->equalTo($right->start)) {
+                return 0;
+            }
+
+            return $left->start->lessThan($right->start) ? -1 : 1;
+        });
+        $normalized = [];
+        foreach ($intervals as $interval) {
+            $lastIndex = count($normalized) - 1;
+            $last = $normalized[$lastIndex] ?? null;
+            if ($last === null || $interval->start->greaterThan($last->end)) {
+                $normalized[] = $interval;
+
+                continue;
+            }
+
+            $end = $interval->end->greaterThan($last->end) ? $interval->end : $last->end;
+            $normalized[$lastIndex] = new SupportSlaInterval($last->start, $end);
+        }
+
+        return $normalized;
     }
 
     /** @param list<SupportSlaInterval> $intervals @return list<array{start_at:string,end_at:string}> */
