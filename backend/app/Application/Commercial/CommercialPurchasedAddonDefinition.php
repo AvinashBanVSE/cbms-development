@@ -45,7 +45,7 @@ final readonly class CommercialPurchasedAddonDefinition
         if ($independentServiceReference !== null) {
             self::reference($independentServiceReference, 'Purchased add-on independent service');
         }
-        if (count($acceptedTerms) === 0) {
+        if ($acceptedTerms === [] || array_is_list($acceptedTerms)) {
             throw new InvalidArgumentException('Purchased add-on terms are unavailable.');
         }
         self::assertSafeTerms($acceptedTerms);
@@ -100,13 +100,23 @@ final readonly class CommercialPurchasedAddonDefinition
                     foreach ($value as $item) {
                         if (is_array($item)) {
                             self::assertSafeTerms($item);
+                        } elseif (! self::isCanonicalJsonScalar($item)) {
+                            throw new InvalidArgumentException('Purchased add-on terms are unavailable.');
                         }
                     }
                 } else {
                     self::assertSafeTerms($value);
                 }
+            } elseif (! self::isCanonicalJsonScalar($value)) {
+                throw new InvalidArgumentException('Purchased add-on terms are unavailable.');
             }
         }
+    }
+
+    private static function isCanonicalJsonScalar(mixed $value): bool
+    {
+        return $value === null || is_bool($value) || is_int($value) || is_string($value)
+            || (is_float($value) && is_finite($value));
     }
 
     /** @param array<array-key,mixed> &$value */
