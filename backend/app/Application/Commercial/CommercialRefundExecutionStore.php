@@ -25,17 +25,6 @@ final readonly class CommercialRefundExecutionStore
 
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
-            $payment = DB::table('commercial_payment_attempts')->where('id', $definition->paymentAttempt->value)
-                ->lockForUpdate()->first();
-            if ($payment === null
-                || $this->stringValue($this->rowValue($payment, 'context_reference'), 'Commercial refund context')
-                    !== $definition->contextReference
-                || $this->stringValue($this->rowValue($payment, 'state'), 'Commercial refund payment state')
-                    !== CommercialPaymentAttemptState::Successful->value
-                || $this->stringValue($this->rowValue($payment, 'currency'), 'Commercial refund currency')
-                    !== $definition->currency) {
-                throw new InvalidArgumentException('Commercial refund payment is unavailable.');
-            }
             $this->lock('commercial-refund:'.$definition->contextReference.':'.$definition->idempotencyKey);
             $existing = DB::table('commercial_refund_executions')
                 ->where('context_reference', $definition->contextReference)
@@ -51,6 +40,17 @@ final readonly class CommercialRefundExecutionStore
 
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial refund execution identity'));
+            }
+            $payment = DB::table('commercial_payment_attempts')->where('id', $definition->paymentAttempt->value)
+                ->lockForUpdate()->first();
+            if ($payment === null
+                || $this->stringValue($this->rowValue($payment, 'context_reference'), 'Commercial refund context')
+                    !== $definition->contextReference
+                || $this->stringValue($this->rowValue($payment, 'state'), 'Commercial refund payment state')
+                    !== CommercialPaymentAttemptState::Successful->value
+                || $this->stringValue($this->rowValue($payment, 'currency'), 'Commercial refund currency')
+                    !== $definition->currency) {
+                throw new InvalidArgumentException('Commercial refund payment is unavailable.');
             }
             $reserved = CommercialPaymentReservations::reservedAmount($definition->paymentAttempt);
             $paymentAmount = $this->integerValue($this->rowValue($payment, 'amount_minor'));

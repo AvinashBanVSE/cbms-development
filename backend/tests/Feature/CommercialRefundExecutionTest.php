@@ -69,14 +69,17 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(CommercialPaymentAttemptState::Successful->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
 
-        $full = $refunds->initiate(new CommercialRefundExecutionDefinition(
+        $fullDefinition = new CommercialRefundExecutionDefinition(
             'main-portal:direct', $payment, 1000, 'INR', 'refund:remaining',
-        ), $actor, 'initiate remaining refund');
+        );
+        $full = $refunds->initiate($fullDefinition, $actor, 'initiate remaining refund');
         $refunds->recordOutcome($full, 1, new CommercialRefundExecutionOutcomeEvidence(
             CommercialRefundExecutionState::Successful, 'provider:refund-remaining', 1000, 'INR', 'evidence:refund-remaining',
         ), $actor, 'confirm remaining refund');
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        self::assertSame($full->value, $refunds->initiate($fullDefinition, $actor,
+            'replay completed full refund')->value);
         self::assertSame(5, DB::table('commercial_refund_execution_history')
             ->whereIn('refund_execution_id', [$partial->value, $full->value])->count());
     }
