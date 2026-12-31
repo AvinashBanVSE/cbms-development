@@ -10,4 +10,8 @@ interface NotificationDigestItemEligibilityGuard
     public function admit(
         NotificationDigestItemEligibilityRequest $request,
     ): NotificationDigestItemEligibilityEvidence;
+
+    public function revalidate(
+        NotificationDigestItemEligibilityRequest $request,
+    ): NotificationDigestItemEligibilityEvidence;
 }

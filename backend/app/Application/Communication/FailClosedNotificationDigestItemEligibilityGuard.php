@@ -14,4 +14,10 @@ final class FailClosedNotificationDigestItemEligibilityGuard implements Notifica
     ): NotificationDigestItemEligibilityEvidence {
         throw new InvalidArgumentException('Notification digest item eligibility authority is unavailable.');
     }
+
+    public function revalidate(
+        NotificationDigestItemEligibilityRequest $request,
+    ): NotificationDigestItemEligibilityEvidence {
+        throw new InvalidArgumentException('Notification digest item eligibility authority is unavailable.');
+    }
 }
