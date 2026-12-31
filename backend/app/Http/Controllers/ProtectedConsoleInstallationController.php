@@ -40,7 +40,7 @@ final class ProtectedConsoleInstallationController extends Controller
     public function begin(Request $request, string $target): JsonResponse
     {
         $data = $request->validate([
-            'request_key' => ['required', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(true),
             'reason' => ['required', 'string', 'max:255'],
             'lifetime_minutes' => ['sometimes', 'integer', 'min:1', 'max:15'],
         ]);
@@ -71,7 +71,7 @@ final class ProtectedConsoleInstallationController extends Controller
         $data = $request->validate([
             'secret' => ['required', 'string', 'max:4096'],
             'reason' => ['sometimes', 'string', 'max:255'],
-            'request_key' => ['sometimes', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(false),
         ]);
         $this->requirePlatformIngress($request);
         $verification = $this->attempts->verify(
@@ -114,7 +114,7 @@ final class ProtectedConsoleInstallationController extends Controller
     public function abort(Request $request, string $target): JsonResponse
     {
         $data = $request->validate([
-            'request_key' => ['required', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(true),
             'reason' => ['required', 'string', 'max:255'],
         ]);
         $this->requirePlatformIngress($request);
@@ -131,7 +131,7 @@ final class ProtectedConsoleInstallationController extends Controller
     public function reconcileExpired(Request $request, string $target): JsonResponse
     {
         $data = $request->validate([
-            'request_key' => ['required', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(true),
             'reason' => ['required', 'string', 'max:255'],
         ]);
         $this->requirePlatformIngress($request);
@@ -327,7 +327,7 @@ final class ProtectedConsoleInstallationController extends Controller
     public function finalizeAdmission(Request $request, string $target): JsonResponse
     {
         $data = $request->validate([
-            'request_key' => ['required', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(true),
             'confirmation' => ['required', 'string', 'max:255'],
         ]);
         [$plan, $verification] = $this->prepareStage($request, $target);
@@ -354,7 +354,7 @@ final class ProtectedConsoleInstallationController extends Controller
     public function finalize(Request $request, string $target): JsonResponse
     {
         $data = $request->validate([
-            'request_key' => ['required', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(true),
             'confirmation' => ['required', 'string', 'max:255'],
         ]);
         [$plan, $verification] = $this->prepareStage($request, $target);
@@ -385,7 +385,7 @@ final class ProtectedConsoleInstallationController extends Controller
         $data = $request->validate([
             'secret' => ['required', 'string', 'max:4096'],
             'reason' => ['sometimes', 'string', 'max:255'],
-            'request_key' => ['sometimes', 'string', 'max:255'],
+            'request_key' => $this->requestKeyRules(false),
             'operator_authorization' => ['required', 'string', 'max:150'],
             'legal_name' => ['required', 'string', 'max:255'],
             'legal_form' => ['required', 'string', 'max:100'],
@@ -421,6 +421,21 @@ final class ProtectedConsoleInstallationController extends Controller
         $plan = $this->staging->prepare($input, $verification);
 
         return [$plan, $verification];
+    }
+
+    /** @return list<mixed> */
+    private function requestKeyRules(bool $required): array
+    {
+        return [
+            $required ? 'required' : 'sometimes',
+            'string',
+            'max:150',
+            static function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && strlen($value) > 150) {
+                    $fail('The request key is too long.');
+                }
+            },
+        ];
     }
 
     private function requirePlatformIngress(Request $request): CanonicalIngress

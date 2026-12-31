@@ -10,21 +10,21 @@ use App\Application\Execution\TrustedIngressProvider;
 use App\Application\Installation\InstallationAttempt;
 use App\Application\Installation\InstallationAttemptStatus;
 use App\Application\Installation\InstallationFinalizationAdmission;
-use App\Application\Installation\ProtectedInstallationCommitResult;
-use App\Application\Installation\ProtectedInstallationFinalizationWriter;
 use App\Application\Installation\InstallationInput;
 use App\Application\Installation\InstallationOwnerSetupStatus;
 use App\Application\Installation\InstallationSecretVerification;
 use App\Application\Installation\InstallationStagingPlan;
 use App\Application\Installation\InstallationStagingReconciliation;
 use App\Application\Installation\ProtectedInstallationAttemptContract;
+use App\Application\Installation\ProtectedInstallationCommitResult;
 use App\Application\Installation\ProtectedInstallationContext;
 use App\Application\Installation\ProtectedInstallationFinalizationAdmissionContract;
+use App\Application\Installation\ProtectedInstallationFinalizationWriter;
 use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Application\Installation\ProtectedInstallationStagingContract;
 use App\Application\Installation\RequestAttributeProtectedInstallationContext;
-use App\Shared\Identity\CanonicalIdentifier;
 use App\Http\Controllers\ProtectedConsoleInstallationController;
+use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -70,6 +70,20 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.CanonicalIdentifier::generate()->value.'/installation/begin', [
             'request_key' => 'install-request-01', 'reason' => 'Prepare isolated installation',
         ])->assertStatus(500)->assertExactJson(['message' => 'The request could not be completed.']);
+    }
+
+    public function test_begin_route_rejects_request_keys_over_the_persisted_byte_limit_before_issuing(): void
+    {
+        $attempt = $this->createMock(ProtectedInstallationAttemptContract::class);
+        $attempt->expects(self::never())->method('begin');
+        $this->app->instance(ProtectedInstallationAttemptContract::class, $attempt);
+
+        foreach ([str_repeat('k', 151), str_repeat('é', 76)] as $requestKey) {
+            $this->postJson('/api/v1/protected-console/'.CanonicalIdentifier::generate()->value.'/installation/begin', [
+                'request_key' => $requestKey,
+                'reason' => 'Prepare isolated installation',
+            ])->assertStatus(422)->assertExactJson(['message' => 'The request is invalid.']);
+        }
     }
 
     public function test_begin_route_rejects_non_platform_ingress_before_issuing_a_secret(): void
