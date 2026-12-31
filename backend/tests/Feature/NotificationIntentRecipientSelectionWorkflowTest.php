@@ -375,6 +375,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
 
             public function resolve(\App\Application\Communication\NotificationRecipientSelectionRequest $request): array
             {
+                SecurityChangeFence::assertHeld();
                 $recipients = $this->recipient instanceof CanonicalIdentifier
                     ? [$this->recipient]
                     : ($this->recipient ?? []);
