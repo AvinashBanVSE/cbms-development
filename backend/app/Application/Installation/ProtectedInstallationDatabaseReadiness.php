@@ -13,7 +13,7 @@ use InvalidArgumentException;
  * Source-owned, read-only database readiness checks for one exact staged
  * installation. It does not create records, consume secrets or enable serving.
  */
-final readonly class ProtectedInstallationDatabaseReadiness
+final readonly class ProtectedInstallationDatabaseReadiness implements ProtectedInstallationDatabaseReadinessContract
 {
     /** @var list<string> */
     private const REQUIRED_TABLES = [

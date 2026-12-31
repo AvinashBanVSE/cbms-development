@@ -8,9 +8,9 @@ use App\Application\Execution\CanonicalIngress;
 use App\Application\Installation\InstallationReadinessEvidenceState;
 use App\Application\Installation\InstallationStagingPlan;
 use App\Application\Installation\InstallationStagingReconciliation;
+use App\Application\Installation\ProtectedInstallationReadinessEvidence;
 use App\Application\Installation\ProtectedInstallationReadinessEvidenceAssembler;
 use App\Application\Installation\ProtectedInstallationReadinessEvidenceComponent;
-use App\Application\Installation\ProtectedInstallationReadinessEvidence;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
@@ -40,19 +40,20 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         $reconciliation = new InstallationStagingReconciliation(
             $target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
         );
+        $databaseValidUntil = CarbonImmutable::now()->addMinutes(10);
         $components = [
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'database.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'secret-manager.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'owner.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'account.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'email.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'credential.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'mfa.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'provider.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'sender.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'configuration.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'recovery.reference'),
-            new ProtectedInstallationReadinessEvidenceComponent(InstallationReadinessEvidenceState::Verified, 'audit.reference'),
+            $this->component($plan, 'database.reference', $databaseValidUntil),
+            $this->component($plan, 'secret-manager.reference'),
+            $this->component($plan, 'owner.reference'),
+            $this->component($plan, 'account.reference'),
+            $this->component($plan, 'email.reference'),
+            $this->component($plan, 'credential.reference'),
+            $this->component($plan, 'mfa.reference'),
+            $this->component($plan, 'provider.reference'),
+            $this->component($plan, 'sender.reference'),
+            $this->component($plan, 'configuration.reference'),
+            $this->component($plan, 'recovery.reference'),
+            $this->component($plan, 'audit.reference'),
         ];
 
         $evidence = (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
@@ -77,6 +78,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         self::assertSame('sender.reference', $evidence->senderReference);
         self::assertSame('configuration.reference', $evidence->configurationReference);
         self::assertSame('installation.owner', $evidence->providerPurpose);
+        self::assertSame($databaseValidUntil, $evidence->validUntil);
     }
 
     public function test_component_rejects_control_characters_in_evidence_references(): void
@@ -86,6 +88,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified,
             "database\nreference",
+            CanonicalIdentifier::generate(), 'secret-one', 1, str_repeat('a', 64),
+            CarbonImmutable::now()->addHour(),
         );
     }
 
@@ -126,6 +130,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $component = new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified, 'evidence.reference',
+            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
+            CarbonImmutable::now()->addHour(),
         );
         (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
             $plan,
@@ -151,6 +157,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         );
         $component = new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified, 'evidence.reference',
+            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
+            CarbonImmutable::now()->addHour(),
         );
 
         $this->expectException(InvalidArgumentException::class);
@@ -161,6 +169,45 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $component, $component, $component, $component, $component, $component,
             CarbonImmutable::now()->addMinute(),
             "provider\npurpose",
+        );
+    }
+
+    public function test_assembler_rejects_evidence_bound_to_another_installation_generation(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $plan = new InstallationStagingPlan(
+            $target, 'secret-one', 2, 'operator-one',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
+            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
+            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
+            'both_required', str_repeat('a', 64),
+        );
+        $reconciliation = new InstallationStagingReconciliation($target, 'secret-one', 2,
+            $plan->inputFingerprint, CarbonImmutable::now());
+        $stale = new ProtectedInstallationReadinessEvidenceComponent(
+            InstallationReadinessEvidenceState::Verified, 'evidence.reference',
+            $target, 'secret-one', 1, $plan->inputFingerprint,
+            CarbonImmutable::now()->addHour(),
+        );
+        $current = $this->component($plan, 'evidence.reference');
+
+        $this->expectException(InvalidArgumentException::class);
+        (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+            $plan, $reconciliation, $stale, $current, $current, $current, $current, $current,
+            $current, $current, $current, $current, $current, $current,
+            CarbonImmutable::now()->addMinute(), 'installation',
+        );
+    }
+
+    private function component(
+        InstallationStagingPlan $plan,
+        string $reference,
+        ?CarbonImmutable $validUntil = null,
+    ): ProtectedInstallationReadinessEvidenceComponent {
+        return new ProtectedInstallationReadinessEvidenceComponent(
+            InstallationReadinessEvidenceState::Verified, $reference,
+            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
+            $validUntil ?? CarbonImmutable::now()->addHour(),
         );
     }
 

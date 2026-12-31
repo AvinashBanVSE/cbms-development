@@ -26,6 +26,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
 
     private const VERIFY_OPERATION = 'installation.verify';
 
+    private const MAX_REQUEST_KEY_BYTES = 150;
+
     public function __construct(
         private readonly DomainTransactionBoundary $transactions,
         private readonly ExecutionTransaction $execution,
@@ -43,7 +45,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
     ): InstallationAttempt {
         $this->validateReference($operatorReference, 150);
         $this->validateReference($reason, 255);
-        $this->validateReference($requestKey, 255);
+        $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->validateProtectedKey($protectedKey);
         if ($lifetimeMinutes < 1 || $lifetimeMinutes > 15) {
             throw new InvalidArgumentException('Installation secret lifetime is unavailable.');
@@ -157,7 +159,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
         $reason ??= 'Protected installation secret verification';
         $requestKey ??= 'verify-'.CanonicalIdentifier::generate()->value;
         $this->validateReference($reason, 255);
-        $this->validateReference($requestKey, 255);
+        $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->console->assertAuthorized($target, ProtectedConsolePurpose::MainPortalInstallation);
 
         $secretDigest = hash('sha256', $secret);
@@ -287,7 +289,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
     {
         $this->validateReference($operatorReference, 150);
         $this->validateReference($reason, 255);
-        $this->validateReference($requestKey, 255);
+        $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->console->assertAuthorized($target, ProtectedConsolePurpose::MainPortalInstallation);
         $now = CarbonImmutable::now();
         $fingerprint = hash('sha256', json_encode([
@@ -345,7 +347,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
     {
         $this->validateReference($operatorReference, 150);
         $this->validateReference($reason, 255);
-        $this->validateReference($requestKey, 255);
+        $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->console->assertAuthorized($target, ProtectedConsolePurpose::MainPortalInstallation);
         $now = CarbonImmutable::now();
         $fingerprint = hash('sha256', json_encode([
