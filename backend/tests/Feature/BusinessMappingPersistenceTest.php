@@ -213,6 +213,10 @@ final class BusinessMappingPersistenceTest extends TestCase
 
         self::assertSame('Active', DB::table('business_mappings')->where('id', $creation->mapping->id->value)->value('state'));
         self::assertSame(2, DB::table('business_mapping_history')->where('mapping_id', $creation->mapping->id->value)->count());
+        self::assertNull(DB::table('business_mappings')->where('id', $creation->mapping->id->value)
+            ->value('parent_causation_operation_id'));
+        self::assertNull(DB::table('business_mapping_history')->where('mapping_id', $creation->mapping->id->value)
+            ->orderByDesc('version')->value('parent_causation_operation_id'));
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void

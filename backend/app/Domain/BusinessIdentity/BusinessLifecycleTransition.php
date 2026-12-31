@@ -16,5 +16,6 @@ final readonly class BusinessLifecycleTransition
         public BusinessState $to,
         public int $expectedVersion,
         public CanonicalIdentifier $operationId,
+        public ?CanonicalIdentifier $parentCausationOperationId = null,
     ) {}
 }

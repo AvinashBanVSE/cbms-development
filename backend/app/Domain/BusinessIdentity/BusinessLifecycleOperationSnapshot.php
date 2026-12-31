@@ -10,7 +10,10 @@ use DateTimeImmutable;
 /** Immutable causation record for one Parent-Caused Lifecycle Operation. */
 final readonly class BusinessLifecycleOperationSnapshot
 {
-    /** @param list<BusinessLifecycleSnapshotEntry> $children */
+    /**
+     * @param  list<BusinessLifecycleSnapshotEntry>  $children
+     * @param  list<BusinessLifecycleMappingSnapshotEntry>  $mappings
+     */
     public function __construct(
         public CanonicalIdentifier $operationId,
         public CanonicalIdentifier $parentOrganizationId,
@@ -23,5 +26,6 @@ final readonly class BusinessLifecycleOperationSnapshot
         public ?string $approvalReference,
         public DateTimeImmutable $effectiveAt,
         public array $children,
+        public array $mappings = [],
     ) {}
 }

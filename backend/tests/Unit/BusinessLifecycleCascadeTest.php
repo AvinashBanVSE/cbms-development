@@ -8,6 +8,10 @@ use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessState;
+use App\Domain\BusinessRelationships\BusinessMappingEndpoint;
+use App\Domain\BusinessRelationships\BusinessMappingPair;
+use App\Domain\BusinessRelationships\BusinessMappingRecord;
+use App\Domain\BusinessRelationships\BusinessMappingState;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -68,6 +72,9 @@ final class BusinessLifecycleCascadeTest extends TestCase
         self::assertFalse($plan->snapshot->children[3]->changedByOperation);
         self::assertSame(3, $plan->snapshot->children[0]->priorVersion);
         self::assertSame(4, $plan->snapshot->children[0]->appliedVersion);
+        self::assertNotNull($plan->snapshot->children[0]->appliedOperationId);
+        self::assertNotSame($operation->value, $plan->snapshot->children[0]->appliedOperationId->value);
+        self::assertSame($operation->value, $plan->transitions[1]->parentCausationOperationId?->value);
     }
 
     #[Test]
@@ -95,6 +102,144 @@ final class BusinessLifecycleCascadeTest extends TestCase
         self::assertSame(BusinessState::Active, $plan->snapshot->children[0]->priorState);
         self::assertSame(BusinessState::Suspended, $plan->snapshot->children[1]->priorState);
         self::assertFalse($plan->snapshot->children[2]->changedByOperation);
+    }
+
+    #[Test]
+    public function parent_cascade_deactivates_only_active_mappings_of_changed_children_and_preserves_expiry(): void
+    {
+        $parent = $this->parent();
+        $distributor = $this->child($parent->id, BusinessState::Active, 3, null, BusinessKind::Distributor);
+        $shop = $this->child($parent->id, BusinessState::Suspended, 8, null, BusinessKind::Shop);
+        $untouched = $this->child($parent->id, BusinessState::Deactivated, 2, null, BusinessKind::Shop);
+        $expiry = new DateTimeImmutable('2027-01-07T11:00:00Z');
+        $mapping = new BusinessMappingRecord(
+            $this->id(),
+            BusinessMappingPair::from($distributor->id, BusinessKind::Distributor, $shop->id, BusinessKind::Shop),
+            $distributor->id,
+            $shop->id,
+            BusinessMappingState::Active,
+            $expiry,
+            5,
+        );
+        $pending = new BusinessMappingRecord(
+            $this->id(),
+            BusinessMappingPair::from($distributor->id, BusinessKind::Distributor, $untouched->id, BusinessKind::Shop),
+            $distributor->id,
+            $untouched->id,
+            BusinessMappingState::Pending,
+            $expiry,
+            2,
+        );
+        $operation = $this->id();
+
+        $plan = BusinessLifecycleCascade::restrictChildren(
+            $parent,
+            [$distributor, $shop, $untouched],
+            BusinessState::Deactivated,
+            $operation,
+            'actor:authorized-user',
+            'Authorized parent deactivation',
+            null,
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+            [$mapping, $pending],
+        );
+
+        self::assertCount(1, $plan->mappingTransitions);
+        self::assertSame(BusinessMappingState::Deactivated, $plan->mappingTransitions[0]->to);
+        self::assertSame($operation->value, $plan->mappingTransitions[0]->parentCausationOperationId?->value);
+        self::assertCount(2, $plan->snapshot->mappings);
+        self::assertTrue($plan->snapshot->mappings[0]->changedByOperation);
+        self::assertSame($expiry, $plan->snapshot->mappings[0]->expiresAt);
+        self::assertFalse($plan->snapshot->mappings[1]->changedByOperation);
+    }
+
+    #[Test]
+    public function restoration_reactivates_a_mapping_only_when_snapshot_and_both_endpoints_still_match(): void
+    {
+        $parent = $this->parent();
+        $distributor = $this->child($parent->id, BusinessState::Active, 3, null, BusinessKind::Distributor);
+        $shop = $this->child($parent->id, BusinessState::Active, 4, null, BusinessKind::Shop);
+        $expiry = new DateTimeImmutable('2027-01-07T11:00:00Z');
+        $mapping = new BusinessMappingRecord(
+            $this->id(),
+            BusinessMappingPair::from($distributor->id, BusinessKind::Distributor, $shop->id, BusinessKind::Shop),
+            $distributor->id,
+            $shop->id,
+            BusinessMappingState::Active,
+            $expiry,
+            5,
+        );
+        $operation = $this->id();
+        $cascade = BusinessLifecycleCascade::restrictChildren(
+            $parent,
+            [$distributor, $shop],
+            BusinessState::Deactivated,
+            $operation,
+            'actor:authorized-user',
+            'Authorized parent deactivation',
+            null,
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+            [$mapping],
+        );
+        $mappingPlan = $cascade->mappingTransitions[0];
+        $currentMapping = new BusinessMappingRecord(
+            $mapping->id,
+            $mapping->pair,
+            $mapping->initiatorId,
+            $mapping->recipientId,
+            BusinessMappingState::Deactivated,
+            $expiry,
+            6,
+            $mappingPlan->operationId,
+            $operation,
+        );
+        $restoreOperation = $this->id();
+        $restoration = BusinessLifecycleCascade::restoreChildren(
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            [
+                new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
+                    $cascade->snapshot->children[0]->appliedOperationId, $operation),
+                new BusinessLifecycleEntityVersion($shop->id, BusinessKind::Shop, BusinessState::Deactivated, 5, $parent->id,
+                    $cascade->snapshot->children[1]->appliedOperationId, $operation),
+            ],
+            $cascade->snapshot,
+            $restoreOperation,
+            [$currentMapping],
+            [
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
+                new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Active, true, 6),
+            ],
+            'actor:authorized-user',
+            'Authorized exact restoration',
+            new DateTimeImmutable('2026-12-31T13:00:00Z'),
+        );
+
+        self::assertCount(1, $restoration->mappingTransitions);
+        self::assertSame(BusinessMappingState::Active, $restoration->mappingTransitions[0]->to);
+        self::assertSame($operation->value, $restoration->mappingTransitions[0]->parentCausationOperationId?->value);
+
+        $inactiveEndpoint = new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Suspended, true, 6);
+        $preserved = BusinessLifecycleCascade::restoreChildren(
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            [
+                new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
+                    $cascade->snapshot->children[0]->appliedOperationId, $operation),
+                new BusinessLifecycleEntityVersion($shop->id, BusinessKind::Shop, BusinessState::Deactivated, 5, $parent->id,
+                    $cascade->snapshot->children[1]->appliedOperationId, $operation),
+            ],
+            $cascade->snapshot,
+            $restoreOperation,
+            [$currentMapping],
+            [
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
+                $inactiveEndpoint,
+            ],
+            'actor:authorized-user',
+            'Authorized exact restoration',
+            new DateTimeImmutable('2026-12-31T13:00:00Z'),
+        );
+        self::assertCount(0, $preserved->mappingTransitions);
+        self::assertCount(1, $preserved->preservedMappings);
     }
 
     #[Test]
@@ -129,6 +274,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             BusinessState::Deactivated,
             $active->version + 1,
             $parent->id,
+            $cascade->snapshot->children[0]->appliedOperationId,
             $operation,
         );
         $independentlyRestricted = new BusinessLifecycleEntityVersion(
@@ -138,6 +284,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $suspended->version + 2,
             $parent->id,
             $this->id(),
+            null,
         );
 
         $plan = BusinessLifecycleCascade::restoreChildren(
@@ -186,6 +333,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
                 BusinessState::Deactivated,
                 $suspended->version + 1,
                 $parent->id,
+                $cascade->snapshot->children[0]->appliedOperationId,
                 $operation,
             )],
             $cascade->snapshot,

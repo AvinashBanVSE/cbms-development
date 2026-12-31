@@ -17,6 +17,7 @@ final readonly class BusinessLifecycleEntityVersion
         public int $version,
         public ?CanonicalIdentifier $parentOrganizationId = null,
         public ?CanonicalIdentifier $lastLifecycleOperationId = null,
+        public ?CanonicalIdentifier $parentCausationOperationId = null,
     ) {
         if ($version < 1 || ($kind->isUnit() !== ($parentOrganizationId !== null))) {
             throw new InvalidArgumentException('Business lifecycle context is incomplete.');

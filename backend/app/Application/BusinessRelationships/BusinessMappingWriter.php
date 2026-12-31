@@ -53,6 +53,7 @@ final class BusinessMappingWriter
                 'lifecycle_actor' => $plan->actorReference,
                 'lifecycle_reason' => $plan->reason,
                 'lifecycle_effective_at' => $plan->effectiveAt,
+                'parent_causation_operation_id' => $plan->parentCausationOperationId?->value,
                 'updated_at' => $plan->effectiveAt,
             ]);
 
