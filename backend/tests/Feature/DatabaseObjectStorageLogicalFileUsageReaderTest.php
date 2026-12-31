@@ -25,7 +25,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
                 throw new \RuntimeException('Invalid reason reached the access authorizer.');
             }
         });
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte", "control\x01byte", "del\x7Fbyte"] as $reason) {
             try {
                 $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
                 self::fail('A control character was accepted in a logical file usage reason.');

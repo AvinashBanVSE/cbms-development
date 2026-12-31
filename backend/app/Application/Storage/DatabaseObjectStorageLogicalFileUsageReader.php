@@ -103,7 +103,7 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
     private function assertReason(string $reason): void
     {
         if ($reason === '' || $reason !== trim($reason) || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage operation reason unavailable.');
         }
     }
