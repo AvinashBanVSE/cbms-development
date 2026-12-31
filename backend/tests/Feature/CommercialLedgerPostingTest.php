@@ -39,6 +39,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
         self::assertSame(1, DB::table('commercial_ledger_history')->where('journal_id', $journal->value)->count());
 
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close the period after the original posting');
         $replayed = $store->post($definition, $actor, 'replay approved source event');
         self::assertSame($journal->value, $replayed->value);
     }
@@ -250,6 +252,10 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             self::assertStringContainsString('already been reversed', $error->getMessage());
         }
         self::assertSame(1, DB::table('commercial_ledger_journals')->where('linked_journal_id', $original->value)->count());
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close the period after the correction');
+        self::assertSame($id->value, $store->postCorrection($valid, $actor,
+            'replay correction after period close')->value);
     }
 
     /** @return array{CanonicalIdentifier,CommercialLedgerStore} */

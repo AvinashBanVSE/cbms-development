@@ -125,6 +125,19 @@ final readonly class CommercialLedgerStore
             // Serialize that boundary too so a concurrent retry with another key is
             // rejected by the domain check instead of racing into the unique index.
             $this->lock('commercial-ledger-source-event:'.$definition->contextReference.':'.$definition->sourceEventReference);
+            $existing = DB::table('commercial_ledger_journals')
+                ->where('context_reference', $definition->contextReference)
+                ->where('idempotency_key', $definition->idempotencyKey)->first();
+            if ($existing !== null) {
+                $existingSnapshot = $this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
+                    'Commercial ledger snapshot'));
+                if ($this->canonical($existingSnapshot) !== $this->canonical($definition->toArray())) {
+                    throw new InvalidArgumentException('Commercial ledger idempotency key conflicts.');
+                }
+
+                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial ledger journal identity'));
+            }
             $period = DB::table('commercial_ledger_periods')->where('context_reference', $definition->contextReference)
                 ->where('stable_reference', $definition->periodReference)->lockForUpdate()->first();
             if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
@@ -141,20 +154,7 @@ final readonly class CommercialLedgerStore
                 }
             }
 
-            $existing = DB::table('commercial_ledger_journals')
-                ->where('context_reference', $definition->contextReference)
-                ->where('idempotency_key', $definition->idempotencyKey)->first();
             $snapshot = $this->encode($definition->toArray());
-            if ($existing !== null) {
-                $existingSnapshot = $this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
-                    'Commercial ledger snapshot'));
-                if ($this->canonical($existingSnapshot) !== $this->canonical($definition->toArray())) {
-                    throw new InvalidArgumentException('Commercial ledger idempotency key conflicts.');
-                }
-
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
-                    'Commercial ledger journal identity'));
-            }
             if (DB::table('commercial_ledger_journals')->where('context_reference', $definition->contextReference)
                 ->where('source_event_reference', $definition->sourceEventReference)->exists()) {
                 throw new InvalidArgumentException('Commercial ledger source event is already posted.');
@@ -200,6 +200,18 @@ final readonly class CommercialLedgerStore
             $posting = $definition->posting;
             $this->lock('commercial-ledger-posting:'.$posting->contextReference.':'.$posting->idempotencyKey);
             $this->lock('commercial-ledger-source-event:'.$posting->contextReference.':'.$posting->sourceEventReference);
+            $existing = DB::table('commercial_ledger_journals')
+                ->where('context_reference', $posting->contextReference)
+                ->where('idempotency_key', $posting->idempotencyKey)->first();
+            if ($existing !== null) {
+                if ($this->canonical($this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
+                    'Commercial ledger correction snapshot'))) !== $this->canonical($definition->toArray())) {
+                    throw new InvalidArgumentException('Commercial ledger correction idempotency key conflicts.');
+                }
+
+                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial ledger correction identity'));
+            }
             $original = DB::table('commercial_ledger_journals')->where('id', $definition->originalJournal->value)
                 ->lockForUpdate()->first();
             if ($original === null
@@ -223,18 +235,6 @@ final readonly class CommercialLedgerStore
                 }
             }
             $snapshot = $this->encode($definition->toArray());
-            $existing = DB::table('commercial_ledger_journals')
-                ->where('context_reference', $posting->contextReference)
-                ->where('idempotency_key', $posting->idempotencyKey)->first();
-            if ($existing !== null) {
-                if ($this->canonical($this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
-                    'Commercial ledger correction snapshot'))) !== $this->canonical($definition->toArray())) {
-                    throw new InvalidArgumentException('Commercial ledger correction idempotency key conflicts.');
-                }
-
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
-                    'Commercial ledger correction identity'));
-            }
             if ($definition->journalKind === 'reversal') {
                 $this->assertReversal($definition);
             }
