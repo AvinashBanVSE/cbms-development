@@ -117,6 +117,26 @@ final class NotificationTimingLedgerTest extends TestCase
         });
     }
 
+    public function test_occurrence_cannot_be_claimed_before_its_eligible_from_boundary(): void
+    {
+        $ledger = new NotificationTimingLedger;
+        $occurrence = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+
+        $this->expectExceptionMessage('Due notification occurrence is unavailable.');
+        DB::transaction(function () use ($ledger, $occurrence, $policy, $worker): void {
+            $ledger->materializeOccurrence($occurrence, $policy, 'eligible-from-boundary-key',
+                CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), $worker,
+                'materialize occurrence with future eligibility');
+            DB::table('communication_notification_schedule_occurrences')->where('id', $occurrence->value)
+                ->update(['eligible_from' => CarbonImmutable::now()->addMinute()]);
+
+            $ledger->claimOccurrence($occurrence, $worker, CarbonImmutable::now()->addMinutes(2),
+                'reject claim before eligibility');
+        });
+    }
+
     public function test_pending_occurrence_with_residual_claim_metadata_cannot_be_claimed(): void
     {
         $ledger = new NotificationTimingLedger;
