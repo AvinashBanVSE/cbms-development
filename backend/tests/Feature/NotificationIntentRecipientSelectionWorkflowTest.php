@@ -56,6 +56,34 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_delivery_plan_rejects_control_characters_in_reason_before_selection_or_persistence(): void
+    {
+        $occurrence = CanonicalIdentifier::generate();
+        $version = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $selection = new NotificationIntentRecipientSelectionWorkflow(
+            $this->selectionService($occurrence, $version, null), $this->channelBindingResolver(),
+        );
+        $execution = new NotificationIntentDeliveryPlanExecution(
+            $selection, new NotificationDeliveryLedger, new NotificationTimingLedger,
+        );
+
+        DB::transaction(function () use ($execution, $intent, $worker): void {
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $execution->execute($intent, $worker, $reason);
+                    self::fail('A control character was accepted in a delivery-plan reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Notification intent delivery planning reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            self::assertFalse(DB::table('communication_notification_deliveries')
+                ->where('source_intent_id', $intent->value)->exists());
+        });
+    }
+
     public function test_claimed_intent_resolves_recipients_from_its_exact_effective_policy_version(): void
     {
         $worker = CanonicalIdentifier::generate();

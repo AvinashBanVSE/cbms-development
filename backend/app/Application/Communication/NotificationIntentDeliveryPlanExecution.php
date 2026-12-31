@@ -28,7 +28,8 @@ final readonly class NotificationIntentDeliveryPlanExecution
         if (DB::transactionLevel() < 1) {
             throw new InvalidArgumentException('Notification intent delivery planning requires its owning transaction.');
         }
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification intent delivery planning reason is invalid.');
         }
 
