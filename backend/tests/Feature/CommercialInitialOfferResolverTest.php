@@ -377,6 +377,27 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
 
         $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Active, $actor,
             'restore the accepted regular policy for onboarding');
+        $userCapacityId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.initial.users')->value('id');
+        self::assertIsString($userCapacityId);
+        $userCapacityCatalogue = CanonicalIdentifier::fromString($userCapacityId);
+        $catalogue->transitionCatalogue($userCapacityCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'reject onboarding against inactive first-user capacity');
+        try {
+            DB::transaction(fn () => (new CommercialInitialProvisioning(
+                $this, new CapacityReservation, $acceptanceVerifier,
+            ))->establish($trusted, $plan, $attempt, $offer, [], 'reject inactive first-user capacity'));
+            self::fail('Onboarding reserved capacity from an inactive Capacity definition.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial capacity is not uniquely included in the published product.',
+                $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $attempt)->exists());
+        self::assertCount(0, $acceptanceVerifier->bindings);
+
+        $catalogue->transitionCatalogue($userCapacityCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'restore first-user Capacity for onboarding');
         DB::transaction(fn () => (new CommercialInitialProvisioning(
             $this, new CapacityReservation, $acceptanceVerifier,
         ))->establish($trusted, $plan, $attempt, $offer, [], 'establish selected regular Plan before first account'));

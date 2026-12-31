@@ -222,7 +222,7 @@ final readonly class CommercialCapacityReservation
             // Capacity remains bound to the exact accepted Product version.
             ->where('versions.version', $this->integerValue($this->rowValue($row, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->value('versions.definition');
+            ->sharedLock()->value('versions.definition');
         if (! is_string($product)) {
             throw new InvalidArgumentException('Commercial subscription product is unavailable.');
         }
@@ -247,7 +247,7 @@ final readonly class CommercialCapacityReservation
             ->where('catalogues.stable_reference', $reference)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->orderByDesc('versions.version')
-            ->value('versions.definition');
+            ->sharedLock()->value('versions.definition');
         if (! is_string($capacity)) {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
         }

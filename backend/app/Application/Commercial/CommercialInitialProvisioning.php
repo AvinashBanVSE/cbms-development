@@ -241,12 +241,12 @@ final readonly class CommercialInitialProvisioning
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $subscription->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->value('versions.definition');
-        if (! is_string($product)) {
+            ->sharedLock()->first(['versions.definition']);
+        if ($product === null || ! is_string($product->definition)) {
             throw new InvalidArgumentException('Initial commercial product is unavailable.');
         }
         try {
-            $decoded = json_decode($product, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($product->definition, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $exception) {
             throw new InvalidArgumentException('Initial commercial product is unavailable.', previous: $exception);
         }
@@ -267,13 +267,13 @@ final readonly class CommercialInitialProvisioning
                 ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
                 ->orderByDesc('versions.version')
-                ->value('versions.definition');
-            if (! is_string($row)) {
+                ->sharedLock()->first(['versions.definition']);
+            if ($row === null || ! is_string($row->definition)) {
                 continue;
             }
             try {
                 $capacityDefinition = CommercialCapacityDefinition::fromArray(
-                    $this->map(json_decode($row, true, 512, JSON_THROW_ON_ERROR)),
+                    $this->map(json_decode($row->definition, true, 512, JSON_THROW_ON_ERROR)),
                 );
             } catch (\JsonException $exception) {
                 throw new InvalidArgumentException('Initial commercial capacity is unavailable.', previous: $exception);
