@@ -155,6 +155,38 @@ final class AtomicCreationContractTest extends TestCase
         }
     }
 
+    public function test_invalid_account_result_rolls_back_identity_account_and_attempt(): void
+    {
+        $business = $this->id();
+        $account = null;
+        try {
+            $this->contract($this->prerequisites())->assemble(
+                new CreationPlan($business, BusinessKind::Organization, null, null),
+                $this->actor(), 'organizations.provision', 'request-invalid-account', str_repeat('e', 64),
+                function (string $attempt) use ($business): CanonicalIdentifier {
+                    $this->entity($business, 'organization');
+
+                    return $business;
+                },
+                function (CanonicalIdentifier $target, string $attempt) use (&$account): CanonicalIdentifier {
+                    $account = $this->account($target, 'customer');
+
+                    return $this->id();
+                },
+            );
+            $this->fail('A mismatched initial account committed.');
+        } catch (InvalidArgumentException $error) {
+            $this->assertSame('Invalid initial account or reuse.', $error->getMessage());
+        }
+
+        self::assertNotNull($account);
+        self::assertSame(0, DB::table('business_entities')->where('id', $business->value)->count());
+        self::assertSame(0, DB::table('user_masters')->where('id', $account->value)->count());
+        self::assertSame(0, DB::table('customer_account_bindings')->where('organization_id', $business->value)->count());
+        self::assertSame(0, DB::table('execution_attempts')->where('request_key', 'request-invalid-account')->count());
+        self::assertSame(0, DB::table('mandatory_audit')->where('event', 'organizations.provision')->count());
+    }
+
     public function test_committed_replay_rejects_different_target_actor_context_and_parent_or_reuse(): void
     {
         $parent = $this->id();
