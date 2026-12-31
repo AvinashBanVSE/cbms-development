@@ -1217,10 +1217,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
 
             try {
                 $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::Processing, $actor,
-                    'reject stale transition revision');
-                self::fail('A stale delivery transition revision was accepted.');
+                    'reject generic processing transition');
+                self::fail('A generic processing transition was accepted.');
             } catch (InvalidArgumentException $exception) {
-                self::assertSame('Notification delivery is unavailable or stale.', $exception->getMessage());
+                self::assertSame('Notification delivery processing requires its guarded claim path.', $exception->getMessage());
             }
         });
     }

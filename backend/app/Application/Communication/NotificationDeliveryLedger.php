@@ -146,6 +146,9 @@ final class NotificationDeliveryLedger
         if ($next === NotificationDeliveryState::Suppressed) {
             throw new InvalidArgumentException('Notification delivery suppression requires an explicit suppression reason.');
         }
+        if ($next === NotificationDeliveryState::Processing) {
+            throw new InvalidArgumentException('Notification delivery processing requires its guarded claim path.');
+        }
         $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision) {
