@@ -51,6 +51,14 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertContains('original:'.$definition->sourceEventReference, $this->postingContracts->verified);
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
         self::assertSame(1, DB::table('commercial_ledger_history')->where('journal_id', $journal->value)->count());
+        self::assertSame($definition->currencyCode, DB::table('commercial_ledger_journals')
+            ->where('id', $journal->value)->value('currency_code'));
+        $snapshot = DB::table('commercial_ledger_journals')->where('id', $journal->value)->value('snapshot');
+        self::assertIsString($snapshot);
+        $decodedSnapshot = json_decode($snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decodedSnapshot);
+        self::assertSame($definition->currencyCode,
+            $decodedSnapshot['currency_code'] ?? null);
 
         $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'close the period after the original posting');
@@ -85,7 +93,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         $store->post($this->definition(), $actor, 'post source event');
         $conflict = new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-            'event:invoice-1', 'key:invoice-1-second-key',
+            'XTS', 'event:invoice-1', 'key:invoice-1-second-key',
             new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],
@@ -128,7 +136,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         try {
             new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:unbalanced', 'key:unbalanced',
+                'XTS', 'event:unbalanced', 'key:unbalanced',
                 new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
                         'side' => 'debit', 'amount_minor' => 1000],
@@ -142,7 +150,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
 
         try {
             $store->post(new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:unknown-account', 'key:unknown-account',
+                'XTS', 'event:unknown-account', 'key:unknown-account',
                 new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit', 'account_reference' => 'account:missing',
                         'side' => 'debit', 'amount_minor' => 1000],
@@ -163,6 +171,51 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         }
     }
 
+    public function test_postings_reject_accounts_with_a_different_currency(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $store->registerAccount('commercial-account:ledger-1', 'account:other-currency', 'USD', $actor,
+            'register isolated other-currency test account');
+        $posting = new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028', 'XTS',
+            'event:currency-mismatch', 'key:currency-mismatch',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
+                ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
+                    'side' => 'debit', 'amount_minor' => 1000],
+                ['line_reference' => 'line:credit', 'account_reference' => 'account:other-currency',
+                    'side' => 'credit', 'amount_minor' => 1000],
+            ]);
+
+        try {
+            $store->post($posting, $actor, 'reject mixed-currency journal');
+            self::fail('A journal spanning different currencies was posted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger account currency does not match posting.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_ledger_journals')
+            ->where('source_event_reference', 'event:currency-mismatch')->count());
+    }
+
+    public function test_an_unposted_legacy_account_needs_explicit_currency_binding_before_use(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $legacyAccount = CanonicalIdentifier::generate();
+        DB::table('commercial_ledger_accounts')->insert([
+            'id' => $legacyAccount->value,
+            'context_reference' => 'commercial-account:ledger-1',
+            'stable_reference' => 'account:legacy-unbound',
+            'currency_code' => null,
+            'actor_reference' => $actor->value,
+            'reason' => 'legacy test fixture without currency',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        self::assertSame($legacyAccount->value, $store->registerAccount('commercial-account:ledger-1',
+            'account:legacy-unbound', 'XTS', $actor, 'bind explicit currency to unused account')->value);
+        self::assertSame('XTS', DB::table('commercial_ledger_accounts')->where('id', $legacyAccount->value)
+            ->value('currency_code'));
+    }
+
     public function test_accounting_cutoff_and_source_time_are_independent_and_period_replays_compare_instants(): void
     {
         [$actor, $store] = $this->fixtures();
@@ -171,7 +224,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             new DateTimeImmutable('2029-01-01T00:00:00Z'), $actor, 'replay equivalent interval');
         self::assertSame(1, DB::table('commercial_ledger_period_history')->where('period_id', $period->value)->count());
         $posting = fn (string $date) => new CommercialLedgerPostingDefinition(
-            $context, 'period:2028', 'event:late', 'key:late', new DateTimeImmutable('2027-12-31T23:59:59Z'),
+            $context, 'period:2028', 'XTS', 'event:late', 'key:late', new DateTimeImmutable('2027-12-31T23:59:59Z'),
             new DateTimeImmutable($date), $this->definition()->entries,
         );
         foreach (['2027-12-31T23:59:59.999999Z', '2029-01-01T00:00:00Z'] as $outside) {
@@ -283,7 +336,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         $this->deniedOperation = 'commercial_ledger_accounts.register';
         try {
-            $store->registerAccount('commercial-account:ledger-1', 'account:receivable', $actor,
+            $store->registerAccount('commercial-account:ledger-1', 'account:receivable', 'XTS', $actor,
                 'deny existing ledger account replay');
             self::fail('An unauthorized ledger account replay returned the existing record.');
         } catch (InvalidArgumentException $exception) {
@@ -339,7 +392,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $correction = $store->postCorrection(new CommercialLedgerCorrectionDefinition(
             $original,
             new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:invoice-1-reversal', 'key:invoice-1-reversal',
+                'XTS', 'event:invoice-1-reversal', 'key:invoice-1-reversal',
                 new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit-reversal', 'account_reference' => 'account:revenue',
                         'side' => 'debit', 'amount_minor' => 1000],
@@ -361,9 +414,24 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     {
         [$actor, $store] = $this->fixtures();
         $original = $store->post($this->definition(), $actor, 'post original');
+        $wrongCurrency = new CommercialLedgerCorrectionDefinition($original,
+            new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028', 'USD',
+                'event:wrong-currency-adjustment', 'key:wrong-currency-adjustment',
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
+                    ['line_reference' => 'line:wrong-currency-debit', 'account_reference' => 'account:revenue',
+                        'side' => 'debit', 'amount_minor' => 1000],
+                    ['line_reference' => 'line:wrong-currency-credit', 'account_reference' => 'account:receivable',
+                        'side' => 'credit', 'amount_minor' => 1000],
+                ]), 'adjustment');
+        try {
+            $store->postCorrection($wrongCurrency, $actor, 'reject correction currency mismatch');
+            self::fail('A correction with a different currency was posted.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial ledger correction currency does not match original journal.', $error->getMessage());
+        }
         $reverse = static fn (int $amount, string $key) => new CommercialLedgerCorrectionDefinition(
             $original, new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:'.$key, 'key:'.$key,
+                'XTS', 'event:'.$key, 'key:'.$key,
                 new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:a', 'account_reference' => 'account:revenue',
                         'side' => 'debit', 'amount_minor' => $amount],
@@ -417,8 +485,10 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $this->postingContracts = new AcceptingCommercialLedgerPostingContractVerifier;
         $this->periodGovernance = new AcceptingCommercialLedgerPeriodGovernanceEvidenceVerifier;
         $store = new CommercialLedgerStore($this, $this->postingContracts, $this->periodGovernance);
-        $store->registerAccount('commercial-account:ledger-1', 'account:receivable', $actor, 'register receivable ledger account');
-        $store->registerAccount('commercial-account:ledger-1', 'account:revenue', $actor, 'register revenue ledger account');
+        $store->registerAccount('commercial-account:ledger-1', 'account:receivable', 'XTS', $actor,
+            'register receivable ledger account');
+        $store->registerAccount('commercial-account:ledger-1', 'account:revenue', 'XTS', $actor,
+            'register revenue ledger account');
         $store->openPeriod('commercial-account:ledger-1', 'period:2028',
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
             $actor, 'open reviewed commercial period');
@@ -429,7 +499,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     private function definition(): CommercialLedgerPostingDefinition
     {
         return new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-            'event:invoice-1', 'key:invoice-1',
+            'XTS', 'event:invoice-1', 'key:invoice-1',
             new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],

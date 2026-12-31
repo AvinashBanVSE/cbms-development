@@ -20,6 +20,7 @@ final readonly class CommercialLedgerPostingDefinition
     public function __construct(
         public string $contextReference,
         public string $periodReference,
+        public string $currencyCode,
         public string $sourceEventReference,
         public string $idempotencyKey,
         public DateTimeImmutable $eventAt,
@@ -28,6 +29,9 @@ final readonly class CommercialLedgerPostingDefinition
     ) {
         self::reference($contextReference, 'Commercial ledger context');
         self::reference($periodReference, 'Commercial ledger period');
+        if (preg_match('/^[A-Z]{3}$/D', $currencyCode) !== 1) {
+            throw new InvalidArgumentException('Commercial ledger currency is unavailable.');
+        }
         self::reference($sourceEventReference, 'Commercial ledger source event');
         self::reference($idempotencyKey, 'Commercial ledger idempotency key');
         if (! array_is_list($entries) || count($entries) < 2) {
@@ -64,12 +68,13 @@ final readonly class CommercialLedgerPostingDefinition
         $this->entries = $normalized;
     }
 
-    /** @return array{context_reference:string,period_reference:string,source_event_reference:string,idempotency_key:string,event_at:string,effective_at:string,entries:list<array{line_reference:string,account_reference:string,side:string,amount_minor:int}>} */
+    /** @return array{context_reference:string,period_reference:string,currency_code:string,source_event_reference:string,idempotency_key:string,event_at:string,effective_at:string,entries:list<array{line_reference:string,account_reference:string,side:string,amount_minor:int}>} */
     public function toArray(): array
     {
         return [
             'context_reference' => $this->contextReference,
             'period_reference' => $this->periodReference,
+            'currency_code' => $this->currencyCode,
             'source_event_reference' => $this->sourceEventReference,
             'idempotency_key' => $this->idempotencyKey,
             'event_at' => CommercialInstant::encode($this->eventAt->setTimezone(new \DateTimeZone('UTC'))),

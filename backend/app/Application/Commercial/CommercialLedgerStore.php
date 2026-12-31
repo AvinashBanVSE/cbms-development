@@ -27,17 +27,20 @@ final readonly class CommercialLedgerStore
     public function registerAccount(
         string $contextReference,
         string $accountReference,
+        string $currencyCode,
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
         $this->reference($contextReference, 'Commercial ledger context');
         $this->reference($accountReference, 'Commercial ledger account');
+        $this->currencyCode($currencyCode);
         $this->requireReason($reason);
 
-        return DB::transaction(function () use ($contextReference, $accountReference, $actor, $reason): CanonicalIdentifier {
+        return DB::transaction(function () use ($contextReference, $accountReference, $currencyCode, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $this->lock('commercial-ledger-account:'.$accountReference);
-            $existing = DB::table('commercial_ledger_accounts')->where('stable_reference', $accountReference)->first();
+            $existing = DB::table('commercial_ledger_accounts')->where('stable_reference', $accountReference)
+                ->lockForUpdate()->first();
             if ($existing !== null) {
                 if ($this->stringValue($this->rowValue($existing, 'context_reference'), 'Commercial ledger context')
                     !== $contextReference) {
@@ -45,21 +48,55 @@ final readonly class CommercialLedgerStore
                 }
                 $existingId = $this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger account identity');
+                $existingCurrency = $this->rowValue($existing, 'currency_code');
+                if ($existingCurrency === null) {
+                    $used = DB::table('commercial_ledger_entries as entries')
+                        ->join('commercial_ledger_journals as journals', 'journals.id', '=', 'entries.journal_id')
+                        ->where('journals.context_reference', $contextReference)
+                        ->where('entries.account_reference', $accountReference)->exists();
+                    if ($used) {
+                        throw new InvalidArgumentException('Commercial ledger account currency cannot be assigned after posting.');
+                    }
+                    $this->authority->verify('commercial_ledger_accounts.register', $actor, [
+                        'account_id' => $existingId,
+                        'context_reference' => $contextReference,
+                        'account_reference' => $accountReference,
+                        'currency_code' => null,
+                    ], [
+                        'account_id' => $existingId,
+                        'context_reference' => $contextReference,
+                        'account_reference' => $accountReference,
+                        'currency_code' => $currencyCode,
+                    ], $reason);
+                    DB::table('commercial_ledger_accounts')->where('id', $existingId)->update([
+                        'currency_code' => $currencyCode,
+                        'actor_reference' => $actor->value,
+                        'reason' => $reason,
+                        'updated_at' => now(),
+                    ]);
+
+                    return CanonicalIdentifier::fromString($existingId);
+                }
+                if (! is_string($existingCurrency) || $existingCurrency !== $currencyCode) {
+                    throw new InvalidArgumentException('Commercial ledger account context conflicts.');
+                }
                 $this->authority->verify('commercial_ledger_accounts.register', $actor, [], [
                     'account_id' => $existingId,
                     'context_reference' => $contextReference,
                     'account_reference' => $accountReference,
+                    'currency_code' => $currencyCode,
                 ], $reason);
 
                 return CanonicalIdentifier::fromString($existingId);
             }
             $id = CanonicalIdentifier::generate();
             $after = ['account_id' => $id->value, 'context_reference' => $contextReference,
-                'account_reference' => $accountReference];
+                'account_reference' => $accountReference, 'currency_code' => $currencyCode];
             $this->authority->verify('commercial_ledger_accounts.register', $actor, [], $after, $reason);
             DB::table('commercial_ledger_accounts')->insert([
                 'id' => $id->value, 'context_reference' => $contextReference,
-                'stable_reference' => $accountReference, 'actor_reference' => $actor->value,
+                'stable_reference' => $accountReference, 'currency_code' => $currencyCode,
+                'actor_reference' => $actor->value,
                 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
             ]);
 
@@ -175,9 +212,13 @@ final readonly class CommercialLedgerStore
             foreach ($definition->entries as $entry) {
                 $account = DB::table('commercial_ledger_accounts')
                     ->where('context_reference', $definition->contextReference)
-                    ->where('stable_reference', $entry['account_reference'])->exists();
-                if (! $account) {
+                    ->where('stable_reference', $entry['account_reference'])->first(['currency_code']);
+                if ($account === null) {
                     throw new InvalidArgumentException('Commercial ledger account is unavailable for posting.');
+                }
+                if ($this->stringValue($this->rowValue($account, 'currency_code'), 'Commercial ledger currency')
+                    !== $definition->currencyCode) {
+                    throw new InvalidArgumentException('Commercial ledger account currency does not match posting.');
                 }
             }
 
@@ -191,7 +232,7 @@ final readonly class CommercialLedgerStore
             $this->authority->verify('commercial_ledger_journals.post', $actor, [], $after, $reason);
             DB::table('commercial_ledger_journals')->insert([
                 'id' => $id->value, 'context_reference' => $definition->contextReference,
-                'period_reference' => $definition->periodReference,
+                'period_reference' => $definition->periodReference, 'currency_code' => $definition->currencyCode,
                 'source_event_reference' => $definition->sourceEventReference,
                 'idempotency_key' => $definition->idempotencyKey, 'state' => 'posted',
                 'journal_kind' => 'original', 'linked_journal_id' => null,
@@ -258,6 +299,10 @@ final readonly class CommercialLedgerStore
                     !== 'posted') {
                 throw new InvalidArgumentException('Commercial ledger original journal is unavailable.');
             }
+            if ($this->stringValue($this->rowValue($original, 'currency_code'), 'Commercial ledger currency')
+                !== $posting->currencyCode) {
+                throw new InvalidArgumentException('Commercial ledger correction currency does not match original journal.');
+            }
             $period = DB::table('commercial_ledger_periods')->where('context_reference', $posting->contextReference)
                 ->where('stable_reference', $posting->periodReference)->lockForUpdate()->first();
             if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
@@ -266,9 +311,14 @@ final readonly class CommercialLedgerStore
             }
             $this->assertPostingDate($period, $posting->effectiveAt);
             foreach ($posting->entries as $entry) {
-                if (! DB::table('commercial_ledger_accounts')->where('context_reference', $posting->contextReference)
-                    ->where('stable_reference', $entry['account_reference'])->exists()) {
+                $account = DB::table('commercial_ledger_accounts')->where('context_reference', $posting->contextReference)
+                    ->where('stable_reference', $entry['account_reference'])->first(['currency_code']);
+                if ($account === null) {
                     throw new InvalidArgumentException('Commercial ledger account is unavailable for correction.');
+                }
+                if ($this->stringValue($this->rowValue($account, 'currency_code'), 'Commercial ledger currency')
+                    !== $posting->currencyCode) {
+                    throw new InvalidArgumentException('Commercial ledger account currency does not match correction.');
                 }
             }
             $snapshot = $this->encode($definition->toArray());
@@ -286,7 +336,7 @@ final readonly class CommercialLedgerStore
             $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], $after, $reason);
             DB::table('commercial_ledger_journals')->insert([
                 'id' => $id->value, 'context_reference' => $posting->contextReference,
-                'period_reference' => $posting->periodReference,
+                'period_reference' => $posting->periodReference, 'currency_code' => $posting->currencyCode,
                 'source_event_reference' => $posting->sourceEventReference,
                 'idempotency_key' => $posting->idempotencyKey, 'state' => 'posted',
                 'journal_kind' => $definition->journalKind, 'linked_journal_id' => $definition->originalJournal->value,
@@ -474,6 +524,13 @@ final readonly class CommercialLedgerStore
         }
 
         return $reference;
+    }
+
+    private function currencyCode(string $value): void
+    {
+        if (preg_match('/^[A-Z]{3}$/D', $value) !== 1) {
+            throw new InvalidArgumentException('Commercial ledger currency is unavailable.');
+        }
     }
 
     /** 11.12. Check after exact replay detection under the original journal lock. */
