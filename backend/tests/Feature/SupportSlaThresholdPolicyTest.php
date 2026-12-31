@@ -8,6 +8,7 @@ use App\Application\Support\SupportSlaCountableIntervalCalculator;
 use App\Application\Support\SupportSlaCalendarDefinition;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
+use App\Application\Support\SupportSlaIntervalEvidence;
 use App\Application\Support\SupportSlaThresholdPolicy;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
@@ -69,6 +70,35 @@ final class SupportSlaThresholdPolicyTest extends TestCase
             new SupportSlaThresholdPolicy(SupportSlaCycleType::Resolution, 28800, [], true),
             $start, $end, $windows, $pauses,
         ));
+    }
+
+    public function test_evidence_calculation_unions_overlapping_countable_and_pause_intervals(): void
+    {
+        $calculator = new SupportSlaCountableIntervalCalculator;
+        $countable = [
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 09:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 11:00:00 Asia/Kolkata'),
+            ),
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 10:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 12:00:00 Asia/Kolkata'),
+            ),
+        ];
+        $pauses = [
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 10:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 11:00:00 Asia/Kolkata'),
+            ),
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 10:30:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 11:30:00 Asia/Kolkata'),
+            ),
+        ];
+        $evidence = new SupportSlaIntervalEvidence($countable, $pauses);
+
+        self::assertSame(10800, $calculator->secondsForEvidence($evidence, false));
+        self::assertSame(5400, $calculator->secondsForEvidence($evidence, true));
     }
 
     public function test_zero_or_duplicate_thresholds_are_rejected(): void

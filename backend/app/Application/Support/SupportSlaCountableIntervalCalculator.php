@@ -45,13 +45,14 @@ final readonly class SupportSlaCountableIntervalCalculator
 
     public function secondsForEvidence(SupportSlaIntervalEvidence $evidence, bool $customerWaitPauses): int
     {
-        $countable = $evidence->countableIntervals;
+        $countable = $this->union($evidence->countableIntervals);
         if (! $customerWaitPauses || $countable === []) {
             return array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $countable));
         }
         $excluded = [];
+        $pauses = $this->union($evidence->customerWaitIntervals);
         foreach ($countable as $window) {
-            foreach ($evidence->customerWaitIntervals as $pause) {
+            foreach ($pauses as $pause) {
                 $intersection = $window->intersection($pause);
                 if ($intersection !== null) {
                     $excluded[] = $intersection;
