@@ -32,7 +32,7 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
         $this->assertReason($reason);
         $this->access->authorize($contextKind, $context, $actor, $reason);
 
-        /** @var list<object{id:string,current_version:int|string,logical_scope:?string,logical_reference:?string,version:int|string|null,content_length:int|string|null,operation_state:?string,scan_state:?string}> $rows */
+        /** @var list<object{id:string,current_version:int|string,logical_scope:?string,logical_reference:?string,version:int|string|null,content_length:int|string|null,operation_state:?string,scan_state:?string,scan_evidence_reference:?string,scanner_reference:?string,scanner_version:?string}> $rows */
         $rows = DB::table('object_storage_objects as objects')
             ->leftJoin('object_storage_versions as versions', function (JoinClause $join): void {
                 $join->on('versions.object_id', '=', 'objects.id')
@@ -50,6 +50,9 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
                 'versions.content_length',
                 'versions.operation_state',
                 'versions.scan_state',
+                'versions.scan_evidence_reference',
+                'versions.scanner_reference',
+                'versions.scanner_version',
             ])
             ->all();
 
@@ -69,7 +72,9 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
             $storedVersion = $this->unsignedInteger($row->version, 'Object storage version ledger unavailable.');
             if ($storedVersion !== $currentVersion
                 || $row->operation_state !== ObjectStorageOperationState::Committed->value
-                || $row->scan_state !== ObjectStorageContentScanState::Passed->value) {
+                || $row->scan_state !== ObjectStorageContentScanState::Passed->value
+                || $row->scan_evidence_reference === null
+                || $row->scanner_reference === null || $row->scanner_version === null) {
                 throw new InvalidArgumentException('Object storage logical file evidence unavailable.');
             }
 
