@@ -83,7 +83,7 @@ final readonly class CommercialInvoiceDefinition
                 'context_reference' => $this->contextReference,
                 'commercial_account_reference' => $this->commercialAccountReference,
                 'responsibility' => $this->responsibility->toArray(),
-                'currency' => $this->currency, 'due_at' => $this->dueAt->format(DATE_ATOM),
+                'currency' => $this->currency, 'due_at' => CommercialInstant::encode($this->dueAt),
                 'lines' => $this->lines, 'total_minor' => $this->totalMinor(),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         } catch (JsonException $exception) {
