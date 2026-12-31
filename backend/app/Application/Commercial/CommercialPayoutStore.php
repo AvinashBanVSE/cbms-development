@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
@@ -200,60 +201,91 @@ final readonly class CommercialPayoutStore
         $this->outcomeVerifier->verify($binding, $evidence->outcome->value, $evidence->providerReference,
             $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference);
 
-        return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason, $binding): int {
-            SecurityChangeFence::acquire();
-            $row = DB::table('commercial_payouts')->where('id', $payout->value)->lockForUpdate()->first();
-            if ($row === null) {
-                throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
-            }
-            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
-                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
-            }
-            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
-                throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
-            }
-            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
-                throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
-            }
-            $state = CommercialPayoutState::from($this->stringValue($this->rowValue($row, 'state'), 'Payout state'));
-            if (! in_array($state, [CommercialPayoutState::Pending, CommercialPayoutState::Processing], true)
-                || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
-                || $this->stringValue($this->rowValue($row, 'currency'), 'Payout currency') !== $evidence->currency) {
-                throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
-            }
-            // 11.12: one external execution must not settle another instruction.
-            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Payout context');
-            $method = $this->stringValue($this->rowValue($row, 'method_reference'), 'Payout method');
-            $this->lock('payout-execution:'.$context.':'.$method.':'.$evidence->providerReference);
-            if (DB::table('commercial_payouts')->where('context_reference', $context)
-                ->where('method_reference', $method)
-                ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
-                throw new InvalidArgumentException('Commercial payout execution is already recorded.');
-            }
-            $next = $expectedRevision + 1;
-            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payout identity');
-            $snapshot = [
-                'payout_id' => $id,
-                'provider_reference' => $evidence->providerReference,
-                'evidence_reference' => $evidence->evidenceReference,
-                'outcome' => $evidence->outcome->value,
-                'revision' => $next,
-            ];
-            $this->authority->verify('commercial_payouts.outcome', $actor,
-                ['payout_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision], $snapshot, $reason);
-            DB::table('commercial_payouts')->where('id', $id)->update([
-                'state' => $evidence->outcome->value,
-                'revision' => $next,
-                'outcome_provider_reference' => $evidence->providerReference,
-                'outcome_evidence_reference' => $evidence->evidenceReference,
-                'actor_reference' => $actor->value,
-                'reason' => $reason,
-                'updated_at' => now(),
-            ]);
-            $this->history($id, $next, $evidence->outcome, $actor, $reason, $snapshot);
+        $write = function () use ($payout, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+            return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+                SecurityChangeFence::acquire();
+                $row = DB::table('commercial_payouts')->where('id', $payout->value)->lockForUpdate()->first();
+                if ($row === null) {
+                    throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
+                }
+                if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                    return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+                }
+                if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
+                }
+                if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
+                    throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+                }
+                $state = CommercialPayoutState::from($this->stringValue($this->rowValue($row, 'state'), 'Payout state'));
+                if (! in_array($state, [CommercialPayoutState::Pending, CommercialPayoutState::Processing], true)
+                    || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
+                    || $this->stringValue($this->rowValue($row, 'currency'), 'Payout currency') !== $evidence->currency) {
+                    throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+                }
+                // 11.12: one external execution must not settle another instruction.
+                $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Payout context');
+                $method = $this->stringValue($this->rowValue($row, 'method_reference'), 'Payout method');
+                $this->lock('payout-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+                if (DB::table('commercial_payouts')->where('context_reference', $context)
+                    ->where('method_reference', $method)
+                    ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
+                    throw new InvalidArgumentException('Commercial payout execution is already recorded.');
+                }
+                $next = $expectedRevision + 1;
+                $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payout identity');
+                $snapshot = [
+                    'payout_id' => $id,
+                    'provider_reference' => $evidence->providerReference,
+                    'evidence_reference' => $evidence->evidenceReference,
+                    'outcome' => $evidence->outcome->value,
+                    'revision' => $next,
+                ];
+                $this->authority->verify('commercial_payouts.outcome', $actor,
+                    ['payout_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision], $snapshot, $reason);
+                DB::table('commercial_payouts')->where('id', $id)->update([
+                    'state' => $evidence->outcome->value,
+                    'revision' => $next,
+                    'outcome_provider_reference' => $evidence->providerReference,
+                    'outcome_evidence_reference' => $evidence->evidenceReference,
+                    'actor_reference' => $actor->value,
+                    'reason' => $reason,
+                    'updated_at' => now(),
+                ]);
+                $this->history($id, $next, $evidence->outcome, $actor, $reason, $snapshot);
 
-            return $next;
-        }, 3);
+                return $next;
+            }, 3);
+        };
+
+        if ($evidence->outcome !== CommercialPayoutState::Successful) {
+            return $write();
+        }
+
+        $execution = app(ExecutionTransaction::class);
+        $revision = $execution->execute(
+            'commercial',
+            'commercial.payout.outcome',
+            'payout:'.$payout->value,
+            'revision:'.$expectedRevision,
+            hash('sha256', json_encode([
+                $payout->value, $expectedRevision, $evidence->outcome->value, $evidence->providerReference,
+                $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference,
+            ], JSON_THROW_ON_ERROR)),
+            $actor->value,
+            function (string $executionAttempt) use ($payout, $write, $execution): string {
+                $revision = $write();
+                $execution->recordEvent($executionAttempt, CommercialEventContracts::PAYOUT_SUCCESSFUL,
+                    'commercial', ['payout_id' => $payout->value]);
+
+                return (string) $revision;
+            },
+            onCommittedReplay: function () use ($payout, $expectedRevision, $evidence, $actor, $reason): void {
+                $this->replayRecordedOutcome($payout, $expectedRevision, $evidence, $actor, $reason);
+            },
+        );
+
+        return (int) $revision;
     }
 
     private function isExactRecordedOutcome(object $row, int $expectedRevision,
@@ -275,9 +307,30 @@ final readonly class CommercialPayoutStore
             if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
                 throw new InvalidArgumentException('Commercial payout outcome replay conflicts.');
             }
+            if ($evidence->outcome === CommercialPayoutState::Successful) {
+                $this->assertPayoutSuccessEventIfPresent($payout);
+            }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
+    }
+
+    private function assertPayoutSuccessEventIfPresent(CanonicalIdentifier $payout): void
+    {
+        $events = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYOUT_SUCCESSFUL)
+            ->whereRaw("payload->>'payout_id' = ?", [$payout->value])->get(['payload']);
+        if ($events->count() > 1) {
+            throw new InvalidArgumentException('Successful commercial payout event is ambiguous.');
+        }
+        $event = $events->first();
+        if ($events->count() === 1 && $event !== null) {
+            $payload = json_decode($this->stringValue($event->payload,
+                'Successful commercial payout event payload'), true, 512, JSON_THROW_ON_ERROR);
+            if ($payload !== ['payout_id' => $payout->value]) {
+                throw new InvalidArgumentException('Successful commercial payout event conflicts.');
+            }
+        }
     }
 
     private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,

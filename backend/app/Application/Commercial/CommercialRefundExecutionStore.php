@@ -252,11 +252,21 @@ final readonly class CommercialRefundExecutionStore
                 if ($payment === null) {
                     throw new InvalidArgumentException('Successful commercial refund payment is unavailable.');
                 }
+                $paymentId = $this->stringValue($this->rowValue($payment, 'id'),
+                    'Commercial refund payment identity');
+                if ($this->stringValue($this->rowValue($payment, 'state'), 'Commercial refund payment state')
+                    === CommercialPaymentAttemptState::ReversedRefunded->value) {
+                    $execution->recordEvent($executionAttempt, CommercialEventContracts::PAYMENT_REVERSED,
+                        'commercial', [
+                            'payment_id' => $paymentId,
+                            'execution_id' => $refund->value,
+                            'execution_kind' => 'refund',
+                        ]);
+                }
                 $execution->recordEvent($executionAttempt, CommercialEventContracts::REFUND_SUCCESSFUL,
                     'commercial', [
                         'refund_execution_id' => $refund->value,
-                        'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
-                            'Commercial refund payment identity'),
+                        'payment_id' => $paymentId,
                     ]);
 
                 return (string) $revision;
@@ -323,6 +333,32 @@ final readonly class CommercialRefundExecutionStore
                     'Commercial refund payment identity'),
             ]) {
                 throw new InvalidArgumentException('Successful commercial refund event conflicts.');
+            }
+        }
+        $this->assertPaymentReversedEventIfPresent(
+            $this->stringValue($this->rowValue($payment, 'id'), 'Commercial refund payment identity'),
+            $refund,
+        );
+    }
+
+    private function assertPaymentReversedEventIfPresent(string $paymentId, CanonicalIdentifier $refund): void
+    {
+        $events = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$refund->value])->get(['payload']);
+        if ($events->count() > 1) {
+            throw new InvalidArgumentException('Commercial payment reversal event is ambiguous.');
+        }
+        $event = $events->first();
+        if ($events->count() === 1 && $event !== null) {
+            $payload = json_decode($this->stringValue($event->payload,
+                'Commercial payment reversal event payload'), true, 512, JSON_THROW_ON_ERROR);
+            if ($payload !== [
+                'payment_id' => $paymentId,
+                'execution_id' => $refund->value,
+                'execution_kind' => 'refund',
+            ]) {
+                throw new InvalidArgumentException('Commercial payment reversal event conflicts.');
             }
         }
     }

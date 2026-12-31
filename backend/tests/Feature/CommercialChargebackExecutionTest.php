@@ -122,6 +122,18 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
             ->where('event', CommercialEventContracts::CHARGEBACK_SUCCESSFUL)
             ->whereRaw("payload->>'chargeback_execution_id' = ?", [$chargeback->value])->count());
+        $reversal = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$chargeback->value])->first();
+        self::assertNotNull($reversal);
+        self::assertSame([
+            'payment_id' => $paymentRecord->id,
+            'execution_id' => $chargeback->value,
+            'execution_kind' => 'chargeback',
+        ], json_decode($reversal->payload, true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$chargeback->value])->count());
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
