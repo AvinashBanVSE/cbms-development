@@ -30,6 +30,36 @@ final class IndianReferenceDataImporterTest extends TestCase
         self::assertSame($batch->toArray(), $batch->toArray());
     }
 
+    public function test_csv_import_parses_synthetic_rows_and_derives_digest_from_source_bytes(): void
+    {
+        $csv = "code,label,parent_code\r\n001,Fixture District,S1\r\nS1,Fixture State,\r\n";
+        $batch = (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 4, 'synthetic-test-source', $csv,
+        );
+
+        self::assertSame(hash('sha256', $csv), $batch->sourceDigest);
+        self::assertSame('001', $batch->records[0]->code);
+        self::assertSame('Fixture District', $batch->records[0]->label);
+        self::assertSame('S1', $batch->records[0]->parentCode);
+        self::assertNull($batch->records[1]->parentCode);
+    }
+
+    public function test_csv_import_rejects_unknown_columns_and_malformed_rows(): void
+    {
+        $importer = new IndianReferenceDataImporter;
+        foreach ([
+            "code,label,source\nA,Fixture,synthetic\n",
+            "code,label,parent_code\nA,Fixture\n",
+        ] as $csv) {
+            try {
+                $importer->importCsv('india.reference', 1, 'synthetic-test-source', $csv);
+                self::fail('Invalid reference-data CSV was accepted.');
+            } catch (InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_import_rejects_duplicate_codes_unknown_columns_and_parent_cycles(): void
     {
         $importer = new IndianReferenceDataImporter;
