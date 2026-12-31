@@ -166,6 +166,69 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(0, DB::table('commercial_purchased_addons')->count());
     }
 
+    public function test_nonstackable_addon_rejects_a_second_overlapping_purchase(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addons->createPending($this->definition($subscription), $actor,
+            'create nonstackable Add-on purchase');
+        $second = $this->withIdempotencyKey($this->definition($subscription), 'addon:purchase:nonstackable-second');
+
+        try {
+            $addons->createPending($second, $actor, 'reject overlapping nonstackable Add-on purchase');
+            self::fail('A second overlapping purchase of a nonstackable Add-on was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on catalogue definition does not permit stacking.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_purchased_addons')->count());
+    }
+
+    public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures(
+            addonMinimumQuantity: 2, addonMaximumQuantity: 5, addonStackable: true);
+        foreach ([1, 6] as $invalidQuantity) {
+            $invalid = $this->withQuantity($this->withIdempotencyKey($this->definition($subscription),
+                'addon:purchase:invalid-quantity:'.$invalidQuantity), $invalidQuantity);
+            try {
+                $addons->createPending($invalid, $actor, 'reject Add-on quantity outside catalogue bounds');
+                self::fail('An Add-on quantity outside its catalogue bounds was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Purchased add-on quantity is outside its accepted catalogue bounds.',
+                    $exception->getMessage());
+            }
+        }
+        $first = $this->withQuantity($this->definition($subscription), 3);
+        $addons->createPending($first, $actor, 'create first stackable Add-on quantity');
+        $second = $this->withQuantity($this->withIdempotencyKey($this->definition($subscription),
+            'addon:purchase:stackable-second'), 2);
+        $addons->createPending($second, $actor, 'create second stackable Add-on quantity');
+
+        $third = $this->withQuantity($this->withIdempotencyKey($this->definition($subscription),
+            'addon:purchase:stackable-third'), 1);
+        try {
+            $addons->createPending($third, $actor, 'reject quantity above stackable Add-on maximum');
+            self::fail('Stackable purchases exceeded the catalogue maximum quantity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Stacked purchased add-on quantity exceeds its catalogue maximum.', $exception->getMessage());
+        }
+
+        self::assertSame(2, DB::table('commercial_purchased_addons')->count());
+        $quantities = DB::table('commercial_purchased_addons')->get(['accepted_terms'])
+            ->map(static function (object $row): int {
+                if (! is_string($row->accepted_terms)) {
+                    throw new InvalidArgumentException('Purchased add-on fixture terms are unavailable.');
+                }
+                $terms = json_decode($row->accepted_terms, true);
+                if (! is_array($terms) || ! is_int($terms['quantity'] ?? null)) {
+                    throw new InvalidArgumentException('Purchased add-on fixture quantity is unavailable.');
+                }
+
+                return $terms['quantity'];
+            })->all();
+        sort($quantities);
+        self::assertSame([2, 3], $quantities);
+    }
+
     public function test_addon_cancellation_is_scheduled_at_term_end_and_commits_atomically(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
@@ -797,8 +860,12 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CommercialPurchasedAddonStore} */
-    private function fixtures(bool $productIncludesAddonEntitlement = false): array
-    {
+    private function fixtures(
+        bool $productIncludesAddonEntitlement = false,
+        int $addonMinimumQuantity = 1,
+        int $addonMaximumQuantity = 1,
+        bool $addonStackable = false,
+    ): array {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
         $entitlementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
@@ -832,7 +899,9 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ['addon_type' => 'feature', 'eligible_families' => ['customer'],
                 'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
                 'entitlement_bindings' => [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
-                'capacity_bindings' => [], 'independent_service_eligible' => false],
+                'capacity_bindings' => [], 'independent_service_eligible' => false,
+                'minimum_quantity' => $addonMinimumQuantity, 'maximum_quantity' => $addonMaximumQuantity,
+                'stackable' => $addonStackable],
         ), $actor, 'register feature add-on');
         $catalogue->transitionVersion($addonVersion, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish feature add-on');
@@ -880,6 +949,25 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             $definition->baseSubscription,
             $definition->independentServiceReference,
             $definition->acceptedTerms,
+            $definition->effectiveFrom,
+            $definition->effectiveUntil,
+        );
+    }
+
+    private function withQuantity(
+        CommercialPurchasedAddonDefinition $definition,
+        int $quantity,
+    ): CommercialPurchasedAddonDefinition {
+        return new CommercialPurchasedAddonDefinition(
+            $definition->type,
+            $definition->subjectReference,
+            $definition->commercialAccountReference,
+            $definition->addonReference,
+            $definition->addonVersion,
+            $definition->idempotencyKey,
+            $definition->baseSubscription,
+            $definition->independentServiceReference,
+            [...$definition->acceptedTerms, 'quantity' => $quantity],
             $definition->effectiveFrom,
             $definition->effectiveUntil,
         );

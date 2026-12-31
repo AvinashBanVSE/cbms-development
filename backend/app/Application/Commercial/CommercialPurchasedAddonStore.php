@@ -312,6 +312,9 @@ final readonly class CommercialPurchasedAddonStore
         if ($addon->type !== $definition->type) {
             throw new InvalidArgumentException('Purchased add-on catalogue definition is not eligible.');
         }
+        if (! $addon->permitsQuantity($definition->quantity())) {
+            throw new InvalidArgumentException('Purchased add-on quantity is outside its accepted catalogue bounds.');
+        }
         if ($definition->baseSubscription === null) {
             if (! $addon->independentServiceEligible || $addon->type !== CommercialAddonType::Service) {
                 throw new InvalidArgumentException('Purchased add-on independent service is not eligible.');
@@ -344,11 +347,7 @@ final readonly class CommercialPurchasedAddonStore
         CommercialAddonDefinition $addon,
     ): void {
         $references = $this->booleanEntitlementReferences($addon);
-        if ($references === []) {
-            return;
-        }
-
-        if ($definition->baseSubscription !== null) {
+        if ($references !== [] && $definition->baseSubscription !== null) {
             $subscription = DB::table('commercial_subscriptions')->where('id', $definition->baseSubscription->value)
                 ->first(['product_reference', 'product_version']);
             if ($subscription === null) {
@@ -391,8 +390,10 @@ final readonly class CommercialPurchasedAddonStore
         $overlapping->where(static function (Builder $query) use ($definition): void {
             $query->whereNull('effective_until')->orWhere('effective_until', '>', $definition->effectiveFrom);
         });
-        $existingAddons = $overlapping->get(['addon_reference', 'addon_version']);
+        $existingAddons = $overlapping->get();
+        $stackedQuantity = $definition->quantity();
         foreach ($existingAddons as $row) {
+            $existingDefinition = $this->definitionFromRow($row);
             $encodedAddon = DB::table('commercial_catalogue_versions as versions')
                 ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
                 ->where('catalogues.record_type', CommercialCatalogueRecordType::AddonType->value)
@@ -414,7 +415,29 @@ final readonly class CommercialPurchasedAddonStore
             } catch (JsonException|InvalidArgumentException $exception) {
                 throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.', previous: $exception);
             }
-            if (array_intersect($references, $this->booleanEntitlementReferences($existingAddon)) !== []) {
+            $existingReference = $this->stringValue($this->rowValue($row, 'addon_reference'),
+                'Purchased add-on reference');
+            $existingVersion = $this->integerValue($this->rowValue($row, 'addon_version'));
+            if ($existingReference === $definition->addonReference) {
+                if ($existingVersion !== $definition->addonVersion) {
+                    throw new InvalidArgumentException('Purchased add-on versions cannot overlap.');
+                }
+                if (! $addon->stackable || ! $existingAddon->stackable) {
+                    throw new InvalidArgumentException('Purchased add-on catalogue definition does not permit stacking.');
+                }
+                if (! $existingAddon->permitsQuantity($existingDefinition->quantity())) {
+                    throw new InvalidArgumentException('Existing purchased add-on quantity is outside its catalogue bounds.');
+                }
+                $existingQuantity = $existingDefinition->quantity();
+                if ($existingQuantity > $addon->maximumQuantity - $stackedQuantity) {
+                    throw new InvalidArgumentException('Stacked purchased add-on quantity exceeds its catalogue maximum.');
+                }
+                $stackedQuantity += $existingQuantity;
+
+                continue;
+            }
+            if ($references !== [] && array_intersect($references,
+                $this->booleanEntitlementReferences($existingAddon)) !== []) {
                 throw new InvalidArgumentException('Purchased add-on duplicates an overlapping Boolean entitlement grant.');
             }
         }

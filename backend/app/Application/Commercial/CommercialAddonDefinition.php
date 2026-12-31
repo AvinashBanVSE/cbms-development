@@ -6,7 +6,7 @@ namespace App\Application\Commercial;
 
 use InvalidArgumentException;
 
-/** Versioned applicability and entitlement references for a commercial Add-on. */
+/** Versioned applicability, quantity and entitlement references for a commercial Add-on. */
 final readonly class CommercialAddonDefinition
 {
     /** @var list<CommercialSubscriptionFamily> */
@@ -26,8 +26,20 @@ final readonly class CommercialAddonDefinition
     {
         $keys = ['addon_type', 'eligible_families', 'compatible_products', 'entitlement_bindings',
             'capacity_bindings', 'independent_service_eligible'];
-        if (array_diff(array_keys($value), $keys) !== [] || array_diff($keys, array_keys($value)) !== []) {
+        $quantityKeys = ['minimum_quantity', 'maximum_quantity', 'stackable'];
+        $hasQuantityPolicy = array_intersect($quantityKeys, array_keys($value)) !== [];
+        if (array_diff(array_keys($value), [...$keys, ...$quantityKeys]) !== []
+            || array_diff($keys, array_keys($value)) !== []
+            || ($hasQuantityPolicy && array_diff($quantityKeys, array_keys($value)) !== [])) {
             throw new InvalidArgumentException('Commercial add-on definition is unavailable.');
+        }
+        $minimumQuantity = $hasQuantityPolicy ? ($value['minimum_quantity'] ?? null) : 1;
+        $maximumQuantity = $hasQuantityPolicy ? ($value['maximum_quantity'] ?? null) : 1;
+        $stackable = $hasQuantityPolicy ? ($value['stackable'] ?? null) : false;
+        if (! is_int($minimumQuantity) || $minimumQuantity < 1
+            || ! is_int($maximumQuantity) || $maximumQuantity < $minimumQuantity
+            || ! is_bool($stackable)) {
+            throw new InvalidArgumentException('Commercial add-on quantity policy is unavailable.');
         }
         $type = is_string($value['addon_type'] ?? null)
             ? CommercialAddonType::tryFrom($value['addon_type']) : null;
@@ -122,7 +134,7 @@ final readonly class CommercialAddonDefinition
         usort($compatibleProducts, static fn (array $left, array $right): int => [$left['product_reference'], $left['product_version']] <=> [$right['product_reference'], $right['product_version']]);
 
         return new self($type, $eligibleFamilies, $compatibleProducts, $entitlementBindings, $capacityBindings,
-            $independentServiceEligible);
+            $independentServiceEligible, $minimumQuantity, $maximumQuantity, $stackable);
     }
 
     /** @param list<CommercialSubscriptionFamily> $eligibleFamilies
@@ -137,9 +149,15 @@ final readonly class CommercialAddonDefinition
         array $entitlementBindings,
         array $capacityBindings,
         public bool $independentServiceEligible,
+        public int $minimumQuantity,
+        public int $maximumQuantity,
+        public bool $stackable,
     ) {
         if ($independentServiceEligible && $type !== CommercialAddonType::Service) {
             throw new InvalidArgumentException('Commercial add-on independent service eligibility is unavailable.');
+        }
+        if ($minimumQuantity < 1 || $maximumQuantity < $minimumQuantity) {
+            throw new InvalidArgumentException('Commercial add-on quantity policy is unavailable.');
         }
         $independentOnly = $independentServiceEligible && $eligibleFamilies === [] && $compatibleProducts === [];
         if (($eligibleFamilies === [] || $compatibleProducts === []) && ! $independentOnly) {
@@ -176,6 +194,11 @@ final readonly class CommercialAddonDefinition
         return false;
     }
 
+    public function permitsQuantity(int $quantity): bool
+    {
+        return $quantity >= $this->minimumQuantity && $quantity <= $this->maximumQuantity;
+    }
+
     public function appliesTo(
         CommercialSubscriptionFamily $family,
         string $productReference,
@@ -205,6 +228,9 @@ final readonly class CommercialAddonDefinition
             'entitlement_bindings' => $this->entitlementBindings,
             'capacity_bindings' => $this->capacityBindings,
             'independent_service_eligible' => $this->independentServiceEligible,
+            'minimum_quantity' => $this->minimumQuantity,
+            'maximum_quantity' => $this->maximumQuantity,
+            'stackable' => $this->stackable,
         ];
     }
 }

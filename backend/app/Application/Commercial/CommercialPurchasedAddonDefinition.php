@@ -49,9 +49,25 @@ final readonly class CommercialPurchasedAddonDefinition
             throw new InvalidArgumentException('Purchased add-on terms are unavailable.');
         }
         self::assertSafeTerms($acceptedTerms);
+        if (array_key_exists('quantity', $acceptedTerms)
+            && (! is_int($acceptedTerms['quantity']) || $acceptedTerms['quantity'] < 1)) {
+            throw new InvalidArgumentException('Purchased add-on quantity is unavailable.');
+        }
         if ($effectiveUntil !== null && $effectiveUntil <= $effectiveFrom) {
             throw new InvalidArgumentException('Purchased add-on term interval is unavailable.');
         }
+    }
+
+    /** Quantity is part of accepted terms and therefore part of the terms fingerprint. */
+    public function quantity(): int
+    {
+        $quantity = $this->acceptedTerms['quantity'] ?? 1;
+
+        if (! is_int($quantity) || $quantity < 1) {
+            throw new InvalidArgumentException('Purchased add-on quantity is unavailable.');
+        }
+
+        return $quantity;
     }
 
     public function canonicalTerms(): string

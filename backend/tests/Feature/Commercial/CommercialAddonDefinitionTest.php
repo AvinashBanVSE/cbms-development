@@ -76,4 +76,71 @@ final class CommercialAddonDefinitionTest extends TestCase
         self::assertTrue($definition->includesCapacity('capacity.users', 3));
         self::assertFalse($definition->includesCapacity('capacity.users', 2));
     }
+
+    public function test_quantity_policy_is_explicit_and_bounds_purchase_quantity(): void
+    {
+        $definition = CommercialAddonDefinition::fromArray([
+            'addon_type' => 'feature',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+            'capacity_bindings' => [],
+            'independent_service_eligible' => false,
+            'minimum_quantity' => 2,
+            'maximum_quantity' => 5,
+            'stackable' => true,
+        ]);
+
+        self::assertTrue($definition->permitsQuantity(2));
+        self::assertTrue($definition->permitsQuantity(5));
+        self::assertFalse($definition->permitsQuantity(1));
+        self::assertFalse($definition->permitsQuantity(6));
+        self::assertSame(2, $definition->toArray()['minimum_quantity']);
+        self::assertSame(5, $definition->toArray()['maximum_quantity']);
+        self::assertTrue($definition->toArray()['stackable']);
+    }
+
+    public function test_legacy_quantity_policy_defaults_to_one_nonstackable_purchase(): void
+    {
+        $definition = CommercialAddonDefinition::fromArray([
+            'addon_type' => 'feature',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+            'capacity_bindings' => [],
+            'independent_service_eligible' => false,
+        ]);
+
+        self::assertSame(1, $definition->minimumQuantity);
+        self::assertSame(1, $definition->maximumQuantity);
+        self::assertFalse($definition->stackable);
+        self::assertSame(1, $definition->toArray()['maximum_quantity']);
+    }
+
+    public function test_incomplete_or_invalid_quantity_policy_is_rejected(): void
+    {
+        $base = [
+            'addon_type' => 'feature',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+            'capacity_bindings' => [],
+            'independent_service_eligible' => false,
+        ];
+
+        $rejectedPolicies = 0;
+        foreach ([
+            [...$base, 'maximum_quantity' => 3],
+            [...$base, 'minimum_quantity' => 3, 'maximum_quantity' => 2, 'stackable' => true],
+            [...$base, 'minimum_quantity' => 1, 'maximum_quantity' => 3, 'stackable' => 'yes'],
+        ] as $invalid) {
+            try {
+                CommercialAddonDefinition::fromArray($invalid);
+                self::fail('An incomplete or invalid Add-on quantity policy was accepted.');
+            } catch (InvalidArgumentException) {
+                $rejectedPolicies++;
+            }
+        }
+        self::assertSame(3, $rejectedPolicies);
+    }
 }
