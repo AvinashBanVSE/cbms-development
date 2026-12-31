@@ -73,6 +73,7 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
                     throw new InvalidArgumentException('Notification policy event definition is stale or inactive.');
                 }
                 $eventDefinition = NotificationEventDefinitionContract::fromArray($this->object(DatabaseRow::value($event, 'definition')));
+                $eventDefinition->validateRecipientCapability($configuration->recipientCapability, $configuration->purpose);
             } catch (JsonException $exception) {
                 throw new InvalidArgumentException('Notification policy runtime configuration is unavailable.', previous: $exception);
             }
@@ -83,8 +84,7 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
                 || ! hash_equals($this->canonicalJson($configuration->applicability),
                     $this->canonicalJson($this->object(DatabaseRow::value($logical, 'applicability'))))
                 || $configuration->governanceMode !== DatabaseRow::string($logical, 'governance_mode')
-                || ! in_array($configuration->purpose, $eventDefinition->purposes, true)
-                || ! in_array($configuration->recipientCapability, $eventDefinition->recipientCapabilities, true)) {
+                || ! in_array($configuration->purpose, $eventDefinition->purposes, true)) {
                 throw new InvalidArgumentException('Notification policy runtime binding is unavailable.');
             }
 
