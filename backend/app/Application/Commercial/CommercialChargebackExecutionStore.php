@@ -102,6 +102,16 @@ final readonly class CommercialChargebackExecutionStore
             $actor, $reason);
     }
 
+    public function executionBinding(CanonicalIdentifier $chargeback): CommercialExecutionOutcomeBinding
+    {
+        $row = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)->first();
+        if ($row === null) {
+            throw new InvalidArgumentException('Commercial chargeback execution is unavailable.');
+        }
+
+        return $this->outcomeBinding($row);
+    }
+
     public function cancel(CanonicalIdentifier $chargeback, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
