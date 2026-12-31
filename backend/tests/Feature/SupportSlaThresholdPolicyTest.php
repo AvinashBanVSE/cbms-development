@@ -39,6 +39,23 @@ final class SupportSlaThresholdPolicyTest extends TestCase
         self::assertTrue($policy->customerWaitPauses);
     }
 
+    public function test_large_sla_targets_use_exact_overflow_safe_threshold_cutoffs(): void
+    {
+        $target = PHP_INT_MAX;
+        $policy = new SupportSlaThresholdPolicy(
+            SupportSlaCycleType::Resolution, $target, ['0.9000'], false,
+        );
+        $numerator = 9000;
+        $denominator = 10000;
+        $whole = intdiv($target, $denominator);
+        $remainder = $target % $denominator;
+        $cutoff = ($whole * $numerator)
+            + intdiv(($remainder * $numerator) + $denominator - 1, $denominator);
+
+        self::assertSame([], $policy->reachedThresholds($cutoff - 1));
+        self::assertSame(['0.9000'], $policy->reachedThresholds($cutoff));
+    }
+
     public function test_countable_seconds_exclude_only_enabled_customer_wait_intervals(): void
     {
         $calculator = new SupportSlaCountableIntervalCalculator;

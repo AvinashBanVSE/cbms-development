@@ -56,7 +56,11 @@ final readonly class SupportSlaThresholdPolicy
         $reached = [];
         foreach ($this->warningThresholds as $threshold) {
             [$numerator, $denominator] = self::fraction($threshold);
-            if ($countableElapsedSeconds * $denominator >= $this->targetSeconds * $numerator) {
+            $whole = intdiv($this->targetSeconds, $denominator);
+            $remainder = $this->targetSeconds % $denominator;
+            $requiredSeconds = ($whole * $numerator)
+                + intdiv(($remainder * $numerator) + $denominator - 1, $denominator);
+            if ($countableElapsedSeconds >= $requiredSeconds) {
                 $reached[] = $threshold;
             }
         }
