@@ -17,6 +17,7 @@ use App\Application\Communication\NotificationRecipientSelectionConsumerResolver
 use App\Application\Communication\NotificationDigestItemEligibilityRequest;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDigestCollectionState;
+use App\Application\Communication\NotificationDigestApplicationComposition;
 use App\Application\Communication\NotificationDigestExecution;
 use App\Application\Communication\NotificationDigestLedger;
 use App\Application\Communication\NotificationPolicyChannelBinding;
@@ -392,8 +393,9 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     public function test_closed_digest_materializes_delivery_then_completes_intent_and_occurrence(): void
     {
         $eligibility = new AllowNotificationDigestItemEligibilityGuard;
-        $digest = new NotificationDigestLedger($eligibility);
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger, $eligibility);
+        $composition = new NotificationDigestApplicationComposition($eligibility);
+        $digest = $composition->ledger;
+        $execution = $composition->execution;
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -457,8 +459,9 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     public function test_closed_digest_does_not_create_delivery_when_recipient_eligibility_changed(): void
     {
         $eligibility = new AllowNotificationDigestItemEligibilityGuard;
-        $digest = new NotificationDigestLedger($eligibility);
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger, $eligibility);
+        $composition = new NotificationDigestApplicationComposition($eligibility);
+        $digest = $composition->ledger;
+        $execution = $composition->execution;
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
