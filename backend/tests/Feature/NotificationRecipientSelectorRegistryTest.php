@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationRecipientCandidate;
+use App\Application\Communication\NotificationRecipientCapabilityContract;
+use App\Application\Communication\NotificationRecipientSelectionRequest;
+use App\Application\Communication\NotificationRecipientSelector;
+use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use PHPUnit\Framework\TestCase;
+
+final class NotificationRecipientSelectorRegistryTest extends TestCase
+{
+    public function test_registered_selector_returns_sorted_deduplicated_exact_context_recipients(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [
+                    new NotificationRecipientCandidate('user:02', 'main', 'eligibility:02'),
+                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:01'),
+                    new NotificationRecipientCandidate('user:02', 'main', 'eligibility:02'),
+                ];
+            }
+        });
+
+        $selection = $registry->resolve($this->request());
+
+        self::assertSame(['user:01', 'user:02'], array_map(
+            static fn (NotificationRecipientCandidate $recipient): string => $recipient->reference,
+            $selection->recipients,
+        ));
+        self::assertSame('account.security', $selection->purpose);
+        self::assertSame('portal-1', $selection->contextReference);
+    }
+
+    public function test_missing_selector_fails_closed_without_creating_a_recipient(): void
+    {
+        $this->expectExceptionMessage('Notification recipient selector is unavailable.');
+
+        (new NotificationRecipientSelectorRegistry)->resolve($this->request());
+    }
+
+    public function test_selector_output_for_another_context_is_rejected(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [new NotificationRecipientCandidate('user:01', 'organization', 'eligibility:01')];
+            }
+        });
+
+        $this->expectExceptionMessage('Notification recipient candidate context is unavailable.');
+
+        $registry->resolve($this->request());
+    }
+
+    public function test_selector_output_with_conflicting_duplicate_evidence_is_rejected(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [
+                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:first'),
+                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:conflict'),
+                ];
+            }
+        });
+
+        $this->expectExceptionMessage('Notification recipient candidate evidence is ambiguous.');
+
+        $registry->resolve($this->request());
+    }
+
+    public function test_policy_capability_must_match_the_exact_event_inventory(): void
+    {
+        $event = new NotificationEventDefinitionContract(
+            'security', 'security.account', ['main'], [], [], ['security.owner'], [],
+            ['security-notification'], ['account.security'], 'sensitive', [
+                'security.owner' => [
+                    'selector_family' => 'specific_user', 'context' => 'main',
+                    'purpose' => 'account.security', 'eligibility' => 'current_authorization',
+                    'data_access' => 'owner_contact', 'event_time_basis' => 'current_authorized',
+                ],
+            ],
+        );
+        $capability = new NotificationRecipientCapabilityContract(
+            'security.owner', 'role', 'main', 'account.security',
+            'current_authorization', 'owner_contact', 'current_authorized',
+        );
+
+        $this->expectExceptionMessage('Notification recipient selection capability is unavailable.');
+
+        new NotificationRecipientSelectionRequest(
+            $event, $capability, 'account.security',
+            ['type' => 'main', 'reference' => 'portal-1'], [],
+        );
+    }
+
+    private function request(): NotificationRecipientSelectionRequest
+    {
+        $capability = new NotificationRecipientCapabilityContract(
+            'security.owner', 'specific_user', 'main', 'account.security',
+            'current_authorization', 'owner_contact', 'current_authorized',
+        );
+        $event = new NotificationEventDefinitionContract(
+            'security', 'security.account', ['main'], [], [], ['security.owner'], [],
+            ['security-notification'], ['account.security'], 'sensitive', [
+                'security.owner' => $capability->toArray(),
+            ],
+        );
+
+        return new NotificationRecipientSelectionRequest(
+            $event, $capability, 'account.security',
+            ['type' => 'main', 'reference' => 'portal-1'], [],
+        );
+    }
+}

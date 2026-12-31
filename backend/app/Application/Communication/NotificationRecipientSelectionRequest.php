@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Communication;
+
+use InvalidArgumentException;
+
+/** Trusted event/policy facts passed from the notification owner to a registered selector. */
+final readonly class NotificationRecipientSelectionRequest
+{
+    /** @param array<string,mixed> $context @param array<string,mixed> $payload */
+    public function __construct(
+        public NotificationEventDefinitionContract $event,
+        public NotificationRecipientCapabilityContract $capability,
+        public string $purpose,
+        public array $context,
+        public array $payload,
+    ) {
+        $registeredCapability = $this->event->recipientCapabilityInventory[$this->capability->code] ?? null;
+        if ($registeredCapability === null || $registeredCapability !== $this->capability->toArray()) {
+            throw new InvalidArgumentException('Notification recipient selection capability is unavailable.');
+        }
+        $this->event->validateRecipientCapability($this->capability->code, $this->purpose);
+        $this->event->validateOccurrence($this->purpose, $this->context, $this->payload);
+        if ($this->capability->purpose !== $this->purpose
+            || ($this->context['type'] ?? null) !== $this->capability->context) {
+            throw new InvalidArgumentException('Notification recipient selection context is unavailable.');
+        }
+    }
+}
