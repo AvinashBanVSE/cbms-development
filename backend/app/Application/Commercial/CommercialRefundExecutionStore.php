@@ -101,6 +101,16 @@ final readonly class CommercialRefundExecutionStore
         return $this->transition($refund, $expectedRevision, CommercialRefundExecutionState::Processing, $actor, $reason);
     }
 
+    public function executionBinding(CanonicalIdentifier $refund): CommercialExecutionOutcomeBinding
+    {
+        $row = DB::table('commercial_refund_executions')->where('id', $refund->value)->first();
+        if ($row === null) {
+            throw new InvalidArgumentException('Commercial refund execution is unavailable.');
+        }
+
+        return $this->outcomeBinding($row);
+    }
+
     public function cancel(CanonicalIdentifier $refund, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
