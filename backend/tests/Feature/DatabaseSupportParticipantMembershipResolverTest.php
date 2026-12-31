@@ -157,6 +157,13 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
             'participant_reference' => $account->value, 'participant_role' => 'customer',
             'scope_reference' => $unit->value, 'purpose' => 'support.ticket',
         ]);
+        $eligible = (new DatabaseNotificationSupportRecordRecipientEligibilityReader(
+            new SupportNotificationParticipantMembershipReader(new DatabaseSupportParticipantMembershipResolver),
+        ))->eligibleForRecord(
+            $ticket->value, 'support.ticket', $ticket->value, 'support.ticket', 'current_authorized', null,
+        );
+        self::assertCount(1, $eligible);
+        self::assertSame($account->value, $eligible[0]->candidate->reference);
     }
 
     public function test_customer_membership_rejects_an_unbound_account_and_foreign_scope(): void
