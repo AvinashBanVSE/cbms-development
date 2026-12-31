@@ -72,6 +72,6 @@ final class AuthorizedSupportCommunicationMandateOperationsTest extends TestCase
             'support_communication_mandates.grant', 'support_communication_mandates.use',
             'support_communication_mandates.revoke',
         ], $guard->operations);
-        self::assertSame([2, 2, 2], $guard->transactionLevels);
+        self::assertSame([3, 3, 3], $guard->transactionLevels);
     }
 }

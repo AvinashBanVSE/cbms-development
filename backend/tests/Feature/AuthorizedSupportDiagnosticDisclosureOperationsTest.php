@@ -71,6 +71,6 @@ final class AuthorizedSupportDiagnosticDisclosureOperationsTest extends TestCase
             'support_diagnostic_disclosures.grant', 'support_diagnostic_disclosures.read',
             'support_diagnostic_disclosures.revoke',
         ], $guard->operations);
-        self::assertSame([2, 2, 2], $guard->transactionLevels);
+        self::assertSame([3, 3, 3], $guard->transactionLevels);
     }
 }
