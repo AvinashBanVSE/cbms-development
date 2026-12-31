@@ -167,12 +167,14 @@ final readonly class CommercialPurchasedAddonStore
             if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
                 throw new InvalidArgumentException('Purchased add-on is unavailable for transition.');
             }
+            // Every lifecycle mutation is bound to the same immutable accepted
+            // terms, including suspension and cancellation paths.
+            $definition = $this->definitionFromRow($row);
             $from = CommercialAddonState::from($this->stringValue($this->rowValue($row, 'state'), 'Purchased add-on state'));
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Purchased add-on transition is unavailable.');
             }
             if ($target === CommercialAddonState::Active) {
-                $definition = $this->definitionFromRow($row);
                 $now = CarbonImmutable::now();
                 if ($now < $definition->effectiveFrom
                     || ($definition->effectiveUntil !== null && $now >= $definition->effectiveUntil)) {

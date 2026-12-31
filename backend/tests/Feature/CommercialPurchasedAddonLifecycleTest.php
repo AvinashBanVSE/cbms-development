@@ -94,6 +94,26 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->value('state'));
     }
 
+    public function test_changed_addon_terms_cannot_bypass_integrity_checks_through_cancellation(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor, 'create add-on terms');
+        DB::table('commercial_purchased_addons')->where('id', $addon->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.addon.terms.v2'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $addons->transition($addon, 1, CommercialAddonState::Cancelled, $actor,
+                'reject transition against altered add-on terms');
+            self::fail('A purchased add-on with altered accepted terms was transitioned.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on accepted terms integrity check failed.', $exception->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_purchased_addons')->where('id', $addon->value)
+            ->value('state'));
+        self::assertSame(1, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+    }
+
     public function test_addon_activation_rejects_a_base_subscription_with_changed_accepted_terms(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures();
