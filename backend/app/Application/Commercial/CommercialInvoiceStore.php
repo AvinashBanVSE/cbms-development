@@ -262,6 +262,21 @@ final readonly class CommercialInvoiceStore
         $this->assertInvoiceDefinitionIntegrity($row);
         $expectedAccount = $this->stringValue($this->rowValue($row, 'commercial_account_reference'),
             'Commercial invoice account');
+        $attempt = DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.invoice.issue')->where('context_key', 'invoice:'.$invoice->value)
+            ->where('request_key', 'revision:'.$expectedRevision)->where('status', 'committed')->first();
+        $events = $attempt === null ? collect() : DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('owner', 'commercial')->where('event', CommercialEventContracts::INVOICE_ISSUED)
+            ->get(['payload']);
+        $eventPayload = $events->count() === 1
+            ? json_decode($this->stringValue($events->first()->payload, 'Commercial invoice event payload'), true)
+            : null;
+        if ($eventPayload !== [
+            'invoice_id' => $invoice->value,
+            'commercial_account_reference' => $expectedAccount,
+        ]) {
+            throw new InvalidArgumentException('Commercial invoice issue replay is unavailable.');
+        }
         $openHistory = DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)
             ->where('revision', $expectedRevision + 1)->where('state', CommercialInvoiceState::Open->value)
             ->where('actor_reference', $actor->value)->where('reason', $reason)->exists();
