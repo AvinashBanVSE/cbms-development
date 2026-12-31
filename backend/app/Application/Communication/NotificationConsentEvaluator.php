@@ -12,14 +12,15 @@ final class NotificationConsentEvaluator
 {
     /** @param list<NotificationConsentFact> $facts */
     public function evaluate(
-        NotificationConsentPurposeContract $contract,
+        NotificationConsentPurposeRegistry $purposes,
         NotificationConsentScope $scope,
         array $facts,
         CarbonImmutable $at,
     ): NotificationConsentEvaluation {
-        if ($contract->purpose !== $scope->purpose || ! array_is_list($facts)) {
+        if (! array_is_list($facts)) {
             throw new InvalidArgumentException('Notification consent evaluation is unavailable.');
         }
+        $contract = $purposes->require($scope->purpose);
         if (! $contract->consentRequired) {
             return new NotificationConsentEvaluation(
                 NotificationConsentOutcome::NotRequired, $scope->purpose,
