@@ -23,6 +23,7 @@ use App\Application\Commercial\CommercialSubscriptionActivationBinding;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
+use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
@@ -43,6 +44,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\Support\AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+use Tests\Support\AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier;
 use Tests\Support\AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
 use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
@@ -587,6 +589,50 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
 
         self::assertSame(4, $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
             'restore Active before its term ends'));
+    }
+
+    public function test_suspended_subscription_restoration_fails_closed_without_current_restriction_verification(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor] = $this->storeWithActiveProduct();
+        $restorationVerifier = new AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier;
+        $store = CommercialSubscriptionTestSupport::store($this, restorationVerifier: $restorationVerifier);
+        $subscription = $store->createPending($this->definition(), $actor, 'create restoration verification fixture');
+        CommercialSubscriptionTestSupport::activate($store, $subscription, 1, $actor,
+            'activate restoration verification fixture');
+        $store->transition($subscription, 2, CommercialSubscriptionState::Suspended, $actor,
+            'suspend restoration verification fixture');
+
+        try {
+            (new CommercialSubscriptionStore($this))->transition($subscription, 3,
+                CommercialSubscriptionState::Active, $actor, 'reject restoration without current checks');
+            self::fail('A suspended subscription restored without current restriction verification.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription restoration eligibility verification is unavailable.',
+                $exception->getMessage());
+        }
+        self::assertSame('suspended', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(3, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+        self::assertCount(0, $restorationVerifier->bindings);
+
+        self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Active, $actor,
+            'restore after current checks accept the exact term'));
+        self::assertCount(1, $restorationVerifier->bindings);
+        self::assertInstanceOf(CommercialSubscriptionRestorationBinding::class, $restorationVerifier->bindings[0]);
+        self::assertSame($subscription->value, $restorationVerifier->bindings[0]->subscription->value);
+        self::assertSame('suspended', $restorationVerifier->bindings[0]->currentState->value);
+        self::assertSame('suspended', $restorationVerifier->bindings[0]->priorState->value);
+        self::assertSame('active', $restorationVerifier->bindings[0]->targetState->value);
+        self::assertSame('suspend restoration verification fixture', $restorationVerifier->bindings[0]->suspensionReason);
+        self::assertSame($this->definition()->termsFingerprint(),
+            $restorationVerifier->bindings[0]->acceptedTermsFingerprint);
+        $restoredHistory = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->where('revision', 4)->value('snapshot');
+        self::assertIsString($restoredHistory);
+        $restoredSnapshot = json_decode($restoredHistory, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($restoredSnapshot);
+        self::assertSame($restorationVerifier->bindings[0]->toArray(), $restoredSnapshot['restoration_evidence'] ?? null);
     }
 
     public function test_suspended_active_subscription_cannot_restore_after_its_term(): void

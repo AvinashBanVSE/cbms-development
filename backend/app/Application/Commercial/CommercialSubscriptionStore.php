@@ -26,6 +26,7 @@ final readonly class CommercialSubscriptionStore
         private CommercialTrialRepeatEligibilityEvidenceVerifier $trialRepeatVerifier = new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
         private CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
         private CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
+        private CommercialSubscriptionRestorationEligibilityEvidenceVerifier $restorationVerifier = new FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier,
     ) {}
 
     public function createPending(
@@ -140,6 +141,7 @@ final readonly class CommercialSubscriptionStore
             }
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial subscription identity');
             $suspendedFrom = null;
+            $restorationBinding = null;
             if ($from === CommercialSubscriptionState::Suspended
                 && in_array($target, [CommercialSubscriptionState::Trial, CommercialSubscriptionState::Active,
                     CommercialSubscriptionState::GracePeriod], true)) {
@@ -150,6 +152,32 @@ final readonly class CommercialSubscriptionStore
                 if ($suspendedFrom !== $target) {
                     throw new InvalidArgumentException('Commercial subscription restoration must retain its prior state.');
                 }
+            }
+            if ($from === CommercialSubscriptionState::Suspended && $suspendedFrom === $target) {
+                $restorationBinding = new CommercialSubscriptionRestorationBinding(
+                    $subscription,
+                    $expectedRevision,
+                    CommercialSubscriptionState::Suspended,
+                    $suspendedFrom,
+                    $target,
+                    CommercialSubscriptionFamily::from($this->stringValue(
+                        $this->rowValue($row, 'family'), 'Commercial subscription family',
+                    )),
+                    $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial subscription subject'),
+                    $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+                    $this->stringValue($this->rowValue($row, 'product_reference'), 'Commercial subscription Product'),
+                    $this->integerValue($this->rowValue($row, 'product_version')),
+                    $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+                        'Commercial subscription terms fingerprint'),
+                    CommercialInstant::encode(new \DateTimeImmutable($this->stringValue(
+                        $this->rowValue($row, 'effective_from'), 'Commercial subscription effective start',
+                    ))),
+                    is_string($this->rowValue($row, 'effective_until'))
+                        ? CommercialInstant::encode(new \DateTimeImmutable($this->rowValue($row, 'effective_until'))) : null,
+                    $this->stringValue($this->rowValue($row, 'reason'), 'Commercial subscription suspension reason'),
+                    $actor,
+                );
+                $this->restorationVerifier->verify($restorationBinding);
             }
             if ($target === CommercialSubscriptionState::Trial) {
                 $product = $this->publishedProduct($row);
@@ -219,6 +247,9 @@ final readonly class CommercialSubscriptionStore
             }
             if ($cancellationBinding !== null) {
                 $after['cancellation_evidence'] = $cancellationBinding;
+            }
+            if ($restorationBinding !== null) {
+                $after['restoration_evidence'] = $restorationBinding->toArray();
             }
             $before = $this->rowSnapshot($row, $from, $expectedRevision);
             $this->authority->verify('commercial_subscriptions.transition', $actor, $before, $after, $reason);

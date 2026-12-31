@@ -12,6 +12,7 @@ use App\Application\Commercial\CommercialSubscriptionActivationBinding;
 use App\Application\Commercial\CommercialSubscriptionActivationEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionRestorationEligibilityEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
@@ -31,12 +32,14 @@ final class CommercialSubscriptionTestSupport
         ?CommercialTrialRepeatEligibilityEvidenceVerifier $trialRepeatVerifier = null,
         ?CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = null,
         ?CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = null,
+        ?CommercialSubscriptionRestorationEligibilityEvidenceVerifier $restorationVerifier = null,
     ): CommercialSubscriptionStore {
         return new CommercialSubscriptionStore(
             $authority,
             $trialRepeatVerifier ?? new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
             $trialConversionVerifier ?? new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
             $activationVerifier ?? new AcceptingCommercialSubscriptionActivationEvidenceVerifier,
+            $restorationVerifier ?? new AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier,
         );
     }
 
