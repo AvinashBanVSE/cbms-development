@@ -16,6 +16,7 @@ use App\Application\Commercial\CommercialSettlementReconciliationDefinition;
 use App\Application\Commercial\CommercialSettlementReconciliationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -192,6 +193,42 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame($obligation->value, $store->register($definition, $actor,
             'authorize settlement registration replay')->value);
         self::assertSame(1, DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->count());
+    }
+
+    public function test_settlement_obligations_reject_direct_database_updates(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.update', 'obligation.immutable.update', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable update settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->update(['amount_minor' => 1251]);
+    }
+
+    public function test_settlement_obligations_reject_direct_database_deletes(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.delete', 'obligation.immutable.delete', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable delete settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->delete();
+    }
+
+    public function test_settlement_obligations_reject_direct_database_truncation(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.truncate', 'obligation.immutable.truncate', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable truncate settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->truncate();
     }
 
     public function test_settlement_reconciliation_binds_pending_and_confirmed_payouts_to_the_obligation(): void
