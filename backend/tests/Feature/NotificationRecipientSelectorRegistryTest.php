@@ -44,6 +44,33 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
         self::assertSame('portal-1', $selection->contextReference);
     }
 
+    public function test_numeric_recipient_references_use_the_selection_byte_order(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [
+                    new NotificationRecipientCandidate('2', 'main', 'portal-1', 'eligibility:2'),
+                    new NotificationRecipientCandidate('10', 'main', 'portal-1', 'eligibility:10'),
+                ];
+            }
+        });
+
+        $selection = $registry->resolve($this->request());
+
+        self::assertSame(['10', '2'], array_map(
+            static fn (NotificationRecipientCandidate $recipient): string => $recipient->reference,
+            $selection->recipients,
+        ));
+    }
+
     public function test_missing_selector_fails_closed_without_creating_a_recipient(): void
     {
         $this->expectExceptionMessage('Notification recipient selector is unavailable.');

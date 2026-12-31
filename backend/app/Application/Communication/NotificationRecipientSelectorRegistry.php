@@ -51,11 +51,12 @@ final class NotificationRecipientSelectorRegistry
             }
             $unique[$candidate->reference] = $candidate;
         }
-        ksort($unique);
+        ksort($unique, SORT_STRING);
 
         return new NotificationRecipientSelection(
             $request->capability->code,
             $request->purpose,
+            $request->capability->context,
             (string) $request->context['reference'],
             array_values($unique),
         );
