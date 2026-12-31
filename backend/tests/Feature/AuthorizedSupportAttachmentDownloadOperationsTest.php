@@ -138,7 +138,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
         self::assertSame(3, $authority->transactionLevel);
     }
 
-    public function test_unvalidated_attachment_is_not_retrievable(): void
+    public function test_unvalidated_attachment_content_is_not_retrievable(): void
     {
         $ticket = CanonicalIdentifier::generate();
         $attachment = CanonicalIdentifier::generate();
@@ -166,7 +166,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
                 $attachment, 'ATT-000024', $ticket, 'trace.txt', 'text/plain', 64,
                 'quarantine:attachment-24', 'support-attachment-key-25', $actor, 'quarantine unvalidated attachment',
             );
-            $operations->retrieve($attachment, $ticket, $actor, 'reject unvalidated download');
+            $operations->retrieveContent($attachment, $ticket, $actor, 'reject unvalidated content download');
         });
     }
 
