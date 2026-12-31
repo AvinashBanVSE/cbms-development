@@ -8,7 +8,6 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
@@ -28,7 +27,7 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
         $identity = ['dataset' => $batch->dataset, 'version' => $batch->version];
         $values = [
             ...$identity,
-            'id' => (string) Str::uuid(),
+            'id' => CanonicalIdentifier::generate()->value,
             'source_reference' => $batch->sourceReference,
             'source_digest' => $batch->sourceDigest,
             'batch_digest' => $batch->canonicalDigest(),

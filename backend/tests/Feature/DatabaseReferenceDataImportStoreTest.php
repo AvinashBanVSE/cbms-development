@@ -44,6 +44,7 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
         $second = $this->stage($store, $batch, 'repeat source batch');
 
         self::assertSame($first, $second);
+        self::assertSame($first, CanonicalIdentifier::fromString($first)->value);
         self::assertSame(1, DB::table('platform_reference_data_import_batches')
             ->where('dataset', 'india.district')->where('version', 4)->count());
         self::assertSame('staged', DB::table('platform_reference_data_import_batches')->where('id', $first)->value('state'));
