@@ -19,6 +19,7 @@ use App\Application\Communication\MessageTemplateLifecycleEvidenceResolver;
 use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventDefinitionState;
+use App\Application\Communication\DatabaseNotificationPolicyEffectiveVersionReader;
 use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyDraftStore;
 use App\Application\Communication\NotificationPolicyState;
@@ -321,10 +322,22 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $generation = (int) $generation;
         }
         self::assertSame(2, $generation);
+        $runtime = (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
+        self::assertSame($created['version_id']->value, $runtime->versionId->value);
+        self::assertSame($created['policy_id']->value, $runtime->policyId->value);
+        self::assertSame(2, $runtime->effectiveGeneration);
+        self::assertSame(2, $runtime->policyVersionRevision);
+        self::assertSame('account.security', $runtime->configuration->purpose);
         self::assertSame(2, DB::table('communication_notification_policy_effective_version_history')
             ->where('policy_id', $created['policy_id']->value)->count());
         self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2, NotificationPolicyState::Inactive,
             ['review' => 'pause active notification policy'], $actor, 'deactivate notification policy'));
+        try {
+            (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
+            self::fail('An inactive notification policy was selected for event processing.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
+        }
         self::assertSame(4, $store->transitionPolicy($created['policy_id'], 3, NotificationPolicyState::Active,
             ['review' => 'resume notification policy'], $actor, 'reactivate notification policy'));
         self::assertSame(5, $store->transitionPolicy($created['policy_id'], 4, NotificationPolicyState::Archived,
