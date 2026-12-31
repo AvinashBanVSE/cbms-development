@@ -123,6 +123,30 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame('quarantined', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
     }
 
+    public function test_quarantined_attachment_can_become_available_after_same_content_passes_recheck(): void
+    {
+        [, , $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Rejected);
+        $this->coordinator(new SupportUploadWriter($request, ObjectStorageContentScanState::Rejected))->upload($request);
+        $recheck = new SupportAttachmentUploadRequest(
+            $request->attachment, $request->attachmentReference, $request->ticket,
+            $request->storageAccess,
+            new ObjectStoragePutRequest($reference, $request->storagePut->kind,
+                $content->contentLength, $content->sha256, $request->storagePut->formatVersion,
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference),
+            $content, $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+            $request->attachmentIdempotencyKey, 'attachment-recheck-passing-key-1',
+            $request->checkedAt, $request->actor, 'recheck same support attachment content',
+        );
+        $writer = new SupportUploadWriter($recheck, ObjectStorageContentScanState::Passed);
+
+        $result = $this->coordinator($writer)->upload($recheck);
+
+        self::assertSame(SupportAttachmentState::Available, $result->state);
+        self::assertSame(3, $result->revision);
+        self::assertSame(1, $writer->calls);
+        self::assertSame('available', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
