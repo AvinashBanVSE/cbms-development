@@ -12,6 +12,7 @@ use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -32,9 +33,9 @@ final class AssignmentNotificationRecipientSelectorTest extends TestCase
                 private readonly string $assignment,
             ) {}
 
-            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
-                $this->received = [$assignmentReference, $assignmentVersion, $context, $contextReference, $purpose, $eventTimeBasis];
+                $this->received = [$assignmentReference, $assignmentVersion, $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return [new NotificationAssignmentRecipientEligibilityEvidence(
                     $this->candidate, $this->assignment, 4, $context, $contextReference, 'assignee:synthetic',
@@ -47,14 +48,14 @@ final class AssignmentNotificationRecipientSelectorTest extends TestCase
         $selection = $registry->resolve($this->request($assignment, 4));
 
         self::assertSame([$candidate], $selection->recipients);
-        self::assertSame([$assignment, 4, 'organization', 'org-1', 'support.communication', 'current_authorized'], $reader->received);
+        self::assertSame([$assignment, 4, 'organization', 'org-1', 'support.communication', 'current_authorized', null], $reader->received);
     }
 
     public function test_stale_assignment_version_is_rejected(): void
     {
         $reader = new class implements NotificationAssignmentRecipientEligibilityReader
         {
-            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [new NotificationAssignmentRecipientEligibilityEvidence(
                     new NotificationRecipientCandidate(
@@ -72,7 +73,7 @@ final class AssignmentNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationAssignmentRecipientEligibilityReader
         {
-            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function currentEligibleAssignees(string $assignmentReference, int $assignmentVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 throw new InvalidArgumentException('Missing assignment reached eligibility reader.');
             }

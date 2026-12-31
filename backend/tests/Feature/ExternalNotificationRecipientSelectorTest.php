@@ -11,6 +11,7 @@ use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\TestCase;
 
 final class ExternalNotificationRecipientSelectorTest extends TestCase
@@ -27,9 +28,9 @@ final class ExternalNotificationRecipientSelectorTest extends TestCase
 
             public function __construct(private readonly NotificationRecipientCandidate $candidate) {}
 
-            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): ?NotificationRecipientCandidate
+            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): ?NotificationRecipientCandidate
             {
-                $this->received = [$externalRecipientReference, $context, $contextReference, $purpose, $eventTimeBasis];
+                $this->received = [$externalRecipientReference, $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return $this->candidate;
             }
@@ -41,7 +42,7 @@ final class ExternalNotificationRecipientSelectorTest extends TestCase
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([
-            $reference, 'organization', 'org-1', 'support.communication', 'current_authorized',
+            $reference, 'organization', 'org-1', 'support.communication', 'current_authorized', null,
         ], $reader->received);
     }
 
@@ -49,7 +50,7 @@ final class ExternalNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationExternalRecipientEligibilityReader
         {
-            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): ?NotificationRecipientCandidate
+            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): ?NotificationRecipientCandidate
             {
                 return null;
             }
@@ -64,7 +65,7 @@ final class ExternalNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationExternalRecipientEligibilityReader
         {
-            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): ?NotificationRecipientCandidate
+            public function verifiedCandidate(string $externalRecipientReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): ?NotificationRecipientCandidate
             {
                 return new NotificationRecipientCandidate(
                     'external-contact:other', $context, 'org-other', 'verified-destination:synthetic',

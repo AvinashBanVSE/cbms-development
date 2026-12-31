@@ -39,6 +39,7 @@ final readonly class WorkflowNotificationRecipientSelector implements Notificati
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if (! array_is_list($evidence)) {
             throw new InvalidArgumentException('Notification workflow recipient eligibility is unavailable.');

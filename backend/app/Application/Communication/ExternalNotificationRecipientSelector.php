@@ -38,6 +38,7 @@ final readonly class ExternalNotificationRecipientSelector implements Notificati
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if ($candidate === null || $candidate->reference !== $reference
             || $candidate->context !== $request->capability->context

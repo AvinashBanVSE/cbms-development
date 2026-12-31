@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
+
 /** Resolves exact assignment-version membership and revalidates current assignee eligibility. */
 interface NotificationAssignmentRecipientEligibilityReader
 {
@@ -15,5 +17,6 @@ interface NotificationAssignmentRecipientEligibilityReader
         string $contextReference,
         string $purpose,
         string $eventTimeBasis,
+        ?CarbonImmutable $occurredAt,
     ): array;
 }

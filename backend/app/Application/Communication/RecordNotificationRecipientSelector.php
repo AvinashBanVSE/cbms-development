@@ -27,6 +27,7 @@ final readonly class RecordNotificationRecipientSelector implements Notification
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if (! array_is_list($evidence)) {
             throw new InvalidArgumentException('Notification record recipient evidence is unavailable.');

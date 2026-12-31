@@ -9,6 +9,7 @@ use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use Carbon\CarbonImmutable;
 use App\Application\Communication\NotificationWorkflowRecipientEligibilityEvidence;
 use App\Application\Communication\NotificationWorkflowRecipientEligibilityReader;
 use App\Application\Communication\WorkflowNotificationRecipientSelector;
@@ -28,10 +29,10 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
 
             public function __construct(private readonly NotificationRecipientCandidate $candidate) {}
 
-            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 $this->received = [$participantKind, $workflowReference, $stageReference, $stageVersion,
-                    $context, $contextReference, $purpose, $eventTimeBasis];
+                    $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return [new NotificationWorkflowRecipientEligibilityEvidence(
                     $this->candidate, $participantKind, $workflowReference, $stageReference, $stageVersion,
@@ -47,7 +48,7 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([
             'eligible_reviewer', 'workflow:01JWORKFLOW', 'stage:review', 7,
-            'organization', 'org-1', 'support.communication', 'current_authorized',
+            'organization', 'org-1', 'support.communication', 'current_authorized', null,
         ], $reader->received);
     }
 
@@ -55,7 +56,7 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationWorkflowRecipientEligibilityReader
         {
-            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [new NotificationWorkflowRecipientEligibilityEvidence(
                     new NotificationRecipientCandidate(
@@ -74,7 +75,7 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationWorkflowRecipientEligibilityReader
         {
-            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 throw new InvalidArgumentException('Missing workflow stage reached eligibility reader.');
             }

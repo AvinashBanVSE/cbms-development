@@ -29,6 +29,7 @@ final readonly class AssignmentNotificationRecipientSelector implements Notifica
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if (! array_is_list($evidence)) {
             throw new InvalidArgumentException('Notification assignment eligibility is unavailable.');

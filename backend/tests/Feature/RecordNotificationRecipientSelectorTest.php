@@ -11,6 +11,7 @@ use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use Carbon\CarbonImmutable;
 use App\Application\Communication\RecordNotificationRecipientSelector;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +21,7 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
     public function test_registry_resolves_candidates_from_exact_record_binding_evidence(): void
     {
         $record = 'support-ticket:01JRECORD';
+        $occurredAt = CarbonImmutable::parse('2027-01-01T12:00:00Z');
         $candidate = new NotificationRecipientCandidate(
             '018f2b1a-9c10-7abc-8def-0123456789ab', 'organization', 'org-1', 'participant:synthetic',
         );
@@ -32,9 +34,9 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
                 private readonly string $record,
             ) {}
 
-            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
-                $this->received = [$recordReference, $context, $contextReference, $purpose, $eventTimeBasis];
+                $this->received = [$recordReference, $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return [new NotificationRecordRecipientEligibilityEvidence(
                     $this->candidate, $this->record, $context, $contextReference, 'record-binding:synthetic',
@@ -44,17 +46,17 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
         $registry = new NotificationRecipientSelectorRegistry;
         $registry->register(new RecordNotificationRecipientSelector($reader));
 
-        $selection = $registry->resolve($this->request($record));
+        $selection = $registry->resolve($this->request($record, $occurredAt));
 
         self::assertSame([$candidate], $selection->recipients);
-        self::assertSame([$record, 'organization', 'org-1', 'support.communication', 'event'], $reader->received);
+        self::assertSame([$record, 'organization', 'org-1', 'support.communication', 'event', $occurredAt], $reader->received);
     }
 
     public function test_missing_record_reference_is_rejected_before_record_reader(): void
     {
         $reader = new class implements NotificationRecordRecipientEligibilityReader
         {
-            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 throw new InvalidArgumentException('Missing record reached record reader.');
             }
@@ -68,7 +70,7 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationRecordRecipientEligibilityReader
         {
-            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleForRecord(string $recordReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [new NotificationRecordRecipientEligibilityEvidence(
                     new NotificationRecipientCandidate(
@@ -82,7 +84,7 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
         (new RecordNotificationRecipientSelector($reader))->resolve($this->request('support-ticket:01JRECORD'));
     }
 
-    private function request(?string $record): NotificationRecipientSelectionRequest
+    private function request(?string $record, ?CarbonImmutable $occurredAt = null): NotificationRecipientSelectionRequest
     {
         $capability = new NotificationRecipientCapabilityContract(
             'support.requester', 'record', 'organization', 'support.communication',
@@ -103,6 +105,7 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
             $event, $capability, 'support.communication',
             ['type' => 'organization', 'reference' => 'org-1'], ['event' => 'ticket-update'],
             recordReference: $record,
+            occurredAt: $occurredAt,
         );
     }
 }
