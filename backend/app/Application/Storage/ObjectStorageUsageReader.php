@@ -14,6 +14,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 interface ObjectStorageUsageReader
 {
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

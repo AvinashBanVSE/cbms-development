@@ -23,12 +23,14 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
     public function __construct(private ObjectStorageUsageAccessAuthorizer $access) {}
 
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
+        $this->assertContextKind($contextKind);
         $this->assertReason($reason);
-        $this->access->authorize($context, $actor, $reason);
+        $this->access->authorize($contextKind, $context, $actor, $reason);
 
         /** @var list<object{id:string,current_version:int|string,logical_scope:?string,logical_reference:?string,version:int|string|null,content_length:int|string|null,operation_state:?string,scan_state:?string}> $rows */
         $rows = DB::table('object_storage_objects as objects')
@@ -37,6 +39,7 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
                     ->on('versions.version', '=', 'objects.current_version');
             })
             ->where('objects.context_id', $context->value)
+            ->where('objects.context_kind', $contextKind)
             ->orderBy('objects.id')
             ->get([
                 'objects.id',
@@ -97,6 +100,13 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
     {
         if ($reason === '' || $reason !== trim($reason) || strlen($reason) > 500) {
             throw new InvalidArgumentException('Object storage operation reason unavailable.');
+        }
+    }
+
+    private function assertContextKind(string $contextKind): void
+    {
+        if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)) {
+            throw new InvalidArgumentException('Object storage usage context is unavailable.');
         }
     }
 

@@ -15,6 +15,7 @@ use InvalidArgumentException;
 final readonly class ObjectStorageLogicalDatabaseUsageEvidence
 {
     public function __construct(
+        public string $contextKind,
         public CanonicalIdentifier $context,
         public CanonicalIdentifier $measurement,
         public string $policyReference,
@@ -24,6 +25,9 @@ final readonly class ObjectStorageLogicalDatabaseUsageEvidence
         public CanonicalIdentifier $evidenceReference,
         public CarbonImmutable $measuredAt,
     ) {
+        if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)) {
+            throw new InvalidArgumentException('Object storage logical database usage evidence is unavailable.');
+        }
         self::identifier($policyReference, 'Object storage measurement policy');
         self::identifier($sourceReference, 'Object storage measurement source');
         if ($policyVersion < 1 || $logicalBytes < 0) {
@@ -35,6 +39,7 @@ final readonly class ObjectStorageLogicalDatabaseUsageEvidence
     public function toArray(): array
     {
         return [
+            'context_kind' => $this->contextKind,
             'context' => $this->context->value,
             'measurement' => $this->measurement->value,
             'policy_reference' => $this->policyReference,

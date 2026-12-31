@@ -10,6 +10,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 interface ObjectStorageLogicalDatabaseUsageReader
 {
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
