@@ -10,6 +10,7 @@ use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\SupportNotificationEventOccurrenceProjector;
+use App\Application\Communication\SupportTicketNotificationProjectionReconciler;
 use App\Application\Support\InternalAssistanceRequestLedger;
 use App\Application\Support\InternalAssistanceRequestState;
 use App\Application\Support\MajorIncidentLedger;
@@ -97,6 +98,75 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         self::assertSame(4, $payload['close_revision'] ?? null);
         self::assertSame(['notification_event_definitions.register', 'notification_event_definitions.activate',
             'notification_event_occurrences.record_committed'], $this->operations);
+    }
+
+    public function test_ticket_history_reconciler_projects_eligible_history_and_defers_unavailable_definitions(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $ticket = CanonicalIdentifier::generate();
+        $tickets = new SupportTicketLedger;
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $definition = SupportNotificationEventCatalog::definitions()['support.ticket.closed'];
+        $catalogue->transition(
+            $event = $catalogue->register('support.ticket.closed', $definition['friendly_name'],
+                $definition['description'], $definition['contract'], $actor, 'register reconciled closed event'),
+            1,
+            NotificationEventDefinitionState::Active,
+            ['review' => 'support closed event contract reviewed'],
+            $actor,
+            'activate reconciled closed event',
+        );
+        DB::transaction(function () use ($tickets, $ticket, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'SUP-RECONCILE-001', 'service_request', 'Reconciled support ticket', 'Recovery fixture.',
+                'requester-reconcile', 'account-reconcile', 'scope-reconcile', 'entity-reconcile',
+                'provider-reconcile', 'provider-reconcile', 'support-reconcile-ticket', $actor,
+                'materialize ticket for notification recovery',
+            );
+            $tickets->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'start reconciled ticket');
+            $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve reconciled ticket');
+            $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close reconciled ticket');
+        });
+        $closedHistory = CanonicalIdentifier::fromString($this->requiredString(
+            DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->where('to_state', SupportTicketState::Closed->value)->value('id'),
+            'closed history for reconciliation',
+        ));
+        $reconciler = new SupportTicketNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+
+        $batch = $reconciler->reconcile($actor, 'recover support ticket notifications');
+        self::assertSame([$closedHistory->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertCount(2, $batch->deferred);
+        self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $closedHistory->value)->count());
+        $replay = $reconciler->reconcile($actor, 'repeat support ticket notification recovery');
+        self::assertSame([], $replay->projected);
+        self::assertCount(2, $replay->deferred);
+    }
+
+    public function test_ticket_history_reconciler_rejects_unbounded_batches_and_invalid_reasons(): void
+    {
+        $reconciler = new SupportTicketNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $actor = CanonicalIdentifier::generate();
+        foreach ([
+            ['valid reason', 0],
+            ['valid reason', 501],
+            ["invalid\nreason", 10],
+        ] as [$reason, $limit]) {
+            try {
+                $reconciler->reconcile($actor, $reason, $limit);
+                self::fail('An invalid Support ticket reconciliation request was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame(
+                    'Support ticket notification reconciliation request is unavailable.',
+                    $exception->getMessage(),
+                );
+            }
+        }
     }
 
     public function test_projection_fails_closed_when_lifecycle_definition_is_not_active(): void
@@ -210,14 +280,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $endedHistory = DB::table('support_ticket_responsibility_history')
             ->where('action', 'ended')->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'assignment history'),
-            $this->projectedValue($projector->projectResponsibility(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'assignment history')), $actor,
-                'project support assignment event')));
-        self::assertSame($this->requiredString($history, 'assignment history'),
-            $this->projectedValue($projector->projectResponsibility(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'assignment history')), $actor,
-                'replay support assignment event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $assignmentBatch = $reconciler->reconcileAssignments($actor, 'recover current support assignment event');
+        self::assertSame([$this->requiredString($history, 'assignment history')],
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $assignmentBatch->projected));
+        self::assertSame([], $assignmentBatch->deferred);
+        self::assertSame([], $reconciler->reconcileAssignments($actor, 'replay support assignment recovery')->projected);
         self::assertNull($projector->projectResponsibility(
             CanonicalIdentifier::fromString($this->requiredString($endedHistory, 'ended assignment history')),
             $actor, 'ignore ended support assignment event',
@@ -327,10 +395,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         });
 
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($message->value,
-            $this->projectedValue($projector->projectConversationMessage($message, $actor, 'project customer reply')));
-        self::assertSame($message->value,
-            $this->projectedValue($projector->projectConversationMessage($message, $actor, 'replay customer reply')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileConversationMessages($actor, 'recover customer reply notification');
+        self::assertSame([$message->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileConversationMessages($actor, 'replay customer reply recovery')->projected);
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
@@ -464,17 +534,15 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_major_incident_history')
             ->where('incident_id', $incident->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'incident history'),
-            $this->projectedValue($projector->projectMajorIncident(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'incident history')), $actor,
-                'project major incident event')));
-        self::assertSame($this->requiredString($history, 'incident history'),
-            $this->projectedValue($projector->projectMajorIncident(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'incident history')), $actor,
-                'replay major incident event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileMajorIncidents($actor, 'recover major incident events');
+        self::assertContains($this->requiredString($history, 'incident history'),
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileMajorIncidents($actor, 'replay major incident recovery')->projected);
 
-        self::assertSame(1, DB::table('communication_event_occurrences')->count());
-        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        self::assertSame(2, DB::table('communication_event_occurrences')->count());
+        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->where('id', $history)->value('payload'));
         self::assertSame('INC-EVENT-006', $payload['incident_reference'] ?? null);
         self::assertSame('P1', $payload['severity'] ?? null);
         self::assertSame('investigating', $payload['state'] ?? null);
@@ -520,17 +588,15 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_escalation_history')
             ->where('escalation_id', $escalation->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'escalation history'),
-            $this->projectedValue($projector->projectEscalation(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'escalation history')), $actor,
-                'project support escalation event')));
-        self::assertSame($this->requiredString($history, 'escalation history'),
-            $this->projectedValue($projector->projectEscalation(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'escalation history')), $actor,
-                'replay support escalation event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileEscalations($actor, 'recover support escalation events');
+        self::assertContains($this->requiredString($history, 'escalation history'),
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileEscalations($actor, 'replay escalation recovery')->projected);
 
-        self::assertSame(1, DB::table('communication_event_occurrences')->count());
-        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        self::assertSame(2, DB::table('communication_event_occurrences')->count());
+        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->where('id', $history)->value('payload'));
         self::assertSame('SUP-EVENT-007', $payload['ticket_reference'] ?? null);
         self::assertSame('ESC-EVENT-007', $payload['escalation_reference'] ?? null);
         self::assertSame('accepted', $payload['state'] ?? null);
@@ -622,14 +688,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_internal_assistance_request_history')
             ->where('request_id', $request->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'request decision history'),
-            $this->projectedValue($projector->projectRequestDecision(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'request decision history')), $actor,
-                'project support request decision event')));
-        self::assertSame($this->requiredString($history, 'request decision history'),
-            $this->projectedValue($projector->projectRequestDecision(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'request decision history')), $actor,
-                'replay support request decision event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileRequestDecisions($actor, 'recover support request decisions');
+        self::assertSame([$this->requiredString($history, 'request decision history')],
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileRequestDecisions($actor, 'replay request decision recovery')->projected);
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));

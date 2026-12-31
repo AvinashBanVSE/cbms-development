@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
+use App\Application\Communication\SecurityNotificationEventProjectionReconciler;
 use App\Application\Communication\SecurityNotificationEventOccurrenceProjector;
 use App\Application\Security\SecurityEventContracts;
 use App\Application\Security\SecurityNotificationEventCatalog;
@@ -76,6 +77,93 @@ final class SecurityNotificationEventOccurrenceProjectorTest extends TestCase im
         self::assertSame('security.session', $context['type'] ?? null);
         self::assertSame(['notification_event_definitions.register', 'notification_event_definitions.activate',
             'notification_event_definitions.deactivate', 'notification_event_occurrences.record_committed'], $this->operations);
+    }
+
+    public function test_reconciler_recovers_committed_security_outbox_missing_its_occurrence(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $attempt = CanonicalIdentifier::generate();
+        $outbox = CanonicalIdentifier::generate();
+        $deferredAttempt = CanonicalIdentifier::generate();
+        $deferredOutbox = CanonicalIdentifier::generate();
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $definition = SecurityNotificationEventCatalog::definitions()[SecurityEventContracts::LOGIN_SUCCEEDED];
+        $event = $catalogue->register(SecurityEventContracts::LOGIN_SUCCEEDED, $definition['friendly_name'],
+            $definition['description'], $definition['contract'], $actor, 'register recoverable login event');
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'security event contract reviewed'], $actor, 'activate recoverable login event');
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt->value, 'owner' => 'security', 'operation' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'context_key' => $account->value, 'request_key' => 'security-reconcile-request',
+            'fingerprint' => hash('sha256', 'security-reconcile'), 'status' => 'committed',
+            'outcome_key' => 'committed', 'created_at' => now(), 'completed_at' => now(),
+        ]);
+        DB::table('mandatory_audit')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'attempt_id' => $attempt->value,
+            'owner' => 'security', 'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'actor_key' => $actor->value, 'context_key' => $account->value, 'facts' => '{}', 'occurred_at' => now(),
+        ]);
+        DB::table('durable_outbox')->insert([
+            'id' => $outbox->value, 'attempt_id' => $attempt->value, 'owner' => 'security',
+            'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'payload' => json_encode(['account' => $account->value, 'session' => $session->value, 'client' => 'web'], JSON_THROW_ON_ERROR),
+            'created_at' => DB::raw('clock_timestamp()'),
+        ]);
+        DB::table('execution_attempts')->insert([
+            'id' => $deferredAttempt->value, 'owner' => 'security', 'operation' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'context_key' => $account->value, 'request_key' => 'security-reconcile-deferred-request',
+            'fingerprint' => hash('sha256', 'security-reconcile-deferred'), 'status' => 'committed',
+            'outcome_key' => 'committed', 'created_at' => now(), 'completed_at' => now(),
+        ]);
+        DB::table('mandatory_audit')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'attempt_id' => $deferredAttempt->value,
+            'owner' => 'security', 'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'actor_key' => $actor->value, 'context_key' => $account->value, 'facts' => '{}', 'occurred_at' => now(),
+        ]);
+        DB::table('durable_outbox')->insert([
+            'id' => $deferredOutbox->value, 'attempt_id' => $deferredAttempt->value, 'owner' => 'security',
+            'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'payload' => json_encode(['account' => $account->value], JSON_THROW_ON_ERROR),
+            'created_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $projector = new SecurityNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
+        $reconciler = new SecurityNotificationEventProjectionReconciler($projector);
+
+        $batch = $reconciler->reconcile($actor, 'recover committed security event');
+        self::assertSame([$outbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertSame([$deferredOutbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->deferred));
+        self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $outbox->value)->count());
+        $replay = $reconciler->reconcile($actor, 'repeat security event recovery');
+        self::assertSame([], $replay->projected);
+        self::assertSame([$deferredOutbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $replay->deferred));
+    }
+
+    public function test_reconciler_rejects_unbounded_batches_and_invalid_reasons(): void
+    {
+        $reconciler = new SecurityNotificationEventProjectionReconciler(
+            new SecurityNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $actor = CanonicalIdentifier::generate();
+        foreach ([
+            ['valid reason', 0],
+            ['valid reason', 501],
+            ["invalid\nreason", 10],
+        ] as [$reason, $limit]) {
+            try {
+                $reconciler->reconcile($actor, $reason, $limit);
+                self::fail('An invalid security notification reconciliation request was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame(
+                    'Security notification projection reconciliation request is unavailable.',
+                    $exception->getMessage(),
+                );
+            }
+        }
     }
 
     public function test_projection_fails_closed_when_the_security_definition_is_not_active(): void

@@ -161,6 +161,88 @@ final class NotificationProviderEmailEvidenceWorkerTest extends TestCase
             ->reconcile($attempt, $actor, CarbonImmutable::now(), 'reject changed evidence binding');
     }
 
+    public function test_evidence_worker_records_unknown_outcome_when_provider_inquiry_fails(): void
+    {
+        $adapter = new class implements ProviderEmailEvidenceAdapter
+        {
+            public int $calls = 0;
+
+            public function identity(): string
+            {
+                return 'test.notification_evidence_failure';
+            }
+
+            public function version(): int
+            {
+                return 1;
+            }
+
+            public function inquire(
+                ProviderEmailEvidenceInquiry $inquiry,
+                ProviderEmailEvidenceConnection $connection,
+                ProviderEmailEvidenceCredential $credential,
+            ): ProviderEmailEvidenceResult {
+                $this->calls++;
+                throw new \RuntimeException('synthetic inquiry transport failure');
+            }
+        };
+        $registry = new ProviderAdapterRegistry;
+        $registry->register(new ProviderAdapterDefinition(
+            'test.notification_evidence_failure',
+            1,
+            [ProviderChannel::Email->value => [ProviderAdapterCapability::StatusInquiry]],
+            emailEvidenceAdapter: $adapter,
+        ));
+        $ledger = new NotificationDeliveryLedger;
+        $actor = CanonicalIdentifier::generate();
+        $connectionId = CanonicalIdentifier::generate();
+        $attempt = $this->awaitingAttempt($ledger, $actor, $connectionId);
+        $connection = new ProviderEmailEvidenceConnection(
+            'test.notification_evidence_failure', 1, $connectionId->value, 7,
+            'credential.notification.evidence', 2, ZohoCpaasDataCenter::India,
+        );
+        $credential = new ProviderEmailEvidenceCredential(
+            'credential.notification.evidence', 2, 'synthetic-evidence-token',
+        );
+        $access = new class($attempt, $connection, $credential) implements NotificationProviderEmailEvidenceAccess
+        {
+            public function __construct(
+                private CanonicalIdentifier $attempt,
+                private ProviderEmailEvidenceConnection $connection,
+                private ProviderEmailEvidenceCredential $credential,
+            ) {}
+
+            public function evidence(
+                CanonicalIdentifier $attempt,
+                string $recipientReference,
+                string $connectionId,
+                int $connectionVersion,
+            ): array {
+                return [
+                    'recipient_reference' => 'account-recipient',
+                    'inquiry' => new ProviderEmailEvidenceInquiry(
+                        'notification-attempt.'.$this->attempt->value, 'person@example.test',
+                    ),
+                    'connection' => $this->connection,
+                    'credential' => $this->credential,
+                ];
+            }
+        };
+
+        (new NotificationProviderEmailEvidenceWorker($ledger, $registry, $access))
+            ->reconcile($attempt, $actor, CarbonImmutable::now(), 'persist uncertain provider inquiry');
+
+        self::assertSame(1, $adapter->calls);
+        self::assertSame(NotificationDeliveryAttemptState::AwaitingEvidence->value,
+            DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
+        self::assertSame('outcome_unknown', DB::table('communication_notification_delivery_evidence')
+            ->where('attempt_id', $attempt->value)->value('evidence_type'));
+        $deliveryId = DB::table('communication_notification_delivery_attempts')
+            ->where('id', $attempt->value)->value('delivery_id');
+        self::assertSame(NotificationDeliveryState::AwaitingEvidence->value,
+            DB::table('communication_notification_deliveries')->where('id', $deliveryId)->value('state'));
+    }
+
     private function awaitingAttempt(
         NotificationDeliveryLedger $ledger,
         CanonicalIdentifier $actor,
