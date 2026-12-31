@@ -9,12 +9,20 @@ use InvalidArgumentException;
 /** Resolves one explicitly registered workflow participant kind at an exact stage version. */
 final readonly class WorkflowNotificationRecipientSelector implements NotificationRecipientSelector
 {
+    /** @param array<string,string> $participantKindsByCapability */
     public function __construct(
         private NotificationWorkflowRecipientEligibilityReader $eligibility,
-        private string $participantKind,
+        private array $participantKindsByCapability,
     ) {
-        if (! in_array($participantKind, ['eligible_reviewer', 'actual_decision_actor', 'requester'], true)) {
-            throw new InvalidArgumentException('Notification workflow participant kind is unavailable.');
+        if ($participantKindsByCapability === []) {
+            throw new InvalidArgumentException('Notification workflow capability mapping is unavailable.');
+        }
+        foreach ($participantKindsByCapability as $capability => $participantKind) {
+            if (! is_string($capability)
+                || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $capability) !== 1
+                || ! in_array($participantKind, ['eligible_reviewer', 'actual_decision_actor', 'requester'], true)) {
+                throw new InvalidArgumentException('Notification workflow capability mapping is unavailable.');
+            }
         }
     }
 
@@ -25,13 +33,15 @@ final readonly class WorkflowNotificationRecipientSelector implements Notificati
 
     public function resolve(NotificationRecipientSelectionRequest $request): array
     {
+        $participantKind = $this->participantKindsByCapability[$request->capability->code] ?? null;
         if ($request->capability->selectorFamily !== $this->family()
+            || $participantKind === null
             || $request->workflowReference === null || $request->workflowStageReference === null
             || $request->workflowStageVersion === null) {
             throw new InvalidArgumentException('Notification workflow stage is unavailable.');
         }
         $evidence = $this->eligibility->eligibleParticipants(
-            $this->participantKind,
+            $participantKind,
             $request->workflowReference,
             $request->workflowStageReference,
             $request->workflowStageVersion,
@@ -47,7 +57,7 @@ final readonly class WorkflowNotificationRecipientSelector implements Notificati
         $candidates = [];
         foreach ($evidence as $entry) {
             if (! $entry instanceof NotificationWorkflowRecipientEligibilityEvidence
-                || $entry->participantKind !== $this->participantKind
+                || $entry->participantKind !== $participantKind
                 || $entry->workflowReference !== $request->workflowReference
                 || $entry->stageReference !== $request->workflowStageReference
                 || $entry->stageVersion !== $request->workflowStageVersion

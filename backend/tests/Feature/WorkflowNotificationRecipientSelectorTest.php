@@ -41,7 +41,9 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new WorkflowNotificationRecipientSelector($reader, 'eligible_reviewer'));
+        $registry->register(new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+        ]));
 
         $selection = $registry->resolve($this->request());
 
@@ -68,7 +70,9 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
         };
 
         $this->expectExceptionMessage('Notification workflow recipient eligibility is unavailable.');
-        (new WorkflowNotificationRecipientSelector($reader, 'eligible_reviewer'))->resolve($this->request());
+        (new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+        ]))->resolve($this->request());
     }
 
     public function test_missing_stage_binding_fails_closed_before_reader(): void
@@ -82,14 +86,66 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
         };
 
         $this->expectExceptionMessage('Notification workflow stage is unavailable.');
-        (new WorkflowNotificationRecipientSelector($reader, 'eligible_reviewer'))
+        (new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+        ]))
             ->resolve($this->request(workflow: null, stage: null, version: null));
     }
 
-    private function request(?string $workflow = 'workflow:01JWORKFLOW', ?string $stage = 'stage:review', ?int $version = 7): NotificationRecipientSelectionRequest
+    public function test_one_registered_workflow_family_dispatches_each_capability_to_its_exact_participant_kind(): void
+    {
+        $reader = new class implements NotificationWorkflowRecipientEligibilityReader
+        {
+            /** @var list<string> */
+            public array $participantKinds = [];
+
+            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
+            {
+                $this->participantKinds[] = $participantKind;
+                $candidate = new NotificationRecipientCandidate(
+                    '018f2b1a-9c10-7abc-8def-0123456789ab', $context, $contextReference,
+                    'workflow:'.$participantKind,
+                );
+
+                return [new NotificationWorkflowRecipientEligibilityEvidence(
+                    $candidate, $participantKind, $workflowReference, $stageReference, $stageVersion,
+                    $context, $contextReference, 'workflow:'.$participantKind,
+                )];
+            }
+        };
+        $selector = new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+            'support.workflow_requester' => 'requester',
+            'support.workflow_decision_actor' => 'actual_decision_actor',
+        ]);
+
+        $selector->resolve($this->request('support.workflow_reviewer'));
+        $selector->resolve($this->request('support.workflow_requester'));
+        $selector->resolve($this->request('support.workflow_decision_actor'));
+
+        self::assertSame(['eligible_reviewer', 'requester', 'actual_decision_actor'], $reader->participantKinds);
+    }
+
+    public function test_unregistered_workflow_capability_is_rejected_without_reader_access(): void
+    {
+        $reader = new class implements NotificationWorkflowRecipientEligibilityReader
+        {
+            public function eligibleParticipants(string $participantKind, string $workflowReference, string $stageReference, int $stageVersion, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
+            {
+                throw new InvalidArgumentException('Unregistered workflow capability reached its reader.');
+            }
+        };
+
+        $this->expectExceptionMessage('Notification workflow stage is unavailable.');
+        (new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+        ]))->resolve($this->request('support.workflow_requester'));
+    }
+
+    private function request(string $capabilityCode = 'support.workflow_reviewer', ?string $workflow = 'workflow:01JWORKFLOW', ?string $stage = 'stage:review', ?int $version = 7): NotificationRecipientSelectionRequest
     {
         $capability = new NotificationRecipientCapabilityContract(
-            'support.workflow_reviewer', 'workflow', 'organization', 'support.communication',
+            $capabilityCode, 'workflow', 'organization', 'support.communication',
             'current eligible workflow reviewer', 'safe current support projection', 'current_authorized',
         );
         $event = new NotificationEventDefinitionContract(
@@ -98,8 +154,8 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
                     'type' => 'text', 'classification' => 'normal', 'source' => 'support',
                     'allowed_purposes' => ['support.communication'], 'required' => true,
                 ],
-            ], [], ['support.workflow_reviewer'], [], ['support.notification'], ['support.communication'], 'sensitive', [
-                'support.workflow_reviewer' => $capability->toArray(),
+            ], [], [$capabilityCode], [], ['support.notification'], ['support.communication'], 'sensitive', [
+                $capabilityCode => $capability->toArray(),
             ],
         );
 
