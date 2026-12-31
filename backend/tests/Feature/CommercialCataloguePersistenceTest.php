@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialAccountDefinition;
+use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
 use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialModuleDefinition;
+use App\Application\Commercial\CommercialSubscriptionDefinition;
+use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -1046,8 +1052,36 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         self::assertIsString($catalogueId);
         $catalogue = CanonicalIdentifier::fromString($catalogueId);
 
+        try {
+            $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
+                $actor, 'reject unreviewed module archival');
+            self::fail('A commercial catalogue was archived without review and confirmation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('review and confirmation', $exception->getMessage());
+        }
+        $review = $store->reviewArchival($catalogue);
+        try {
+            $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
+                $actor, 'reject unconfirmed module archival', $review);
+            self::fail('A commercial catalogue was archived without explicit confirmation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('review and confirmation', $exception->getMessage());
+        }
+
+        self::assertSame(1, DB::table('commercial_catalogues')->where('id', $catalogue->value)->value('revision'));
         self::assertSame(2, $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
-            $actor, 'archive module catalogue'));
+            $actor, 'archive module catalogue after review', $review, true));
+        $history = DB::table('commercial_catalogue_history')->where('catalogue_id', $catalogue->value)
+            ->where('action', 'catalogue_archived')->first();
+        self::assertNotNull($history);
+        self::assertSame(CommercialCatalogueRecordState::Archived->value, $history->to_state);
+        self::assertIsString($history->snapshot);
+        $snapshot = json_decode($history->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertTrue($snapshot['archive_confirmed'] ?? false);
+        $reviewSnapshot = $snapshot['archive_impact_review'] ?? null;
+        self::assertIsArray($reviewSnapshot);
+        self::assertSame($review->fingerprint, $reviewSnapshot['fingerprint'] ?? null);
         try {
             $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
                 $actor, 'reject publication after archival');
@@ -1085,8 +1119,9 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'deactivate stateful module'));
         self::assertSame(4, $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Active,
             $actor, 'reactivate stateful module'));
+        $review = $store->reviewArchival($catalogue);
         self::assertSame(5, $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
-            $actor, 'archive stateful module'));
+            $actor, 'archive stateful module after review', $review, true));
 
         try {
             $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Active,
@@ -1095,5 +1130,74 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         } catch (InvalidArgumentException $exception) {
             self::assertStringContainsString('transition', strtolower($exception->getMessage()));
         }
+    }
+
+    public function test_catalogue_archival_rejects_a_stale_impact_review_and_records_current_impact(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'archive.review.module', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register module for archival review');
+        self::assertSame(2, $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish module for archival review'));
+        $moduleId = DB::table('commercial_catalogues')->where('stable_reference', 'archive.review.module')->value('id');
+        self::assertIsString($moduleId);
+        $catalogue = CanonicalIdentifier::fromString($moduleId);
+        self::assertSame(2, $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate module for archival review'));
+        $staleReview = $store->reviewArchival($catalogue);
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'archive.review.product', 1, [
+                'family' => 'customer', 'module_references' => ['archive.review.module'], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register dependent product');
+        self::assertSame(2, $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish dependent product'));
+        $productId = DB::table('commercial_catalogues')->where('stable_reference', 'archive.review.product')->value('id');
+        self::assertIsString($productId);
+        $store->transitionCatalogue(CanonicalIdentifier::fromString($productId), CommercialCatalogueRecordState::Active,
+            $actor, 'activate dependent product');
+        $accountReference = 'commercial-account:archive-review';
+        (new CommercialAccountStore($this))->register(
+            new CommercialAccountDefinition($accountReference, 'provider:archive-review'), $actor,
+            'register account for archival impact review',
+        );
+        (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:archive-review', $accountReference,
+            'archive.review.product', 1,
+            ['terms_reference' => 'terms.archive-review', 'module_references' => ['archive.review.module']],
+            new DateTimeImmutable('2030-01-01T00:00:00Z'), new DateTimeImmutable('2030-02-01T00:00:00Z'),
+        ), $actor, 'create accepted terms for archival impact review');
+
+        try {
+            $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
+                $actor, 'reject stale archival review', $staleReview, true);
+            self::fail('A commercial catalogue was archived with a stale impact review.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial catalogue archival review is stale.', $exception->getMessage());
+        }
+        self::assertSame(CommercialCatalogueRecordState::Active->value,
+            DB::table('commercial_catalogues')->where('id', $catalogue->value)->value('state'));
+
+        $currentReview = $store->reviewArchival($catalogue);
+        self::assertSame(['archive.review.module', 'archive.review.product'], $currentReview->affectedCatalogueReferences);
+        self::assertCount(1, $currentReview->dependentCatalogueVersions);
+        self::assertSame('archive.review.product', $currentReview->dependentCatalogueVersions[0]['stable_reference']);
+        self::assertSame(1, $currentReview->dependentCatalogueVersions[0]['version']);
+        self::assertSame(CommercialCatalogueVersionState::Published->value,
+            $currentReview->dependentCatalogueVersions[0]['state']);
+        self::assertCount(1, $currentReview->acceptedCommercialRecords);
+        self::assertSame('subscription', $currentReview->acceptedCommercialRecords[0]['record_kind']);
+        self::assertSame('archive.review.product', $currentReview->acceptedCommercialRecords[0]['product_reference']);
+        self::assertSame(3, $store->transitionCatalogue($catalogue, CommercialCatalogueRecordState::Archived,
+            $actor, 'archive module after current impact review', $currentReview, true));
     }
 }

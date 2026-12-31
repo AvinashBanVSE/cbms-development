@@ -284,13 +284,30 @@ final class CommercialCatalogueDefinitionStore
         }, 3);
     }
 
+    public function reviewArchival(CanonicalIdentifier $catalogueId): CommercialCatalogueArchivalReview
+    {
+        return DB::transaction(function () use ($catalogueId): CommercialCatalogueArchivalReview {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_catalogues')->where('id', $catalogueId->value)->lockForUpdate()->first();
+            if ($row === null || ! CommercialCatalogueRecordState::from(
+                $this->stringValue($this->rowValue($row, 'state'), 'Commercial catalogue state'),
+            )->allowsTransitionTo(CommercialCatalogueRecordState::Archived)) {
+                throw new InvalidArgumentException('Commercial catalogue is unavailable for archival review.');
+            }
+
+            return $this->archivalReviewFor($row);
+        }, 3);
+    }
+
     public function transitionCatalogue(
         CanonicalIdentifier $catalogueId,
         CommercialCatalogueRecordState $target,
         CanonicalIdentifier $actor,
         string $reason,
+        ?CommercialCatalogueArchivalReview $archiveReview = null,
+        bool $confirmArchive = false,
     ): int {
-        return DB::transaction(function () use ($catalogueId, $target, $actor, $reason): int {
+        return DB::transaction(function () use ($catalogueId, $target, $actor, $reason, $archiveReview, $confirmArchive): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $row = DB::table('commercial_catalogues')->where('id', $catalogueId->value)->lockForUpdate()->first();
@@ -302,6 +319,16 @@ final class CommercialCatalogueDefinitionStore
             );
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Commercial catalogue transition is unavailable.');
+            }
+            if ($target === CommercialCatalogueRecordState::Archived) {
+                if ($archiveReview === null || ! $confirmArchive) {
+                    throw new InvalidArgumentException('A current commercial catalogue impact review and confirmation are required.');
+                }
+                if (! $archiveReview->matches($this->archivalReviewFor($row))) {
+                    throw new InvalidArgumentException('Commercial catalogue archival review is stale.');
+                }
+            } elseif ($archiveReview !== null || $confirmArchive) {
+                throw new InvalidArgumentException('Commercial catalogue archival confirmation is not applicable.');
             }
             if ($target === CommercialCatalogueRecordState::Active
                 && ! DB::table('commercial_catalogue_versions')->where('catalogue_id', $row->id)
@@ -324,6 +351,10 @@ final class CommercialCatalogueDefinitionStore
             $next = $rowRevision + 1;
             $after = ['id' => $rowId, 'record_type' => $recordType, 'stable_reference' => $stableReference,
                 'state' => $target->value, 'revision' => $next];
+            if ($target === CommercialCatalogueRecordState::Archived) {
+                $after['archive_confirmed'] = true;
+                $after['archive_impact_review'] = $archiveReview->toArray();
+            }
             $before = ['id' => $rowId, 'record_type' => $recordType, 'stable_reference' => $stableReference,
                 'state' => $rowState, 'revision' => $rowRevision];
             $this->authority->verify('commercial_catalogues.transition', $actor, $before, $after, $reason);
@@ -331,11 +362,200 @@ final class CommercialCatalogueDefinitionStore
                 'revision' => $next, 'state' => $target->value, 'actor_reference' => $actor->value,
                 'reason' => $reason, 'updated_at' => now(),
             ]);
-            $this->history($rowId, null, $next, 'catalogue_'.$target->value, $from, null,
+            $this->history($rowId, null, $next, 'catalogue_'.$target->value, $from, $target,
                 $actor, $reason, $after);
 
             return $next;
         }, 3);
+    }
+
+    private function archivalReviewFor(object $catalogue): CommercialCatalogueArchivalReview
+    {
+        $catalogueId = $this->stringValue($this->rowValue($catalogue, 'id'), 'Commercial catalogue identity');
+        $recordType = $this->stringValue($this->rowValue($catalogue, 'record_type'), 'Commercial catalogue record type');
+        $stableReference = $this->stringValue($this->rowValue($catalogue, 'stable_reference'),
+            'Commercial catalogue reference');
+        $state = $this->stringValue($this->rowValue($catalogue, 'state'), 'Commercial catalogue state');
+        $revision = $this->integerValue($this->rowValue($catalogue, 'revision'));
+
+        $versions = [];
+        foreach (DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)
+            ->orderBy('version')->get(['version', 'revision', 'state', 'definition']) as $version) {
+            $definition = $this->stringValue($this->rowValue($version, 'definition'), 'Commercial catalogue definition');
+            $versions[] = [
+                'version' => $this->integerValue($this->rowValue($version, 'version')),
+                'state' => $this->stringValue($this->rowValue($version, 'state'), 'Commercial catalogue version state'),
+                'revision' => $this->integerValue($this->rowValue($version, 'revision')),
+                'definition_fingerprint' => hash('sha256', $definition),
+            ];
+        }
+
+        /** @var list<array{catalogue_id:string,record_type:string,stable_reference:string,version:int,
+         * revision:int,state:string,definition:array<string,mixed>,definition_fingerprint:string}> $candidates
+         */
+        $candidates = [];
+        $dependentRows = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.id', '<>', $catalogueId)
+            ->orderBy('catalogues.record_type')->orderBy('catalogues.stable_reference')->orderBy('versions.version')
+            ->get(['catalogues.id as catalogue_id', 'catalogues.record_type', 'catalogues.stable_reference',
+                'versions.version', 'versions.revision as version_revision', 'versions.state as version_state',
+                'versions.definition']);
+        foreach ($dependentRows as $dependent) {
+            $definition = $this->stringValue($this->rowValue($dependent, 'definition'),
+                'Dependent commercial catalogue definition');
+            $candidates[] = [
+                'catalogue_id' => $this->stringValue($this->rowValue($dependent, 'catalogue_id'),
+                    'Dependent commercial catalogue identity'),
+                'record_type' => $this->stringValue($this->rowValue($dependent, 'record_type'),
+                    'Dependent commercial catalogue type'),
+                'stable_reference' => $this->stringValue($this->rowValue($dependent, 'stable_reference'),
+                    'Dependent commercial catalogue reference'),
+                'version' => $this->integerValue($this->rowValue($dependent, 'version')),
+                'revision' => $this->integerValue($this->rowValue($dependent, 'version_revision')),
+                'state' => $this->stringValue($this->rowValue($dependent, 'version_state'),
+                    'Dependent commercial catalogue version state'),
+                'definition' => $this->decode($definition),
+                'definition_fingerprint' => hash('sha256', $definition),
+            ];
+        }
+
+        /** @var array<string,true> $affectedReferences */
+        $affectedReferences = [$stableReference => true];
+        /** @var array<string,true> $includedDependentVersions */
+        $includedDependentVersions = [];
+        $dependentCatalogueVersions = [];
+        do {
+            $expanded = false;
+            foreach ($candidates as $candidate) {
+                $versionIdentity = $candidate['catalogue_id'].':'.$candidate['version'];
+                if (isset($includedDependentVersions[$versionIdentity])
+                    || ! $this->containsAffectedReference($candidate['definition'], $affectedReferences)) {
+                    continue;
+                }
+                $includedDependentVersions[$versionIdentity] = true;
+                $dependentCatalogueVersions[] = [
+                    'catalogue_id' => $candidate['catalogue_id'],
+                    'record_type' => $candidate['record_type'],
+                    'stable_reference' => $candidate['stable_reference'],
+                    'version' => $candidate['version'],
+                    'revision' => $candidate['revision'],
+                    'state' => $candidate['state'],
+                    'definition_fingerprint' => $candidate['definition_fingerprint'],
+                ];
+                if (! isset($affectedReferences[$candidate['stable_reference']])) {
+                    $affectedReferences[$candidate['stable_reference']] = true;
+                    $expanded = true;
+                }
+            }
+        } while ($expanded);
+        $affectedCatalogueReferences = array_keys($affectedReferences);
+        sort($affectedCatalogueReferences);
+
+        $acceptedCommercialRecords = [];
+        foreach (DB::table('commercial_subscriptions')->orderBy('id')->get([
+            'id', 'product_reference', 'product_version', 'state', 'revision', 'accepted_terms',
+            'accepted_terms_fingerprint',
+        ]) as $subscription) {
+            $terms = $this->decode($this->stringValue($this->rowValue($subscription, 'accepted_terms'),
+                'Commercial subscription accepted terms'));
+            $productReference = $this->stringValue($this->rowValue($subscription, 'product_reference'),
+                'Commercial subscription Product');
+            if (! isset($affectedReferences[$productReference])
+                && ! $this->containsAffectedReference($terms, $affectedReferences)) {
+                continue;
+            }
+            $acceptedCommercialRecords[] = [
+                'record_kind' => 'subscription',
+                'id' => $this->stringValue($this->rowValue($subscription, 'id'), 'Commercial subscription identity'),
+                'state' => $this->stringValue($this->rowValue($subscription, 'state'), 'Commercial subscription state'),
+                'revision' => $this->integerValue($this->rowValue($subscription, 'revision')),
+                'product_reference' => $productReference,
+                'product_version' => $this->integerValue($this->rowValue($subscription, 'product_version')),
+                'accepted_terms_fingerprint' => $this->stringValue(
+                    $this->rowValue($subscription, 'accepted_terms_fingerprint'), 'Commercial subscription terms fingerprint',
+                ),
+            ];
+        }
+        foreach (DB::table('commercial_purchased_addons')->orderBy('id')->get([
+            'id', 'addon_reference', 'addon_version', 'state', 'revision', 'accepted_terms',
+            'accepted_terms_fingerprint',
+        ]) as $addon) {
+            $terms = $this->decode($this->stringValue($this->rowValue($addon, 'accepted_terms'),
+                'Purchased Add-on accepted terms'));
+            $addonReference = $this->stringValue($this->rowValue($addon, 'addon_reference'), 'Purchased Add-on reference');
+            if (! isset($affectedReferences[$addonReference])
+                && ! $this->containsAffectedReference($terms, $affectedReferences)) {
+                continue;
+            }
+            $acceptedCommercialRecords[] = [
+                'record_kind' => 'purchased_addon',
+                'id' => $this->stringValue($this->rowValue($addon, 'id'), 'Purchased Add-on identity'),
+                'state' => $this->stringValue($this->rowValue($addon, 'state'), 'Purchased Add-on state'),
+                'revision' => $this->integerValue($this->rowValue($addon, 'revision')),
+                'addon_reference' => $addonReference,
+                'addon_version' => $this->integerValue($this->rowValue($addon, 'addon_version')),
+                'accepted_terms_fingerprint' => $this->stringValue(
+                    $this->rowValue($addon, 'accepted_terms_fingerprint'), 'Purchased Add-on terms fingerprint',
+                ),
+            ];
+        }
+        foreach (DB::table('commercial_orders')->orderBy('id')->get([
+            'id', 'state', 'revision', 'accepted_terms', 'accepted_terms_fingerprint',
+        ]) as $order) {
+            $terms = $this->decode($this->stringValue($this->rowValue($order, 'accepted_terms'),
+                'Commercial order accepted terms'));
+            if (! $this->containsAffectedReference($terms, $affectedReferences)) {
+                continue;
+            }
+            $acceptedCommercialRecords[] = [
+                'record_kind' => 'order',
+                'id' => $this->stringValue($this->rowValue($order, 'id'), 'Commercial order identity'),
+                'state' => $this->stringValue($this->rowValue($order, 'state'), 'Commercial order state'),
+                'revision' => $this->integerValue($this->rowValue($order, 'revision')),
+                'accepted_terms_fingerprint' => $this->stringValue(
+                    $this->rowValue($order, 'accepted_terms_fingerprint'), 'Commercial order terms fingerprint',
+                ),
+            ];
+        }
+        usort($acceptedCommercialRecords, static fn (array $left, array $right): int => [$left['record_kind'], $left['id']] <=> [$right['record_kind'], $right['id']]);
+
+        $evidence = [
+            'catalogue_id' => $catalogueId,
+            'revision' => $revision,
+            'record_type' => $recordType,
+            'stable_reference' => $stableReference,
+            'state' => $state,
+            'affected_catalogue_references' => $affectedCatalogueReferences,
+            'versions' => $versions,
+            'dependent_catalogue_versions' => $dependentCatalogueVersions,
+            'accepted_commercial_records' => $acceptedCommercialRecords,
+        ];
+
+        return new CommercialCatalogueArchivalReview(
+            CanonicalIdentifier::fromString($catalogueId), $revision, $recordType, $stableReference, $state,
+            $affectedCatalogueReferences, $versions, $dependentCatalogueVersions, $acceptedCommercialRecords,
+            hash('sha256', $this->json($evidence)),
+        );
+    }
+
+    /** @param array<string,true> $affectedReferences */
+    private function containsAffectedReference(mixed $value, array $affectedReferences): bool
+    {
+        if (is_string($value)) {
+            return isset($affectedReferences[$value]);
+        }
+        if (! is_array($value)) {
+            return false;
+        }
+        foreach ($value as $key => $item) {
+            if ((is_string($key) && isset($affectedReferences[$key]))
+                || $this->containsAffectedReference($item, $affectedReferences)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function insertNewCatalogue(
