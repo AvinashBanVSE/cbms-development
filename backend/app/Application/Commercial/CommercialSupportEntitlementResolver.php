@@ -74,7 +74,7 @@ final readonly class CommercialSupportEntitlementResolver
             }
             $termsReference = $this->reference($terms['terms_reference'] ?? null, 150);
             $providerContext = DB::table('commercial_accounts')->where('stable_reference', $account)
-                ->value('provider_context_reference');
+                ->sharedLock()->value('provider_context_reference');
             if (! is_string($providerContext)) {
                 throw new InvalidArgumentException('Support agreement is unavailable.');
             }

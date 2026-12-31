@@ -57,6 +57,13 @@ final readonly class CommercialSupportSlaMeasurementAdapter
                 || DatabaseRow::string($row, 'affected_entity_reference') !== $subjectReference) {
                 throw new InvalidArgumentException('Premium SLA ticket binding is unavailable.');
             }
+            $providerContext = DB::table('commercial_accounts')
+                ->where('stable_reference', $commercialAccountReference)
+                ->sharedLock()->value('provider_context_reference');
+            if (! is_string($providerContext) || $providerContext === ''
+                || DatabaseRow::string($row, 'current_provider_reference') !== $providerContext) {
+                throw new InvalidArgumentException('Premium SLA current provider route is unavailable.');
+            }
             $sla = $this->commercial->premiumSla($subscription, $subjectReference,
                 $commercialAccountReference, $cycle);
             if ($sla === null) {

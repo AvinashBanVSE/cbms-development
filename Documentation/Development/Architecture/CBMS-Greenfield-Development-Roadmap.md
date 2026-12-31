@@ -24,7 +24,7 @@ Only current normative documentation and actual qualified greenfield source/conf
 
 ## 3. Dependency and exposure contract
 
-For the fifteen Backend packages in [Instructions §§7 and 9](../../../Instructions.md), independent source and test work may proceed in parallel across the serial sequence below. Apply prerequisite checks to dependent work. Preserve all dependency edges, acceptance order and exposure gates.
+For all 44 Backend packages (GF-01A through GF-10D) in [Instructions §§7 and 9](../../../Instructions.md), independent source and test work may proceed in parallel across the serial sequence below. Apply prerequisite checks to dependent work. Preserve all dependency edges, acceptance order and exposure gates.
 
 The Project Owner mandates complete Backend development and independent Backend acceptance before Frontend development. Preserve all 11 stage identifiers, 48 package IDs, explicit dependency edges and 22 final gates. Each package has Backend, Client and integrated obligations as applicable, not additional package IDs. These execution passes govern all package descriptions, entry/exit statements, references and gate allocations in this Roadmap and its supplements.
 
