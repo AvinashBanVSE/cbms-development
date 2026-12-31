@@ -107,12 +107,6 @@ final class ProtectedInstallationFinalizationWriter
 
                     $this->assertCommittedAdmission($plan, $admission);
                     $this->readiness->assertReady($plan, $reconciliation);
-                    // Credential material is one-use and is erased with owner
-                    // setup on commit. Acquire it only for a new execution;
-                    // ExecutionTransaction returns committed replays before
-                    // invoking this callback.
-                    $material = $this->credentials->material($plan, $admission);
-                    $this->assertCredentialMaterial($material, $expiresAt, $plan);
                     $ownerSetup = DB::table('installation_owner_setups')
                         ->where('target_id', $plan->target->value)
                         ->where('secret_id', $plan->secretId)
@@ -123,12 +117,19 @@ final class ProtectedInstallationFinalizationWriter
                         ->whereNull('closed_at')->whereNull('consumed_at')
                         ->where('expires_at', '>', now())
                         ->lockForUpdate()->first();
-                    if ($ownerSetup !== null) {
-                        // The writer must not commit from a proof-only setup
-                        // row. Credential and mandatory TOTP evidence must be
-                        // complete before the atomic installation transaction.
-                        InstallationOwnerRecords::requireComplete($ownerSetup);
+                    if ($ownerSetup === null) {
+                        throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
                     }
+                    // The writer must not commit from a proof-only setup row.
+                    // Lock and validate persisted credential and mandatory
+                    // TOTP evidence before acquiring one-use material; the row
+                    // is erased in this transaction after successful commit.
+                    InstallationOwnerRecords::requireComplete($ownerSetup);
+                    // ExecutionTransaction returns committed replays before
+                    // invoking this callback, so consumed material is never
+                    // reacquired for an idempotent replay.
+                    $material = $this->credentials->material($plan, $admission);
+                    $this->assertCredentialMaterial($material, $expiresAt, $plan);
                     $portal = CanonicalIdentifier::generate();
                     $ownershipSet = CanonicalIdentifier::generate();
                     $professional = CanonicalIdentifier::generate();

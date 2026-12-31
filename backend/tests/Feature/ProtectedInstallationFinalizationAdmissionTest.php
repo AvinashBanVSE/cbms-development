@@ -530,6 +530,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $admission = $this->admission($readiness)->admit(
             $plan, $reconciliation, 'Confirm exact protected installation target', 'finalization-commit',
         );
+        $this->insertCompleteCredentialSetup($plan);
         $material = new ProtectedInstallationCredentialMaterial(
             $plan->target,
             $plan->generation,
@@ -639,6 +640,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $admission = $this->admission($readiness)->admit(
             $plan, $reconciliation, 'Confirm exact protected installation target', 'finalization-rollback',
         );
+        $this->insertCompleteCredentialSetup($plan);
         $material = new ProtectedInstallationCredentialMaterial(
             $plan->target,
             $plan->generation,
@@ -707,6 +709,27 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             self::assertSame('issued', DB::table('deployment_secrets')->where('id', $plan->secretId)->value('state'));
             self::assertSame(0, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
         }
+    }
+
+    public function test_writer_rejects_missing_persisted_owner_setup_before_acquiring_credentials(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'missing-owner-setup',
+        );
+        $credentials = $this->createMock(ProtectedInstallationCredentialMaterialProvider::class);
+        $credentials->expects(self::never())->method('material');
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $credentials,
+        );
+
+        $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
+        $writer->commit($plan, $reconciliation, $admission, 'missing-owner-setup-write');
     }
 
     public function test_credential_material_must_bind_to_the_exact_installation_plan(): void
@@ -927,5 +950,16 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'expires_at' => now()->addMinutes(5),
             'created_at' => $now,
         ], $overrides));
+    }
+
+    private function insertCompleteCredentialSetup(InstallationStagingPlan $plan): void
+    {
+        $this->insertCredentialSetup($plan, [
+            'password_ciphertext' => Crypt::encryptString(password_hash('Isolated-Owner-Password-42!', PASSWORD_ARGON2ID)),
+            'password_established_at' => now()->subSecond(),
+            'seed_ciphertext' => Crypt::encryptString(random_bytes(20)),
+            'verified_step' => intdiv(CarbonImmutable::now()->getTimestamp(), 30),
+            'totp_enrolled_at' => now()->subSecond(),
+        ]);
     }
 }
