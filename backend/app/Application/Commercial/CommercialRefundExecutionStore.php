@@ -166,7 +166,12 @@ final readonly class CommercialRefundExecutionStore
             ]);
             $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
             if ($evidence->outcome === CommercialRefundExecutionState::Successful) {
-                $this->completePaymentIfFullyRefunded($row, $actor, $reason);
+                (new CommercialPaymentReversalFinalizer($this->authority))->afterSuccessfulRefund(
+                    CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'payment_attempt_id'),
+                        'Commercial refund payment identity')),
+                    $actor,
+                    $reason,
+                );
             }
 
             return $next;
@@ -192,40 +197,6 @@ final readonly class CommercialRefundExecutionStore
             $this->stringValue($this->rowValue($row, 'state'), 'Commercial refund state'),
             $this->integerValue($this->rowValue($row, 'revision')),
         );
-    }
-
-    private function completePaymentIfFullyRefunded(object $refund, CanonicalIdentifier $actor, string $reason): void
-    {
-        $paymentId = $this->stringValue($this->rowValue($refund, 'payment_attempt_id'),
-            'Commercial refund payment identity');
-        $payment = DB::table('commercial_payment_attempts')->where('id', $paymentId)->lockForUpdate()->first();
-        if ($payment === null || $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state')
-            !== CommercialPaymentAttemptState::Successful->value) {
-            throw new InvalidArgumentException('Commercial refund payment is unavailable for completion.');
-        }
-        $refunded = $this->integerValue(DB::table('commercial_refund_executions')
-            ->where('payment_attempt_id', $paymentId)->where('state', CommercialRefundExecutionState::Successful->value)
-            ->sum('amount_minor'));
-        if ($refunded !== $this->integerValue($this->rowValue($payment, 'amount_minor'))) {
-            return;
-        }
-        $currentRevision = $this->integerValue($this->rowValue($payment, 'revision'));
-        $next = $currentRevision + 1;
-        $snapshot = ['attempt_id' => $paymentId, 'from_state' => CommercialPaymentAttemptState::Successful->value,
-            'to_state' => CommercialPaymentAttemptState::ReversedRefunded->value, 'revision' => $next];
-        SecurityChangeFence::acquire();
-        $this->authority->verify('commercial_payment_attempts.refund', $actor,
-            ['attempt_id' => $paymentId, 'state' => CommercialPaymentAttemptState::Successful->value,
-                'revision' => $currentRevision], $snapshot, $reason);
-        DB::table('commercial_payment_attempts')->where('id', $paymentId)->update([
-            'state' => CommercialPaymentAttemptState::ReversedRefunded->value, 'revision' => $next,
-            'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
-        ]);
-        DB::table('commercial_payment_attempt_history')->insert([
-            'id' => CanonicalIdentifier::generate()->value, 'attempt_id' => $paymentId, 'revision' => $next,
-            'state' => CommercialPaymentAttemptState::ReversedRefunded->value, 'actor_reference' => $actor->value,
-            'reason' => $reason, 'snapshot' => $this->encode($snapshot), 'recorded_at' => now(),
-        ]);
     }
 
     private function transition(CanonicalIdentifier $refund, int $expectedRevision,
