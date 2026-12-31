@@ -73,6 +73,50 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         );
     }
 
+    public function test_digest_item_is_not_persisted_without_current_admission_evidence(): void
+    {
+        $ledger = new NotificationDigestLedger;
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $definition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event,
+            $definition, $actor): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-denied-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest denied occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-denied-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest denied intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, CarbonImmutable::now()->addHour(), 'digest-denied-collection', $actor,
+                'open digest without live authority', 'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.denied.item');
+
+            try {
+                $ledger->addItem($collection, $event, 'digest-item', 'digest-denied-membership', $actor,
+                    'reject missing live authority');
+                self::fail('A digest item was persisted without current admission evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item eligibility authority is unavailable.', $exception->getMessage());
+            }
+
+            self::assertFalse(DB::table('communication_notification_digest_items')
+                ->where('collection_id', $collection->value)->exists());
+        });
+    }
+
     public function test_digest_execution_rejects_control_character_reasons_before_creating_delivery_work(): void
     {
         $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
