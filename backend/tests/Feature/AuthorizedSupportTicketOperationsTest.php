@@ -10,7 +10,11 @@ use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedSupportTicketOperations;
 use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Application\Support\SupportTicketLedger;
+use App\Application\Support\SupportTicketImpact;
+use App\Application\Support\SupportTicketPriority;
 use App\Application\Support\SupportTicketState;
+use App\Application\Support\SupportTicketTriageAssessment;
+use App\Application\Support\SupportTicketUrgency;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +24,91 @@ use Tests\TestCase;
 final class AuthorizedSupportTicketOperationsTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_support_triage_uses_the_normative_matrix_and_persists_authorized_history(): void
+    {
+        $expected = [
+            'high' => ['high' => 'p1', 'medium' => 'p2', 'low' => 'p3'],
+            'medium' => ['high' => 'p2', 'medium' => 'p3', 'low' => 'p4'],
+            'low' => ['high' => 'p3', 'medium' => 'p4', 'low' => 'p4'],
+        ];
+        foreach (SupportTicketImpact::cases() as $impact) {
+            foreach (SupportTicketUrgency::cases() as $urgency) {
+                self::assertSame($expected[$impact->value][$urgency->value],
+                    SupportTicketTriageAssessment::fromReported($impact, $urgency)->priority->value);
+            }
+        }
+
+        $guard = new class implements AuthorityChangeGuard
+        {
+            /** @var list<array{operation:string,before:array<string,mixed>,after:array<string,mixed>}> */
+            public array $calls = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls[] = compact('operation', 'before', 'after');
+            }
+        };
+        $operations = $this->operations($guard);
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $operations->create(
+            $ticket, 'TKT-000031', 'incident', 'Service interruption', 'The service is unavailable.',
+            'requester-31', 'account-31', 'organization-31', 'service-31', 'provider-31', 'provider-31',
+            'support-ticket-key-31', $actor, 'materialize triage ticket',
+            SupportTicketImpact::High, SupportTicketUrgency::Low,
+        );
+        self::assertSame('p3', DB::table('support_tickets')->where('id', $ticket->value)->value('priority'));
+        self::assertSame('low', DB::table('support_tickets')->where('id', $ticket->value)->value('urgency'));
+        self::assertSame(2, $operations->assessTriage(
+            $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
+        ));
+        self::assertSame(2, $operations->assessTriage(
+            $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
+        ));
+        self::assertSame('support_tickets.triage', $guard->calls[1]['operation']);
+        self::assertSame('p3', $guard->calls[1]['before']['priority']);
+        self::assertSame('p2', $guard->calls[1]['after']['priority']);
+        self::assertSame(3, $operations->assessTriage(
+            $ticket, 2, SupportTicketImpact::High, SupportTicketUrgency::Medium,
+            $actor, 'agent validates priority', SupportTicketPriority::P1,
+        ));
+        self::assertSame('p1', $guard->calls[2]['after']['priority']);
+        self::assertSame(3, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+        $history = DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 3)->first();
+        self::assertNotNull($history);
+        self::assertSame($actor->value, $history->actor_reference);
+        self::assertSame('submitted', $history->from_state);
+        self::assertSame('submitted', $history->to_state);
+        self::assertSame('agent validates priority', $history->reason);
+        $snapshot = json_decode($history->snapshot, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['impact' => 'high', 'urgency' => 'medium', 'priority' => 'p1'], [
+            'impact' => $snapshot['impact'], 'urgency' => $snapshot['urgency'], 'priority' => $snapshot['priority'],
+        ]);
+        self::assertSame('p1', DB::table('support_tickets')->where('id', $ticket->value)->value('priority'));
+
+        try {
+            $operations->assessTriage(
+                $ticket, 2, SupportTicketImpact::Low, SupportTicketUrgency::Low, $actor, 'reject stale assessment',
+            );
+            self::fail('A stale triage revision was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket is unavailable or stale.', $exception->getMessage());
+        }
+        self::assertSame(3, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+        $operations->transition($ticket, 3, SupportTicketState::Cancelled, $actor, 'cancel after triage');
+        try {
+            $operations->assessTriage(
+                $ticket, 4, SupportTicketImpact::High, SupportTicketUrgency::High, $actor, 'reject terminal triage',
+            );
+            self::fail('A terminal Support ticket was triaged.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket triage is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(4, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+    }
 
     public function test_authorized_operations_pass_exact_support_record_binding_to_the_guard(): void
     {

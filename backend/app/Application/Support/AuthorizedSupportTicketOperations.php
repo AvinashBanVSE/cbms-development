@@ -34,6 +34,8 @@ final readonly class AuthorizedSupportTicketOperations
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?SupportTicketImpact $reportedImpact = null,
+        ?SupportTicketUrgency $reportedUrgency = null,
     ): void {
         $fingerprint = hash('sha256', json_encode([
             'ticket' => $ticket->value,
@@ -47,6 +49,8 @@ final readonly class AuthorizedSupportTicketOperations
             'affected_entity_reference' => $affectedEntityReference,
             'original_provider_reference' => $originalProviderReference,
             'current_provider_reference' => $currentProviderReference,
+            'reported_impact' => $reportedImpact?->value,
+            'reported_urgency' => $reportedUrgency?->value,
         ], JSON_THROW_ON_ERROR));
 
         $this->execution->execute(
@@ -56,6 +60,7 @@ final readonly class AuthorizedSupportTicketOperations
                 $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
                 $accountContextReference, $scopeReference, $affectedEntityReference,
                 $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
+                $reportedImpact, $reportedUrgency,
             ): ExecutionOutcome {
                 $this->authority->verify('support_tickets.create', $actor, [], [
                     'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
@@ -66,6 +71,8 @@ final readonly class AuthorizedSupportTicketOperations
                     'affected_entity_reference' => $affectedEntityReference,
                     'original_provider_reference' => $originalProviderReference,
                     'current_provider_reference' => $currentProviderReference,
+                    'impact' => $reportedImpact?->value, 'urgency' => $reportedUrgency?->value,
+                    'priority' => SupportTicketPriority::P3->value,
                     'state' => SupportTicketState::Submitted->value,
                     'revision' => 1,
                 ], $reason);
@@ -73,6 +80,7 @@ final readonly class AuthorizedSupportTicketOperations
                     $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
                     $accountContextReference, $scopeReference, $affectedEntityReference,
                     $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
+                    $reportedImpact, $reportedUrgency,
                 );
                 SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
@@ -156,6 +164,52 @@ final readonly class AuthorizedSupportTicketOperations
             .preg_quote($next->value, '/').'$/D';
         if (preg_match($pattern, $outcome, $matches) !== 1) {
             throw new InvalidArgumentException('Support ticket transition outcome is unavailable.');
+        }
+
+        return (int) $matches[1];
+    }
+
+    public function assessTriage(
+        CanonicalIdentifier $ticket,
+        int $expectedRevision,
+        SupportTicketImpact $impact,
+        SupportTicketUrgency $urgency,
+        CanonicalIdentifier $actor,
+        string $reason,
+        ?SupportTicketPriority $validatedPriority = null,
+    ): int {
+        $matrixAssessment = SupportTicketTriageAssessment::fromReported($impact, $urgency);
+        $assessment = new SupportTicketTriageAssessment($impact, $urgency,
+            $validatedPriority ?? $matrixAssessment->priority);
+        $fingerprint = hash('sha256', json_encode([
+            'ticket' => $ticket->value, 'expected_revision' => $expectedRevision,
+            'impact' => $impact->value, 'urgency' => $urgency->value,
+            'priority' => $assessment->priority->value, 'actor' => $actor->value, 'reason' => $reason,
+        ], JSON_THROW_ON_ERROR));
+        $requestKey = hash('sha256', json_encode([
+            'support.ticket.triage', $ticket->value, $expectedRevision,
+        ], JSON_THROW_ON_ERROR));
+        $outcome = $this->execution->execute(
+            'support', 'support.ticket.triage', $ticket->value, $requestKey, $fingerprint, $actor->value,
+            function () use ($ticket, $expectedRevision, $assessment, $actor, $reason): ExecutionOutcome {
+                $before = $this->ledger->snapshot($ticket);
+                if (($before['revision'] ?? null) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+                }
+                $this->authority->verify('support_tickets.triage', $actor, $before, [
+                    ...$before, 'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
+                    'priority' => $assessment->priority->value, 'revision' => $expectedRevision + 1,
+                ], $reason);
+                $revision = $this->ledger->assessTriage($ticket, $expectedRevision, $assessment, $actor, $reason);
+
+                return new ExecutionOutcome('triaged:'.$ticket->value.':'.$revision, [
+                    'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
+                    'priority' => $assessment->priority->value, 'revision' => $revision,
+                ]);
+            },
+        );
+        if (preg_match('/^triaged:'.preg_quote($ticket->value, '/').':([0-9]+)$/D', $outcome, $matches) !== 1) {
+            throw new InvalidArgumentException('Support ticket triage outcome is unavailable.');
         }
 
         return (int) $matches[1];
