@@ -13,10 +13,10 @@ use Throwable;
 /**
  * Generic provider boundary for the provider-neutral notification ledger.
  *
- * Message, recipient and sender resolution remain outside this worker. The
- * worker admits only a fully bound non-secret envelope and an independently
- * resolved connection/credential pair. It never turns a missing producer or
- * provider qualification into a successful dispatch.
+ * Message and sender resolution remain outside this worker. It revalidates the
+ * selected recipient's current endpoint and consent/preferences, then admits
+ * only a fully bound non-secret envelope and an independently resolved
+ * connection/credential pair. It never turns missing qualification into success.
  */
 final readonly class NotificationProviderEmailWorker
 {
