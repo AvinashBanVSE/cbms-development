@@ -100,7 +100,7 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             );
             $participants->add(
                 $participant, $ticket, 'agent-44', 'provider_agent', 'provider-44',
-                'support.conversation', 'normal', 'support-participant-key-44', $actor,
+                'support.conversation', 'synthetic-membership:44', 'normal', 'support-participant-key-44', $actor,
                 'grant agent reply participant',
             );
             $operations->appendReply(

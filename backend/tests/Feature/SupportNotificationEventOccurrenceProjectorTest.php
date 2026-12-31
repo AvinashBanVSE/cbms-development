@@ -313,7 +313,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'customer-event-5', 'customer', 'account-event-5',
-                'support.conversation', 'normal', 'support-participant-key-5', $actor,
+                'support.conversation', 'synthetic-membership:5', 'normal', 'support-participant-key-5', $actor,
                 'grant customer reply participant',
             );
             $messages->append(
@@ -366,7 +366,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'agent-event-5a', 'provider_agent', 'provider-event-5a',
-                'support.conversation', 'normal', 'support-participant-key-5a', $actor,
+                'support.conversation', 'synthetic-membership:5a', 'normal', 'support-participant-key-5a', $actor,
                 'grant agent reply event participant',
             );
             $messages->append(
@@ -414,7 +414,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'agent-event-5b', 'provider_agent', 'provider-event-5b',
-                'support.conversation', 'normal', 'support-participant-key-5b', $actor,
+                'support.conversation', 'synthetic-membership:5b', 'normal', 'support-participant-key-5b', $actor,
                 'grant revocable agent reply participant',
             );
             $messages->append(

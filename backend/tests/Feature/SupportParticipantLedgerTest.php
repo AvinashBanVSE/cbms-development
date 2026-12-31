@@ -33,7 +33,7 @@ final class SupportParticipantLedgerTest extends TestCase
             );
             $arguments = [
                 $participant, $ticket, 'participant-100', 'provider_agent', 'provider-100',
-                'support.conversation', 'sensitive', 'support-participant-key-100', $actor,
+                'support.conversation', 'synthetic-membership:100', 'sensitive', 'support-participant-key-100', $actor,
                 'grant support participant',
             ];
             $participants->add(...$arguments);
@@ -41,6 +41,12 @@ final class SupportParticipantLedgerTest extends TestCase
             self::assertSame('sensitive', $participants->assertCurrent(
                 $participant, $ticket, 'participant-100', 'support.conversation',
             )['classification']);
+            self::assertSame('synthetic-membership:100', $participants->assertCurrent(
+                $participant, $ticket, 'participant-100', 'support.conversation',
+            )['membership_evidence_reference']);
+            $grantSnapshot = json_decode((string) DB::table('support_ticket_participant_history')
+                ->where('participant_id', $participant->value)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('synthetic-membership:100', $grantSnapshot['membership_evidence_reference']);
             $participants->revoke($participant, 1, $actor, 'revoke participant access');
             $this->expectException(InvalidArgumentException::class);
             $participants->assertCurrent($participant, $ticket, 'participant-100', 'support.conversation');
@@ -64,7 +70,7 @@ final class SupportParticipantLedgerTest extends TestCase
             $tickets->transition($ticket, 1, SupportTicketState::Rejected, $actor, 'reject ticket');
             $participants->add(
                 CanonicalIdentifier::generate(), $ticket, 'participant-101', 'customer', 'account-101',
-                'support.ticket', 'normal', 'support-participant-key-101', $actor, 'reject terminal participant',
+                'support.ticket', 'synthetic-membership:101', 'normal', 'support-participant-key-101', $actor, 'reject terminal participant',
             );
         });
     }

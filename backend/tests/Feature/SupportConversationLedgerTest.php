@@ -38,7 +38,7 @@ final class SupportConversationLedgerTest extends TestCase
             );
             $participants->add(
                 $participant, $ticket, 'customer-47', 'customer', 'account-47',
-                'support.conversation', 'normal', 'support-participant-key-47', $actor,
+                'support.conversation', 'synthetic-membership:47', 'normal', 'support-participant-key-47', $actor,
                 'grant database binding participant',
             );
             DB::table('support_ticket_messages')->insert([
@@ -75,7 +75,7 @@ final class SupportConversationLedgerTest extends TestCase
             );
             (new SupportParticipantLedger)->add(
                 $participant, $ticket, 'customer-40', 'customer', 'account-40',
-                'support.conversation', 'normal', 'support-participant-key-40', $actor,
+                'support.conversation', 'synthetic-membership:40', 'normal', 'support-participant-key-40', $actor,
                 'grant customer conversation participant',
             );
             $messages->append(
@@ -179,7 +179,7 @@ final class SupportConversationLedgerTest extends TestCase
             );
             $participants->add(
                 $participant, $ticket, 'customer-46', 'customer', 'account-46',
-                'support.conversation', 'normal', 'support-participant-key-46', $actor,
+                'support.conversation', 'synthetic-membership:46', 'normal', 'support-participant-key-46', $actor,
                 'grant private note binding participant',
             );
             $messages->append(

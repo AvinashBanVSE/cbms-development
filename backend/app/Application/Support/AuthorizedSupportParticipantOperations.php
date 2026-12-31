@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /** Applies central authority before participant grants, revocations or reads. */
@@ -34,25 +35,30 @@ final readonly class AuthorizedSupportParticipantOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
-        $membership = $this->membership->resolve(
-            $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
-        );
-        if (! $membership->matches($ticket, $participantReference, $participantRole, $scopeReference, $purpose)) {
-            throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
-        }
-        $before = $this->tickets->snapshot($ticket);
-        $this->authority->verify('support_participants.add', $actor, $before, [
-            ...$before, 'record_family' => 'support', 'record_type' => 'support_ticket_participant',
-            'record_id' => $participant->value, 'ticket_id' => $ticket->value,
-            'participant_reference' => $participantReference, 'participant_role' => $participantRole,
-            'scope_reference' => $scopeReference, 'purpose' => $purpose, 'classification' => $classification,
-            'membership_evidence_reference' => $membership->membershipEvidenceReference,
-        ], $reason);
+        return DB::transaction(function () use (
+            $participant, $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
+            $classification, $idempotencyKey, $actor, $reason,
+        ): CanonicalIdentifier {
+            $membership = $this->membership->resolve(
+                $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
+            );
+            if (! $membership->matches($ticket, $participantReference, $participantRole, $scopeReference, $purpose)) {
+                throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+            }
+            $before = $this->tickets->snapshot($ticket);
+            $this->authority->verify('support_participants.add', $actor, $before, [
+                ...$before, 'record_family' => 'support', 'record_type' => 'support_ticket_participant',
+                'record_id' => $participant->value, 'ticket_id' => $ticket->value,
+                'participant_reference' => $participantReference, 'participant_role' => $participantRole,
+                'scope_reference' => $scopeReference, 'purpose' => $purpose, 'classification' => $classification,
+                'membership_evidence_reference' => $membership->membershipEvidenceReference,
+            ], $reason);
 
-        return $this->ledger->add(
-            $participant, $ticket, $participantReference, $participantRole, $scopeReference,
-            $purpose, $classification, $idempotencyKey, $actor, $reason,
-        );
+            return $this->ledger->add(
+                $participant, $ticket, $participantReference, $participantRole, $scopeReference,
+                $purpose, $membership->membershipEvidenceReference, $classification, $idempotencyKey, $actor, $reason,
+            );
+        }, 3);
     }
 
     public function revoke(CanonicalIdentifier $participant, int $expectedRevision,
