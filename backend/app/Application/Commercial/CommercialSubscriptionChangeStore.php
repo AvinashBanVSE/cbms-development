@@ -77,6 +77,9 @@ final readonly class CommercialSubscriptionChangeStore
                     CommercialSubscriptionFamily::from($this->stringValue(
                         $this->rowValue($subscription, 'family'), 'Commercial subscription family',
                     )), ! $replay);
+                (new CommercialSubscriptionCapacityBindingStore)->validateForSubscription(
+                    $replacement, $definition->capacityBindings ?? [],
+                );
             }
             if ($definition->type === CommercialSubscriptionChangeType::Downgrade) {
                 $effectiveUntil = $this->rowValue($subscription, 'effective_until');
@@ -108,6 +111,10 @@ final readonly class CommercialSubscriptionChangeStore
                 'accepted_terms' => $definition->acceptedTerms,
                 'replacement_subscription' => $definition->replacementSubscription === null
                     ? null : $this->subscriptionSnapshot($definition->replacementSubscription),
+                'capacity_bindings' => array_map(
+                    static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
+                    $definition->capacityBindings ?? [],
+                ),
             ];
             $order = new CommercialOrderDefinition(
                 $contextReference,

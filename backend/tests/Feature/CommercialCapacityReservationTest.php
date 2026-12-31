@@ -13,6 +13,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialSubscriptionCapacityBindingStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
@@ -102,6 +103,9 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         );
         CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
             'activate capacity subscription');
+        [$acceptedCapacityBinding] = (new CommercialSubscriptionCapacityBindingStore)->forSubscription(
+            $subscription, 'customer.capacity-plan', 1, 'capacity.users',
+        );
         $nextCapacityVersion = $catalogue->registerNextDraftVersion(
             CommercialCatalogueRecordType::Capacity,
             'capacity.users',
@@ -122,24 +126,66 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         self::assertSame('test-user-pool', DB::table('commercial_subscription_capacity_bindings')
             ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
             ->value('reservation_reference'));
-        $renewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+        $acceptedReplacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:capacity-1',
+            'commercial-account:capacity-1',
+            'customer.capacity-plan',
+            1,
+            ['terms_reference' => 'approved.terms.v2'],
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2040-01-01T00:00:00+00:00'),
+        );
+        $renewalDefinition = new CommercialSubscriptionRenewalDefinition(
             $subscription,
+            $acceptedReplacement,
+            [$acceptedCapacityBinding],
+        );
+        $renewal = $subscriptions->scheduleRenewal($renewalDefinition, $actor, 'schedule capacity-bound renewal');
+        self::assertSame($renewal->value, $subscriptions->scheduleRenewal(
+            $renewalDefinition, $actor, 'replay capacity-bound renewal',
+        )->value);
+        self::assertEquals(1, DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
+            ->value('capacity_version'));
+        self::assertSame('test-user-pool', DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
+            ->value('reservation_reference'));
+
+        $secondActor = CanonicalIdentifier::generate();
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:capacity-2', 'main-portal:direct',
+        ), $secondActor, 'register second capacity account');
+        $secondSubscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:capacity-2',
+            'commercial-account:capacity-2',
+            'customer.capacity-plan',
+            1,
+            ['terms_reference' => 'approved.terms.v2'],
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        ), $secondActor, 'create capacity subscription after Capacity version advances');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $secondSubscription, 1, $secondActor,
+            'activate second capacity subscription');
+        $latestCapacityRenewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $secondSubscription,
             new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer,
-                'organization:capacity-1',
-                'commercial-account:capacity-1',
+                'organization:capacity-2',
+                'commercial-account:capacity-2',
                 'customer.capacity-plan',
                 1,
-                ['terms_reference' => 'approved.terms.v2'],
+                ['terms_reference' => 'approved.terms.latest'],
                 new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
                 new DateTimeImmutable('2040-01-01T00:00:00+00:00'),
             ),
-        ), $actor, 'schedule capacity-bound renewal');
+        ), $secondActor, 'schedule latest Capacity-bound renewal');
         self::assertEquals(2, DB::table('commercial_subscription_capacity_bindings')
-            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
+            ->where('subscription_id', $latestCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
             ->value('capacity_version'));
         self::assertSame('test-user-pool-v2', DB::table('commercial_subscription_capacity_bindings')
-            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
+            ->where('subscription_id', $latestCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
             ->value('reservation_reference'));
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');

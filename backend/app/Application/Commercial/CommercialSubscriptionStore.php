@@ -597,6 +597,16 @@ final readonly class CommercialSubscriptionStore
                 if (! $this->renewalMatches($existingRenewal, $replacement)) {
                     throw new InvalidArgumentException('Commercial subscription renewal idempotency key conflicts.');
                 }
+                if ($definition->capacityBindings !== null
+                    && ! (new CommercialSubscriptionCapacityBindingStore)->matchesForSubscription(
+                        CanonicalIdentifier::fromString($this->stringValue(
+                            $this->rowValue($existingRenewal, 'id'), 'Commercial renewal identity',
+                        )),
+                        $replacement,
+                        $definition->capacityBindings,
+                    )) {
+                    throw new InvalidArgumentException('Commercial subscription renewal Capacity binding conflicts.');
+                }
                 $renewal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
                     'Commercial renewal identity'));
                 $this->authority->verify('commercial_subscriptions.renew', $actor, [
@@ -664,7 +674,9 @@ final readonly class CommercialSubscriptionStore
                 'state' => CommercialSubscriptionState::PendingActivation->value, 'revision' => 1,
                 'actor_reference' => $actor->value, 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
             ]);
-            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($id, $replacement);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription(
+                $id, $replacement, $definition->capacityBindings,
+            );
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;

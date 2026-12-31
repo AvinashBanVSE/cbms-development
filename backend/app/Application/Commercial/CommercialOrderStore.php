@@ -323,8 +323,32 @@ final readonly class CommercialOrderStore
             || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
             || ! is_string($terms['source_terms'] ?? null)
             || ! is_array($terms['accepted_terms'] ?? null)
-            || ! is_array($terms['replacement_subscription'] ?? null)) {
+            || ! is_array($terms['replacement_subscription'] ?? null)
+            || ! is_array($terms['capacity_bindings'] ?? null) || ! array_is_list($terms['capacity_bindings'])) {
             throw new InvalidArgumentException('Commercial downgrade evidence is unavailable.');
+        }
+        $capacityBindings = [];
+        try {
+            foreach ($terms['capacity_bindings'] as $bindingData) {
+                if (! is_array($bindingData)) {
+                    throw new InvalidArgumentException('Commercial downgrade Capacity binding is unavailable.');
+                }
+                $capacityBindings[] = new CommercialCapacityVersionBinding(
+                    $this->stringValue($bindingData['product_reference'] ?? null, 'Commercial Capacity Product'),
+                    $this->integerValue($bindingData['product_version'] ?? null),
+                    $this->stringValue($bindingData['capacity_reference'] ?? null, 'Commercial Capacity reference'),
+                    $this->integerValue($bindingData['capacity_version'] ?? null),
+                    CommercialCapacityKind::from($this->stringValue($bindingData['kind'] ?? null,
+                        'Commercial Capacity kind')),
+                    $this->stringValue($bindingData['reservation_reference'] ?? null,
+                        'Commercial Capacity reservation'),
+                    $this->stringValue($bindingData['definition_fingerprint'] ?? null,
+                        'Commercial Capacity definition'),
+                );
+            }
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial downgrade Capacity bindings are unavailable.',
+                previous: $exception);
         }
         $replacementData = $terms['replacement_subscription'];
         try {
@@ -369,7 +393,7 @@ final readonly class CommercialOrderStore
         $this->assertAcceptedTermsIntegrity($source);
 
         return (new CommercialSubscriptionStore($this->authority))->scheduleRenewal(
-            new CommercialSubscriptionRenewalDefinition($sourceId, $replacement), $actor, $reason,
+            new CommercialSubscriptionRenewalDefinition($sourceId, $replacement, $capacityBindings), $actor, $reason,
         )->value;
     }
 

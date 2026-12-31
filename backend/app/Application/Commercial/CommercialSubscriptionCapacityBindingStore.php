@@ -12,6 +12,45 @@ use JsonException;
 /** Persists the exact published Capacity versions accepted by each Subscription. */
 final readonly class CommercialSubscriptionCapacityBindingStore
 {
+    /** @param list<CommercialCapacityVersionBinding> $expectedBindings */
+    public function validateForSubscription(
+        CommercialSubscriptionDefinition $definition,
+        array $expectedBindings,
+    ): void {
+        $this->requireTransaction();
+        $productDefinition = $this->publishedProductDefinition($definition);
+        $expected = $this->expectedBindings($expectedBindings, $definition, $productDefinition);
+        foreach ($expected ?? [] as $binding) {
+            $this->loadDefinition($binding);
+        }
+    }
+
+    /** @param list<CommercialCapacityVersionBinding> $expectedBindings */
+    public function matchesForSubscription(
+        CanonicalIdentifier $subscription,
+        CommercialSubscriptionDefinition $definition,
+        array $expectedBindings,
+    ): bool {
+        $this->requireTransaction();
+        $productDefinition = $this->publishedProductDefinition($definition);
+        $expected = $this->expectedBindings($expectedBindings, $definition, $productDefinition) ?? [];
+        $persistedCount = DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $subscription->value)->count();
+        if ($persistedCount !== count($expected)) {
+            return false;
+        }
+        foreach ($expected as $capacityReference => $binding) {
+            [$persisted] = $this->forSubscription(
+                $subscription, $definition->productReference, $definition->productVersion, $capacityReference,
+            );
+            if ($persisted->toArray() !== $binding->toArray()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** @param list<CommercialCapacityVersionBinding>|null $expectedBindings */
     public function persistForSubscription(
         CanonicalIdentifier $subscription,

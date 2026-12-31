@@ -11,7 +11,10 @@ use InvalidArgumentException;
 /** Accepted, scheduled terms for one governed subscription change order. */
 final readonly class CommercialSubscriptionChangeDefinition
 {
-    /** @param array<string,mixed> $acceptedTerms */
+    /**
+     * @param  array<string,mixed>  $acceptedTerms
+     * @param  list<CommercialCapacityVersionBinding>|null  $capacityBindings
+     */
     public function __construct(
         public CanonicalIdentifier $currentSubscription,
         public CommercialSubscriptionChangeType $type,
@@ -20,6 +23,7 @@ final readonly class CommercialSubscriptionChangeDefinition
         public ?DateTimeImmutable $expiresAt,
         public string $idempotencyKey,
         public ?CommercialSubscriptionDefinition $replacementSubscription = null,
+        public ?array $capacityBindings = null,
     ) {
         if ($acceptedTerms === []) {
             throw new InvalidArgumentException('Commercial subscription change terms are unavailable.');
@@ -33,7 +37,7 @@ final readonly class CommercialSubscriptionChangeDefinition
             throw new InvalidArgumentException('Commercial subscription change idempotency key is unavailable.');
         }
         if (in_array($type, [CommercialSubscriptionChangeType::Upgrade, CommercialSubscriptionChangeType::Downgrade], true)
-            && $replacementSubscription === null) {
+            && ($replacementSubscription === null || $capacityBindings === null)) {
             throw new InvalidArgumentException('Commercial subscription replacement terms are unavailable.');
         }
         if ($replacementSubscription !== null && $replacementSubscription->effectiveFrom != $effectiveAt) {
