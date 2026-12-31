@@ -262,10 +262,33 @@ final readonly class CommercialSubscriptionStore
                         CommercialSubscriptionState::GracePeriod->value, CommercialSubscriptionState::Suspended->value], true)) {
                 throw new InvalidArgumentException('Commercial subscription is unavailable for renewal.');
             }
-            $this->assertAcceptedTermsIntegrity($current);
+            $currentState = CommercialSubscriptionState::from(
+                $this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
+            );
+            $acceptedTerms = $this->assertAcceptedTermsIntegrity($current);
             $currentUntil = $this->rowValue($current, 'effective_until');
-            if (! is_string($currentUntil)
-                || $replacement->effectiveFrom < CarbonImmutable::parse($currentUntil)->toDateTimeImmutable()) {
+            if (! is_string($currentUntil)) {
+                throw new InvalidArgumentException('Commercial subscription renewal would overlap the current term.');
+            }
+            $minimumStart = CarbonImmutable::parse($currentUntil)->toDateTimeImmutable();
+            $fromGrace = $currentState === CommercialSubscriptionState::GracePeriod;
+            if ($currentState === CommercialSubscriptionState::Suspended) {
+                $fromGrace = DB::table('commercial_subscription_history')
+                    ->where('subscription_id', $definition->currentSubscription->value)
+                    ->where('revision', $this->integerValue($this->rowValue($current, 'revision')))
+                    ->where('from_state', CommercialSubscriptionState::GracePeriod->value)
+                    ->where('to_state', CommercialSubscriptionState::Suspended->value)->exists();
+            }
+            if ($fromGrace) {
+                $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms, $minimumStart);
+                if ($grace === null) {
+                    throw new InvalidArgumentException('Accepted Grace terms are unavailable for renewal.');
+                }
+                if ($grace->effectiveUntil > $minimumStart) {
+                    $minimumStart = $grace->effectiveUntil;
+                }
+            }
+            if ($replacement->effectiveFrom < $minimumStart) {
                 throw new InvalidArgumentException('Commercial subscription renewal would overlap the current term.');
             }
             $this->assertActivePublishedProduct($replacement, false);

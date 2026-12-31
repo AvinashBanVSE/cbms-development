@@ -486,6 +486,30 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         ), $actor, 'reject overlapping renewal');
     }
 
+    public function test_renewal_cannot_overlap_an_active_accepted_grace_window(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2029-01-02T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create Grace renewal source');
+        $store->transition($current, 1, CommercialSubscriptionState::Active, $actor, 'activate Grace renewal source');
+        $store->transition($current, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter accepted Grace window');
+
+        $this->expectExceptionMessage('overlap');
+        $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $current,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer,
+                'organization:customer-1',
+                'commercial-account:customer-1',
+                'customer.base',
+                1,
+                ['terms_reference' => 'approved.terms.renewal'],
+                new DateTimeImmutable('2029-01-05T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-05T00:00:00+00:00'),
+            ),
+        ), $actor, 'reject renewal during current Grace window');
+    }
+
     /** @return array{CanonicalIdentifier,CommercialSubscriptionStore} */
     private function storeWithActiveProduct(): array
     {
