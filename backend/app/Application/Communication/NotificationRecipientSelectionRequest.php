@@ -16,6 +16,8 @@ final readonly class NotificationRecipientSelectionRequest
         public string $purpose,
         public array $context,
         public array $payload,
+        public ?string $actorReference = null,
+        public ?string $subjectReference = null,
     ) {
         $registeredCapability = $this->event->recipientCapabilityInventory[$this->capability->code] ?? null;
         if ($registeredCapability === null || $registeredCapability !== $this->capability->toArray()) {
@@ -26,6 +28,12 @@ final readonly class NotificationRecipientSelectionRequest
         if ($this->capability->purpose !== $this->purpose
             || ($this->context['type'] ?? null) !== $this->capability->context) {
             throw new InvalidArgumentException('Notification recipient selection context is unavailable.');
+        }
+        foreach ([$actorReference, $subjectReference] as $reference) {
+            if ($reference !== null && ($reference === '' || trim($reference) !== $reference
+                || mb_strlen($reference) > 150 || preg_match('/[\r\n\x00]/', $reference) === 1)) {
+                throw new InvalidArgumentException('Notification occurrence identity is unavailable.');
+            }
         }
     }
 }
