@@ -108,6 +108,27 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             self::assertSame('Support ticket triage is unavailable.', $exception->getMessage());
         }
         self::assertSame(4, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+
+        $securityTicket = CanonicalIdentifier::generate();
+        $operations->create(
+            $securityTicket, 'TKT-000032', 'security_incident', 'Security event', 'Potential security impact.',
+            'requester-32', 'account-32', 'organization-32', 'service-32', 'provider-32', 'provider-32',
+            'support-ticket-key-32', $actor, 'materialize security ticket',
+        );
+        $operations->assessTriage(
+            $securityTicket, 1, SupportTicketImpact::High, SupportTicketUrgency::High,
+            $actor, 'classify security incident',
+        );
+        try {
+            $operations->assessTriage(
+                $securityTicket, 2, SupportTicketImpact::Low, SupportTicketUrgency::Low,
+                $actor, 'reject security priority reduction', SupportTicketPriority::P4,
+            );
+            self::fail('Security incident priority was reduced.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Security incident priority cannot be reduced.', $exception->getMessage());
+        }
+        self::assertSame(2, DB::table('support_ticket_history')->where('ticket_id', $securityTicket->value)->count());
     }
 
     public function test_authorized_operations_pass_exact_support_record_binding_to_the_guard(): void

@@ -196,6 +196,13 @@ final readonly class AuthorizedSupportTicketOperations
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
                 }
+                if (($before['ticket_type'] ?? null) === 'security_incident'
+                    && $this->priorityRank($assessment->priority) > $this->priorityRank(
+                        SupportTicketPriority::tryFrom((string) ($before['priority'] ?? ''))
+                            ?? throw new InvalidArgumentException('Support ticket priority is unavailable.'),
+                    )) {
+                    throw new InvalidArgumentException('Security incident priority cannot be reduced.');
+                }
                 $this->authority->verify('support_tickets.triage', $actor, $before, [
                     ...$before, 'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
                     'priority' => $assessment->priority->value, 'revision' => $expectedRevision + 1,
@@ -213,5 +220,15 @@ final readonly class AuthorizedSupportTicketOperations
         }
 
         return (int) $matches[1];
+    }
+
+    private function priorityRank(SupportTicketPriority $priority): int
+    {
+        return match ($priority) {
+            SupportTicketPriority::P1 => 1,
+            SupportTicketPriority::P2 => 2,
+            SupportTicketPriority::P3 => 3,
+            SupportTicketPriority::P4 => 4,
+        };
     }
 }
