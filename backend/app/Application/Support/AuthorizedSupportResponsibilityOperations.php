@@ -13,12 +13,18 @@ use InvalidArgumentException;
 /** Applies central authority and exact ticket binding before responsibility assignment or reassignment. */
 final readonly class AuthorizedSupportResponsibilityOperations
 {
+    private SupportResponsibilityAssignmentEligibilityResolver $assignmentEligibility;
+
     public function __construct(
         private SupportResponsibilityLedger $ledger,
         private SupportTicketLedger $tickets,
         private AuthorityChangeGuard $authority,
         private ExecutionTransaction $execution,
-    ) {}
+        ?SupportResponsibilityAssignmentEligibilityResolver $assignmentEligibility = null,
+    ) {
+        $this->assignmentEligibility = $assignmentEligibility
+            ?? new FailClosedSupportResponsibilityAssignmentEligibilityResolver;
+    }
 
     public function assign(
         CanonicalIdentifier $responsibility,
@@ -54,12 +60,19 @@ final readonly class AuthorizedSupportResponsibilityOperations
                 if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
                 }
+                $eligibility = $this->assignmentEligibility->resolve(
+                    $ticketSnapshot, $deskReference, $queueReference, $agentReference,
+                );
+                if (! $eligibility->matches($ticketSnapshot, $deskReference, $queueReference, $agentReference)) {
+                    throw new InvalidArgumentException('Support assignment eligibility evidence is unavailable.');
+                }
                 $this->authority->verify('support_responsibility.assign', $actor, $ticketSnapshot, [
                     'record_family' => 'support', 'record_type' => 'support_ticket_responsibility',
                     'record_id' => $responsibility->value, 'ticket_id' => $ticket->value,
                     'ticket_revision' => $ticketRevision, 'assignment_reference' => $assignmentReference,
                     'desk_reference' => $deskReference, 'queue_reference' => $queueReference,
                     'agent_reference' => $agentReference,
+                    'assignment_eligibility_evidence_reference' => $eligibility->evidenceReference,
                 ], $reason);
 
                 $assigned = $this->ledger->assign(
