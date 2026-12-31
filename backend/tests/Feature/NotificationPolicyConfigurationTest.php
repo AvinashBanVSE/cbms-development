@@ -57,6 +57,23 @@ final class NotificationPolicyConfigurationTest extends TestCase
         ]);
     }
 
+    public function test_deserialization_rejects_integer_strings_that_overflow_php_integer_range(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+        $oversized = str_repeat('9', 100);
+        foreach ([
+            [...$configuration->toArray(), 'maximum_delivery_retries' => $oversized],
+            [...$configuration->toArray(), 'event_definition_revision' => $oversized],
+        ] as $stored) {
+            try {
+                NotificationPolicyConfiguration::fromArray($stored);
+                self::fail('An out-of-range notification policy integer was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy configuration is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_conditional_policy_requires_a_nonempty_registered_expression(): void
     {
         try {

@@ -208,10 +208,21 @@ final readonly class NotificationPolicyConfiguration
 
     private static function integer(mixed $value): int
     {
-        if (! is_int($value) && (! is_string($value) || ! ctype_digit($value))) {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (! is_string($value) || ! ctype_digit($value)) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');
         }
 
-        return (int) $value;
+        $normalized = ltrim($value, '0');
+        $normalized = $normalized === '' ? '0' : $normalized;
+        $maximum = (string) PHP_INT_MAX;
+        if (strlen($normalized) > strlen($maximum)
+            || (strlen($normalized) === strlen($maximum) && strcmp($normalized, $maximum) > 0)) {
+            throw new InvalidArgumentException('Notification policy configuration is unavailable.');
+        }
+
+        return (int) $normalized;
     }
 }
