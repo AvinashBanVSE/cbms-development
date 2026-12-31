@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
@@ -88,7 +89,18 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             CommercialRefundExecutionState::Successful, 'provider:refund-remaining', 1000, 'INR', 'evidence:refund-remaining',
         );
         self::assertSame(2, $refunds->recordOutcome($full, 1, $fullEvidence, $actor, 'confirm remaining refund'));
+        $outbox = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::REFUND_SUCCESSFUL)
+            ->whereRaw("payload->>'refund_execution_id' = ?", [$full->value])->first();
+        self::assertNotNull($outbox);
+        self::assertSame([
+            'refund_execution_id' => $full->value,
+            'payment_id' => DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->value('id'),
+        ], json_decode($outbox->payload, true, 512, JSON_THROW_ON_ERROR));
         self::assertSame(2, $refunds->recordOutcome($full, 1, $fullEvidence, $actor, 'replay confirmed full refund'));
+        self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::REFUND_SUCCESSFUL)
+            ->whereRaw("payload->>'refund_execution_id' = ?", [$full->value])->count());
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
