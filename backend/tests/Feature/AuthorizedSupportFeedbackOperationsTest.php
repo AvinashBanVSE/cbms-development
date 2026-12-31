@@ -20,6 +20,38 @@ final class AuthorizedSupportFeedbackOperationsTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_feedback_submission_rejects_a_different_respondent_before_authority_or_persistence(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $operations = new AuthorizedSupportFeedbackOperations(
+            new SupportFeedbackLedger, new SupportTicketLedger, $guard,
+        );
+        $actor = CanonicalIdentifier::generate();
+        $respondent = CanonicalIdentifier::generate();
+
+        try {
+            $operations->submit(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1, $respondent, 5, null,
+                'feedback-actor-binding', $actor, 'reject agent-submitted feedback',
+            );
+            self::fail('Feedback submitted for a different respondent.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support feedback operation is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $guard->calls);
+        self::assertSame(0, DB::table('support_ticket_feedback')->count());
+    }
+
     public function test_feedback_submission_uses_exact_support_feedback_binding(): void
     {
         $guard = new class implements AuthorityChangeGuard
