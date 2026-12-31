@@ -18,6 +18,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialOrderFailureEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialOrderLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -214,7 +215,7 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
     public function test_pending_order_can_record_failure_evidence(): void
     {
         [$actor, $definition] = $this->definition('order:failure');
-        $orders = new CommercialOrderStore($this);
+        $orders = new CommercialOrderStore($this, new AcceptingCommercialOrderFailureEvidenceVerifier);
         $order = $orders->createDraft($definition, $actor, 'create failing order');
         $orders->submit($order, 1, $actor, 'submit failing order');
 
@@ -223,6 +224,26 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialOrderState::Failed->value, $orders->snapshot($order)['state']);
         self::assertSame('provider.failure.1', DB::table('commercial_orders')->where('id', $order->value)
             ->value('terminal_evidence_reference'));
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_failure_pending(): void
+    {
+        [$actor, $definition] = $this->definition('order:unverified-failure');
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create unverified failure order');
+        $orders->submit($order, 1, $actor, 'submit unverified failure order');
+
+        try {
+            $orders->fail($order, 2, new CommercialOrderFailureEvidence('provider.failure.unverified'), $actor,
+                'reject unverified failure evidence');
+            self::fail('An unverified order failure was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order failure evidence verification is unavailable.',
+                $exception->getMessage());
+        }
+
+        self::assertSame(CommercialOrderState::Pending->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
     public function test_pending_order_cannot_expire_before_its_cutoff(): void

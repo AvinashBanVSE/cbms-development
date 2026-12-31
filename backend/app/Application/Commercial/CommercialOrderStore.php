@@ -15,7 +15,10 @@ use JsonException;
 /** Persists the independent Commercial Order / Scheduled Change lifecycle. */
 final readonly class CommercialOrderStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialOrderFailureEvidenceVerifier $failureVerifier = new FailClosedCommercialOrderFailureEvidenceVerifier,
+    ) {}
 
     public function createDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
         string $reason): CanonicalIdentifier
@@ -132,10 +135,22 @@ final readonly class CommercialOrderStore
         CommercialOrderFailureEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
         $this->requireReason($reason);
+        $observed = DB::table('commercial_orders')->where('id', $order->value)->first();
+        if ($observed === null || $this->integerValue($this->rowValue($observed, 'revision')) !== $expectedRevision) {
+            throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+        }
+        $binding = $this->failureBinding($observed);
+        if ($binding->state !== CommercialOrderState::Pending->value) {
+            throw new InvalidArgumentException('Commercial order is not eligible to fail.');
+        }
+        $this->failureVerifier->verify($binding, $evidence);
 
-        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): int {
+        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
             $row = $this->lockOrder($order, $expectedRevision);
+            if ($this->failureBinding($row)->toArray() !== $binding->toArray()) {
+                throw new InvalidArgumentException('Commercial order failure evidence is unavailable.');
+            }
             if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
                 !== CommercialOrderState::Pending->value) {
                 throw new InvalidArgumentException('Commercial order is not eligible to fail.');
@@ -147,6 +162,26 @@ final readonly class CommercialOrderStore
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Failed, $actor, $reason,
                 $evidence->failureReference, $snapshot);
         }, 3);
+    }
+
+    private function failureBinding(object $row): CommercialOrderFailureBinding
+    {
+        $this->assertAcceptedTermsIntegrity($row);
+        $effectiveAt = $this->rowValue($row, 'effective_at');
+        $expiresAt = $this->rowValue($row, 'expires_at');
+
+        return new CommercialOrderFailureBinding(
+            $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
+            $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial order account'),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial order subject'),
+            $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
+            $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms'),
+            $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'),
+            $this->integerValue($this->rowValue($row, 'revision')),
+            $effectiveAt === null ? null : $this->stringValue($effectiveAt, 'Commercial order schedule'),
+            $expiresAt === null ? null : $this->stringValue($expiresAt, 'Commercial order schedule'),
+        );
     }
 
     public function complete(CanonicalIdentifier $order, int $expectedRevision,
