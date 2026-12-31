@@ -83,6 +83,29 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame($first->value, $chargebacks->initiate($definition, $actor, 'replay chargeback balance')->value);
     }
 
+    public function test_refund_respects_chargeback_hold_and_releases_only_after_cancellation(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $id = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 1200, 'INR', 'chargeback:reserved',
+        ), $actor, 'reserve disputed balance');
+        $refunds = new CommercialRefundExecutionStore($this);
+        $request = new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 301, 'INR', 'refund:excess',
+        );
+        try {
+            $refunds->initiate($request, $actor, 'deny shared balance overdraft');
+            self::fail('Refund ignored the chargeback.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('exceeds the refundable balance', $error->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_refund_executions')->where('payment_attempt_id', $payment->value)->count());
+        $chargebacks->cancel($id, 1, $actor, 'release pending reservation');
+        $refund = $refunds->initiate($request, $actor, 'refund after release');
+        self::assertSame($refund->value, $refunds->initiate($request, $actor, 'retry refund')->value);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {

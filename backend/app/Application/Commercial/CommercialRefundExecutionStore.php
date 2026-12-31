@@ -52,11 +52,7 @@ final readonly class CommercialRefundExecutionStore
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial refund execution identity'));
             }
-            $reserved = $this->integerValue(DB::table('commercial_refund_executions')
-                ->where('payment_attempt_id', $definition->paymentAttempt->value)
-                ->whereIn('state', [CommercialRefundExecutionState::Pending->value,
-                    CommercialRefundExecutionState::Processing->value, CommercialRefundExecutionState::Successful->value])
-                ->sum('amount_minor'));
+            $reserved = CommercialPaymentReservations::reservedAmount($definition->paymentAttempt);
             $paymentAmount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
             if ($definition->amountMinor > $paymentAmount
                 || $definition->amountMinor > PHP_INT_MAX - $reserved

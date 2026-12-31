@@ -52,7 +52,7 @@ final readonly class CommercialChargebackExecutionStore
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial chargeback execution identity'));
             }
-            $reserved = $this->reservedAmount($definition->paymentAttempt);
+            $reserved = CommercialPaymentReservations::reservedAmount($definition->paymentAttempt);
             $paymentAmount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
             if ($definition->amountMinor > $paymentAmount
                 || $definition->amountMinor > PHP_INT_MAX - $reserved
@@ -148,24 +148,6 @@ final readonly class CommercialChargebackExecutionStore
             'state' => $this->stringValue($this->rowValue($row, 'state'), 'Commercial chargeback state'),
             'revision' => $this->integerValue($this->rowValue($row, 'revision')),
         ];
-    }
-
-    private function reservedAmount(CanonicalIdentifier $payment): int
-    {
-        $states = [CommercialChargebackExecutionState::Pending->value,
-            CommercialChargebackExecutionState::Processing->value, CommercialChargebackExecutionState::Successful->value];
-        $chargebacks = $this->integerValue(DB::table('commercial_chargeback_executions')
-            ->where('payment_attempt_id', $payment->value)->whereIn('state', $states)->sum('amount_minor'));
-        $refunds = $this->integerValue(DB::table('commercial_refund_executions')
-            ->where('payment_attempt_id', $payment->value)
-            ->whereIn('state', [CommercialRefundExecutionState::Pending->value,
-                CommercialRefundExecutionState::Processing->value, CommercialRefundExecutionState::Successful->value])
-            ->sum('amount_minor'));
-        if ($chargebacks > PHP_INT_MAX - $refunds) {
-            throw new InvalidArgumentException('Commercial chargeback balance exceeds supported precision.');
-        }
-
-        return $chargebacks + $refunds;
     }
 
     private function transition(CanonicalIdentifier $chargeback, int $expectedRevision,
