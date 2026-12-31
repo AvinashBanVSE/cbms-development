@@ -337,6 +337,14 @@ final readonly class CommercialInvoiceStore
                 'Commercial invoice context')
             || $definition->commercialAccountReference !== $this->stringValue(
                 $this->rowValue($row, 'commercial_account_reference'), 'Commercial invoice account')
+            || $definition->responsibility->sellerReference !== $this->stringValue(
+                $this->rowValue($row, 'seller_reference'), 'Commercial invoice seller')
+            || $definition->responsibility->issuerReference !== $this->stringValue(
+                $this->rowValue($row, 'issuer_reference'), 'Commercial invoice issuer')
+            || $definition->responsibility->billingPartyReference !== $this->stringValue(
+                $this->rowValue($row, 'billing_party_reference'), 'Commercial invoice billing party')
+            || $definition->responsibility->taxContextReference !== $this->stringValue(
+                $this->rowValue($row, 'tax_context_reference'), 'Commercial invoice tax context')
             || $definition->currency !== $this->stringValue($this->rowValue($row, 'currency'),
                 'Commercial invoice currency')
             || ! $this->sameInstant($this->rowValue($row, 'due_at'), $definition->dueAt)
