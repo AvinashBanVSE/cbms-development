@@ -7,9 +7,12 @@ namespace Tests\Feature;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\NotificationIntentState;
+use App\Application\Communication\NotificationProviderRouteResolver;
 use App\Application\Communication\NotificationScheduleOccurrenceState;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\NotificationWorkerClaimCoordinator;
+use App\Application\Communication\ProviderChannel;
+use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -432,6 +435,86 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
             $coordinator->prepareClaimedAttempt(
                 $delivery, $deliveryRevision, $otherWorker, $actor, 'reject foreign worker attempt',
             );
+        });
+    }
+
+    public function test_claimed_attempt_resolves_and_persists_the_exact_provider_route_scope(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $delivery = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $routeId = CanonicalIdentifier::generate();
+        $contextId = CanonicalIdentifier::generate();
+        $connectionId = CanonicalIdentifier::generate();
+        $routeResolver = new class($routeId, $contextId, $connectionId) implements NotificationProviderRouteResolver {
+            public array $request = [];
+
+            public function __construct(
+                private readonly CanonicalIdentifier $route,
+                private readonly CanonicalIdentifier $context,
+                private readonly CanonicalIdentifier $connection,
+            ) {}
+
+            public function resolve(
+                ProviderChannel $channel,
+                string $purpose,
+                string $contextKind,
+                CanonicalIdentifier $contextId,
+            ): ProviderRouteSelectionCandidate {
+                $this->request = [$channel, $purpose, $contextKind, $contextId->value];
+
+                return new ProviderRouteSelectionCandidate(
+                    $this->route, $channel, $purpose, $contextKind, $contextId, 1,
+                    1, $this->connection, 1, 'credential.test', 1, 'sender.test',
+                );
+            }
+        };
+
+        DB::transaction(function () use (
+            $coordinator, $delivery, $occurrence, $intent, $policy, $worker, $actor,
+            $routeResolver, $routeId, $contextId,
+        ): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'coordinator-route-schedule-key',
+                'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(),
+                'valid_until' => CarbonImmutable::now()->addHour(), 'state' => 'completed', 'revision' => 1,
+                'actor_reference' => $actor->value, 'reason' => 'coordinator route schedule',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value,
+                'policy_version_id' => $policy->value, 'purpose' => 'account.security',
+                'idempotency_key' => 'coordinator-route-intent-key', 'state' => 'completed', 'revision' => 1,
+                'actor_reference' => $actor->value, 'reason' => 'coordinator route intent',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_deliveries')->insert([
+                'id' => $delivery->value, 'source_occurrence_id' => $occurrence->value,
+                'policy_version_id' => $policy->value, 'source_intent_id' => $intent->value,
+                'recipient_reference' => 'recipient-reference', 'purpose' => 'account.security', 'channel' => 'email',
+                'state' => 'pending', 'idempotency_key' => 'coordinator-route-delivery-key', 'revision' => 1,
+                'actor_reference' => $actor->value, 'reason' => 'coordinator route delivery',
+                'valid_until' => CarbonImmutable::now()->addHour(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $revision = $coordinator->claimDeliveryForCompletedIntent(
+                $delivery, $worker, CarbonImmutable::now()->addMinute(), 'claim route delivery',
+            );
+            $attempt = $coordinator->prepareClaimedAttemptWithRouteResolution(
+                $delivery, $revision, $worker, $actor, 'prepare with qualified route', $routeResolver,
+                'customer', $contextId,
+            );
+
+            self::assertSame([ProviderChannel::Email, 'account.security', 'customer', $contextId->value], $routeResolver->request);
+            self::assertSame($routeId->value, DB::table('communication_notification_delivery_attempts')
+                ->where('id', $attempt->value)->value('route_reference'));
+            self::assertSame($contextId->value, DB::table('communication_notification_delivery_attempts')
+                ->where('id', $attempt->value)->value('route_context_id'));
         });
     }
 }
