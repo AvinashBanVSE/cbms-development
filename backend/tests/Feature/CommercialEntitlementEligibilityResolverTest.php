@@ -246,7 +246,8 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
                 'compatible_products' => [['product_reference' => 'customer.entitled-plan', 'product_version' => 1]],
                 'entitlement_bindings' => [['entitlement_reference' => 'feature.analytics', 'entitlement_version' => 1]],
                 'capacity_bindings' => [],
-                'independent_service_eligible' => false],
+                'independent_service_eligible' => false, 'minimum_quantity' => 1, 'maximum_quantity' => 5,
+                'stackable' => true],
         ), $actor, 'register compatible feature add-on');
         $catalogue->transitionVersion($addon, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish compatible feature add-on');
@@ -259,24 +260,44 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         $purchasedAddon = $purchased->createPending(new CommercialPurchasedAddonDefinition(
             CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
             'addon.feature.analytics', 1, 'addon:entitlement-resolver', $subscription, null,
-            ['terms_reference' => 'accepted.addon.v1'],
+            ['terms_reference' => 'accepted.addon.v1', 'quantity' => 1],
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         ), $actor, 'accept compatible feature add-on');
         $purchased->transition($purchasedAddon, 1, CommercialAddonState::Active,
             $actor, 'activate compatible feature add-on');
+        $stackedAddon = $purchased->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
+            'addon.feature.analytics', 1, 'addon:entitlement-resolver:stacked', $subscription, null,
+            ['terms_reference' => 'accepted.addon.v1', 'quantity' => 2],
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'accept stackable feature add-on quantity');
+        $purchased->transition($stackedAddon, 1, CommercialAddonState::Active,
+            $actor, 'activate stackable feature add-on quantity');
 
         $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics');
         self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
-        self::assertSame(['catalogue:1', 'product:1', 'addon:addon.feature.analytics:1'], $resolved->sources);
-        self::assertTrue($resolved->compose(['addon:addon.feature.analytics:1' => true]));
+        $sources = [
+            'addon:'.$purchasedAddon->value.':addon.feature.analytics:1:1',
+            'addon:'.$stackedAddon->value.':addon.feature.analytics:1:2',
+        ];
+        sort($sources);
+        self::assertSame(['catalogue:1', 'product:1', ...$sources], $resolved->sources);
+        self::assertTrue($resolved->compose([$sources[0] => true, $sources[1] => true]));
 
         $purchased->transition($purchasedAddon, 2, CommercialAddonState::Suspended, $actor,
             'suspend accepted feature add-on');
+        self::assertSame(CommercialEntitlementEligibilityState::Effective,
+            (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+        $purchased->transition($stackedAddon, 2, CommercialAddonState::Suspended, $actor,
+            'suspend remaining feature add-on');
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
         $purchased->transition($purchasedAddon, 3, CommercialAddonState::Active, $actor,
             'restore accepted feature add-on');
+        $purchased->transition($stackedAddon, 3, CommercialAddonState::Active, $actor,
+            'restore stacked feature add-on');
         $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($addonId),
             CommercialCatalogueRecordState::Inactive, $actor, 'stop new sales of accepted feature add-on');
         self::assertSame(CommercialEntitlementEligibilityState::Effective,

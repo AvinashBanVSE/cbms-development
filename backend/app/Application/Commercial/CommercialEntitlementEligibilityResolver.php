@@ -141,7 +141,7 @@ final class CommercialEntitlementEligibilityResolver
             ->where('state', CommercialAddonState::Active->value)->where('effective_from', '<=', $when)
             ->where(static function (Builder $query) use ($when): void {
                 $query->whereNull('effective_until')->orWhere('effective_until', '>', $when);
-            })->orderBy('addon_reference')->orderBy('addon_version')->get() as $row) {
+            })->orderBy('addon_reference')->orderBy('addon_version')->orderBy('id')->get() as $row) {
             $addon = $this->purchasedAddonDefinition($row);
             if ($addon->baseSubscription?->value !== $subscriptionId
                 || ! in_array($addon->type->value, $product->allowedAddonTypes, true)) {
@@ -173,7 +173,8 @@ final class CommercialEntitlementEligibilityResolver
                 || ! $definition->providesEntitlement($entitlementReference, $entitlementVersion)) {
                 continue;
             }
-            $sources[] = 'addon:'.$addon->addonReference.':'.$addon->addonVersion;
+            $purchaseId = $this->stringValue($this->rowValue($row, 'id'), 'Purchased add-on identity');
+            $sources[] = 'addon:'.$purchaseId.':'.$addon->addonReference.':'.$addon->addonVersion.':'.$addon->quantity();
         }
 
         return $sources;
