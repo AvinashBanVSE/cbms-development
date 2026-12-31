@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialLedgerCorrectionDefinition;
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceBinding;
 use App\Application\Commercial\CommercialLedgerPostingDefinition;
@@ -51,6 +52,20 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         $definition = $this->definition();
         $journal = $store->post($definition, $actor, 'post approved balanced source event');
+        $attempt = DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.ledger.post')
+            ->where('context_key', 'ledger:'.hash('sha256', $definition->contextReference))
+            ->where('request_key', $definition->idempotencyKey)->first();
+        self::assertNotNull($attempt);
+        self::assertSame('committed', $attempt->status);
+        $outbox = DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('owner', 'commercial')->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)
+            ->get();
+        self::assertCount(1, $outbox);
+        self::assertSame([
+            'journal_id' => $journal->value,
+            'source_event_reference' => $definition->sourceEventReference,
+        ], json_decode($outbox->first()->payload, true, 512, JSON_THROW_ON_ERROR));
         self::assertNotNull($this->postingContracts);
         self::assertContains('original:'.$definition->sourceEventReference, $this->postingContracts->verified);
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
@@ -77,6 +92,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $this->deniedOperation = null;
         $replayed = $store->post($definition, $actor, 'replay approved source event');
         self::assertSame($journal->value, $replayed->value);
+        self::assertSame(1, DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)->count());
     }
 
     public function test_journal_draft_is_unposted_and_can_be_posted_only_after_revalidation(): void
@@ -98,6 +115,9 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame('posted', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
         self::assertEqualsCanonicalizing(['drafted', 'posted'],
             DB::table('commercial_ledger_history')->where('journal_id', $draft->value)->pluck('action')->all());
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)
+            ->whereRaw("payload->>'journal_id' = ?", [$draft->value])->count());
     }
 
     public function test_only_an_authorized_draft_can_be_discarded_and_terminal_journals_cannot_be_reused(): void
@@ -179,6 +199,10 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
         }
         self::assertSame(0, DB::table('commercial_ledger_journals')->count());
+        self::assertSame(0, DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.ledger.post')->count());
+        self::assertSame(0, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)->count());
     }
 
     public function test_rejects_a_source_event_replayed_with_a_different_idempotency_key(): void

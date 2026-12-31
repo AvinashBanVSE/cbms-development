@@ -18901,15 +18901,16 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/app/Application/Commercial/CommercialLedgerCorrectionDefinition.php",
             "backend/app/Application/Commercial/CommercialLedgerPostingDefinition.php",
             "backend/app/Application/Commercial/CommercialEventContracts.php",
+            "backend/app/Application/Execution/ExecutionTransaction.php",
             "backend/app/Providers/AppServiceProvider.php"
           ],
           "test_refs": [
             "backend/tests/Feature/CommercialLedgerPostingTest.php",
             "backend/tests/Feature/CommercialEventContractsTest.php"
           ],
-          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Ledger account and period setup replays recheck current authorization; exact period close/reopen retries are history-bound, authorized and do not duplicate transitions. CommercialEventContracts registers secret-free invoice, payment, reversal, refund, chargeback, payout, order, journal and subscription outcome payloads in the central EventRegistry through AppServiceProvider; exact event-owner and payload-boundary regression source is in CommercialEventContractsTest. Registration is not event dispatch or posting-template integration. Internal only.",
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Ledger account and period setup replays recheck current authorization; exact period close/reopen retries are history-bound, authorized and do not duplicate transitions. CommercialEventContracts registers secret-free invoice, payment, reversal, refund, chargeback, payout, order, journal and subscription outcome payloads in the central EventRegistry through AppServiceProvider; exact event-owner and payload-boundary regression source is in CommercialEventContractsTest. CommercialLedgerStore now commits a ledger_journal_posted outbox event with the posted journal and execution envelope in one transaction; exact payload, committed attempt, draft-post and idempotent replay assertions are in CommercialLedgerPostingTest. Outbox delivery remains a later qualified worker concern. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Durable source-event capture/dispatch, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Capture integration for the remaining commercial outcomes and qualified outbox delivery, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
