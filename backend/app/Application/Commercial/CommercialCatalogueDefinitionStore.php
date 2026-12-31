@@ -730,7 +730,13 @@ final class CommercialCatalogueDefinitionStore
             if (! is_string($encoded)) {
                 throw new InvalidArgumentException('Commercial add-on Capacity binding has no exact Published version.');
             }
-            CommercialCapacityDefinition::fromArray($this->decode($encoded));
+            $capacity = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+            $contribution = $addon->contributionForCapacity($binding['capacity_reference'], $binding['capacity_version']);
+            if ($addon->type === CommercialAddonType::Capacity
+                && ($contribution === null || $capacity->measurementUnit === null
+                    || $contribution->measurementUnit !== $capacity->measurementUnit)) {
+                throw new InvalidArgumentException('Commercial add-on capacity contribution must bind the exact published Capacity version and unit.');
+            }
         }
     }
 

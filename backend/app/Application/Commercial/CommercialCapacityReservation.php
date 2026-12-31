@@ -153,6 +153,16 @@ final readonly class CommercialCapacityReservation
         ): string {
             SecurityChangeFence::acquire();
             $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
+            $subscriptionRow = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
+            if ($subscriptionRow === null) {
+                throw new InvalidArgumentException('Commercial capacity subscription is unavailable.');
+            }
+            $account = $this->stringValue($this->rowValue($subscriptionRow, 'commercial_account_reference'),
+                'Commercial account reference');
+            CommercialEntitlementScopeLock::acquire($subjectReference, $account);
+            $effectiveLimit = $this->effectiveCapacityLimit(
+                $subscription, $subscriptionRow, $capacityReference, $capacity, $subjectReference,
+            );
             $this->lockAttempt($attempt, $subjectReference);
 
             $id = $this->reservations->reserve(
@@ -160,6 +170,7 @@ final readonly class CommercialCapacityReservation
                 $subjectReference,
                 $attempt,
                 $seconds,
+                $effectiveLimit,
             );
             // A replay must not return a stale hold while cleanup is delayed.
             if (! DB::table('capacity_allocations')->where('id', $id)
@@ -206,6 +217,109 @@ final readonly class CommercialCapacityReservation
         if ($operation === null) {
             throw new InvalidArgumentException('Commercial capacity attempt binding is unavailable.');
         }
+    }
+
+    private function effectiveCapacityLimit(
+        CanonicalIdentifier $subscription,
+        object $subscriptionRow,
+        string $capacityReference,
+        CommercialCapacityDefinition $capacity,
+        string $subjectReference,
+    ): ?int {
+        $version = (new CommercialSubscriptionCapacityBindingStore)->forSubscription(
+            $subscription,
+            $this->stringValue($this->rowValue($subscriptionRow, 'product_reference'), 'Subscription Product reference'),
+            $this->integerValue($this->rowValue($subscriptionRow, 'product_version')),
+            $capacityReference,
+        )[0]->capacityVersion;
+        $pool = DB::table('capacity_pools')->where('pool_key', $capacity->reservationReference)->first(['limit_value']);
+        if ($pool === null) {
+            throw new InvalidArgumentException('Commercial capacity pool is unavailable.');
+        }
+        $base = $this->rowValue($pool, 'limit_value');
+        if ($base !== null && (! is_numeric($base) || (int) $base < 0)) {
+            throw new InvalidArgumentException('Commercial capacity limit is unavailable.');
+        }
+        $baseLimit = $base === null ? null : (int) $base;
+        $now = CarbonImmutable::now();
+        $contributions = [];
+        $rows = DB::table('commercial_purchased_addons')
+            ->where('subject_reference', $subjectReference)
+            ->where('commercial_account_reference', $this->stringValue(
+                $this->rowValue($subscriptionRow, 'commercial_account_reference'), 'Commercial account reference'))
+            ->where('base_subscription_id', $subscription->value)
+            ->where('addon_type', CommercialAddonType::Capacity->value)
+            ->where('state', CommercialAddonState::Active->value)
+            ->where('effective_from', '<=', $now)
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('effective_until')->orWhere('effective_until', '>', $now);
+            })->lockForUpdate()->get();
+        foreach ($rows as $row) {
+            $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Purchased Add-on accepted terms');
+            $fingerprint = hash('sha256', $encoded);
+            if (! hash_equals($this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+                'Purchased Add-on terms fingerprint'), $fingerprint)) {
+                throw new InvalidArgumentException('Purchased Add-on accepted terms integrity is unavailable.');
+            }
+            try {
+                $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                throw new InvalidArgumentException('Purchased Add-on accepted terms are unavailable.', previous: $exception);
+            }
+            if (! is_array($terms) || ! is_int($terms['quantity'] ?? 1) || ($terms['quantity'] ?? 1) < 1) {
+                throw new InvalidArgumentException('Purchased Add-on accepted quantity is unavailable.');
+            }
+            $definition = $this->publishedAddonDefinition($row);
+            if (! $definition->appliesTo(
+                CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($subscriptionRow, 'family'), 'Subscription family')),
+                $this->stringValue($this->rowValue($subscriptionRow, 'product_reference'), 'Subscription Product reference'),
+                $this->integerValue($this->rowValue($subscriptionRow, 'product_version')),
+            )) {
+                continue;
+            }
+            $expected = $definition->contributionForCapacity($capacityReference, $version);
+            if ($expected === null) {
+                // Historical published versions without values are preserved and contribute nothing.
+                continue;
+            }
+            $acceptedList = $terms['capacity_contributions'] ?? null;
+            if (! is_array($acceptedList) || ! array_is_list($acceptedList)
+                || ! in_array($expected->toArray(), $acceptedList, true)
+                || $expected->measurementUnit !== $capacity->measurementUnit) {
+                throw new InvalidArgumentException('Purchased Add-on capacity terms do not match their published version.');
+            }
+            $contributions[] = [
+                'composition' => $expected->composition,
+                'per_unit' => $expected->perUnitContribution,
+                'quantity' => $terms['quantity'] ?? 1,
+            ];
+        }
+
+        return CommercialCapacityComposition::effectiveLimit($baseLimit, $contributions);
+    }
+
+    private function publishedAddonDefinition(object $row): CommercialAddonDefinition
+    {
+        $encoded = DB::table('commercial_catalogue_versions as versions')
+            ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::AddonType->value)
+            ->where('catalogues.stable_reference', $this->stringValue($this->rowValue($row, 'addon_reference'), 'Add-on reference'))
+            ->where('versions.version', $this->integerValue($this->rowValue($row, 'addon_version')))
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->sharedLock()->value('versions.definition');
+        if (! is_string($encoded)) {
+            throw new InvalidArgumentException('Purchased Add-on published version is unavailable.');
+        }
+        try {
+            $value = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Purchased Add-on published version is unavailable.', previous: $exception);
+        }
+        if (! is_array($value)) {
+            throw new InvalidArgumentException('Purchased Add-on published version is unavailable.');
+        }
+
+        return CommercialAddonDefinition::fromArray($value);
     }
 
     private function eligibleCapacity(
