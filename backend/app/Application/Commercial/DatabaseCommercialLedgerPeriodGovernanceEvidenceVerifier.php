@@ -122,17 +122,29 @@ final readonly class DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier im
             ->where('operation', 'commercial_ledger_periods.reopen')
             ->where('target_reference', $binding->period->value)
             ->where('business_context', $binding->contextReference)
+            ->where('requester_reference', $binding->actor->value)
             ->where('state', 'approved')->where('execution_control', 'ready')
             ->whereRaw('valid_from <= clock_timestamp()')
             ->whereRaw('valid_until > clock_timestamp()')
-            ->sharedLock()->first(['id', 'frozen_payload', 'payload_hash', 'request_fingerprint']);
+            ->whereNotNull('approved_at')
+            ->sharedLock()->first(['id', 'request_key', 'frozen_contract', 'frozen_payload', 'payload_hash',
+                'request_fingerprint']);
         if ($request === null) {
             throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
         }
         $payload = $this->map($request->frozen_payload);
+        $contract = $this->map($request->frozen_contract);
+        $requestKey = $this->string($request->request_key, 'Commercial approval request key');
         $payloadHash = $this->string($request->payload_hash, 'Commercial approval payload fingerprint');
         $fingerprint = $this->string($request->request_fingerprint, 'Commercial approval fingerprint');
         if (preg_match('/^[a-f0-9]{64}$/D', $fingerprint) !== 1
+            || ($contract['identity'] ?? null) !== 'commercial_ledger_periods.reopen'
+            || ($contract['target'] ?? null) !== $binding->period->value
+            || ($contract['business_context'] ?? null) !== $binding->contextReference
+            || ($contract['governing_entity'] ?? null) !== $binding->contextReference
+            || ($contract['request_key'] ?? null) !== $requestKey
+            || ($contract['payload_hash'] ?? null) !== $payloadHash
+            || ($contract['request_fingerprint'] ?? null) !== $fingerprint
             || ! hash_equals($payloadHash, hash('sha256', json_encode($binding->toArray(), JSON_THROW_ON_ERROR)))
             || $this->canonical($payload) !== $this->canonical($binding->toArray())) {
             throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');

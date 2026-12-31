@@ -400,9 +400,12 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         );
         $payload = $binding->toArray();
         $payloadJson = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $requestKey = hash('sha256', 'ledger-reopen-request:'.$approvalRequest->value);
+        $requestFingerprint = hash('sha256', 'ledger-reopen-fingerprint:'.$approvalRequest->value);
+        $payloadHash = hash('sha256', $payloadJson);
         DB::table('approval_requests')->insert([
             'id' => $approvalRequest->value,
-            'request_key' => hash('sha256', 'ledger-reopen-request:'.$approvalRequest->value),
+            'request_key' => $requestKey,
             'governing_entity' => $binding->contextReference,
             'account_context' => $binding->contextReference,
             'business_context' => $binding->contextReference,
@@ -411,12 +414,20 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             'requester_reference' => $actor->value,
             'beneficiary_references' => json_encode([], JSON_THROW_ON_ERROR),
             'frozen_payload' => $payloadJson,
-            'payload_hash' => hash('sha256', $payloadJson),
-            'request_fingerprint' => hash('sha256', 'ledger-reopen-fingerprint:'.$approvalRequest->value),
+            'payload_hash' => $payloadHash,
+            'request_fingerprint' => $requestFingerprint,
             'current_stage_key' => 'ledger-period-reopen:review',
             'frozen_requirements' => json_encode([], JSON_THROW_ON_ERROR),
             'frozen_candidates' => json_encode([], JSON_THROW_ON_ERROR),
-            'frozen_contract' => json_encode(['identity' => 'commercial_ledger_periods.reopen'], JSON_THROW_ON_ERROR),
+            'frozen_contract' => json_encode([
+                'identity' => 'commercial_ledger_periods.reopen',
+                'target' => $binding->period->value,
+                'business_context' => $binding->contextReference,
+                'governing_entity' => $binding->contextReference,
+                'request_key' => $requestKey,
+                'payload_hash' => $payloadHash,
+                'request_fingerprint' => $requestFingerprint,
+            ], JSON_THROW_ON_ERROR),
             'valid_from' => now()->subMinute(),
             'valid_until' => now()->addHour(),
             'state' => 'approved',
@@ -439,6 +450,58 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         try {
             DB::transaction(fn (): string => $verifier->verify($mismatch));
             self::fail('A reopening approval for different frozen terms was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial financial period reopening approval is unavailable.',
+                $exception->getMessage());
+        }
+
+        $otherRequester = CanonicalIdentifier::generate();
+        $otherRequest = CanonicalIdentifier::generate();
+        $otherRequestKey = hash('sha256', 'ledger-reopen-request:'.$otherRequest->value);
+        $otherFingerprint = hash('sha256', 'ledger-reopen-fingerprint:'.$otherRequest->value);
+        $otherContract = [
+            'identity' => 'commercial_ledger_periods.reopen',
+            'target' => $binding->period->value,
+            'business_context' => $binding->contextReference,
+            'governing_entity' => $binding->contextReference,
+            'request_key' => $otherRequestKey,
+            'payload_hash' => $payloadHash,
+            'request_fingerprint' => $otherFingerprint,
+        ];
+        DB::table('approval_requests')->insert([
+            'id' => $otherRequest->value,
+            'request_key' => $otherRequestKey,
+            'governing_entity' => $binding->contextReference,
+            'account_context' => $binding->contextReference,
+            'business_context' => $binding->contextReference,
+            'operation' => 'commercial_ledger_periods.reopen',
+            'target_reference' => $binding->period->value,
+            'requester_reference' => $otherRequester->value,
+            'beneficiary_references' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_payload' => $payloadJson,
+            'payload_hash' => $payloadHash,
+            'request_fingerprint' => $otherFingerprint,
+            'current_stage_key' => 'ledger-period-reopen:review',
+            'frozen_requirements' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_candidates' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_contract' => json_encode($otherContract, JSON_THROW_ON_ERROR),
+            'valid_from' => now()->subMinute(),
+            'valid_until' => now()->addHour(),
+            'state' => 'approved',
+            'execution_control' => 'ready',
+            'current_stage' => 0,
+            'approved_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $differentRequesterBinding = new CommercialLedgerPeriodGovernanceBinding(
+            'reopen', CanonicalIdentifier::fromString($periodId), $contextReference,
+            $periodReference, 'closed', $startsAt, $endsAt, $actor,
+            'reopen under approved late-posting review', $otherRequest,
+        );
+        try {
+            DB::transaction(fn (): string => $verifier->verify($differentRequesterBinding));
+            self::fail('A reopening approval requested by a different actor was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial financial period reopening approval is unavailable.',
                 $exception->getMessage());
