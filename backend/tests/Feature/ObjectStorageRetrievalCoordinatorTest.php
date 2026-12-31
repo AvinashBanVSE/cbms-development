@@ -168,7 +168,21 @@ final class ObjectStorageRetrievalCoordinatorTest extends TestCase
         self::assertSame(0, $adapter->inspectCalls);
     }
 
-    public function test_content_retrieval_rejects_passed_scan_without_bound_scan_evidence(): void
+    public static function incompleteScanBindings(): array
+    {
+        return [
+            'missing evidence reference' => [null, 'scanner.fixture', 'version.1'],
+            'missing scanner identity' => ['scan.fixture', null, 'version.1'],
+            'missing scanner version' => ['scan.fixture', 'scanner.fixture', null],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('incompleteScanBindings')]
+    public function test_content_retrieval_rejects_passed_scan_without_complete_binding(
+        ?string $scanEvidenceReference,
+        ?string $scannerReference,
+        ?string $scannerVersion,
+    ): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JRETRIEVE');
         $context = CanonicalIdentifier::generate();
@@ -176,7 +190,7 @@ final class ObjectStorageRetrievalCoordinatorTest extends TestCase
         $version = new ObjectStorageMetadataVersion(
             CanonicalIdentifier::generate(), null, 1, null, 0, hash('sha256', ''), 'format.v1', false,
             null, ObjectStorageOperationState::Committed, ObjectStorageContentScanState::Passed,
-            'version:01JRETRIEVE', 'evidence:01JRETRIEVE', null, null, null,
+            'version:01JRETRIEVE', 'evidence:01JRETRIEVE', $scanEvidenceReference, $scannerReference, $scannerVersion,
         );
         $snapshot = new ObjectStorageMetadataSnapshot(
             CanonicalIdentifier::generate(), $reference, ObjectStorageLogicalReference::fromReference($reference),
