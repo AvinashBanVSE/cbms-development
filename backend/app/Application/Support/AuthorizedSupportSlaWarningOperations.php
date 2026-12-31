@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
 
 /** Applies central authority before immutable SLA warning derivation is persisted. */
 final readonly class AuthorizedSupportSlaWarningOperations
@@ -21,11 +22,13 @@ final readonly class AuthorizedSupportSlaWarningOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): array {
-        $this->authority->verify('support_sla_warnings.emit', $actor, [], [
-            'record_family' => 'support', 'record_type' => 'support_ticket_sla_warning',
-            'measurement_id' => $measurement->value,
-        ], $reason);
+        return DB::transaction(function () use ($measurement, $actor, $reason): array {
+            $this->authority->verify('support_sla_warnings.emit', $actor, [], [
+                'record_family' => 'support', 'record_type' => 'support_ticket_sla_warning',
+                'measurement_id' => $measurement->value,
+            ], $reason);
 
-        return $this->ledger->emitForMeasurement($measurement, $actor, $reason);
+            return $this->ledger->emitForMeasurement($measurement, $actor, $reason);
+        }, 3);
     }
 }
