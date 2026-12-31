@@ -116,6 +116,25 @@ final readonly class CommercialNegativeBalanceRecoveryStore
             }
             $result[$key] = $value;
         }
+        $expected = [
+            'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'),
+                'Commercial recovery context'),
+            'recovery_reference' => $this->stringValue($this->rowValue($row, 'recovery_reference'),
+                'Commercial recovery reference'),
+            'source_journal_id' => $this->stringValue($this->rowValue($row, 'source_journal_id'),
+                'Commercial recovery journal'),
+            'account_reference' => $this->stringValue($this->rowValue($row, 'account_reference'),
+                'Commercial recovery account'),
+            'amount_minor' => $this->integerValue($this->rowValue($row, 'amount_minor')),
+            'currency' => $this->stringValue($this->rowValue($row, 'currency'), 'Commercial recovery currency'),
+            'mode' => $this->stringValue($this->rowValue($row, 'mode'), 'Commercial recovery mode'),
+            'recovery_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial recovery identity'),
+        ];
+        ksort($expected);
+        ksort($result);
+        if ($result !== $expected) {
+            throw new InvalidArgumentException('Commercial recovery snapshot is unavailable.');
+        }
 
         return $result;
     }

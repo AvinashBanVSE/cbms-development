@@ -108,6 +108,38 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
         }
     }
 
+    public function test_rejects_a_persisted_recovery_snapshot_that_does_not_match_its_row(): void
+    {
+        [$actor, $journal] = $this->fixtures();
+        $recovery = CanonicalIdentifier::generate();
+        DB::table('commercial_negative_balance_recoveries')->insert([
+            'id' => $recovery->value,
+            'context_reference' => 'commercial-account:recovery-1',
+            'recovery_reference' => 'recovery:corrupt-snapshot',
+            'source_journal_id' => $journal->value,
+            'account_reference' => 'account:receivable',
+            'amount_minor' => 1000,
+            'currency' => 'INR',
+            'mode' => CommercialNegativeBalanceRecoveryMode::Receivable->value,
+            'snapshot' => json_encode([
+                'context_reference' => 'commercial-account:recovery-1',
+                'recovery_reference' => 'recovery:corrupt-snapshot',
+                'source_journal_id' => $journal->value,
+                'account_reference' => 'account:receivable',
+                'amount_minor' => 999,
+                'currency' => 'INR',
+                'mode' => CommercialNegativeBalanceRecoveryMode::Receivable->value,
+                'recovery_id' => $recovery->value,
+            ], JSON_THROW_ON_ERROR),
+            'actor_reference' => $actor->value,
+            'reason' => 'seed mismatched recovery snapshot',
+            'created_at' => now(),
+        ]);
+
+        $this->expectExceptionMessage('Commercial recovery snapshot is unavailable.');
+        (new CommercialNegativeBalanceRecoveryStore($this))->snapshot($recovery);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
