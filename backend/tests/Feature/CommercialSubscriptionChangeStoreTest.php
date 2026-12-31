@@ -57,6 +57,10 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         );
 
         $order = $changes->createDraft($definition, $actor, 'schedule approved subscription upgrade');
+        $targetId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.pro')->value('id');
+        self::assertIsString($targetId);
+        (new CommercialCatalogueDefinitionStore($this))->transitionCatalogue(CanonicalIdentifier::fromString($targetId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'retire target sale after accepted draft');
         self::assertSame($order->value, $changes->createDraft($definition, $actor,
             'replay subscription upgrade')->value);
         self::assertSame('subscription.upgrade', DB::table('commercial_orders')->where('id', $order->value)
@@ -138,6 +142,69 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         }
     }
 
+    public function test_upgrade_and_downgrade_drafts_require_an_active_published_product_in_the_same_family(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+
+        foreach ([
+            ['product_reference' => 'product.missing', 'product_version' => 1],
+            ['product_reference' => 'provider.plan', 'product_version' => 1],
+            ['product_reference' => 'customer.inactive', 'product_version' => 1],
+        ] as $index => $terms) {
+            if ($index === 1) {
+                $catalogue = new CommercialCatalogueDefinitionStore($this);
+                $providerProduct = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                    CommercialCatalogueRecordType::Product, 'provider.plan', 1, [
+                        'family' => 'service_provider', 'module_references' => [], 'entitlement_references' => [],
+                        'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                        'restriction_references' => [], 'override_references' => [],
+                    ],
+                ), $actor, 'register wrong-family change product');
+                $catalogue->transitionVersion($providerProduct, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish wrong-family change product');
+                $id = DB::table('commercial_catalogues')->where('stable_reference', 'provider.plan')->value('id');
+                self::assertIsString($id);
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Active, $actor, 'activate wrong-family change product');
+            }
+            if ($index === 2) {
+                $catalogue = new CommercialCatalogueDefinitionStore($this);
+                $inactiveProduct = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                    CommercialCatalogueRecordType::Product, 'customer.inactive', 1, [
+                        'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                        'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                        'restriction_references' => [], 'override_references' => [],
+                    ],
+                ), $actor, 'register inactive change product');
+                $catalogue->transitionVersion($inactiveProduct, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish inactive change product');
+                $id = DB::table('commercial_catalogues')->where('stable_reference', 'customer.inactive')->value('id');
+                self::assertIsString($id);
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Active, $actor, 'activate change product before retirement');
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Inactive, $actor, 'retire change product');
+            }
+
+            foreach ([CommercialSubscriptionChangeType::Upgrade, CommercialSubscriptionChangeType::Downgrade] as $type) {
+                try {
+                    $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                        $subscription, $type, $terms, new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
+                        'subscription-change:invalid-target:'.$index.':'.$type->value,
+                    ), $actor, 'reject unavailable target Product');
+                    self::fail('A change order accepted an unavailable or wrong-family Product.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Commercial subscription change Product is unavailable.', $exception->getMessage());
+                }
+            }
+        }
+
+        self::assertSame(0, DB::table('commercial_orders')->whereIn('operation_reference', [
+            'subscription.upgrade', 'subscription.downgrade',
+        ])->count());
+    }
+
     public function test_rejects_changed_source_terms_before_creating_a_change_order(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
@@ -195,6 +262,25 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $catalogueId = CanonicalIdentifier::fromString($catalogueIdValue);
         $catalogue->transitionCatalogue($catalogueId, CommercialCatalogueRecordState::Active, $actor,
             'activate change test product');
+        $targetVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.pro', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register upgrade test Product');
+        $catalogue->transitionVersion($targetVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish upgrade test Product');
+        $targetId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.pro')->value('id');
+        self::assertIsString($targetId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($targetId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate upgrade test Product');
+        $targetDraft = $catalogue->registerNextDraftVersion(CommercialCatalogueRecordType::Product,
+            'customer.pro', ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => []],
+            $actor, 'register next upgrade test Product version');
+        $catalogue->transitionVersion($targetDraft, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish next upgrade test Product version');
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             $accountReference, 'main-portal:direct',
         ), $actor, 'register change test account');

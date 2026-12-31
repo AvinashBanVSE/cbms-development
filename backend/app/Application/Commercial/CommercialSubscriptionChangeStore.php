@@ -43,6 +43,17 @@ final readonly class CommercialSubscriptionChangeStore
             if ($account === null) {
                 throw new InvalidArgumentException('Commercial subscription change account is unavailable.');
             }
+            $contextReference = $this->stringValue($this->rowValue($account, 'provider_context_reference'),
+                'Commercial subscription change context');
+            if (in_array($definition->type, [CommercialSubscriptionChangeType::Upgrade,
+                CommercialSubscriptionChangeType::Downgrade], true)) {
+                $replay = DB::table('commercial_orders')->where('context_reference', $contextReference)
+                    ->where('idempotency_key', $definition->idempotencyKey)->exists();
+                $this->assertTargetProduct($definition->acceptedTerms,
+                    CommercialSubscriptionFamily::from($this->stringValue(
+                        $this->rowValue($subscription, 'family'), 'Commercial subscription family',
+                    )), ! $replay);
+            }
             $effectiveUntil = $this->rowValue($subscription, 'effective_until');
             if ($definition->type === CommercialSubscriptionChangeType::Cancellation
                 && is_string($effectiveUntil)
@@ -58,8 +69,7 @@ final readonly class CommercialSubscriptionChangeStore
                 'accepted_terms' => $definition->acceptedTerms,
             ];
             $order = new CommercialOrderDefinition(
-                $this->stringValue($this->rowValue($account, 'provider_context_reference'),
-                    'Commercial subscription change context'),
+                $contextReference,
                 $accountReference,
                 $subjectReference,
                 'subscription.'.$definition->type->value,
@@ -71,6 +81,46 @@ final readonly class CommercialSubscriptionChangeStore
 
             return $this->orders->createDraft($order, $actor, $reason);
         }, 3);
+    }
+
+    /** @param array<string,mixed> $acceptedTerms */
+    private function assertTargetProduct(
+        array $acceptedTerms,
+        CommercialSubscriptionFamily $family,
+        bool $requireActiveSale,
+    ): void {
+        $reference = $acceptedTerms['product_reference'] ?? null;
+        $version = $acceptedTerms['product_version'] ?? null;
+        if (! is_string($reference) || $reference === '' || ! is_int($version) || $version < 1) {
+            throw new InvalidArgumentException('Commercial subscription change Product is unavailable.');
+        }
+
+        $query = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', $reference)
+            ->where('versions.version', $version)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value);
+        if ($requireActiveSale) {
+            $query->where('catalogues.state', CommercialCatalogueRecordState::Active->value);
+        }
+        $encoded = $query->value('versions.definition');
+        if (! is_string($encoded)) {
+            throw new InvalidArgumentException('Commercial subscription change Product is unavailable.');
+        }
+
+        try {
+            $decoded = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($decoded)) {
+                throw new InvalidArgumentException('Commercial subscription change Product is unavailable.');
+            }
+            $product = CommercialProductDefinition::fromArray($decoded);
+        } catch (JsonException|InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Commercial subscription change Product is unavailable.', previous: $exception);
+        }
+        if ($product->family !== $family) {
+            throw new InvalidArgumentException('Commercial subscription change Product is unavailable.');
+        }
     }
 
     private function rowValue(object $row, string $field): mixed
