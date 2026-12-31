@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialChargebackExecutionDefinition;
+use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
@@ -17,10 +19,15 @@ use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
 use App\Application\Commercial\CommercialPaymentReconciliationDefinition;
 use App\Application\Commercial\CommercialPaymentReconciliationStore;
+use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
+use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -115,6 +122,62 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
 
         self::assertSame('matched', $reconciliations->report($reconciliation)['outcome']);
         self::assertSame([], $reconciliations->report($reconciliation)['unresolved']);
+    }
+
+    public function test_pending_refund_and_chargeback_keep_payment_reconciliation_uncertain(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $payment = $payments->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:reconciliation-reversals',
+        ), $actor, 'initiate reversal reconciliation payment');
+        $payments->recordOutcome($payment, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:reconciliation-reversals', 1500, 'INR',
+            'evidence:reconciliation-reversals',
+        ), $actor, 'confirm reversal reconciliation payment');
+        (new CommercialPaymentAllocationStore($this))->allocate($payment, $invoice, 1500, $actor,
+            'allocate reversal reconciliation payment');
+
+        $outcomes = new AcceptingCommercialExecutionOutcomeEvidenceVerifier;
+        $refundStore = new CommercialRefundExecutionStore($this, $outcomes);
+        $refund = $refundStore->initiate(
+            new CommercialRefundExecutionDefinition('main-portal:direct', $payment, 300, 'INR',
+                'refund:reconciliation-pending'), $actor, 'initiate pending reconciliation refund',
+        );
+        $chargeback = (new CommercialChargebackExecutionStore($this, $outcomes))->initiate(
+            new CommercialChargebackExecutionDefinition('main-portal:direct', $payment, 200, 'INR',
+                'chargeback:reconciliation-pending'), $actor, 'initiate pending reconciliation chargeback',
+        );
+
+        $reconciliations = new CommercialPaymentReconciliationStore($this);
+        $definition = new CommercialPaymentReconciliationDefinition(
+            'main-portal:direct', $invoice, 'reconciliation:pending-reversals',
+        );
+        $reconciliation = $reconciliations->reconcileInvoice($definition, $actor,
+            'reconcile pending refund and chargeback');
+        $report = $reconciliations->report($reconciliation);
+
+        self::assertSame('uncertain', $report['outcome']);
+        self::assertIsArray($report['unresolved']);
+        self::assertCount(2, $report['unresolved']);
+        self::assertIsArray($report['unresolved'][0]);
+        self::assertIsArray($report['unresolved'][1]);
+        self::assertSame(['refund_outcome_unresolved', 'chargeback_outcome_unresolved'],
+            array_column($report['unresolved'], 'kind'));
+        self::assertSame($refund->value, $report['unresolved'][0]['refund_execution_id']);
+        self::assertSame($chargeback->value, $report['unresolved'][1]['chargeback_execution_id']);
+        self::assertSame(1500, $report['allocated_total_minor']);
+        self::assertSame('paid', $report['recorded_invoice_state']);
+        self::assertSame($reconciliation->value, $reconciliations->reconcileInvoice($definition, $actor,
+            'replay unchanged pending reversal reconciliation')->value);
+
+        $refundStore->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:reconciliation-refund', 300, 'INR',
+            'evidence:reconciliation-refund',
+        ), $actor, 'confirm reimbursement before new reconciliation');
+        $this->expectExceptionMessage('Commercial reconciliation reference conflicts.');
+        $reconciliations->reconcileInvoice($definition, $actor,
+            'reject stale reconciliation after refund outcome changes');
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier} */

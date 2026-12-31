@@ -65,6 +65,15 @@ final readonly class CommercialPaymentReconciliationStore
                 $paymentById[$paymentId] = $payment;
                 $totals[$paymentId] = $this->rowValue($payment, 'total_allocated');
             }
+            $relatedPaymentIds = array_keys($paymentById);
+            $refundExecutions = $relatedPaymentIds === [] ? [] : DB::table('commercial_refund_executions')
+                ->where('context_reference', $definition->contextReference)
+                ->whereIn('payment_attempt_id', $relatedPaymentIds)->orderBy('id')
+                ->get(['id', 'payment_attempt_id', 'amount_minor', 'state', 'revision'])->all();
+            $chargebackExecutions = $relatedPaymentIds === [] ? [] : DB::table('commercial_chargeback_executions')
+                ->where('context_reference', $definition->contextReference)
+                ->whereIn('payment_attempt_id', $relatedPaymentIds)->orderBy('id')
+                ->get(['id', 'payment_attempt_id', 'amount_minor', 'state', 'revision'])->all();
 
             $allocatedTotal = 0;
             $allocatedByPayment = [];
@@ -98,6 +107,25 @@ final readonly class CommercialPaymentReconciliationStore
             $successfulTotal = 0;
             $unresolved = [];
             $observations = [];
+            foreach ([
+                ['refund', $refundExecutions],
+                ['chargeback', $chargebackExecutions],
+            ] as [$kind, $executions]) {
+                foreach ($executions as $execution) {
+                    $executionId = $this->stringValue($this->rowValue($execution, 'id'),
+                        'Commercial '.$kind.' execution identity');
+                    $state = $this->stringValue($this->rowValue($execution, 'state'),
+                        'Commercial '.$kind.' execution state');
+                    $amount = $this->integerValue($this->rowValue($execution, 'amount_minor'));
+                    if (in_array($state, ['pending', 'processing'], true)) {
+                        $unresolved[] = ['kind' => $kind.'_outcome_unresolved',
+                            $kind.'_execution_id' => $executionId, 'state' => $state, 'amount_minor' => $amount];
+                    } else {
+                        $observations[] = ['kind' => $kind.'_execution_outcome',
+                            $kind.'_execution_id' => $executionId, 'state' => $state, 'amount_minor' => $amount];
+                    }
+                }
+            }
             foreach ($payments as $payment) {
                 $paymentId = $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity');
                 $state = $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state');
@@ -161,6 +189,20 @@ final readonly class CommercialPaymentReconciliationStore
                     'id' => $this->rowValue($allocation, 'id'), 'payment_attempt_id' => $this->rowValue($allocation,
                         'payment_attempt_id'), 'amount_minor' => $this->rowValue($allocation, 'amount_minor'),
                 ], $allocations->all()),
+                'refund_executions' => array_map(fn (object $execution): array => [
+                    'id' => $this->rowValue($execution, 'id'),
+                    'payment_attempt_id' => $this->rowValue($execution, 'payment_attempt_id'),
+                    'amount_minor' => $this->rowValue($execution, 'amount_minor'),
+                    'state' => $this->rowValue($execution, 'state'),
+                    'revision' => $this->rowValue($execution, 'revision'),
+                ], $refundExecutions),
+                'chargeback_executions' => array_map(fn (object $execution): array => [
+                    'id' => $this->rowValue($execution, 'id'),
+                    'payment_attempt_id' => $this->rowValue($execution, 'payment_attempt_id'),
+                    'amount_minor' => $this->rowValue($execution, 'amount_minor'),
+                    'state' => $this->rowValue($execution, 'state'),
+                    'revision' => $this->rowValue($execution, 'revision'),
+                ], $chargebackExecutions),
             ]));
 
             $this->lock('commercial-reconciliation:'.$definition->contextReference.':'.$definition->reconciliationReference);
