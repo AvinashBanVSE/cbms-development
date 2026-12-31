@@ -317,6 +317,16 @@ final readonly class CommercialPaymentAttemptStore
             'revision' => $this->integerValue($this->rowValue($row, 'revision'))];
     }
 
+    public function executionBinding(CanonicalIdentifier $attempt): CommercialPaymentOutcomeBinding
+    {
+        $row = DB::table('commercial_payment_attempts')->where('id', $attempt->value)->first();
+        if ($row === null) {
+            throw new InvalidArgumentException('Commercial payment attempt is unavailable.');
+        }
+
+        return $this->outcomeBinding($row);
+    }
+
     private function transition(CanonicalIdentifier $attempt, int $expectedRevision,
         CommercialPaymentAttemptState $target, CanonicalIdentifier $actor, string $reason): int
     {

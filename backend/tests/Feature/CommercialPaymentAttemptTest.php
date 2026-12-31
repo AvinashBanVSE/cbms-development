@@ -14,7 +14,11 @@ use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
+use App\Application\Commercial\CommercialPaymentExecutionAdmission;
+use App\Application\Commercial\CommercialPaymentExecutionWorker;
+use App\Application\Commercial\CommercialPaymentOutcomeBinding;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentProviderAdapter;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -83,6 +87,92 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame('successful', $payment->state);
         self::assertSame(1, $payment->revision);
         self::assertSame(1, DB::table('commercial_payment_history')->where('payment_id', $payment->id)->count());
+    }
+
+    public function test_provider_worker_commits_processing_before_recording_verified_success(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 500, 'INR', 'payment:worker-success',
+        ), $actor, 'initiate payment for provider worker');
+        $admission = new class implements CommercialPaymentExecutionAdmission
+        {
+            public function assertEligible(CommercialPaymentOutcomeBinding $binding): void
+            {
+                TestCase::assertSame(CommercialPaymentAttemptState::Initiated, $binding->state);
+            }
+        };
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+                TestCase::assertSame(CommercialPaymentAttemptState::Processing, $binding->state);
+                TestCase::assertSame(2, $binding->revision);
+
+                return new CommercialPaymentOutcomeEvidence(
+                    CommercialPaymentAttemptState::Successful, 'provider:worker-success', 500, 'INR',
+                    'evidence:worker-success',
+                );
+            }
+        };
+
+        $revision = (new CommercialPaymentExecutionWorker($attempts, $admission, $provider))->execute(
+            $attempt, 1, $actor, 'execute through provider boundary',
+        );
+
+        self::assertSame(3, $revision);
+        self::assertSame(1, $provider->calls);
+        self::assertSame('successful', $attempts->snapshot($attempt)['state']);
+        self::assertDatabaseHas('commercial_payments', ['payment_attempt_id' => $attempt->value,
+            'provider_reference' => 'provider:worker-success']);
+    }
+
+    public function test_provider_worker_keeps_transport_unknown_processing_and_does_not_retry(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 500, 'INR', 'payment:worker-unknown',
+        ), $actor, 'initiate uncertain provider worker payment');
+        $admission = new class implements CommercialPaymentExecutionAdmission
+        {
+            public function assertEligible(CommercialPaymentOutcomeBinding $binding): void
+            {
+                TestCase::assertSame(CommercialPaymentAttemptState::Initiated, $binding->state);
+            }
+        };
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts, $admission, $provider);
+
+        self::assertNull($worker->execute($attempt, 1, $actor, 'record uncertain provider execution'));
+        self::assertSame('processing', $attempts->snapshot($attempt)['state']);
+        self::assertSame(1, $provider->calls);
+        $this->expectExceptionMessage('Commercial payment provider binding is unavailable.');
+        $worker->execute($attempt, 2, $actor, 'do not retry uncertain provider execution');
     }
 
     public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void
