@@ -21,6 +21,7 @@ final class AuthorizedSupportMetricsOperationsTest extends TestCase
     public function test_authorized_metrics_bind_scope_and_window_before_aggregation(): void
     {
         $actor = CanonicalIdentifier::generate();
+        $outerTransactionLevel = DB::transactionLevel();
         $authority = new class implements AuthorityChangeGuard
         {
             /** @var array<string,mixed>|null */
@@ -33,12 +34,15 @@ final class AuthorizedSupportMetricsOperationsTest extends TestCase
 
             public ?string $reason = null;
 
+            public ?int $transactionLevel = null;
+
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
             {
                 $this->operation = $operation;
                 $this->before = $before;
                 $this->after = $after;
                 $this->reason = $reason;
+                $this->transactionLevel = DB::transactionLevel();
             }
         };
         $operations = new AuthorizedSupportMetricsOperations(new SupportMetricsReader, $authority);
@@ -52,6 +56,7 @@ final class AuthorizedSupportMetricsOperationsTest extends TestCase
         );
 
         self::assertSame('support_metrics.read', $authority->operation);
+        self::assertGreaterThan($outerTransactionLevel, $authority->transactionLevel);
         self::assertSame('read Support metrics for an exact scope', $authority->reason);
         self::assertSame([
             'record_family' => 'support',

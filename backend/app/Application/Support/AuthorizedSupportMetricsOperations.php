@@ -42,13 +42,15 @@ final readonly class AuthorizedSupportMetricsOperations
             'record_type' => 'support_metrics',
             'scope_reference' => $scopeReference,
         ];
-        $this->authority->verify('support_metrics.read', $actor, $scope, [
-            ...$scope,
-            'window_from' => $fromAt->toIso8601String(),
-            'window_to' => $toAt->toIso8601String(),
-            'timezone' => 'UTC',
-        ], $reason);
+        return DB::transaction(function () use ($scopeReference, $fromAt, $toAt, $actor, $reason, $scope): array {
+            $this->authority->verify('support_metrics.read', $actor, $scope, [
+                ...$scope,
+                'window_from' => $fromAt->toIso8601String(),
+                'window_to' => $toAt->toIso8601String(),
+                'timezone' => 'UTC',
+            ], $reason);
 
-        return $this->metrics->snapshot($scopeReference, $fromAt, $toAt);
+            return $this->metrics->snapshot($scopeReference, $fromAt, $toAt);
+        }, 3);
     }
 }
