@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application\Configuration\ReferenceData;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -14,8 +17,14 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
 {
     private const TABLE = 'platform_reference_data_import_batches';
 
-    public function stage(ReferenceDataImportBatch $batch): string
+    public function __construct(private readonly AuthorityChangeGuard $authority) {}
+
+    public function stage(ReferenceDataImportBatch $batch, CanonicalIdentifier $actor, string $reason): string
     {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Reference-data import reason is unavailable.');
+        }
         $identity = ['dataset' => $batch->dataset, 'version' => $batch->version];
         $values = [
             ...$identity,
@@ -25,10 +34,22 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
             'batch_digest' => $batch->canonicalDigest(),
             'batch_snapshot' => $batch->canonicalJson(),
             'state' => 'staged',
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
             'staged_at' => now('UTC'),
         ];
 
-        return DB::transaction(function () use ($identity, $values): string {
+        return DB::transaction(function () use ($identity, $values, $batch, $actor, $reason): string {
+            SecurityChangeFence::acquire();
+            $this->authority->verify('platform_reference_data.stage_import', $actor, [], [
+                'dataset' => $batch->dataset,
+                'version' => $batch->version,
+                'source_reference' => $batch->sourceReference,
+                'source_digest' => $batch->sourceDigest,
+                'batch_digest' => $batch->canonicalDigest(),
+                'record_count' => count($batch->records),
+                'state' => 'staged',
+            ], $reason);
             DB::table(self::TABLE)->insertOrIgnore($values);
             $existing = DB::table(self::TABLE)->where($identity)->first();
             if ($existing === null) {
