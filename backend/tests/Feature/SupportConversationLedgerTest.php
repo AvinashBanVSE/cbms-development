@@ -79,6 +79,19 @@ final class SupportConversationLedgerTest extends TestCase
                 'support.conversation', 'synthetic-membership:40', 'normal', 'support-participant-key-40', $actor,
                 'grant customer conversation participant',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $messages->append(
+                        CanonicalIdentifier::generate(), $ticket, 1, 'MSG-UNSAFE-'.$index,
+                        SupportConversationProjection::ProviderInternalNote, 'provider-40', null,
+                        $actor, 'Internal note.', 'support-message-unsafe-'.$index, $actor, $reason,
+                    );
+                    self::fail('A control character was accepted in a support-message operation reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support message operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(0, DB::table('support_ticket_messages')->where('ticket_id', $ticket->value)->count());
             $messages->append(
                 $first, $ticket, 1, 'MSG-000001', SupportConversationProjection::CustomerReply,
                 'provider-40', null, $participant, 'Customer reply.', 'support-message-key-40', $actor,
