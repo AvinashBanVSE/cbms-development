@@ -92,6 +92,37 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame(1, $writer->calls);
     }
 
+    public function test_quarantined_attachment_recheck_rejects_replacement_bytes_before_storage_write(): void
+    {
+        [, , $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Rejected);
+        $initialWriter = new SupportUploadWriter($request, ObjectStorageContentScanState::Rejected);
+        $coordinator = $this->coordinator($initialWriter);
+        self::assertSame(SupportAttachmentState::Quarantined, $coordinator->upload($request)->state);
+
+        $replacement = ObjectStoragePutContent::fromBytes(str_repeat('x', $content->contentLength));
+        $replacementRequest = new SupportAttachmentUploadRequest(
+            $request->attachment, $request->attachmentReference, $request->ticket,
+            $request->storageAccess,
+            new ObjectStoragePutRequest($reference, $request->storagePut->kind,
+                $replacement->contentLength, $replacement->sha256, $request->storagePut->formatVersion,
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference),
+            $replacement, $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+            $request->attachmentIdempotencyKey, 'attachment-recheck-replacement-key-1',
+            $request->checkedAt, $request->actor, 'attempt replacement after quarantine',
+        );
+        $retryWriter = new SupportUploadWriter($replacementRequest, ObjectStorageContentScanState::Passed);
+
+        try {
+            $this->coordinator($retryWriter)->upload($replacementRequest);
+            self::fail('Quarantined attachment accepted replacement content.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('content cannot be replaced', $exception->getMessage());
+        }
+
+        self::assertSame(0, $retryWriter->calls);
+        self::assertSame('quarantined', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();

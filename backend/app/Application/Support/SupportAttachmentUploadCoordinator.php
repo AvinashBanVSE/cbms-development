@@ -45,6 +45,9 @@ final readonly class SupportAttachmentUploadCoordinator
         ], true)) {
             throw new InvalidArgumentException('Support attachment is not available for upload validation.');
         }
+        if (($existing['state'] ?? null) === SupportAttachmentState::Quarantined->value) {
+            $this->assertQuarantinedContentBinding($existing, $request);
+        }
         $expectedRevision = (int) $existing['revision'];
 
         try {
@@ -122,6 +125,32 @@ final readonly class SupportAttachmentUploadCoordinator
             || ($snapshot['byte_size'] ?? null) !== $request->content->contentLength
             || ! is_int($snapshot['revision'] ?? null)) {
             throw new InvalidArgumentException('Support attachment upload binding is unavailable.');
+        }
+    }
+
+    /** @param array<string,string|int|null> $snapshot */
+    private function assertQuarantinedContentBinding(array $snapshot, SupportAttachmentUploadRequest $request): void
+    {
+        $expectedDigest = $snapshot['content_digest'] ?? null;
+        if (! is_string($expectedDigest)) {
+            $evidence = DB::table('support_attachment_validation_evidence')
+                ->where('attachment_id', $request->attachment->value)
+                ->where('attachment_revision', max(1, (int) $snapshot['revision'] - 1))
+                ->orderByDesc('checked_at')->orderByDesc('id')->first();
+            if ($evidence === null
+                || ! in_array($evidence->scan_outcome, [
+                    SupportAttachmentValidationOutcome::Malicious->value,
+                    SupportAttachmentValidationOutcome::Unavailable->value,
+                ], true)
+                || $evidence->actual_filename !== $request->fileName->value
+                || $evidence->actual_content_type !== $request->declaredMediaType
+                || (int) $evidence->actual_byte_size !== $request->content->contentLength) {
+                throw new InvalidArgumentException('Quarantined Support attachment validation binding is unavailable.');
+            }
+            $expectedDigest = $evidence->content_digest;
+        }
+        if (! hash_equals($expectedDigest, 'sha256:'.$request->content->sha256)) {
+            throw new InvalidArgumentException('Quarantined Support attachment content cannot be replaced during recheck.');
         }
     }
 }
