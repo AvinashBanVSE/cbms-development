@@ -21,6 +21,7 @@ use App\Application\Security\TotpAuthenticator;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use SensitiveParameter;
 use Tests\TestCase;
@@ -392,6 +393,20 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertCount(1, $channel->deliveries);
     }
 
+    public function test_delivery_reconciliation_evidence_rejects_row_deletion(): void
+    {
+        $evidence = $this->reconciliationEvidence();
+        $this->expectException(QueryException::class);
+        DB::table('installation_owner_delivery_reconciliations')->where('id', $evidence)->delete();
+    }
+
+    public function test_delivery_reconciliation_evidence_rejects_truncate(): void
+    {
+        $this->reconciliationEvidence();
+        $this->expectException(QueryException::class);
+        DB::statement('TRUNCATE TABLE installation_owner_delivery_reconciliations');
+    }
+
     public function test_owner_proofs_gate_password_establishment_and_one_time_totp_delivery(): void
     {
         $channel = $this->channel();
@@ -736,6 +751,33 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         };
 
         return new InstallationOwnerSetup($channel, $otp, $verifier, $totp, $breaches, $reconciler);
+    }
+
+    private function reconciliationEvidence(): string
+    {
+        $channel = $this->channel();
+        $channel->failPurpose = 'installation.temporary';
+        $plan = $this->plan();
+        $setup = $this->ownerSetup($channel);
+        try {
+            $setup->begin($plan);
+            self::fail('Synthetic owner delivery did not become uncertain.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected owner delivery outcome unavailable.', $exception->getMessage());
+        }
+        $id = CanonicalIdentifier::generate()->value;
+        DB::table('installation_owner_delivery_reconciliations')->insert([
+            'id' => $id,
+            'setup_id' => $this->setupId($plan),
+            'purpose' => 'installation.temporary',
+            'delivery_reference' => DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+                ->value('temporary_delivery_reference'),
+            'outcome' => 'unknown',
+            'evidence_reference' => 'synthetic-provider-observation',
+            'reconciled_at' => now(),
+        ]);
+
+        return $id;
     }
 
     private function plan(string $mode = 'temporary_password'): InstallationStagingPlan

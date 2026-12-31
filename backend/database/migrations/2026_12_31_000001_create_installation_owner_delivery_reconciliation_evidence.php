@@ -32,6 +32,9 @@ return new class extends Migration
             CREATE TRIGGER installation_owner_delivery_reconciliation_append_only
                 BEFORE UPDATE OR DELETE ON installation_owner_delivery_reconciliations
                 FOR EACH ROW EXECUTE FUNCTION reject_installation_owner_delivery_reconciliation_mutation();
+            CREATE TRIGGER installation_owner_delivery_reconciliation_no_truncate
+                BEFORE TRUNCATE ON installation_owner_delivery_reconciliations
+                FOR EACH STATEMENT EXECUTE FUNCTION reject_installation_owner_delivery_reconciliation_mutation();
             SQL);
     }
 
