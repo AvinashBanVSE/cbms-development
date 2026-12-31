@@ -70,6 +70,35 @@ final class DatabaseProtectedInstallationReadinessComponentProviderTest extends 
         (new DatabaseProtectedInstallationReadinessComponentProvider($database))->collect($plan, $reconciliation);
     }
 
+    public function test_database_readiness_provider_rejects_plan_mismatch_before_acquisition(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $database = new class implements ProtectedInstallationDatabaseReadinessContract
+        {
+            public int $calls = 0;
+
+            public function assertReady(
+                InstallationStagingPlan $plan,
+                InstallationStagingReconciliation $reconciliation,
+            ): CarbonImmutable {
+                $this->calls++;
+
+                return CarbonImmutable::now()->addMinute();
+            }
+        };
+        $mismatched = new InstallationStagingReconciliation(
+            CanonicalIdentifier::generate(), $plan->secretId, $plan->generation, $plan->inputFingerprint,
+            CarbonImmutable::now(),
+        );
+
+        try {
+            (new DatabaseProtectedInstallationReadinessComponentProvider($database))->collect($plan, $mismatched);
+            self::fail('A mismatched staging reconciliation reached database readiness acquisition.');
+        } catch (InvalidArgumentException) {
+            self::assertSame(0, $database->calls);
+        }
+    }
+
     /** @return array{InstallationStagingPlan, InstallationStagingReconciliation} */
     private function stagedPlan(): array
     {
