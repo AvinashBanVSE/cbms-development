@@ -43,6 +43,28 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame($journal->value, $replayed->value);
     }
 
+    public function test_rejects_a_source_event_replayed_with_a_different_idempotency_key(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $store->post($this->definition(), $actor, 'post source event');
+        $conflict = new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
+            'event:invoice-1', 'key:invoice-1-second-key',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
+                ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
+                    'side' => 'debit', 'amount_minor' => 1000],
+                ['line_reference' => 'line:credit', 'account_reference' => 'account:revenue',
+                    'side' => 'credit', 'amount_minor' => 1000],
+            ]);
+
+        try {
+            $store->post($conflict, $actor, 'reject duplicate source event');
+            self::fail('A source event was posted twice under different idempotency keys.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial ledger source event is already posted.', $error->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_ledger_journals')->count());
+    }
+
     public function test_posting_history_is_required_and_seals_the_entry_set(): void
     {
         [$actor, $store] = $this->fixtures();

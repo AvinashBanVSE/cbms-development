@@ -121,6 +121,10 @@ final readonly class CommercialLedgerStore
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $this->lock('commercial-ledger-posting:'.$definition->contextReference.':'.$definition->idempotencyKey);
+            // Source-event identity is independent of the caller's idempotency key.
+            // Serialize that boundary too so a concurrent retry with another key is
+            // rejected by the domain check instead of racing into the unique index.
+            $this->lock('commercial-ledger-source-event:'.$definition->contextReference.':'.$definition->sourceEventReference);
             $period = DB::table('commercial_ledger_periods')->where('context_reference', $definition->contextReference)
                 ->where('stable_reference', $definition->periodReference)->lockForUpdate()->first();
             if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
@@ -195,6 +199,7 @@ final readonly class CommercialLedgerStore
             SecurityChangeFence::acquire();
             $posting = $definition->posting;
             $this->lock('commercial-ledger-posting:'.$posting->contextReference.':'.$posting->idempotencyKey);
+            $this->lock('commercial-ledger-source-event:'.$posting->contextReference.':'.$posting->sourceEventReference);
             $original = DB::table('commercial_ledger_journals')->where('id', $definition->originalJournal->value)
                 ->lockForUpdate()->first();
             if ($original === null
