@@ -823,6 +823,26 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('state'));
         self::assertSame($current->value, DB::table('commercial_subscriptions')
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
+
+        $this->travelTo(new DateTimeImmutable('2028-12-31T23:59:59Z'));
+        $activation = CommercialSubscriptionTestSupport::activationBinding($renewal, 1, $actor);
+        try {
+            $store->transition($renewal, 1, CommercialSubscriptionState::Active, $actor,
+                'reject renewal before its accepted cutover', $activation);
+            self::fail('A scheduled renewal activated before its accepted effective time.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription term is not currently valid.', $exception->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $current->value)->value('state'));
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('state'));
+
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        self::assertSame(2, $store->transition($renewal, 1, CommercialSubscriptionState::Active, $actor,
+            'activate renewal at its accepted cutover', $activation));
+        self::assertSame('expired', DB::table('commercial_subscriptions')->where('id', $current->value)->value('state'));
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('state'));
+        self::assertSame('expired', DB::table('commercial_subscription_history')
+            ->where('subscription_id', $current->value)->where('revision', 3)->value('to_state'));
     }
 
     public function test_trial_conversion_requires_exact_acceptance_and_schedules_a_new_paid_term_after_trial(): void
