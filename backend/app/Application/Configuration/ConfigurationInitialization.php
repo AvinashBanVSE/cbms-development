@@ -21,6 +21,7 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
         private AuthorityScope $scopes,
         private SessionSettings $sessions,
         private SecuritySettings $security,
+        private DatabaseMainPortalPresentationSettingReader $platformPresentation,
     ) {}
 
     /**
@@ -37,6 +38,15 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
             $context = in_array($owner->type, ['distributor', 'shop'], true) ? 'unit' : $owner->type;
             $effective = [];
             $metadata = [];
+            if ($owner->type === 'main') {
+                foreach ($this->platformPresentation->read($scope) as $key => $setting) {
+                    $effective[$key] = $setting;
+                    $metadata[$key] = [
+                        'sourceScope' => $scope->value,
+                        'scopeRevisions' => [$scope->value => $setting->source === 'default' ? 0 : $setting->valueVersion],
+                    ];
+                }
+            }
             $nonSessionKeys = 0;
             $nonSessionResolved = 0;
             foreach ($this->inventory->settings($context) as $entry) {
