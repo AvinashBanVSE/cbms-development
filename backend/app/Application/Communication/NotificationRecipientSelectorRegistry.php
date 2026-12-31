@@ -12,6 +12,9 @@ final class NotificationRecipientSelectorRegistry
     /** @var array<string,NotificationRecipientSelector> */
     private array $selectors = [];
 
+    /** @var array<string,NotificationRecipientSelector> */
+    private array $capabilitySelectors = [];
+
     public function register(NotificationRecipientSelector $selector): void
     {
         $family = $selector->family();
@@ -28,11 +31,33 @@ final class NotificationRecipientSelectorRegistry
         $this->selectors[$family] = $selector;
     }
 
+    /** Register a development-controlled selector for one exact event capability. */
+    public function registerForCapability(string $capability, NotificationRecipientSelector $selector): void
+    {
+        if (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $capability) !== 1
+            || ! in_array($selector->family(), [
+                'specific_user', 'role', 'designated_administrator', 'actor_subject', 'record',
+                'assignment', 'context', 'workflow', 'external',
+            ], true)) {
+            throw new InvalidArgumentException('Notification recipient selector capability is unavailable.');
+        }
+        $existing = $this->capabilitySelectors[$capability] ?? null;
+        if ($existing !== null && $existing !== $selector) {
+            throw new InvalidArgumentException('Notification recipient selector capability is already registered.');
+        }
+        $this->capabilitySelectors[$capability] = $selector;
+    }
+
     public function resolve(NotificationRecipientSelectionRequest $request): NotificationRecipientSelection
     {
-        $selector = $this->selectors[$request->capability->selectorFamily] ?? null;
+        $selector = $this->capabilitySelectors[$request->capability->code]
+            ?? $this->selectors[$request->capability->selectorFamily]
+            ?? null;
         if ($selector === null) {
             throw new InvalidArgumentException('Notification recipient selector is unavailable.');
+        }
+        if ($selector->family() !== $request->capability->selectorFamily) {
+            throw new InvalidArgumentException('Notification recipient selector capability is unavailable.');
         }
         $candidates = $selector->resolve($request);
         if (! array_is_list($candidates)) {
