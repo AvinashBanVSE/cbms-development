@@ -66,8 +66,8 @@ final readonly class BusinessPresentationSettings
             }
             $installedPortal = DB::table('main_portal_identity as portal')
                 ->join('installation_controls as control', 'control.target_id', '=', 'portal.target_id')
-                ->where('control.state', 'installed')->sharedLock()->exists();
-            if (! $installedPortal) {
+                ->where('control.state', 'installed')->sharedLock()->value('portal.id');
+            if (! is_string($installedPortal)) {
                 throw new InvalidArgumentException('Installed Main Portal presentation scope is unavailable.');
             }
             if (in_array($scope->type, ['distributor', 'shop'], true)) {
@@ -87,9 +87,9 @@ final readonly class BusinessPresentationSettings
             ];
             $after = [
                 ...$before, 'definition_version' => $definition->version, 'value' => $validated,
-                'parent_scope_kind' => $scope->type === 'distributor' || $scope->type === 'shop' ? 'organization' : 'main',
-                'parent_scope_id' => $scope->type === 'distributor' || $scope->type === 'shop'
-                    ? (string) $entity->parent_organization_id : null,
+                'parent_scope_kind' => in_array($scope->type, ['distributor', 'shop'], true) ? 'organization' : 'main',
+                'parent_scope_id' => in_array($scope->type, ['distributor', 'shop'], true)
+                    ? (string) $entity->parent_organization_id : $installedPortal,
             ];
             $this->authority->verify('configuration.update', $actor, $before, $after, $reason);
             $fingerprint = hash('sha256', json_encode([

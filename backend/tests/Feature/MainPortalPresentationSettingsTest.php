@@ -93,12 +93,18 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         $providerRequest = CanonicalIdentifier::generate();
         $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
             $providerActor, $providerRequest, 'set provider date preference');
+        self::assertSame('main', $this->verified[1]['after']['parent_scope_kind']);
+        self::assertSame($portal->value, $this->verified[1]['after']['parent_scope_id']);
         self::assertSame(1, $writer->set($provider, 'platform.date_display_format', 'YYYY-MM-DD', 0,
             $providerActor, $providerRequest, 'set provider date preference'));
         self::assertSame(1, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $provider->id->value)->where('setting_key', 'platform.date_display_format')->count());
+        $organizationChange = count($this->verified);
         $writer->set($organization, 'platform.date_display_format', 'DD/MM/YYYY', 0,
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set organization date default');
+        self::assertSame('main', $this->verified[$organizationChange]['after']['parent_scope_kind']);
+        self::assertSame($portal->value, $this->verified[$organizationChange]['after']['parent_scope_id']);
+        $unitChange = count($this->verified);
 
         $reader = new DatabaseMainPortalPresentationSettingReader($typed);
         $providerEffective = $reader->forOwner($provider);
@@ -115,6 +121,8 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
 
         $writer->set($shop, 'platform.date_display_format', 'YYYY-MM-DD', 0,
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set shop date override');
+        self::assertSame('organization', $this->verified[$unitChange]['after']['parent_scope_kind']);
+        self::assertSame($organization->id->value, $this->verified[$unitChange]['after']['parent_scope_id']);
         $shopEffective = $reader->forOwner($shop);
         self::assertSame('YYYY-MM-DD', $shopEffective['settings']['platform.date_display_format']->value);
         self::assertSame($shop->id->value, $shopEffective['sources']['platform.date_display_format']);
