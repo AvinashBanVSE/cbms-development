@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationRecipientCapabilityContract;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -63,6 +64,21 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification recipient capability contract is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_recipient_capability_deserialization_rejects_unregistered_fields(): void
+    {
+        $this->expectExceptionMessage('Notification recipient capability contract is unavailable.');
+
+        NotificationRecipientCapabilityContract::fromArray('designated_administrator', [
+            'selector_family' => 'designated_administrator',
+            'context' => 'main',
+            'purpose' => 'account.security',
+            'eligibility' => 'current_authorization',
+            'data_access' => 'owner_contact',
+            'event_time_basis' => 'current_authorized',
+            'unregistered_fallback' => true,
+        ]);
     }
 
     public function test_inventory_purpose_mismatch_cannot_be_used_by_a_policy(): void
