@@ -534,17 +534,15 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_major_incident_history')
             ->where('incident_id', $incident->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'incident history'),
-            $this->projectedValue($projector->projectMajorIncident(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'incident history')), $actor,
-                'project major incident event')));
-        self::assertSame($this->requiredString($history, 'incident history'),
-            $this->projectedValue($projector->projectMajorIncident(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'incident history')), $actor,
-                'replay major incident event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileMajorIncidents($actor, 'recover major incident events');
+        self::assertContains($this->requiredString($history, 'incident history'),
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileMajorIncidents($actor, 'replay major incident recovery')->projected);
 
-        self::assertSame(1, DB::table('communication_event_occurrences')->count());
-        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        self::assertSame(2, DB::table('communication_event_occurrences')->count());
+        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->where('id', $history)->value('payload'));
         self::assertSame('INC-EVENT-006', $payload['incident_reference'] ?? null);
         self::assertSame('P1', $payload['severity'] ?? null);
         self::assertSame('investigating', $payload['state'] ?? null);
@@ -590,17 +588,15 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_escalation_history')
             ->where('escalation_id', $escalation->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'escalation history'),
-            $this->projectedValue($projector->projectEscalation(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'escalation history')), $actor,
-                'project support escalation event')));
-        self::assertSame($this->requiredString($history, 'escalation history'),
-            $this->projectedValue($projector->projectEscalation(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'escalation history')), $actor,
-                'replay support escalation event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileEscalations($actor, 'recover support escalation events');
+        self::assertContains($this->requiredString($history, 'escalation history'),
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileEscalations($actor, 'replay escalation recovery')->projected);
 
-        self::assertSame(1, DB::table('communication_event_occurrences')->count());
-        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        self::assertSame(2, DB::table('communication_event_occurrences')->count());
+        $payload = $this->decodePayload(DB::table('communication_event_occurrences')->where('id', $history)->value('payload'));
         self::assertSame('SUP-EVENT-007', $payload['ticket_reference'] ?? null);
         self::assertSame('ESC-EVENT-007', $payload['escalation_reference'] ?? null);
         self::assertSame('accepted', $payload['state'] ?? null);
@@ -692,14 +688,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $history = DB::table('support_internal_assistance_request_history')
             ->where('request_id', $request->value)->where('revision', 2)->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'request decision history'),
-            $this->projectedValue($projector->projectRequestDecision(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'request decision history')), $actor,
-                'project support request decision event')));
-        self::assertSame($this->requiredString($history, 'request decision history'),
-            $this->projectedValue($projector->projectRequestDecision(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'request decision history')), $actor,
-                'replay support request decision event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileRequestDecisions($actor, 'recover support request decisions');
+        self::assertSame([$this->requiredString($history, 'request decision history')],
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileRequestDecisions($actor, 'replay request decision recovery')->projected);
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));

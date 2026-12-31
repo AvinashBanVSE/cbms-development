@@ -148,4 +148,103 @@ final readonly class SupportTicketNotificationProjectionReconciler
 
         return new SupportTicketNotificationProjectionBatch($projected, $deferred);
     }
+
+    public function reconcileEscalations(
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $limit = 100,
+    ): SupportTicketNotificationProjectionBatch {
+        $this->validateRequest($reason, $limit);
+        $ids = DB::table('support_escalation_history as history')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('communication_event_occurrences as occurrence')
+                    ->whereColumn('occurrence.id', 'history.id');
+            })
+            ->orderBy('history.recorded_at')->orderBy('history.id')->limit($limit)->pluck('history.id');
+
+        return $this->projectHistories($ids, $actor, $reason,
+            fn (CanonicalIdentifier $history): ?CanonicalIdentifier => $this->projector->projectEscalation(
+                $history, $actor, $reason,
+            ));
+    }
+
+    public function reconcileMajorIncidents(
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $limit = 100,
+    ): SupportTicketNotificationProjectionBatch {
+        $this->validateRequest($reason, $limit);
+        $ids = DB::table('support_major_incident_history as history')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('communication_event_occurrences as occurrence')
+                    ->whereColumn('occurrence.id', 'history.id');
+            })
+            ->orderBy('history.recorded_at')->orderBy('history.id')->limit($limit)->pluck('history.id');
+
+        return $this->projectHistories($ids, $actor, $reason,
+            fn (CanonicalIdentifier $history): ?CanonicalIdentifier => $this->projector->projectMajorIncident(
+                $history, $actor, $reason,
+            ));
+    }
+
+    public function reconcileRequestDecisions(
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $limit = 100,
+    ): SupportTicketNotificationProjectionBatch {
+        $this->validateRequest($reason, $limit);
+        $ids = DB::table('support_internal_assistance_request_history as history')
+            ->where('history.from_state', 'submitted')->whereIn('history.to_state', ['accepted', 'rejected'])
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('communication_event_occurrences as occurrence')
+                    ->whereColumn('occurrence.id', 'history.id');
+            })
+            ->orderBy('history.recorded_at')->orderBy('history.id')->limit($limit)->pluck('history.id');
+
+        return $this->projectHistories($ids, $actor, $reason,
+            fn (CanonicalIdentifier $history): ?CanonicalIdentifier => $this->projector->projectRequestDecision(
+                $history, $actor, $reason,
+            ));
+    }
+
+    /** @param iterable<mixed> $ids @param callable(CanonicalIdentifier):?CanonicalIdentifier $project */
+    private function projectHistories(
+        iterable $ids,
+        CanonicalIdentifier $actor,
+        string $reason,
+        callable $project,
+    ): SupportTicketNotificationProjectionBatch {
+        $projected = [];
+        $deferred = [];
+        foreach ($ids as $id) {
+            if (! is_string($id)) {
+                throw new InvalidArgumentException('Support notification history identity is unavailable.');
+            }
+            $history = CanonicalIdentifier::fromString($id);
+            try {
+                $result = DB::transaction(function () use ($history, $project): ?CanonicalIdentifier {
+                    SecurityChangeFence::acquire();
+
+                    return $project($history);
+                }, 3);
+                if ($result === null) {
+                    $deferred[] = $history;
+                } else {
+                    $projected[] = $history;
+                }
+            } catch (InvalidArgumentException) {
+                $deferred[] = $history;
+            }
+        }
+
+        return new SupportTicketNotificationProjectionBatch($projected, $deferred);
+    }
+
+    private function validateRequest(string $reason, int $limit): void
+    {
+        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Support ticket notification reconciliation request is unavailable.');
+        }
+    }
 }
