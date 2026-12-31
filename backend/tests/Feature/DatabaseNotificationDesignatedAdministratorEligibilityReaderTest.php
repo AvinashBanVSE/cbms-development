@@ -83,6 +83,40 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
         }
     }
 
+    public function test_replaced_designation_resolves_the_historical_account_at_event_time(): void
+    {
+        $reader = new DatabaseNotificationDesignatedAdministratorEligibilityReader(
+            new DatabaseNotificationSpecificUserEligibilityReader,
+        );
+        [$previous, $scope, $occurredAt] = $this->activeDesignatedAccount('provider');
+        $successor = $this->activeAccountForScope('provider', $scope);
+        $designation = DB::table('administrative_designations')->where('business_id', $scope->value)
+            ->where('context_kind', 'provider')->first(['id']);
+        self::assertNotNull($designation);
+        DB::table('administrative_designation_history')->insert([
+            'designation_id' => $designation->id, 'version' => 2,
+            'previous_account_id' => $previous->value, 'successor_account_id' => $successor->value,
+            'actor_id' => $previous->value, 'actor_context_id' => $scope->value,
+            'reason' => 'synthetic test administrator replacement', 'recorded_at' => CarbonImmutable::now('UTC'),
+        ]);
+        DB::table('administrative_designations')->where('id', $designation->id)->update([
+            'account_id' => $successor->value, 'version' => 2,
+        ]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        $historical = $reader->designatedAdministrator(
+            'provider', $scope->value, 'support.communication', 'event', $occurredAt,
+        );
+        $current = $reader->designatedAdministrator(
+            'provider', $scope->value, 'support.communication', 'current_authorized', null,
+        );
+
+        self::assertNotNull($historical);
+        self::assertNotNull($current);
+        self::assertSame($previous->value, $historical->reference);
+        self::assertSame($successor->value, $current->reference);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CarbonImmutable} */
     private function activeDesignatedAccount(string $context): array
     {
@@ -152,6 +186,36 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
         ]);
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
-        return [$account, $scope, CarbonImmutable::now('UTC')];
+        return [$account, $scope, $designatedAt->addSeconds(5)];
+    }
+
+    private function activeAccountForScope(string $context, CanonicalIdentifier $scope): CanonicalIdentifier
+    {
+        DB::statement('SET CONSTRAINTS ALL DEFERRED');
+        $createdAt = CarbonImmutable::now('UTC')->subMinutes(5);
+        $activatedAt = CarbonImmutable::now('UTC')->subMinutes(3);
+        $account = CanonicalIdentifier::generate();
+        $operation = CanonicalIdentifier::generate();
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => $account->value.'@example.test', 'email_verified' => true,
+            'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ]);
+        $binding = ['user_id' => $account->value, 'created_at' => $createdAt];
+        $binding[$context === 'provider' ? 'provider_id' : 'organization_id'] = $scope->value;
+        DB::table($context === 'provider' ? 'provider_account_bindings' : 'customer_account_bindings')->insert($binding);
+        DB::table('user_account_history')->insert([
+            'operation_id' => $operation->value, 'user_id' => $account->value,
+            'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
+            'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate replacement test account',
+            'effective_at' => $activatedAt, 'recorded_at' => $activatedAt,
+        ]);
+        DB::table('user_masters')->where('id', $account->value)->update([
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $operation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate replacement test account',
+            'lifecycle_at' => $activatedAt, 'updated_at' => $activatedAt,
+        ]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        return $account;
     }
 }
