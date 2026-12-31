@@ -212,6 +212,57 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
     }
 
+    public function test_zero_initial_user_capacity_rolls_back_the_configured_trial(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.no-capacity', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $accountBinding = hash('sha256', 'initial-account-binding-no-capacity');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:creation:no-capacity', 'activation:master-14.8'));
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 0, 'version' => 1]);
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+            'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+
+        try {
+            DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation))
+                ->establishConfiguredTrial($trusted, $plan, $attempt,
+                    'reject initial Trial without required User capacity'));
+            self::fail('Initial Trial provisioning succeeded without a required User capacity slot.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
+        self::assertSame('pending', DB::table('execution_attempts')->where('id', $attempt)->value('status'));
+    }
+
     private function storeWithActiveProduct(CanonicalIdentifier $actor): CommercialCatalogueDefinitionStore
     {
         $catalogue = new CommercialCatalogueDefinitionStore($this);
