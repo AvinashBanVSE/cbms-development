@@ -14,11 +14,10 @@ use JsonException;
 
 /**
  * Binds the existing AR-04 reservation ledger to an eligible commercial
- * subscription and a published product capacity definition.
- *
- * This class deliberately does not assign a commercial limit, create an
- * entitlement, or interpret an add-on value. Those values must come from the
- * published catalogue and a separately implemented measurement contract.
+ * subscription and its exact published product capacity definition. The
+ * reservation limit includes only versioned Add-on contributions captured in
+ * immutable accepted terms and currently effective for that subscription.
+ * This does not create entitlements or infer usage and billing policy.
  */
 final readonly class CommercialCapacityReservation
 {
