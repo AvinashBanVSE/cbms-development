@@ -174,7 +174,7 @@ final readonly class NotificationEventDefinitionContract
             throw new InvalidArgumentException('Notification policy references an unregistered event capability.');
         }
         if ($this->recipientCapabilityInventory === []) {
-            return;
+            throw new InvalidArgumentException('Notification event recipient capability inventory is unavailable.');
         }
         $definition = $this->recipientCapabilityInventory[$capability] ?? null;
         if ($definition === null || $definition['purpose'] !== $purpose) {

@@ -514,6 +514,13 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             'account_name' => ['type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
                 'allowed_purposes' => ['account.security'], 'required' => false],
         ], ['account_name'], ['designated_administrator'], ['account_name'], ['security-notification'],
-            ['account.security'], 'sensitive');
+            ['account.security'], 'sensitive', [
+                'designated_administrator' => [
+                    'selector_family' => 'designated_administrator', 'context' => 'main',
+                    'purpose' => 'account.security', 'eligibility' => 'current eligible designation',
+                    'data_access' => 'exact designated account eligibility facts',
+                    'event_time_basis' => 'current_authorized',
+                ],
+            ]);
     }
 }

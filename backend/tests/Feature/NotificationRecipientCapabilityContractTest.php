@@ -66,6 +66,15 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
         }
     }
 
+    public function test_policy_cannot_use_a_listed_capability_without_its_executable_inventory_contract(): void
+    {
+        $event = new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [], [],
+            ['designated_administrator'], [], [], ['account.security'], 'sensitive');
+
+        $this->expectExceptionMessage('Notification event recipient capability inventory is unavailable.');
+        $event->validateRecipientCapability('designated_administrator', 'account.security');
+    }
+
     public function test_recipient_capability_deserialization_rejects_unregistered_fields(): void
     {
         $this->expectExceptionMessage('Notification recipient capability contract is unavailable.');
