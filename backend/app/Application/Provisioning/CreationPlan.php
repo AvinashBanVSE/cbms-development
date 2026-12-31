@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\Provisioning;
 
 use App\Application\Authorization\TemplateSelection;
+use App\Application\Commercial\CommercialInitialOffer;
+use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Execution\TrustedContext;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -37,11 +39,21 @@ final readonly class CreationPlan
         public ?string $accountBinding = null,
         public ?CanonicalIdentifier $selectedProvider = null,
         public ?CreationOfferAcceptance $commercialAcceptance = null,
+        /** Server-resolved regular offer, if one was selected and accepted. */
+        public ?CommercialInitialOffer $selectedRegularCommercialOffer = null,
     ) {
         if (($selectedProvider !== null && $kind !== BusinessKind::Organization)
             || ($accountBinding !== null && ($reuseAccount !== null || preg_match('/^[a-f0-9]{64}$/D', $accountBinding) !== 1))
             || $kind->isUnit() !== ($parent !== null) || (! $kind->isUnit() && ($reuseAccount !== null || $localManagement))) {
             throw new InvalidArgumentException('Invalid creation target shape.');
+        }
+        if ($selectedRegularCommercialOffer !== null
+            && (! in_array($kind, [BusinessKind::Provider, BusinessKind::Organization], true)
+                || $selectedRegularCommercialOffer->activation !== CommercialSubscriptionState::Active
+                || $commercialAcceptance === null
+                || $commercialAcceptance->acceptanceReference !== $selectedRegularCommercialOffer->acceptanceReference
+                || $commercialAcceptance->activationEvidence !== $selectedRegularCommercialOffer->activationEvidence)) {
+            throw new InvalidArgumentException('Selected regular commercial offer is unavailable.');
         }
     }
 
@@ -52,6 +64,9 @@ final readonly class CreationPlan
             $this->business->value, $this->kind->value, $this->parent?->value, $this->reuseAccount?->value, $this->profile?->id->value, $this->profile?->version,
             ...($this->selectedProvider === null ? [] : ['selected_provider' => $this->selectedProvider->value]),
             ...($this->commercialAcceptance === null ? [] : ['commercial_acceptance' => $this->commercialAcceptance->binding()]),
+            ...($this->selectedRegularCommercialOffer === null ? [] : [
+                'selected_regular_commercial_offer' => $this->selectedRegularCommercialOffer->binding(),
+            ]),
             ...($this->accountBinding === null ? [] : [$this->accountBinding]),
             ...($this->kind->isUnit() ? [$this->localManagement] : [])], JSON_THROW_ON_ERROR));
     }

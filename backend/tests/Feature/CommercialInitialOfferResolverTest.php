@@ -13,6 +13,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialInitialOffer;
 use App\Application\Commercial\CommercialInitialOfferDefinition;
 use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
@@ -24,6 +25,7 @@ use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
+use App\Application\Provisioning\CreationCapacity;
 use App\Application\Provisioning\CreationOfferAcceptance;
 use App\Application\Provisioning\CreationPlan;
 use App\Domain\BusinessIdentity\BusinessKind;
@@ -63,6 +65,22 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'acceptance_reference' => 'acceptance:one',
             'activation_evidence' => 'activation:one',
         ], $accepted->commercialAcceptance?->binding());
+
+        $regularOffer = new CommercialInitialOffer(
+            new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+                'commercial-account:customer-1', 'customer.base', 1,
+                ['terms_reference' => 'terms:accepted-regular'],
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2029-01-01T00:00:00Z')),
+            CommercialSubscriptionState::Active, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:one', 'activation:one',
+        );
+        $selectedRegular = new CreationPlan($business, BusinessKind::Organization, null, null,
+            $profile, accountBinding: $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:one', 'activation:one'),
+            selectedRegularCommercialOffer: $regularOffer);
+
+        self::assertNotSame($accepted->binding($actor), $selectedRegular->binding($actor));
+        self::assertSame($regularOffer->binding(), $selectedRegular->selectedRegularCommercialOffer?->binding());
     }
 
     /** @var array<string,mixed>|null */
@@ -218,6 +236,66 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
+    }
+
+    public function test_selected_regular_offer_is_established_before_the_first_user_reservation(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $actor = CanonicalIdentifier::generate();
+        $this->storeWithActiveProduct($actor);
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $accountBinding = hash('sha256', 'initial-account-binding-regular');
+        $acceptance = new CreationOfferAcceptance('acceptance:regular-initial', 'activation:regular-initial');
+        $offer = new CommercialInitialOffer(
+            new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+                'commercial-account:initial-customer', 'product.initial.customer', 1,
+                ['terms_reference' => 'terms:accepted-regular'],
+                new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2029-05-01T00:00:00Z')),
+            CommercialSubscriptionState::Active, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60,
+            $acceptance->acceptanceReference, $acceptance->activationEvidence,
+        );
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding,
+            commercialAcceptance: $acceptance, selectedRegularCommercialOffer: $offer);
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+            'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+
+        $acceptanceVerifier = new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+        DB::transaction(fn () => (new CommercialInitialProvisioning(
+            $this, new CapacityReservation, $acceptanceVerifier,
+        ))->establish($trusted, $plan, $attempt, $offer, [], 'establish selected regular Plan before first account'));
+
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
+            ->value('state'));
+        self::assertSame($accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('state', 'reserved')->value('subject_key'));
+        self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
+        self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
     }
 
     public function test_indirect_customer_capacity_uses_provider_subscription_product_and_rolls_back_atomically(): void

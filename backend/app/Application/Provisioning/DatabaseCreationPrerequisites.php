@@ -44,6 +44,12 @@ final readonly class DatabaseCreationPrerequisites implements CreationPrerequisi
         $this->assertCurrentCreator($actor, $plan);
         $this->assertPendingAttempt($actor, $plan, $attempt);
 
+        if ($plan->selectedRegularCommercialOffer !== null) {
+            return $this->commercial->establish($actor, $plan, $attempt,
+                $plan->selectedRegularCommercialOffer, [],
+                'establish accepted regular commercial offer before first account');
+        }
+
         return $this->commercial->establishConfiguredTrial($actor, $plan, $attempt,
             'establish configured initial commercial Trial before first account');
     }

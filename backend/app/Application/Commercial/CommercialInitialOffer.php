@@ -51,4 +51,32 @@ final readonly class CommercialInitialOffer
             throw new InvalidArgumentException('Initial commercial configuration binding is unavailable.');
         }
     }
+
+    /** @return array<string,int|string|null> */
+    public function binding(): array
+    {
+        return [
+            'family' => $this->subscription->family->value,
+            'subject_reference' => $this->subscription->subjectReference,
+            'commercial_account_reference' => $this->subscription->commercialAccountReference,
+            'product_reference' => $this->subscription->productReference,
+            'product_version' => $this->subscription->productVersion,
+            'terms_fingerprint' => $this->subscription->termsFingerprint(),
+            'effective_from' => CommercialInstant::encode($this->subscription->effectiveFrom),
+            'effective_until' => $this->subscription->effectiveUntil === null
+                ? null : CommercialInstant::encode($this->subscription->effectiveUntil),
+            'activation' => $this->activation->value,
+            'provider_reference' => $this->provider?->value,
+            'commercial_context_reference' => $this->commercialContext,
+            'user_capacity_reference' => $this->capacity->user,
+            'provider_customer_capacity_reference' => $this->capacity->providerCustomer,
+            'reservation_seconds' => $this->reservationSeconds,
+            'acceptance_reference' => $this->acceptanceReference,
+            'activation_evidence' => $this->activationEvidence,
+            'configuration_reference' => $this->configurationReference,
+            'configuration_version' => $this->configurationVersion,
+            'provider_agreement_reference' => $this->providerAgreementReference,
+            'provider_agreement_version' => $this->providerAgreementVersion,
+        ];
+    }
 }
