@@ -77,8 +77,9 @@ final readonly class AuthorizedInternalAssistanceOperations
                     throw new InvalidArgumentException('Internal Assistance Request is unavailable or stale.');
                 }
                 $ticketSnapshot = $this->tickets->snapshot(CanonicalIdentifier::fromString($before['source_ticket_id']));
-                $this->authority->verify('support_iar.transition', $actor, $before, [
-                    ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                $boundBefore = [...$before, 'source_ticket_context' => $ticketSnapshot];
+                $this->authority->verify('support_iar.transition', $actor, $boundBefore, [
+                    ...$boundBefore, 'state' => $next->value, 'revision' => $expectedRevision + 1,
                 ], $reason);
 
                 $revision = $this->ledger->transition($request, $expectedRevision, $next, $actor, $reason);

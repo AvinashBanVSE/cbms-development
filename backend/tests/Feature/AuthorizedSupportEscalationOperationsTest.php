@@ -48,6 +48,13 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
                         || ($before['scope_reference'] ?? null) === null)) {
                     throw new InvalidArgumentException('Support escalation binding unavailable.');
                 }
+                if ($operation === 'support_escalations.transition'
+                    && (($before['source_ticket_id'] ?? null) === null
+                        || ($before['source_ticket_context']['record_type'] ?? null) !== 'support_ticket'
+                        || ($before['source_ticket_context']['record_id'] ?? null) !== $before['source_ticket_id']
+                        || ($before['source_ticket_context']['scope_reference'] ?? null) === null)) {
+                    throw new InvalidArgumentException('Support escalation ticket context unavailable.');
+                }
             }
         };
         $events = new EventRegistry;

@@ -102,8 +102,9 @@ final readonly class AuthorizedSupportEscalationOperations
                     throw new InvalidArgumentException('Support escalation is unavailable or stale.');
                 }
                 $ticketSnapshot = $this->tickets->snapshot(CanonicalIdentifier::fromString($before['source_ticket_id']));
-                $this->authority->verify('support_escalations.transition', $actor, $before, [
-                    ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                $boundBefore = [...$before, 'source_ticket_context' => $ticketSnapshot];
+                $this->authority->verify('support_escalations.transition', $actor, $boundBefore, [
+                    ...$boundBefore, 'state' => $next->value, 'revision' => $expectedRevision + 1,
                 ], $reason);
                 $revision = $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
                 SupportNotificationExecutionContracts::record($this->execution,
