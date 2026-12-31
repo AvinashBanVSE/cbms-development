@@ -126,6 +126,24 @@ final readonly class CommercialSubscriptionStore
                     throw new InvalidArgumentException('Commercial trial term is unavailable.');
                 }
             }
+            if ($target === CommercialSubscriptionState::GracePeriod) {
+                $until = $this->rowValue($row, 'effective_until');
+                $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms,
+                    is_string($until) ? CommercialInstant::parse($until) : null);
+                if ($grace === null || ! $grace->contains(CarbonImmutable::now())) {
+                    throw new InvalidArgumentException('Commercial Grace terms are unavailable or outside their effective window.');
+                }
+                $fromTrial = $from === CommercialSubscriptionState::Trial;
+                if ($from === CommercialSubscriptionState::Suspended) {
+                    $fromTrial = DB::table('commercial_subscription_history')
+                        ->where('subscription_id', $rowId)->where('revision', $expectedRevision)
+                        ->where('from_state', CommercialSubscriptionState::Trial->value)
+                        ->where('to_state', CommercialSubscriptionState::Suspended->value)->exists();
+                }
+                if ($fromTrial && ! $grace->trialGraceAllowed) {
+                    throw new InvalidArgumentException('Trial Grace is not expressly supported by accepted terms.');
+                }
+            }
             if ($target === CommercialSubscriptionState::Expired) {
                 $effectiveUntil = $this->rowValue($row, 'effective_until');
                 if (! is_string($effectiveUntil) || CarbonImmutable::now()->lt(CarbonImmutable::parse($effectiveUntil))) {

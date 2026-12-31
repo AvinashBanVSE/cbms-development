@@ -156,19 +156,31 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $subscription = $store->createPending($this->definition(), $actor, 'create subscription lifecycle fixture');
 
         self::assertSame(2, $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate eligible trial'));
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
         self::assertSame(3, $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter approved grace period'));
         self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription'));
-        self::assertSame(5, $store->transition($subscription, 4, CommercialSubscriptionState::Active, $actor, 'restore eligible subscription'));
-        self::assertSame(6, $store->transition($subscription, 5, CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription at governed boundary'));
+        self::assertSame(5, $store->transition($subscription, 4, CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription at governed boundary'));
 
         try {
-            $store->transition($subscription, 6, CommercialSubscriptionState::Active, $actor, 'reject terminal revival');
+            $store->transition($subscription, 5, CommercialSubscriptionState::Active, $actor, 'reject terminal revival');
             self::fail('A cancelled subscription was revived.');
         } catch (InvalidArgumentException $exception) {
             self::assertStringContainsString('transition', strtolower($exception->getMessage()));
         }
-        self::assertSame(6, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
-        self::assertSame(6, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+        self::assertSame(5, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+        self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_grace_transition_requires_an_accepted_effective_window(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create grace policy fixture');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Active, $actor, 'activate subscription');
+
+        $this->expectExceptionMessage('Commercial Grace terms are unavailable or outside their effective window.');
+        $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor,
+            'reject grace without accepted window');
     }
 
     public function test_rejects_stale_revision_duplicate_open_base_and_ineligible_product(): void
@@ -473,7 +485,9 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             CommercialSubscriptionFamily::Customer,
             'organization:customer-1', 'commercial-account:customer-1', 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1',
-                'terms_reference' => 'approved.terms.v1', 'trial_entitlement_references' => []],
+                'terms_reference' => 'approved.terms.v1', 'trial_entitlement_references' => [],
+                'grace_entitlement_references' => [], 'grace_effective_from' => '2029-01-01T00:00:00Z',
+                'grace_effective_until' => '2029-01-08T00:00:00Z', 'trial_grace_allowed' => true],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         );

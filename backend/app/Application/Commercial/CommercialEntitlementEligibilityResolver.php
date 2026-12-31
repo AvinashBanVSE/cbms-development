@@ -43,7 +43,21 @@ final class CommercialEntitlementEligibilityResolver
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
                 $entitlement, $subscription, [], 'Subscription state is unavailable.');
         }
-        if (! $this->termContains($row, $when)) {
+        if ($state === CommercialSubscriptionState::GracePeriod) {
+            $untilValue = $this->rowValue($row, 'effective_until');
+            $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms,
+                is_string($untilValue)
+                    ? $this->dateValue($untilValue, 'Subscription effective end')->toDateTimeImmutable()
+                    : null);
+            if ($grace === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    $entitlement, $subscription, [], 'Accepted Grace terms are unavailable.');
+            }
+            if (! $grace->contains($when)) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                    $entitlement, $subscription, [], 'Grace period is outside its accepted effective window.');
+            }
+        } elseif (! $this->termContains($row, $when)) {
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
                 $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription term is not valid.');
         }

@@ -82,6 +82,11 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
             CommercialSubscriptionState::GracePeriod->value => 'grace_entitlement_references',
         ] as $state => $policyKey) {
             $terms = ['terms_reference' => 'approved.terms.v1', $policyKey => ['feature.portal']];
+            if ($state === CommercialSubscriptionState::GracePeriod->value) {
+                $terms['grace_effective_from'] = '2030-01-01T00:00:00Z';
+                $terms['grace_effective_until'] = '2030-01-08T00:00:00Z';
+                $this->travelTo(new DateTimeImmutable('2030-01-01T00:00:00Z'));
+            }
             $this->setSubscriptionStateAndTerms($subscription, CommercialSubscriptionState::from($state), $terms);
             self::assertSame(CommercialEntitlementEligibilityState::Effective,
                 $resolver->resolve($subscription, 'feature.portal')->state);
@@ -103,6 +108,23 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
 
         self::assertSame(CommercialEntitlementEligibilityState::Missing, $resolved->state);
         self::assertSame('Trial or Grace entitlement policy is unavailable.', $resolved->reason);
+    }
+
+    public function test_grace_entitlement_expires_at_its_accepted_cutoff(): void
+    {
+        [, $subscription] = $this->subscriptionWithEntitlement();
+        $this->travelTo(new DateTimeImmutable('2030-01-08T00:00:00Z'));
+        $this->setSubscriptionStateAndTerms($subscription, CommercialSubscriptionState::GracePeriod, [
+            'terms_reference' => 'approved.terms.v1',
+            'grace_entitlement_references' => ['feature.portal'],
+            'grace_effective_from' => '2030-01-01T00:00:00Z',
+            'grace_effective_until' => '2030-01-08T00:00:00Z',
+        ]);
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::NotApplicable, $resolved->state);
+        self::assertSame('Grace period is outside its accepted effective window.', $resolved->reason);
     }
 
     public function test_missing_subscription_and_empty_reference_fail_closed(): void
