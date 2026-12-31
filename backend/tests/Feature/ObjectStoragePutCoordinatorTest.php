@@ -222,6 +222,24 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         );
     }
 
+    public function test_direct_committed_put_rejects_provider_evidence_for_different_content(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter(new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed,
+            $reference,
+            CanonicalIdentifier::generate(),
+            'sha256:'.str_repeat('a', 64),
+            'sha256:'.str_repeat('a', 64),
+        ));
+
+        $this->expectExceptionMessage('Object storage write evidence mismatch.');
+        $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
+            $this->accessRequest($reference), $this->request($reference), $this->content(),
+            ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+        );
+    }
+
     public function test_unresolved_put_outcome_is_rejected(): void
     {
         $reference = $this->reference();
@@ -332,7 +350,11 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
 
     private function operationResult(ObjectStorageOperationState $state, ObjectStorageReference $reference): ObjectStorageOperationResult
     {
-        return new ObjectStorageOperationResult($state, $reference, CanonicalIdentifier::generate());
+        $digest = $state === ObjectStorageOperationState::Committed
+            ? 'sha256:'.hash('sha256', str_repeat('x', 128))
+            : null;
+
+        return new ObjectStorageOperationResult($state, $reference, CanonicalIdentifier::generate(), $digest, $digest);
     }
 }
 

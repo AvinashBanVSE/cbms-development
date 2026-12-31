@@ -82,7 +82,6 @@ final readonly class ObjectStoragePutCoordinator
         }
 
         $result = null;
-        $reconciled = false;
         if ($reserveBeforeDispatch !== null) {
             $reserved = $reserveBeforeDispatch(
                 new ObjectStorageOperationResult(ObjectStorageOperationState::Uncertain,
@@ -112,7 +111,6 @@ final readonly class ObjectStoragePutCoordinator
                 }
                 $result = $this->adapter->reconcilePut($request);
                 $this->assertReference($request, $result);
-                $reconciled = true;
             } else {
                 // Access can be revoked while scanning or reserving durable metadata.
                 $this->access->authorize($accessRequest);
@@ -129,12 +127,11 @@ final readonly class ObjectStoragePutCoordinator
                 }
                 $result = $this->adapter->reconcilePut($request);
                 $this->assertReference($request, $result);
-                $reconciled = true;
             }
         }
-        if ($reconciled && $result->state === ObjectStorageOperationState::Committed
+        if ($result->state === ObjectStorageOperationState::Committed
             && ($result->versionReference !== 'sha256:'.$request->sha256
-                || $result->integrityReference !== 'sha256:'.$request->sha256)) {
+                || $result->evidenceReference !== 'sha256:'.$request->sha256)) {
             throw new InvalidArgumentException('Object storage write evidence mismatch.');
         }
         if ($result->state !== ObjectStorageOperationState::Committed) {
