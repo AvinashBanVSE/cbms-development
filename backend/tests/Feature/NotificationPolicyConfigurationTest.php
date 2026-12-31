@@ -31,6 +31,32 @@ final class NotificationPolicyConfigurationTest extends TestCase
         self::assertSame(2, $stored['event_definition_revision']);
     }
 
+    public function test_delivery_retry_limit_is_versioned_with_policy_and_legacy_defaults_remain_disabled(): void
+    {
+        $base = $this->configuration(['mode' => 'self']);
+        $configured = NotificationPolicyConfiguration::fromArray([
+            ...$base->toArray(), 'maximum_delivery_retries' => 2,
+        ]);
+        self::assertSame(2, $configured->maximumDeliveryRetries);
+        self::assertTrue($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(2));
+        self::assertFalse($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(3));
+
+        $legacy = $base->toArray();
+        unset($legacy['maximum_delivery_retries']);
+        $restoredLegacy = NotificationPolicyConfiguration::fromArray($legacy);
+        self::assertSame(0, $restoredLegacy->maximumDeliveryRetries);
+        self::assertFalse($restoredLegacy->deliveryRetryPolicy()->allowsRetryAfterAttempt(1));
+    }
+
+    public function test_negative_delivery_retry_limit_is_rejected(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+        $this->expectExceptionMessage('Notification policy configuration is unavailable.');
+        NotificationPolicyConfiguration::fromArray([
+            ...$configuration->toArray(), 'maximum_delivery_retries' => -1,
+        ]);
+    }
+
     public function test_conditional_policy_requires_a_nonempty_registered_expression(): void
     {
         try {
