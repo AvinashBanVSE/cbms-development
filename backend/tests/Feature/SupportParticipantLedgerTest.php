@@ -11,6 +11,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Illuminate\Database\QueryException;
 use Tests\TestCase;
 
 final class SupportParticipantLedgerTest extends TestCase
@@ -94,6 +95,29 @@ final class SupportParticipantLedgerTest extends TestCase
                 'support.ticket', 'synthetic-membership:105', 'normal', 'support-participant-key-105', $actor,
                 'reject unregistered participant role',
             );
+        });
+    }
+
+    public function test_database_rejects_unregistered_participant_role_values(): void
+    {
+        $tickets = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($tickets, $ticket, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'TKT-000106', 'question', 'Database role constraint ticket', 'Details.',
+                'requester-106', 'account-106', 'organization-106', 'unit-106', 'provider-106', 'provider-106',
+                'support-ticket-key-106', $actor, 'materialize database role validation ticket',
+            );
+            $this->expectException(QueryException::class);
+            DB::table('support_ticket_participants')->insert([
+                'id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $ticket->value,
+                'participant_reference' => 'participant-106', 'participant_role' => 'support_admin',
+                'scope_reference' => 'account-106', 'purpose' => 'support.ticket', 'classification' => 'normal',
+                'granted_at' => now(), 'revoked_at' => null, 'revision' => 1,
+                'idempotency_key' => 'support-participant-key-106', 'actor_reference' => $actor->value,
+                'reason' => 'reject unregistered persisted participant role', 'updated_at' => now(),
+            ]);
         });
     }
 }
