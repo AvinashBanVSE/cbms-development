@@ -141,6 +141,23 @@ final class ObjectStorageContractTest extends TestCase
         }
     }
 
+    public function test_request_bound_scan_can_carry_provider_neutral_scanner_identity_and_observed_metadata(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST');
+        $fileName = ObjectStorageFileName::fromString('trace.txt');
+        $scan = ObjectStorageContentScanResult::forRequest(
+            ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean', $reference,
+            $fileName, 'text/plain', 4, hash('sha256', 'test'),
+            'scanner:qualified-test', 'v2', 'trace.txt', 'text/plain',
+        );
+
+        self::assertSame('scanner:qualified-test', $scan->scannerReference);
+        self::assertSame('v2', $scan->scannerVersion);
+        self::assertSame('trace.txt', $scan->actualFileName);
+        self::assertSame('text/plain', $scan->actualMediaType);
+        self::assertTrue($scan->matchesRequest($reference, $fileName, 'text/plain', 4, hash('sha256', 'test')));
+    }
+
     public function test_operation_result_preserves_uncertain_provider_outcome_without_locator(): void
     {
         $result = new ObjectStorageOperationResult(

@@ -14,10 +14,21 @@ final readonly class ObjectStorageContentScanResult
         public string $evidenceReference,
         public string $reasonCode,
         public ?string $requestFingerprint = null,
+        public ?string $scannerReference = null,
+        public ?string $scannerVersion = null,
+        public ?string $actualFileName = null,
+        public ?string $actualMediaType = null,
     ) {
+        if ($actualFileName !== null) {
+            ObjectStorageFileName::fromString($actualFileName);
+        }
         if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $evidenceReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $reasonCode) !== 1
-            || ($requestFingerprint !== null && preg_match('/^[a-f0-9]{64}$/D', $requestFingerprint) !== 1)) {
+            || ($requestFingerprint !== null && preg_match('/^[a-f0-9]{64}$/D', $requestFingerprint) !== 1)
+            || ($scannerReference !== null && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $scannerReference) !== 1)
+            || ($scannerVersion !== null && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,79}$/D', $scannerVersion) !== 1)
+            || ($actualMediaType !== null && ($actualMediaType === '' || trim($actualMediaType) !== $actualMediaType
+                || mb_strlen($actualMediaType) > 255 || preg_match('/[\\r\\n\\x00]/', $actualMediaType) === 1))) {
             throw new InvalidArgumentException('Object storage scan result unavailable.');
         }
     }
@@ -31,9 +42,14 @@ final readonly class ObjectStorageContentScanResult
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
+        ?string $scannerReference = null,
+        ?string $scannerVersion = null,
+        ?string $actualFileName = null,
+        ?string $actualMediaType = null,
     ): self {
         return new self($state, $evidenceReference, $reasonCode,
-            self::fingerprint($reference, $fileName, $declaredMediaType, $contentLength, $sha256));
+            self::fingerprint($reference, $fileName, $declaredMediaType, $contentLength, $sha256),
+            $scannerReference, $scannerVersion, $actualFileName, $actualMediaType);
     }
 
     public function matchesRequest(
