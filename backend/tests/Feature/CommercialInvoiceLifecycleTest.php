@@ -29,6 +29,32 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_zero_payable_issue_preserves_both_events_without_a_payment(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $lines = $this->lines();
+        $lines[0]['amount_minor'] = 0;
+        $invoice = $store->createDraft(new CommercialInvoiceDefinition(
+            'main-portal:direct', 'commercial-account:invoice-1', 'INR', now()->toDateTimeImmutable(), $lines,
+        ), $actor, 'record accepted zero terms');
+        self::assertSame(3, $store->issue($invoice, 1, $actor, 'issue zero payable'));
+        self::assertSame('paid', $store->snapshot($invoice)['state']);
+        self::assertSame(['draft', 'open', 'paid'], DB::table('commercial_invoice_history')
+            ->where('invoice_id', $invoice->value)->orderBy('revision')->pluck('state')->all());
+        self::assertFalse(DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->exists());
+        $this->expectException(InvalidArgumentException::class);
+        $store->issue($invoice, 3, $actor, 'reject duplicate issue');
+    }
+
+    public function test_negative_invoice_line_remains_invalid(): void
+    {
+        $lines = $this->lines();
+        $lines[0]['amount_minor'] = -1;
+        $this->expectException(InvalidArgumentException::class);
+        new CommercialInvoiceDefinition('main-portal:direct', 'commercial-account:invoice-1',
+            'INR', now()->toDateTimeImmutable(), $lines);
+    }
+
     public function test_creates_an_immutable_draft_snapshot_and_marks_an_issued_invoice_past_due_by_server_time(): void
     {
         [$actor, $store] = $this->fixtures();

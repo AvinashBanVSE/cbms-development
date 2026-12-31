@@ -45,7 +45,7 @@ final readonly class CommercialInvoiceDefinition
             foreach (['line_reference', 'source_reference', 'product_reference', 'price_reference'] as $key) {
                 self::reference($line[$key], 'Commercial invoice line reference');
             }
-            if ($line['product_version'] < 1 || $line['quantity'] < 1 || $line['amount_minor'] < 1) {
+            if ($line['product_version'] < 1 || $line['quantity'] < 1 || $line['amount_minor'] < 0) {
                 throw new InvalidArgumentException('Commercial invoice line is unavailable.');
             }
             if (in_array($line['line_reference'], $lineReferences, true)) {

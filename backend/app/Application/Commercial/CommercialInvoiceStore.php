@@ -153,7 +153,14 @@ final readonly class CommercialInvoiceStore
                 throw new InvalidArgumentException('Commercial invoice transition is unavailable.');
             }
 
-            return $this->applyTransition($row, $expectedRevision, $from, $target, $actor, $reason);
+            $issued = $this->applyTransition($row, $expectedRevision, $from, $target, $actor, $reason);
+            // 11.10: preserve both events, with no synthetic payment or allocation.
+            if ($this->rowValue($row, 'total_minor') !== 0 && $this->rowValue($row, 'total_minor') !== '0') {
+                return $issued;
+            }
+
+            return $this->applyTransition($this->lockInvoice($invoice, $issued), $issued,
+                CommercialInvoiceState::Open, CommercialInvoiceState::Paid, $actor, $reason);
         }, 3);
     }
 
