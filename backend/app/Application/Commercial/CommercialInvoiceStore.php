@@ -388,7 +388,7 @@ final readonly class CommercialInvoiceStore
                     throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
                 }
             }
-            if ($storedLine['snapshot'] !== $line) {
+            if ($storedLine['snapshot'] != $line) {
                 throw new InvalidArgumentException('Commercial invoice snapshot integrity check failed.');
             }
         }
