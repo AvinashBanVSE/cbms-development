@@ -158,12 +158,14 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         );
 
         (new NotificationProviderEmailWorker($ledger, $registry, $credentials,
-            $this->endpointReader($recipient, $endpoint), $this->eligibilityService(assertAdmissionFence: true)))->dispatch(
+            $endpointReader = $this->endpointReader($recipient, $endpoint),
+            $this->eligibilityService(assertAdmissionFence: true)))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'submit generic notification',
         );
 
         self::assertSame(1, $adapter->calls);
+        self::assertSame(2, $endpointReader->calls);
         self::assertSame(NotificationDeliveryAttemptState::AwaitingEvidence->value,
             DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
         self::assertSame($endpoint->endpointReference,
@@ -240,6 +242,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
     ): NotificationRecipientEndpointReader {
         return new class($expectedCandidate, $endpoint) implements NotificationRecipientEndpointReader
         {
+            public int $calls = 0;
+
             public function __construct(
                 private NotificationRecipientCandidate $expectedCandidate,
                 private NotificationRecipientEndpoint $endpoint,
@@ -247,6 +251,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
 
             public function verifiedEmailFor(NotificationRecipientCandidate $candidate): ?NotificationRecipientEndpoint
             {
+                $this->calls++;
+
                 return $candidate->reference === $this->expectedCandidate->reference ? $this->endpoint : null;
             }
         };

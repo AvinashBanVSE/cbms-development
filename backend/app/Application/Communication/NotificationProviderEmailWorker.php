@@ -52,27 +52,7 @@ final readonly class NotificationProviderEmailWorker
                 $worker,
             );
             $this->assertExactBinding($snapshot, $input, $connection);
-            $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
-            if ($currentEndpoint === null
-                || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
-                || $currentEndpoint->destination !== $input->submission->recipientAddress) {
-                throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
-            }
-            $consentScope = $input->deliveryEligibility->consentScope;
-            if ($consentScope->purpose !== $snapshot['purpose']
-                || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
-                || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
-                throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
-            }
-            $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
-                $input->recipientCandidate,
-                $consentScope,
-                $input->deliveryEligibility->applicablePreferenceScopeReferences,
-                CarbonImmutable::now('UTC'),
-            ));
-            if (! $eligibility->eligible) {
-                throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
-            }
+            $this->assertCurrentEligibility($snapshot, $input);
             $this->deliveries->bindRecipientEndpoint(
                 $attempt,
                 $expectedAttemptRevision,
@@ -102,6 +82,26 @@ final readonly class NotificationProviderEmailWorker
             $connection->adapterIdentity,
             $connection->adapterVersion,
         );
+
+        // Credential and adapter resolution may take time. Re-read all mutable
+        // recipient facts under the security fence immediately before the
+        // external call so a withdrawal, preference change or endpoint change
+        // during setup cannot authorize a stale dispatch.
+        DB::transaction(function () use ($attempt, $expectedAttemptRevision, $expectedDeliveryRevision,
+            $worker, $input, $connection): void {
+            SecurityChangeFence::acquire();
+            $snapshot = $this->deliveries->providerDispatchSnapshot(
+                $attempt,
+                $expectedAttemptRevision,
+                $expectedDeliveryRevision,
+                $worker,
+            );
+            $this->assertExactBinding($snapshot, $input, $connection);
+            $this->assertCurrentEligibility($snapshot, $input);
+            if ($snapshot['recipient_endpoint_reference'] !== $input->recipientEndpointReference) {
+                throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');
+            }
+        }, 3);
 
         try {
             $result = $adapter->submit($input->submission, $connection, $credential);
@@ -151,6 +151,32 @@ final readonly class NotificationProviderEmailWorker
     {
         if (DB::transactionLevel() !== 0 && ! app()->runningUnitTests()) {
             throw new InvalidArgumentException('Provider work requires an independent commit.');
+        }
+    }
+
+    /** @param array{purpose:string,route_context_id:string,sender_identity_reference:string} $snapshot */
+    private function assertCurrentEligibility(array $snapshot, NotificationProviderEmailDispatchInput $input): void
+    {
+        $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
+        if ($currentEndpoint === null
+            || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
+            || $currentEndpoint->destination !== $input->submission->recipientAddress) {
+            throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
+        }
+        $consentScope = $input->deliveryEligibility->consentScope;
+        if ($consentScope->purpose !== $snapshot['purpose']
+            || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
+            || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
+            throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
+        }
+        $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
+            $input->recipientCandidate,
+            $consentScope,
+            $input->deliveryEligibility->applicablePreferenceScopeReferences,
+            CarbonImmutable::now('UTC'),
+        ));
+        if (! $eligibility->eligible) {
+            throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
         }
     }
 }
