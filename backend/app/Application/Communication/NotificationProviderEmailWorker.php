@@ -23,6 +23,8 @@ final readonly class NotificationProviderEmailWorker
 {
     private NotificationProviderRouteDispatchAdmission $routes;
 
+    private NotificationRecipientSelectionConsumerResolver $selectionConsumers;
+
     public function __construct(
         private NotificationDeliveryLedger $deliveries,
         private ProviderAdapterRegistry $adapters,
@@ -30,9 +32,10 @@ final readonly class NotificationProviderEmailWorker
         private NotificationRecipientEndpointReader $endpoints,
         private NotificationRecipientDeliveryEligibilityService $eligibility,
         ?NotificationProviderRouteDispatchAdmission $routes = null,
-        private ?NotificationRecipientSelectionConsumerResolver $selectionConsumers = null,
+        ?NotificationRecipientSelectionConsumerResolver $selectionConsumers = null,
     ) {
         $this->routes = $routes ?? new DatabaseNotificationProviderRouteDispatchAdmission($adapters);
+        $this->selectionConsumers = $selectionConsumers ?? new DatabaseNotificationRecipientSelectionConsumerResolver;
     }
 
     public function dispatch(
@@ -187,8 +190,7 @@ final readonly class NotificationProviderEmailWorker
             throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
         }
         if ($snapshot['recipient_consumer_reference'] !== null) {
-            if ($snapshot['source_occurrence_id'] === null || $snapshot['policy_version_id'] === null
-                || $this->selectionConsumers === null) {
+            if ($snapshot['source_occurrence_id'] === null || $snapshot['policy_version_id'] === null) {
                 throw new InvalidArgumentException('Notification recipient selection revalidation is unavailable.');
             }
             $this->selectionConsumers->forConsumer($snapshot['recipient_consumer_reference'])
