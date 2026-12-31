@@ -189,8 +189,10 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
             CommercialPaymentAttemptState::Successful, 'provider:paid-replay', 1500, 'INR', 'evidence:paid-replay',
         ), $actor, 'record verified payment outcome');
-        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+        $allocation = (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
             'allocate payment and close invoice');
+        self::assertSame(DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->value('id'),
+            DB::table('commercial_payment_allocations')->where('id', $allocation->value)->value('payment_id'));
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
 
         $this->deniedOperation = 'commercial_payment_attempts.initiate';
