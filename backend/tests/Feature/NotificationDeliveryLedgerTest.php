@@ -1431,6 +1431,41 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         });
     }
 
+    public function test_provider_submission_replay_rejects_a_changed_transport_status(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $observedAt = CarbonImmutable::now();
+
+        DB::transaction(function () use ($ledger, $delivery, $actor, $observedAt): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'provider-submission-status-replay-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize submission status replay delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                'claim submission status replay delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare submission status replay attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin submission status replay attempt');
+            $attemptReference = 'notification-attempt.'.$attempt->value;
+            $ledger->recordProviderEmailSubmission($attemptReference,
+                new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::Rejected, 422),
+                $observedAt, $actor, 'record original submission rejection');
+
+            try {
+                $ledger->recordProviderEmailSubmission($attemptReference,
+                    new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::Rejected, 550),
+                    $observedAt, $actor, 'reject changed submission status replay');
+                self::fail('A changed provider transport status was accepted as the same submission replay.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider submission result conflicts with the Attempt.',
+                    $exception->getMessage());
+            }
+
+            self::assertSame(1, DB::table('communication_notification_delivery_evidence')
+                ->where('attempt_id', $attempt->value)->count());
+        });
+    }
+
     public function test_conflicting_terminal_evidence_does_not_select_a_winner(): void
     {
         $ledger = new NotificationDeliveryLedger;

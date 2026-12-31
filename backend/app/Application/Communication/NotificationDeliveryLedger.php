@@ -923,8 +923,9 @@ final class NotificationDeliveryLedger
                 NotificationDeliveryEvidenceType::DispatchSubmitted->value,
                 NotificationDeliveryEvidenceType::SubmissionRejected->value,
                 NotificationDeliveryEvidenceType::OutcomeUnknown->value,
-            ])->lockForUpdate()->first();
-        if ($existing !== null && DatabaseRow::string($existing, 'evidence_type') !== $type->value) {
+            ])->lockForUpdate()->first(['evidence_type', 'evidence_reference']);
+        if ($existing !== null && (DatabaseRow::string($existing, 'evidence_type') !== $type->value
+            || DatabaseRow::string($existing, 'evidence_reference') !== $evidenceReference)) {
             throw new InvalidArgumentException('Notification provider submission result conflicts with the Attempt.');
         }
         $this->recordEvidence($attempt, $type, $evidenceReference, null, $observedAt, $actor, $reason);
