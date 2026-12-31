@@ -69,6 +69,39 @@ final readonly class DatabaseMainPortalPresentationSettingReader
         }, 3);
     }
 
+    /**
+     * @return array{scope:CanonicalIdentifier,settings:array<string,EffectiveSetting>,revisions:array<string,array<string,int>>}
+     */
+    public function inherited(string $context): array
+    {
+        if (! in_array($context, ['provider', 'organization', 'unit'], true)) {
+            throw new InvalidArgumentException('Inherited Main Portal presentation context is unavailable.');
+        }
+
+        return DB::transaction(function () use ($context): array {
+            SecurityChangeFence::acquire();
+            if (DB::scalar('SHOW transaction_isolation') !== 'read committed') {
+                throw new InvalidArgumentException('Main Portal presentation settings require a current database snapshot.');
+            }
+            $portal = DB::table('main_portal_identity as portal')
+                ->join('installation_controls as control', 'control.target_id', '=', 'portal.target_id')
+                ->where('control.state', 'installed')->sharedLock()->value('portal.id');
+            if (! is_string($portal)) {
+                throw new InvalidArgumentException('Installed Main Portal presentation scope is unavailable.');
+            }
+            $scope = CanonicalIdentifier::fromString($portal);
+            $parent = $this->read($scope);
+            $settings = [];
+            $revisions = [];
+            foreach ($parent as $key => $setting) {
+                $settings[$key] = $this->configuration->resolve($key, $context, parent: $setting);
+                $revisions[$key] = [$scope->value => $setting->source === 'default' ? 0 : $setting->valueVersion];
+            }
+
+            return ['scope' => $scope, 'settings' => $settings, 'revisions' => $revisions];
+        }, 3);
+    }
+
     private function definition(string $key): \App\Shared\Configuration\SettingDefinition
     {
         $definition = $this->configuration->definition($key);

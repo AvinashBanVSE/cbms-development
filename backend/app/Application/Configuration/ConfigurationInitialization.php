@@ -39,13 +39,21 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
             $effective = [];
             $metadata = [];
             if ($owner->type === 'main') {
-                foreach ($this->platformPresentation->read($scope) as $key => $setting) {
-                    $effective[$key] = $setting;
-                    $metadata[$key] = [
-                        'sourceScope' => $scope->value,
-                        'scopeRevisions' => [$scope->value => $setting->source === 'default' ? 0 : $setting->valueVersion],
-                    ];
-                }
+                $platformScope = $scope;
+                $platformSettings = $this->platformPresentation->read($scope);
+            } else {
+                $inherited = $this->platformPresentation->inherited($context);
+                $platformScope = $inherited['scope'];
+                $platformSettings = $inherited['settings'];
+            }
+            foreach ($platformSettings as $key => $setting) {
+                $effective[$key] = $setting;
+                $metadata[$key] = [
+                    'sourceScope' => $platformScope->value,
+                    'scopeRevisions' => $owner->type === 'main'
+                        ? [$platformScope->value => ($setting->source === 'default' ? 0 : $setting->valueVersion)]
+                        : ($inherited['revisions'][$key] ?? [$platformScope->value => $setting->valueVersion]),
+                ];
             }
             $nonSessionKeys = 0;
             $nonSessionResolved = 0;

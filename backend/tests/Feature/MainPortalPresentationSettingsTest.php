@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
 use App\Application\Configuration\MainPortalPresentationSettings;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
@@ -65,6 +66,31 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertSame(1, DB::table('main_portal_presentation_setting_revisions')
             ->where('portal_id', $portal->value)->where('setting_key', 'platform.date_display_format')->count());
         self::assertCount(2, $this->verified);
+    }
+
+    public function test_presentation_defaults_inherit_into_provider_organization_and_unit_contexts(): void
+    {
+        $portal = $this->installedPortal();
+        $actor = CanonicalIdentifier::generate();
+        $settings = new MainPortalPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class),
+            $this,
+            new ExecutionTransaction(new EventRegistry),
+        );
+        $settings->set($portal, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+            $actor, CanonicalIdentifier::generate(), 'set inherited Main Portal display default');
+        $reader = new DatabaseMainPortalPresentationSettingReader(
+            app(\App\Shared\Configuration\TypedConfiguration::class),
+        );
+
+        foreach (['provider', 'organization', 'unit'] as $context) {
+            $inherited = $reader->inherited($context);
+            self::assertSame($portal->value, $inherited['scope']->value);
+            self::assertSame('YYYY-MM-DD', $inherited['settings']['platform.date_display_format']->value);
+            self::assertSame('inherited', $inherited['settings']['platform.date_display_format']->source);
+            self::assertSame(1, $inherited['settings']['platform.date_display_format']->valueVersion);
+            self::assertSame(1, $inherited['revisions']['platform.date_display_format'][$portal->value]);
+        }
     }
 
     public function test_main_portal_presentation_setting_rejects_invalid_and_stale_changes(): void
