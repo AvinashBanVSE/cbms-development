@@ -47,8 +47,10 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         self::assertSame('partially_paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
 
         $second = $this->successfulPayment($payments, $actor, $invoice, 500, 'payment:allocation-2');
-        $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
+        $finalAllocation = $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        self::assertSame($finalAllocation->value,
+            $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment')->value);
         self::assertSame(2, DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->count());
     }
 

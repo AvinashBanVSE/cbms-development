@@ -34,10 +34,22 @@ final readonly class CommercialPaymentAllocationStore
             $attemptRow = DB::table('commercial_payment_attempts')->where('id', $attempt->value)
                 ->lockForUpdate()->first();
             $invoiceRow = DB::table('commercial_invoices')->where('id', $invoice->value)->lockForUpdate()->first();
-            $originInvoice = $attemptRow === null ? null : DB::table('commercial_invoices')
+            if ($attemptRow === null || $invoiceRow === null) {
+                throw new InvalidArgumentException('Commercial payment allocation is unavailable.');
+            }
+            $existing = DB::table('commercial_payment_allocations')
+                ->where('payment_attempt_id', $attempt->value)->where('invoice_id', $invoice->value)->first();
+            if ($existing !== null) {
+                if ($this->integerValue($this->rowValue($existing, 'amount_minor')) !== $amountMinor) {
+                    throw new InvalidArgumentException('Commercial payment attempt is already allocated.');
+                }
+
+                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial payment allocation identity'));
+            }
+            $originInvoice = DB::table('commercial_invoices')
                 ->where('id', $attemptRow->invoice_id)->first();
-            if ($attemptRow === null || $invoiceRow === null
-                || $originInvoice === null
+            if ($originInvoice === null
                 || $this->stringValue($this->rowValue($attemptRow, 'state'), 'Commercial payment state')
                     !== CommercialPaymentAttemptState::Successful->value
                 || $attemptRow->context_reference !== $invoiceRow->context_reference
@@ -49,9 +61,6 @@ final readonly class CommercialPaymentAllocationStore
                 throw new InvalidArgumentException('Commercial payment allocation is unavailable.');
             }
             $prior = DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value);
-            if ((clone $prior)->where('invoice_id', $invoice->value)->exists()) {
-                throw new InvalidArgumentException('Commercial payment attempt is already allocated.');
-            }
             $used = $this->integerValue($prior->sum('amount_minor'));
             if ($amountMinor > $this->integerValue($this->rowValue($attemptRow, 'amount_minor')) - $used
                 || ! in_array($this->stringValue($this->rowValue($invoiceRow, 'state'), 'Commercial invoice state'),
