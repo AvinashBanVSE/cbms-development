@@ -77,6 +77,9 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
             self::assertSame($context, $atEvent->context);
             self::assertSame($scope->value, $current->contextReference);
             self::assertSame($scope->value, $atEvent->contextReference);
+            self::assertNull($reader->designatedAdministrator(
+                $context, $scope->value, 'support.communication', 'event', $occurredAt->subMinutes(2),
+            ));
         }
     }
 
