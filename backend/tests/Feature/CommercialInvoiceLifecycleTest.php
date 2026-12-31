@@ -161,6 +161,40 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         ]);
     }
 
+    public function test_database_rejects_issue_when_invoice_line_set_differs_even_if_total_matches(): void
+    {
+        [$actor] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = CanonicalIdentifier::generate();
+        DB::table('commercial_invoices')->insert([
+            'id' => $invoice->value,
+            'context_reference' => $definition->contextReference,
+            'commercial_account_reference' => $definition->commercialAccountReference,
+            'seller_reference' => $definition->responsibility->sellerReference,
+            'issuer_reference' => $definition->responsibility->issuerReference,
+            'billing_party_reference' => $definition->responsibility->billingPartyReference,
+            'tax_context_reference' => $definition->responsibility->taxContextReference,
+            'currency' => $definition->currency, 'due_at' => $definition->dueAt,
+            'total_minor' => $definition->totalMinor(), 'state' => 'draft', 'revision' => 1,
+            'snapshot' => $definition->canonicalSnapshot(), 'actor_reference' => $actor->value,
+            'reason' => 'create balanced invoice with substituted lines', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $first = $this->lines()[0];
+        $first['amount_minor'] = 1000;
+        $second = [...$first, 'line_reference' => 'line:second', 'source_reference' => 'order:second',
+            'amount_minor' => 500];
+        foreach ([$first, $second] as $line) {
+            DB::table('commercial_invoice_lines')->insert([
+                'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
+                ...$line, 'snapshot' => json_encode($line, JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+        }
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoices')->where('id', $invoice->value)
+            ->update(['state' => 'open', 'revision' => 2, 'updated_at' => now()]);
+    }
+
     public function test_rejects_corrupt_invoice_line_replays_and_issue_without_changing_state(): void
     {
         [$actor, $store] = $this->fixtures();
