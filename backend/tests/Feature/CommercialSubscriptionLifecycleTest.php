@@ -308,6 +308,24 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'reject trial without accepted entitlement policy');
     }
 
+    public function test_initial_trial_offer_requires_explicit_accepted_entitlement_policy(): void
+    {
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.terms.v1'],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        $this->expectExceptionMessage('Accepted subscription entitlement policy is unavailable.');
+        new CommercialInitialOffer($definition, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+    }
+
     public function test_trial_cannot_be_reactivated_after_a_previous_trial_for_the_same_subject_and_family(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
