@@ -112,6 +112,29 @@ final readonly class CommercialChargebackExecutionStore
         return $this->outcomeBinding($row);
     }
 
+    /** Recheck current authority before a read-only provider inquiry on an uncertain chargeback. */
+    public function authorizeOutcomeInquiry(CanonicalIdentifier $chargeback, int $expectedRevision,
+        CanonicalIdentifier $actor, string $reason): void
+    {
+        $this->requireReason($reason);
+        DB::transaction(function () use ($chargeback, $expectedRevision, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)
+                ->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial chargeback reconciliation is unavailable.');
+            }
+            $binding = $this->outcomeBinding($row);
+            if ($binding->state !== CommercialChargebackExecutionState::Processing->value
+                || $binding->revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial chargeback reconciliation binding is unavailable.');
+            }
+            $snapshot = $binding->toArray();
+            $this->authority->verify('commercial_chargeback_executions.outcome', $actor,
+                $snapshot, $snapshot, $reason);
+        }, 3);
+    }
+
     public function cancel(CanonicalIdentifier $chargeback, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
