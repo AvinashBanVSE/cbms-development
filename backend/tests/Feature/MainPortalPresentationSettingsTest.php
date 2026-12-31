@@ -453,6 +453,114 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         ]);
     }
 
+    public function test_business_account_gateway_resolves_provider_and_customer_bindings_independently(): void
+    {
+        $provider = $this->activeBusiness('provider');
+        $organization = $this->activeBusiness('organization');
+        $providerAccount = CanonicalIdentifier::generate();
+        $organizationAccount = CanonicalIdentifier::generate();
+        $providerSession = CanonicalIdentifier::generate();
+        $organizationSession = CanonicalIdentifier::generate();
+        $at = now('UTC');
+        foreach ([$providerAccount, $organizationAccount] as $account) {
+            DB::table('user_masters')->insert([
+                'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+                'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+            ]);
+        }
+        DB::table('provider_account_bindings')->insert([
+            'user_id' => $providerAccount->value, 'provider_id' => $provider->id->value, 'created_at' => $at,
+        ]);
+        DB::table('customer_account_bindings')->insert([
+            'user_id' => $organizationAccount->value, 'organization_id' => $organization->id->value,
+            'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::exactly(2))->method('businessGrant')->willReturnCallback(
+            function (TrustedContext $actor, CanonicalIdentifier $session, string $secret,
+                string $operation, CanonicalIdentifier $target) use (
+                $provider, $organization, $providerAccount, $organizationAccount,
+                $providerSession, $organizationSession,
+            ): EffectiveGrant {
+                self::assertSame('synthetic-session-secret', $secret);
+                self::assertSame('configuration.update', $operation);
+                $expected = $target->value === $provider->id->value
+                    ? ['provider', $providerAccount->value, $providerSession->value, $provider->id->value]
+                    : ['organization', $organizationAccount->value, $organizationSession->value, $organization->id->value];
+                self::assertSame(array_slice($expected, 0, 3), [$actor->kind, $actor->account->value, $session->value]);
+                self::assertSame($expected[3], $actor->context->value);
+
+                return new EffectiveGrant('role_assignment', 'synthetic-current-grant');
+            },
+        );
+        $settings = new BusinessAccountPresentationSettingsGateway(new AuthorizedBusinessPresentationSettingsOperations(
+            $authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )),
+        ));
+
+        self::assertSame(1, $settings->set(
+            CanonicalIngress::fromVerifiedMapping('provider.example.test', 'provider.example.test', 'provider', 4),
+            $providerAccount, $providerSession, 'synthetic-session-secret', 'provider', $provider->id,
+            'platform.time_display_format', '24-hour', 0, CanonicalIdentifier::generate(),
+            'set provider time preference',
+        ));
+        self::assertSame(1, $settings->set(
+            CanonicalIngress::fromVerifiedMapping('organization.example.test', 'organization.example.test', 'organization', 4),
+            $organizationAccount, $organizationSession, 'synthetic-session-secret', 'organization', $organization->id,
+            'platform.week_start_day', 'Sunday', 0, CanonicalIdentifier::generate(),
+            'set organization week start',
+        ));
+    }
+
+    public function test_business_account_gateway_rejects_binding_used_on_another_ingress_kind(): void
+    {
+        $organization = $this->activeBusiness('organization');
+        $account = CanonicalIdentifier::generate();
+        $at = now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+            'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('customer_account_bindings')->insert([
+            'user_id' => $account->value, 'organization_id' => $organization->id->value, 'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::never())->method('businessGrant');
+        $authority = $this->createMock(AuthorityChangeGuard::class);
+        $authority->expects(self::never())->method('verify');
+        $settings = new BusinessAccountPresentationSettingsGateway(new AuthorizedBusinessPresentationSettingsOperations(
+            $authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $authority,
+                new ExecutionTransaction(new EventRegistry),
+            )),
+        ));
+
+        try {
+            $settings->set(
+                CanonicalIngress::fromVerifiedMapping('provider.example.test', 'provider.example.test', 'provider', 4),
+                $account,
+                CanonicalIdentifier::generate(),
+                'synthetic-session-secret',
+                'organization',
+                $organization->id,
+                'platform.date_display_format',
+                'YYYY-MM-DD',
+                0,
+                CanonicalIdentifier::generate(),
+                'reject organization account on provider ingress',
+            );
+            self::fail('An organization binding was accepted on a Provider ingress.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business presentation account context is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->count());
+    }
+
     public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void
     {
         $portal = $this->installedPortal();

@@ -65,7 +65,10 @@ final class DatabaseObjectStorageLogicalDatabaseUsageReaderTest extends TestCase
             },
         );
 
-        self::assertSame(4096, $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'read logical database evidence'));
+        $measurement = $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'read logical database evidence');
+        self::assertSame(4096, $measurement->logicalBytes);
+        self::assertSame('logical-db.policy', $measurement->policyReference);
+        self::assertSame('isolated.logical-db.source', $measurement->sourceReference);
     }
 
     public function test_access_is_revalidated_after_external_measurement(): void

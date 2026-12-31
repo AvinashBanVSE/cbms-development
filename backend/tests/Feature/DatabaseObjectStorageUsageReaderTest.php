@@ -6,9 +6,11 @@ namespace Tests\Feature;
 
 use App\Application\Storage\DatabaseObjectStorageUsageReader;
 use App\Application\Storage\FailClosedObjectStorageLogicalDatabaseUsageReader;
+use App\Application\Storage\ObjectStorageLogicalDatabaseUsageEvidence;
 use App\Application\Storage\ObjectStorageLogicalDatabaseUsageReader;
 use App\Application\Storage\ObjectStorageLogicalFileUsageReader;
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -26,11 +28,16 @@ final class DatabaseObjectStorageUsageReaderTest extends TestCase
                     return 12;
                 }
             },
-            new class implements ObjectStorageLogicalDatabaseUsageReader
+            new class($context) implements ObjectStorageLogicalDatabaseUsageReader
             {
-                public function forContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
+                public function __construct(private readonly CanonicalIdentifier $context) {}
+
+                public function forContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): ObjectStorageLogicalDatabaseUsageEvidence
                 {
-                    return 30;
+                    return new ObjectStorageLogicalDatabaseUsageEvidence(
+                        $contextKind, $this->context, CanonicalIdentifier::generate(), 'logical-db.policy', 3, 30,
+                        'metering.source', CanonicalIdentifier::generate(), CarbonImmutable::now('UTC'),
+                    );
                 }
             },
         );
@@ -39,6 +46,8 @@ final class DatabaseObjectStorageUsageReaderTest extends TestCase
 
         self::assertSame(12, $snapshot->logicalFileBytes);
         self::assertSame(30, $snapshot->logicalDatabaseBytes);
+        self::assertSame('logical-db.policy', $snapshot->logicalDatabaseMeasurement->policyReference);
+        self::assertSame('metering.source', $snapshot->logicalDatabaseMeasurement->sourceReference);
         self::assertSame(42, $snapshot->totalLogicalBytes());
     }
 

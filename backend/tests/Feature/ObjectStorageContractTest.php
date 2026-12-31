@@ -24,9 +24,11 @@ use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
+use App\Application\Storage\ObjectStorageLogicalDatabaseUsageEvidence;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageUsageReader;
 use App\Application\Storage\ObjectStorageUsageSnapshot;
+use Carbon\CarbonImmutable;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -283,13 +285,22 @@ final class ObjectStorageContractTest extends TestCase
 
     public function test_logical_usage_snapshot_excludes_provider_overhead_and_rejects_overflow(): void
     {
-        $snapshot = new ObjectStorageUsageSnapshot(12, 30);
+        $measurement = new ObjectStorageLogicalDatabaseUsageEvidence(
+            'main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            'logical-db.policy', 1, 30, 'metering.source', CanonicalIdentifier::generate(),
+            CarbonImmutable::now('UTC'),
+        );
+        $snapshot = new ObjectStorageUsageSnapshot(12, 30, $measurement);
 
         self::assertSame(42, $snapshot->totalLogicalBytes());
 
         $this->expectException(InvalidArgumentException::class);
 
-        new ObjectStorageUsageSnapshot(-1, 0);
+        new ObjectStorageUsageSnapshot(-1, 0, new ObjectStorageLogicalDatabaseUsageEvidence(
+            'main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            'logical-db.policy', 1, 0, 'metering.source', CanonicalIdentifier::generate(),
+            CarbonImmutable::now('UTC'),
+        ));
     }
 
     public function test_logical_usage_snapshot_rejects_integer_overflow_at_aggregation_boundary(): void
@@ -297,7 +308,23 @@ final class ObjectStorageContractTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Object storage usage unavailable.');
 
-        new ObjectStorageUsageSnapshot(PHP_INT_MAX, 1);
+        new ObjectStorageUsageSnapshot(PHP_INT_MAX, 1, new ObjectStorageLogicalDatabaseUsageEvidence(
+            'main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            'logical-db.policy', 1, 1, 'metering.source', CanonicalIdentifier::generate(),
+            CarbonImmutable::now('UTC'),
+        ));
+    }
+
+    public function test_logical_usage_snapshot_rejects_a_byte_count_detached_from_its_measurement(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage usage unavailable.');
+
+        new ObjectStorageUsageSnapshot(12, 31, new ObjectStorageLogicalDatabaseUsageEvidence(
+            'main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            'logical-db.policy', 1, 30, 'metering.source', CanonicalIdentifier::generate(),
+            CarbonImmutable::now('UTC'),
+        ));
     }
 
     public function test_default_logical_usage_reader_fails_closed_before_attribution_is_qualified(): void

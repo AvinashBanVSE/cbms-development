@@ -15,7 +15,7 @@ final class FailClosedObjectStorageLogicalDatabaseUsageReader implements ObjectS
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
-    ): int {
+    ): ObjectStorageLogicalDatabaseUsageEvidence {
         throw new InvalidArgumentException('Object storage logical database usage attribution unavailable.');
     }
 }

@@ -25,7 +25,7 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
-    ): int {
+    ): ObjectStorageLogicalDatabaseUsageEvidence {
         if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
             || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500
             || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
@@ -43,6 +43,6 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
         // the caller's current scope before disclosing the byte count.
         $this->access->authorize($contextKind, $context, $actor, $reason);
 
-        return $measurement->logicalBytes;
+        return $measurement;
     }
 }

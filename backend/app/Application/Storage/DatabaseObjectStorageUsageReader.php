@@ -20,9 +20,13 @@ final readonly class DatabaseObjectStorageUsageReader implements ObjectStorageUs
         CanonicalIdentifier $actor,
         string $reason,
     ): ObjectStorageUsageSnapshot {
+        $fileBytes = $this->files->forContext($contextKind, $context, $actor, $reason);
+        $databaseMeasurement = $this->database->forContext($contextKind, $context, $actor, $reason);
+
         return new ObjectStorageUsageSnapshot(
-            $this->files->forContext($contextKind, $context, $actor, $reason),
-            $this->database->forContext($contextKind, $context, $actor, $reason),
+            $fileBytes,
+            $databaseMeasurement->logicalBytes,
+            $databaseMeasurement,
         );
     }
 }
