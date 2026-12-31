@@ -15,6 +15,34 @@ use PHPUnit\Framework\TestCase;
 
 final class DatabaseObjectStorageLogicalDatabaseUsageReaderTest extends TestCase
 {
+    public function test_usage_rejects_control_characters_in_audit_reason_before_authorization_or_measurement(): void
+    {
+        $reader = new DatabaseObjectStorageLogicalDatabaseUsageReader(
+            new class implements ObjectStorageLogicalDatabaseUsageEvidenceProvider
+            {
+                public function evidenceForContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): ObjectStorageLogicalDatabaseUsageEvidence
+                {
+                    throw new \RuntimeException('Invalid reason reached the measurement provider.');
+                }
+            },
+            new class implements ObjectStorageUsageAccessAuthorizer
+            {
+                public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void
+                {
+                    throw new \RuntimeException('Invalid reason reached the access authorizer.');
+                }
+            },
+        );
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in a logical database usage reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage logical database usage request unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_returns_only_exact_context_bound_logical_measurement_evidence(): void
     {
         $context = CanonicalIdentifier::generate();

@@ -9,11 +9,31 @@ use App\Application\Storage\ObjectStorageUsageAccessAuthorizer;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_usage_rejects_control_characters_in_audit_reason_before_authorization(): void
+    {
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void
+            {
+                throw new \RuntimeException('Invalid reason reached the access authorizer.');
+            }
+        });
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in a logical file usage reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage operation reason unavailable.', $exception->getMessage());
+            }
+        }
+    }
 
     public function test_current_committed_versions_are_counted_once_per_logical_identity(): void
     {
