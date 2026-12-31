@@ -93,7 +93,7 @@ final class BusinessLifecycleCascade
      * Restore only children still at the exact state, version, and causation recorded by the snapshot.
      * Independently changed children are returned in preservedEntries and receive no transition.
      *
-     * @param list<BusinessLifecycleEntityVersion> $currentChildren
+     * @param  list<BusinessLifecycleEntityVersion>  $currentChildren
      */
     public static function restoreChildren(
         BusinessLifecycleEntityVersion $parent,
@@ -131,6 +131,7 @@ final class BusinessLifecycleCascade
                 $current->version !== $entry->appliedVersion ||
                 $current->lastLifecycleOperationId?->value !== $snapshot->operationId->value) {
                 $preserved[] = $entry;
+
                 continue;
             }
             $transitions[] = new BusinessLifecycleTransition(
