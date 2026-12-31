@@ -48,12 +48,16 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial order execution evidence is unavailable.', $exception->getMessage());
         }
-        $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
-            'subscription.change', $definition->termsFingerprint, 'result:subscription-change',
-        ), $actor, 'complete executed order');
-        self::assertSame(CommercialOrderState::Completed->value,
-            DB::table('commercial_orders')->where('id', $order->value)->value('state'));
-        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.change', $definition->termsFingerprint, 'result:subscription-change',
+            ), $actor, 'reject order without execution handler');
+            self::fail('An order without an execution handler was marked complete.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order execution handler is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(CommercialOrderState::Pending->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
     public function test_order_completion_rejects_terms_changed_without_matching_fingerprint(): void
@@ -79,7 +83,8 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
 
     public function test_execution_window_and_schedule_are_bound_to_the_original_order(): void
     {
-        [$actor, $definition] = $this->definition('order:window', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        [$actor, $definition] = $this->definition('order:window', new DateTimeImmutable('2000-01-01T00:00:00Z'),
+            'subscription.cancellation');
         $orders = new CommercialOrderStore($this);
         $id = $orders->createDraft($definition, $actor, 'capture schedule');
         $orders->submit($id, 1, $actor, 'submit schedule');
@@ -271,14 +276,17 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
     }
 
     /** @return array{CanonicalIdentifier,CommercialOrderDefinition} */
-    private function definition(string $key = 'order:one', ?DateTimeImmutable $expiresAt = null): array
-    {
+    private function definition(
+        string $key = 'order:one',
+        ?DateTimeImmutable $expiresAt = null,
+        string $operationReference = 'subscription.change',
+    ): array {
         $actor = CanonicalIdentifier::generate();
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:order-1', 'main-portal:direct',
         ), $actor, 'register order account');
         $definition = new CommercialOrderDefinition(
-            'main-portal:direct', 'commercial-account:order-1', 'customer:one', 'subscription.change',
+            'main-portal:direct', 'commercial-account:order-1', 'customer:one', $operationReference,
             ['product_reference' => 'customer.base', 'product_version' => 1, 'change' => 'upgrade'],
             $expiresAt === null ? new DateTimeImmutable('2099-01-01T00:00:00+00:00')
                 : new DateTimeImmutable('1999-01-01T00:00:00+00:00'), $expiresAt,

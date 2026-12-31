@@ -72,7 +72,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                 'reject false upgrade completion');
             self::fail('An upgrade without an execution handler was marked complete.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial subscription change execution is unavailable.', $exception->getMessage());
+            self::assertSame('Commercial order execution handler is unavailable.', $exception->getMessage());
         }
         self::assertSame('pending', $orders->snapshot($order)['state']);
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));

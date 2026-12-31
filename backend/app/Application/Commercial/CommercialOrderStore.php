@@ -165,9 +165,8 @@ final readonly class CommercialOrderStore
                     !== $evidence->termsFingerprint) {
                 throw new InvalidArgumentException('Commercial order execution evidence is unavailable.');
             }
-            if (str_starts_with($evidence->operationReference, 'subscription.')
-                && $evidence->operationReference !== 'subscription.cancellation') {
-                throw new InvalidArgumentException('Commercial subscription change execution is unavailable.');
+            if ($evidence->operationReference !== 'subscription.cancellation') {
+                throw new InvalidArgumentException('Commercial order execution handler is unavailable.');
             }
             $now = CarbonImmutable::now();
             $start = $this->schedule($row, 'effective_at');
@@ -179,9 +178,7 @@ final readonly class CommercialOrderStore
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
 
-            if ($evidence->operationReference === 'subscription.cancellation') {
-                $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
-            }
+            $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
 
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
