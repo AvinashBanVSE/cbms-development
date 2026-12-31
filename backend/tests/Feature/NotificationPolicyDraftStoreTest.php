@@ -170,8 +170,20 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
 
         $store->transitionDraftVersion($created['version_id'], 1, NotificationPolicyVersionState::Published,
             $actor, 'publish controlled delivery retry policy');
+        self::assertSame(2, $store->transitionPolicy($created['policy_id'], 1,
+            NotificationPolicyState::Active, ['review' => 'activate retry policy'], $actor,
+            'activate controlled delivery retry policy'));
         self::assertTrue($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(2));
         self::assertFalse($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(3));
+        self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2,
+            NotificationPolicyState::Inactive, ['review' => 'revalidate pending delivery work'], $actor,
+            'deactivate controlled delivery retry policy'));
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A deactivated policy version admitted a pending delivery retry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_delivery_retry_execution_uses_the_policy_version_bound_to_delivery(): void
@@ -187,6 +199,8 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $published = $policies->createDraft($configuration, $actor, 'create delivery retry policy');
         $policies->transitionDraftVersion($published['version_id'], 1, NotificationPolicyVersionState::Published,
             $actor, 'publish delivery retry policy');
+        $policies->transitionPolicy($published['policy_id'], 1, NotificationPolicyState::Active,
+            ['review' => 'activate delivery retry policy'], $actor, 'activate delivery retry policy');
         $delivery = CanonicalIdentifier::generate();
         $ledger = new NotificationDeliveryLedger;
         DB::transaction(function () use ($actor, $delivery, $ledger, $published): void {

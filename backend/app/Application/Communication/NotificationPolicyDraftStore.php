@@ -349,7 +349,7 @@ final readonly class NotificationPolicyDraftStore
                 'p.purpose', 'p.applicability', 'p.governance_mode', 'p.state as policy_state',
             ]);
         if ($row === null || DatabaseRow::string($row, 'state') !== NotificationPolicyVersionState::Published->value
-            || DatabaseRow::string($row, 'policy_state') === NotificationPolicyState::Archived->value) {
+            || DatabaseRow::string($row, 'policy_state') !== NotificationPolicyState::Active->value) {
             throw new InvalidArgumentException('Notification delivery policy version is unavailable.');
         }
         $configuration = NotificationPolicyConfiguration::fromArray(
