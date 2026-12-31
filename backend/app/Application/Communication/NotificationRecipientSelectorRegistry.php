@@ -32,20 +32,19 @@ final class NotificationRecipientSelectorRegistry
     }
 
     /** Register a development-controlled selector for one exact event capability. */
-    public function registerForCapability(string $capability, NotificationRecipientSelector $selector): void
+    public function registerForCapability(
+        NotificationRecipientCapabilityContract $capability,
+        NotificationRecipientSelector $selector,
+    ): void
     {
-        if (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $capability) !== 1
-            || ! in_array($selector->family(), [
-                'specific_user', 'role', 'designated_administrator', 'actor_subject', 'record',
-                'assignment', 'context', 'workflow', 'external',
-            ], true)) {
+        if ($selector->family() !== $capability->selectorFamily) {
             throw new InvalidArgumentException('Notification recipient selector capability is unavailable.');
         }
-        $existing = $this->capabilitySelectors[$capability] ?? null;
+        $existing = $this->capabilitySelectors[$capability->code] ?? null;
         if ($existing !== null && $existing !== $selector) {
             throw new InvalidArgumentException('Notification recipient selector capability is already registered.');
         }
-        $this->capabilitySelectors[$capability] = $selector;
+        $this->capabilitySelectors[$capability->code] = $selector;
     }
 
     public function resolve(NotificationRecipientSelectionRequest $request): NotificationRecipientSelection

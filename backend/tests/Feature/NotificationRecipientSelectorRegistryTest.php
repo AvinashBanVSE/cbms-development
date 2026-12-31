@@ -81,8 +81,11 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
     public function test_exact_capability_bindings_dispatch_different_selectors_within_one_family(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
+        $requests = [];
         foreach (['security.actor' => 'actor-account', 'security.subject' => 'subject-account'] as $code => $account) {
-            $registry->registerForCapability($code, new class($account) implements NotificationRecipientSelector
+            $request = $this->capabilityRequest($code, 'actor_subject');
+            $requests[$code] = $request;
+            $registry->registerForCapability($request->capability, new class($account) implements NotificationRecipientSelector
             {
                 public function __construct(private readonly string $account) {}
 
@@ -101,8 +104,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             });
         }
 
-        $actorSelection = $registry->resolve($this->capabilityRequest('security.actor', 'actor_subject'));
-        $subjectSelection = $registry->resolve($this->capabilityRequest('security.subject', 'actor_subject'));
+        $actorSelection = $registry->resolve($requests['security.actor']);
+        $subjectSelection = $registry->resolve($requests['security.subject']);
 
         self::assertSame('actor-account', $actorSelection->recipients[0]->reference);
         self::assertSame('subject-account', $subjectSelection->recipients[0]->reference);
@@ -111,7 +114,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
     public function test_unregistered_capability_does_not_inherit_another_capability_binding(): void
     {
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->registerForCapability('security.actor', new class implements NotificationRecipientSelector
+        $actor = $this->capabilityRequest('security.actor', 'actor_subject');
+        $registry->registerForCapability($actor->capability, new class implements NotificationRecipientSelector
         {
             public function family(): string { return 'actor_subject'; }
 
@@ -123,6 +127,24 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
 
         $this->expectExceptionMessage('Notification recipient selector is unavailable.');
         $registry->resolve($this->capabilityRequest('security.subject', 'actor_subject'));
+    }
+
+    public function test_capability_registration_rejects_a_selector_from_another_family(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $request = $this->capabilityRequest('security.actor', 'actor_subject');
+        $selector = new class implements NotificationRecipientSelector
+        {
+            public function family(): string { return 'record'; }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [];
+            }
+        };
+
+        $this->expectExceptionMessage('Notification recipient selector capability is unavailable.');
+        $registry->registerForCapability($request->capability, $selector);
     }
 
     public function test_selector_output_for_another_context_is_rejected(): void
