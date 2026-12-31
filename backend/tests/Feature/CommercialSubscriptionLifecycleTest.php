@@ -111,7 +111,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
                 'reject entitlement outside published product');
             self::fail('Initial Trial accepted an entitlement outside its published product.');
         } catch (InvalidArgumentException $error) {
-            self::assertSame('Initial Trial entitlement is not included in the published product.', $error->getMessage());
+            self::assertSame('Commercial Trial entitlement is not included in the published product.', $error->getMessage());
         }
         self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
         foreach ([[], [$offer, $offer], [$offer]] as $candidates) {
@@ -144,6 +144,30 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame(64, strlen($row->accepted_terms_fingerprint));
         self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
         self::assertSame('commercial_subscriptions.create', $this->operations[count($this->operations) - 1]);
+    }
+
+    public function test_trial_activation_rejects_entitlements_absent_from_the_published_product(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $this->travelTo(new DateTimeImmutable('2028-05-01T00:00:00Z'));
+        $subscription = $store->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:customer-1', 'commercial-account:customer-1',
+            'customer.base', 1,
+            ['terms_reference' => 'test.trial', 'trial_entitlement_references' => ['feature.unlisted']],
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'),
+        ), $actor, 'create Trial terms with an unsupported entitlement');
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor,
+                'reject unsupported Trial entitlement');
+            self::fail('A Trial activated an entitlement absent from its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial Trial entitlement is not included in the published product.', $error->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
     }
 
     public function test_transition_rejects_accepted_terms_changed_without_matching_fingerprint(): void

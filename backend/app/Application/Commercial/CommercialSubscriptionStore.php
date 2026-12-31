@@ -111,7 +111,8 @@ final readonly class CommercialSubscriptionStore
                 }
             }
             if ($target === CommercialSubscriptionState::Trial) {
-                CommercialSubscriptionEntitlementPolicy::requireReferences($acceptedTerms, 'trial_entitlement_references');
+                $product = $this->publishedProduct($row);
+                (new CommercialTrialEntitlementValidator)->assertEligible($acceptedTerms, $product);
                 // 11.07–08: restoration resumes the same finite Trial, never a new award.
                 if ($from === CommercialSubscriptionState::Suspended) {
                     if ($suspendedFrom !== CommercialSubscriptionState::Trial) {
@@ -372,6 +373,39 @@ final readonly class CommercialSubscriptionStore
         if (! $eligible) {
             throw new InvalidArgumentException('Commercial subscription product is not eligible.');
         }
+    }
+
+    private function publishedProduct(object $subscription): CommercialProductDefinition
+    {
+        $row = DB::table('commercial_catalogue_versions as versions')
+            ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', $this->stringValue(
+                $this->rowValue($subscription, 'product_reference'), 'Subscription product reference',
+            ))
+            ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->select(['versions.definition'])
+            ->first();
+        if ($row === null || ! is_string($row->definition)) {
+            throw new InvalidArgumentException('Commercial subscription product is unavailable.');
+        }
+        try {
+            $decoded = json_decode($row->definition, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial subscription product is unavailable.', previous: $exception);
+        }
+        if (! is_array($decoded)) {
+            throw new InvalidArgumentException('Commercial subscription product is unavailable.');
+        }
+        $product = CommercialProductDefinition::fromArray($decoded);
+        if ($product->family !== CommercialSubscriptionFamily::from($this->stringValue(
+            $this->rowValue($subscription, 'family'), 'Commercial subscription family',
+        ))) {
+            throw new InvalidArgumentException('Commercial subscription product family is unavailable.');
+        }
+
+        return $product;
     }
 
     private function assertCommercialAccount(string $reference): void
