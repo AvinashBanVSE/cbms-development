@@ -21,6 +21,7 @@ final readonly class CommercialInitialProvisioning
     public function __construct(
         private AuthorityChangeGuard $authority,
         private CapacityReservation $reservations,
+        private CommercialInitialOfferAcceptanceEvidenceVerifier $acceptanceVerifier = new FailClosedCommercialInitialOfferAcceptanceEvidenceVerifier,
     ) {}
 
     /**
@@ -53,6 +54,11 @@ final readonly class CommercialInitialProvisioning
             || ($offer->capacity->providerCustomer !== null) !== ($provider !== null)) {
             throw new InvalidArgumentException('Initial commercial offering does not match the creation plan.');
         }
+        $acceptance = $plan->commercialAcceptance;
+        if ($acceptance === null || $acceptance->acceptanceReference !== $offer->acceptanceReference
+            || $acceptance->activationEvidence !== $offer->activationEvidence) {
+            throw new InvalidArgumentException('Initial commercial acceptance evidence is unavailable.');
+        }
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
@@ -81,6 +87,7 @@ final readonly class CommercialInitialProvisioning
                     ->where('provider_context_reference', $offer->commercialContext)->exists()) {
                 throw new InvalidArgumentException('Initial subscription is unavailable.');
             }
+            $this->acceptanceVerifier->verify(new CommercialInitialOfferAcceptanceBinding($attempt, $actor, $plan, $offer));
             $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
                 'attempt' => $attempt, 'subject' => $definition->subjectReference,
                 'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,

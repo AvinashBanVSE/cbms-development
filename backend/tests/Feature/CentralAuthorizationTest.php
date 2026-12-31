@@ -222,6 +222,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
 final class CentralAuthorizationTest extends TestCase implements AuthorityChangeGuard, RoleChangeAuthority, SessionBindingProvider
@@ -4444,7 +4445,8 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
             commercialAcceptance: new CreationOfferAcceptance('acceptance:fixture-integration', 'activation:fixture-policy'));
         $execution = new ExecutionTransaction(new EventRegistry);
         $prerequisites = new DatabaseCreationPrerequisites($this->evaluator,
-            new CommercialInitialProvisioning($this, new CapacityReservation));
+            new CommercialInitialProvisioning($this, new CapacityReservation,
+                new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier));
         $withoutAcceptance = new CreationPlan($business, BusinessKind::Organization, null, null, $profile,
             accountBinding: $initialAccount->binding($business));
         try {

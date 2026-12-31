@@ -23,6 +23,7 @@ use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
+use App\Application\Provisioning\CreationOfferAcceptance;
 use App\Application\Provisioning\CreationPlan;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -31,6 +32,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialSubscriptionLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -56,7 +58,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $business = CanonicalIdentifier::generate();
         $binding = hash('sha256', 'test-initial-account');
         $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
-            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $binding);
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $binding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:fixture', 'approval:fixture'));
         $legal = CanonicalIdentifier::generate();
         $professional = CanonicalIdentifier::generate();
         DB::table('business_legal_identities')->insert([
@@ -87,7 +90,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'));
         $offer = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
             new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
-        $commercial = new CommercialInitialProvisioning($this, new CapacityReservation);
+        $acceptanceVerifier = new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+        $commercial = new CommercialInitialProvisioning($this, new CapacityReservation, $acceptanceVerifier);
         $unlistedPool = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
             new CreationCapacity('users.unlisted', null, null), 60, 'acceptance:fixture', 'approval:fixture');
         try {
@@ -124,11 +128,43 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             }
             self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
         }
+        try {
+            (new CommercialInitialProvisioning($this, new CapacityReservation))->establish(
+                $trusted, $plan, $attempt, null, [$offer], 'reject unverified acceptance evidence',
+            );
+            self::fail('Initial commercial provisioning accepted unverified evidence references.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial acceptance evidence verification is unavailable.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        $mismatchedAcceptance = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null,
+            'main-portal:direct', new CreationCapacity('users.fixture', null, null), 60,
+            'acceptance:other', 'approval:fixture');
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$mismatchedAcceptance],
+                'reject acceptance for different terms');
+            self::fail('Evidence for another accepted offer authorized this creation.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial acceptance evidence is unavailable.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
         DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
         $commercial->establish($trusted, $plan, $attempt, null, [$offer], 'establish accepted trial');
         self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->value('state'));
         self::assertSame($binding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
             ->where('state', 'reserved')->value('subject_key'));
+        self::assertSame($attempt, $acceptanceVerifier->bindings[0]['attempt_reference']);
+        self::assertSame($actor->value, $acceptanceVerifier->bindings[0]['account_reference']);
+        self::assertSame($trusted->context->value, $acceptanceVerifier->bindings[0]['actor_context_reference']);
+        self::assertSame($business->value, $acceptanceVerifier->bindings[0]['business_reference']);
+        self::assertSame('customer', $acceptanceVerifier->bindings[0]['family']);
+        self::assertSame('customer.base', $acceptanceVerifier->bindings[0]['product_reference']);
+        self::assertSame($terms->termsFingerprint(), $acceptanceVerifier->bindings[0]['terms_fingerprint']);
+        self::assertSame('trial', $acceptanceVerifier->bindings[0]['activation_state']);
+        self::assertSame('acceptance:fixture', $acceptanceVerifier->bindings[0]['acceptance_reference']);
+        self::assertSame('approval:fixture', $acceptanceVerifier->bindings[0]['activation_evidence']);
+        self::assertSame('users.fixture', $acceptanceVerifier->bindings[0]['user_capacity_reference']);
+        self::assertSame(60, $acceptanceVerifier->bindings[0]['reservation_seconds']);
     }
 
     public function test_creates_pending_subscription_with_immutable_terms_and_history(): void

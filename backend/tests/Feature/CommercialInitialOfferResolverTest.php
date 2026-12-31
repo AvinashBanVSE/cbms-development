@@ -28,6 +28,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialInitialOfferResolverTest extends TestCase implements AuthorityChangeGuard
@@ -199,7 +200,9 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
         ]);
 
-        DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation))->establishConfiguredTrial(
+        DB::transaction(fn () => (new CommercialInitialProvisioning(
+            $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
+        ))->establishConfiguredTrial(
             $trusted, $plan, $attempt,
             'establish configured onboarding Trial',
         ));
@@ -250,7 +253,9 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         ]);
 
         try {
-            DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation))
+            DB::transaction(fn () => (new CommercialInitialProvisioning(
+                $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
+            ))
                 ->establishConfiguredTrial($trusted, $plan, $attempt,
                     'reject initial Trial without required User capacity'));
             self::fail('Initial Trial provisioning succeeded without a required User capacity slot.');
