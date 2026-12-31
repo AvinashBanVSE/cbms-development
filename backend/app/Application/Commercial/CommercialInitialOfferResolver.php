@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
+use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
 use App\Application\Provisioning\CreationPlan;
@@ -93,7 +94,15 @@ final class CommercialInitialOfferResolver
             $configuration->providerCustomerCapacityReference, null);
         $this->assertCapacityReference($configuration->userCapacityReference, $product);
         if ($configuration->providerCustomerCapacityReference !== null) {
-            $this->assertCapacityReference($configuration->providerCustomerCapacityReference, $product);
+            if ($provider === null) {
+                throw new InvalidArgumentException('Configured Provider customer capacity is unavailable.');
+            }
+            $capacities = new CommercialCapacityReservation(new CapacityReservation);
+            $providerSubscription = $capacities->currentSubscription(
+                CommercialSubscriptionFamily::ServiceProvider, $provider->value,
+            );
+            $capacities->definitionForReservationPool($providerSubscription,
+                $configuration->providerCustomerCapacityReference, $provider->value);
         }
         try {
             $until = CarbonImmutable::instance($now)->addSeconds($configuration->trialDurationSeconds);

@@ -16,7 +16,10 @@ use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialInitialOfferDefinition;
 use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionState;
+use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationOfferAcceptance;
@@ -213,6 +216,112 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
+    }
+
+    public function test_indirect_customer_capacity_uses_the_provider_subscription_product(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $provider = CanonicalIdentifier::generate();
+        $providerCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.provider.customers', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.provider.customers',
+                'reservation_reference' => 'providers.customers.fixture', 'restriction_references' => []],
+        ), $actor, 'register Provider customer capacity');
+        $catalogue->transitionVersion($providerCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish Provider customer capacity');
+        $providerCapacityId = DB::table('commercial_catalogues')->where('stable_reference', 'capacity.provider.customers')
+            ->value('id');
+        self::assertIsString($providerCapacityId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($providerCapacityId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate Provider customer capacity');
+        $providerProduct = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.initial.provider', 1,
+            ['family' => 'service_provider', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => ['capacity.provider.customers'], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register Provider capacity Product');
+        $catalogue->transitionVersion($providerProduct, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish Provider capacity Product');
+        $providerProductId = DB::table('commercial_catalogues')->where('stable_reference', 'product.initial.provider')
+            ->value('id');
+        self::assertIsString($providerProductId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($providerProductId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate Provider capacity Product');
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:provider-capacity', 'main-portal:direct',
+        ), $actor, 'register Provider commercial account');
+        $subscriptions = new CommercialSubscriptionStore($this);
+        $providerSubscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::ServiceProvider, $provider->value, 'commercial-account:provider-capacity',
+            'product.initial.provider', 1, ['terms_reference' => 'provider.capacity.fixture'],
+            new DateTimeImmutable('2020-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        ), $actor, 'create Provider capacity Subscription');
+        $subscriptions->transition($providerSubscription, 1, CommercialSubscriptionState::Active, $actor,
+            'activate Provider capacity Subscription');
+        DB::table('capacity_pools')->insert([
+            ['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1],
+            ['pool_key' => 'providers.customers.fixture', 'limit_value' => 1, 'version' => 1],
+        ]);
+
+        $configured = new CommercialInitialOfferDefinition(CommercialSubscriptionFamily::Customer, $provider->value,
+            'commercial-account:initial-customer', 'main-portal:direct', 'product.initial.customer', 1,
+            ['terms_reference' => 'provider.customer.initial.trial', 'trial_entitlement_references' => []],
+            2592000, 'users.fixture', 'providers.customers.fixture', 60,
+            new DateTimeImmutable('2000-01-01T00:00:00Z'), null);
+        $offerVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::InitialOffer, 'initial.trial.customer.provider', 1, $configured->toArray(),
+        ), $actor, 'register Provider customer initial Trial');
+        $catalogue->transitionVersion($offerVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Provider customer initial Trial');
+        $offerId = DB::table('commercial_catalogues')->where('stable_reference', 'initial.trial.customer.provider')
+            ->value('id');
+        self::assertIsString($offerId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($offerId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate Provider customer initial Trial');
+
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, hash('sha256', 'provider-customer-initial'),
+            $provider, new CreationOfferAcceptance('acceptance:provider-customer', 'activation:provider-capacity'));
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'sub', 'sub_portal_id' => $provider->value,
+            'version' => 1, 'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+
+        DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation,
+            new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier))->establishConfiguredTrial(
+                $trusted, $plan, $attempt, 'establish indirect Customer Trial with Provider capacity',
+            ));
+
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
+            ->where('family', CommercialSubscriptionFamily::Customer->value)->value('state'));
+        self::assertSame($business->value, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('pool_key', 'providers.customers.fixture')->value('subject_key'));
+        self::assertSame($plan->accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('pool_key', 'users.fixture')->value('subject_key'));
+        self::assertSame(2, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
     }
 
     public function test_zero_initial_user_capacity_rolls_back_the_configured_trial(): void

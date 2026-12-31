@@ -10,6 +10,7 @@ use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
 use App\Application\Provisioning\CreationPlan;
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,7 @@ final readonly class CommercialInitialProvisioning
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
-            $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity);
+            $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity, $provider);
             if ($target === CommercialSubscriptionState::Trial) {
                 (new CommercialTrialEntitlementValidator)->assertEligible($definition->acceptedTerms, $product);
             }
@@ -139,6 +140,7 @@ final readonly class CommercialInitialProvisioning
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,
+        ?CanonicalIdentifier $provider,
     ): CommercialProductDefinition {
         $product = DB::table('commercial_catalogue_versions as versions')
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
@@ -164,38 +166,44 @@ final readonly class CommercialInitialProvisioning
             throw new InvalidArgumentException('Initial commercial product family is unavailable.');
         }
 
-        foreach ([$capacity->user, $capacity->providerCustomer] as $pool) {
-            if ($pool === null) {
+        $matches = 0;
+        foreach ($definition->capacityReferences as $reference) {
+            $row = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')
+                ->value('versions.definition');
+            if (! is_string($row)) {
                 continue;
             }
-            $matches = 0;
-            foreach ($definition->capacityReferences as $reference) {
-                $row = DB::table('commercial_catalogue_versions as versions')
-                    ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
-                    ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
-                    ->where('catalogues.stable_reference', $reference)
-                    ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
-                    ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                    ->orderByDesc('versions.version')
-                    ->value('versions.definition');
-                if (! is_string($row)) {
-                    continue;
-                }
-                try {
-                    $capacityDefinition = CommercialCapacityDefinition::fromArray(
-                        $this->map(json_decode($row, true, 512, JSON_THROW_ON_ERROR)),
-                    );
-                } catch (\JsonException $exception) {
-                    throw new InvalidArgumentException('Initial commercial capacity is unavailable.', previous: $exception);
-                }
-                if ($capacityDefinition->kind === CommercialCapacityKind::Client
-                    && $capacityDefinition->reservationReference === $pool) {
-                    $matches++;
-                }
+            try {
+                $capacityDefinition = CommercialCapacityDefinition::fromArray(
+                    $this->map(json_decode($row, true, 512, JSON_THROW_ON_ERROR)),
+                );
+            } catch (\JsonException $exception) {
+                throw new InvalidArgumentException('Initial commercial capacity is unavailable.', previous: $exception);
             }
-            if ($matches !== 1) {
-                throw new InvalidArgumentException('Initial commercial capacity is not uniquely included in the published product.');
+            if ($capacityDefinition->kind === CommercialCapacityKind::Client
+                && $capacityDefinition->reservationReference === $capacity->user) {
+                $matches++;
             }
+        }
+        if ($matches !== 1) {
+            throw new InvalidArgumentException('Initial commercial capacity is not uniquely included in the published product.');
+        }
+        if ($capacity->providerCustomer !== null) {
+            if ($provider === null) {
+                throw new InvalidArgumentException('Initial Provider customer capacity is unavailable.');
+            }
+            $reservations = new CommercialCapacityReservation($this->reservations);
+            $providerSubscription = $reservations->currentSubscription(
+                CommercialSubscriptionFamily::ServiceProvider, $provider->value,
+            );
+            $reservations->definitionForReservationPool($providerSubscription, $capacity->providerCustomer,
+                $provider->value);
         }
 
         return $definition;
