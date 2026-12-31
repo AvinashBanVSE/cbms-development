@@ -25,11 +25,16 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial order creation denied.');
+        }
     }
 
     public function test_order_requires_exact_terms_execution_evidence_before_completion(): void
@@ -151,6 +156,14 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         $orders = new CommercialOrderStore($this);
         $created = $orders->createDraft($definition, $actor, 'create idempotent order');
 
+        $this->deniedOperation = 'commercial_orders.create';
+        try {
+            $orders->createDraft($definition, $actor, 'deny order creation replay');
+            self::fail('An unauthorized order creation replay returned the existing order.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($created->value, $orders->createDraft($definition, $actor, 'replay idempotent order')->value);
 
         $conflicting = new CommercialOrderDefinition(

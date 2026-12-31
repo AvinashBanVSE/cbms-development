@@ -28,11 +28,16 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new \InvalidArgumentException('Commercial reconciliation creation denied.');
+        }
     }
 
     public function test_reconciliation_records_a_matched_invoice_payment_allocation_snapshot(): void
@@ -71,6 +76,14 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
             'main-portal:direct', $invoice, 'reconciliation:uncertain',
         );
         $first = $reconciliations->reconcileInvoice($definition, $actor, 'record unresolved payment');
+        $this->deniedOperation = 'commercial_payment_reconciliations.create';
+        try {
+            $reconciliations->reconcileInvoice($definition, $actor, 'deny reconciliation replay');
+            self::fail('An unauthorized reconciliation replay returned the existing record.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Commercial reconciliation creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         $second = $reconciliations->reconcileInvoice($definition, $actor, 'replay unresolved payment');
         self::assertSame($first->value, $second->value);
         self::assertSame('uncertain', $reconciliations->report($first)['outcome']);

@@ -135,8 +135,15 @@ final readonly class CommercialLedgerStore
                     throw new InvalidArgumentException('Commercial ledger idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger journal identity'));
+                $this->authority->verify('commercial_ledger_journals.post', $actor, [], [
+                    'journal_id' => $journal->value,
+                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state'),
+                    'snapshot' => $definition->toArray(),
+                ], $reason);
+
+                return $journal;
             }
             $period = DB::table('commercial_ledger_periods')->where('context_reference', $definition->contextReference)
                 ->where('stable_reference', $definition->periodReference)->lockForUpdate()->first();
@@ -209,8 +216,17 @@ final readonly class CommercialLedgerStore
                     throw new InvalidArgumentException('Commercial ledger correction idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger correction identity'));
+                $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], [
+                    'journal_id' => $journal->value,
+                    'journal_kind' => $definition->journalKind,
+                    'linked_journal_id' => $definition->originalJournal->value,
+                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state'),
+                    'snapshot' => $definition->toArray(),
+                ], $reason);
+
+                return $journal;
             }
             $original = DB::table('commercial_ledger_journals')->where('id', $definition->originalJournal->value)
                 ->lockForUpdate()->first();

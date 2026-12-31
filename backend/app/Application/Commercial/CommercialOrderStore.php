@@ -67,8 +67,11 @@ final readonly class CommercialOrderStore
                     throw new InvalidArgumentException('Commercial order idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $order = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial order identity'));
+                $this->authority->verify('commercial_orders.create', $actor, [], $this->snapshotFromRow($existing), $reason);
+
+                return $order;
             }
             if ($quote !== null) {
                 $price = $quote->price;
@@ -405,6 +408,8 @@ final readonly class CommercialOrderStore
                         $this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
             'accepted_terms_fingerprint' => $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
                 'Commercial order terms'), 'state' => $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'),
+            'effective_at' => $this->schedule($row, 'effective_at')?->format('Y-m-d\\TH:i:s.uP'),
+            'expires_at' => $this->schedule($row, 'expires_at')?->format('Y-m-d\\TH:i:s.uP'),
             'revision' => $this->integerValue($this->rowValue($row, 'revision'))];
     }
 

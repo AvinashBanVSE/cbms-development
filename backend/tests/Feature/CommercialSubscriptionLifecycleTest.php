@@ -44,11 +44,16 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
     /** @var list<string> */
     private array $operations = [];
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial subscription renewal denied.');
+        }
         $this->operations[] = $operation;
     }
 
@@ -639,6 +644,15 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $replacement),
             $actor, 'schedule idempotent renewal');
 
+        $this->deniedOperation = 'commercial_subscriptions.renew';
+        try {
+            $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $replacement), $actor,
+                'deny renewal replay');
+            self::fail('An unauthorized subscription renewal replay returned the existing replacement.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($renewal->value, $store->scheduleRenewal(
             new CommercialSubscriptionRenewalDefinition($current, $replacement), $actor,
             'replay idempotent renewal',

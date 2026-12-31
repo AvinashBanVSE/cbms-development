@@ -34,11 +34,16 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Purchased add-on renewal denied.');
+        }
     }
 
     public function test_persists_pending_addon_and_enforces_its_lifecycle(): void
@@ -222,6 +227,15 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $renewal = $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current, $replacement),
             $actor, 'schedule idempotent add-on renewal');
 
+        $this->deniedOperation = 'commercial_purchased_addons.renew';
+        try {
+            $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current, $replacement), $actor,
+                'deny add-on renewal replay');
+            self::fail('An unauthorized add-on renewal replay returned the existing replacement.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($renewal->value, $addons->scheduleRenewal(
             new CommercialPurchasedAddonRenewalDefinition($current, $replacement), $actor,
             'replay idempotent add-on renewal',

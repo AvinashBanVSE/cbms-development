@@ -23,11 +23,16 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
 
     private ?string $lastOperation = null;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial ledger posting denied.');
+        }
         $this->lastOperation = $operation;
     }
 
@@ -41,6 +46,14 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
 
         $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'close the period after the original posting');
+        $this->deniedOperation = 'commercial_ledger_journals.post';
+        try {
+            $store->post($definition, $actor, 'deny journal replay after close');
+            self::fail('An unauthorized journal replay returned the existing journal.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         $replayed = $store->post($definition, $actor, 'replay approved source event');
         self::assertSame($journal->value, $replayed->value);
     }
@@ -244,6 +257,14 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         }
         $valid = $reverse(1000, 'valid');
         $id = $store->postCorrection($valid, $actor, 'offset original');
+        $this->deniedOperation = 'commercial_ledger_journals.post_correction';
+        try {
+            $store->postCorrection($valid, $actor, 'deny correction replay');
+            self::fail('An unauthorized correction replay returned the existing journal.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($id->value, $store->postCorrection($valid, $actor, 'retry')->value);
         try {
             $store->postCorrection($reverse(1000, 'duplicate'), $actor, 'duplicate');

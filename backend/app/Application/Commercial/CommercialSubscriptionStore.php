@@ -292,9 +292,18 @@ final readonly class CommercialSubscriptionStore
                 if (! $this->renewalMatches($existingRenewal, $replacement)) {
                     throw new InvalidArgumentException('Commercial subscription renewal idempotency key conflicts.');
                 }
-
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
+                $renewal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
                     'Commercial renewal identity'));
+                $this->authority->verify('commercial_subscriptions.renew', $actor, [
+                    'subscription_id' => $definition->currentSubscription->value,
+                    'state' => $this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
+                ], $this->definitionSnapshot($renewal->value, $replacement,
+                    CommercialSubscriptionState::from($this->stringValue($this->rowValue($existingRenewal, 'state'),
+                        'Commercial renewal state')),
+                    $this->integerValue($this->rowValue($existingRenewal, 'revision')),
+                    $definition->currentSubscription->value), $reason);
+
+                return $renewal;
             }
             if (! in_array($this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
                 [CommercialSubscriptionState::Trial->value, CommercialSubscriptionState::Active->value,

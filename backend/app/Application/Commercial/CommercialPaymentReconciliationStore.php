@@ -175,8 +175,12 @@ final readonly class CommercialPaymentReconciliationStore
                     throw new InvalidArgumentException('Commercial reconciliation reference conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $reconciliation = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial reconciliation identity'));
+                $report['reconciliation_id'] = $reconciliation->value;
+                $this->authority->verify('commercial_payment_reconciliations.create', $actor, [], $report, $reason);
+
+                return $reconciliation;
             }
             $id = CanonicalIdentifier::generate();
             $report['reconciliation_id'] = $id->value;

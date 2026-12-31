@@ -94,9 +94,18 @@ final readonly class CommercialPurchasedAddonStore
                 if (! $this->renewalMatches($existingRenewal, $replacement)) {
                     throw new InvalidArgumentException('Purchased add-on renewal idempotency key conflicts.');
                 }
-
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
+                $renewal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
                     'Purchased add-on renewal identity'));
+                $this->authority->verify('commercial_purchased_addons.renew', $actor, [
+                    'addon_id' => $definition->currentAddon->value,
+                    'state' => $this->stringValue($this->rowValue($current, 'state'), 'Purchased add-on state'),
+                ], $this->definitionSnapshot($renewal->value, $replacement,
+                    CommercialAddonState::from($this->stringValue($this->rowValue($existingRenewal, 'state'),
+                        'Purchased add-on renewal state')),
+                    $this->integerValue($this->rowValue($existingRenewal, 'revision')),
+                    $definition->currentAddon->value), $reason);
+
+                return $renewal;
             }
             if (! in_array($this->stringValue($this->rowValue($current, 'state'), 'Purchased add-on state'),
                 [CommercialAddonState::Active->value, CommercialAddonState::Suspended->value], true)) {
