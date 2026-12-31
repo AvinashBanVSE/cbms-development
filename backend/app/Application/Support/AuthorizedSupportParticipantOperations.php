@@ -83,6 +83,27 @@ final readonly class AuthorizedSupportParticipantOperations
     {
         return DB::transaction(function () use ($participant, $ticket, $participantReference, $purpose, $actor, $reason): array {
             $before = $this->ledger->snapshot($participant);
+            if (($before['ticket_id'] ?? null) !== $ticket->value
+                || ($before['participant_reference'] ?? null) !== $participantReference
+                || ($before['purpose'] ?? null) !== $purpose) {
+                throw new InvalidArgumentException('Support participant is unavailable or revoked.');
+            }
+            $membership = $this->membership->resolve(
+                $ticket,
+                (string) $before['participant_reference'],
+                (string) ($before['participant_role'] ?? ''),
+                (string) ($before['scope_reference'] ?? ''),
+                (string) $before['purpose'],
+            );
+            if (! $membership->matches(
+                $ticket,
+                (string) $before['participant_reference'],
+                (string) ($before['participant_role'] ?? ''),
+                (string) ($before['scope_reference'] ?? ''),
+                (string) $before['purpose'],
+            )) {
+                throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+            }
             $this->authority->verify('support_participants.read', $actor, $before, [
                 ...$before, 'ticket_id' => $ticket->value, 'participant_reference' => $participantReference,
                 'purpose' => $purpose,

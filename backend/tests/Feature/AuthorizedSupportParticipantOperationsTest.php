@@ -164,6 +164,17 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         });
         $operations = new AuthorizedSupportParticipantOperations(
             $participants, $tickets, $guard,
+            new class implements SupportParticipantMembershipResolver
+            {
+                public function resolve(CanonicalIdentifier $ticket, string $participantReference, string $participantRole,
+                    string $scopeReference, string $purpose): SupportParticipantMembershipEvidence
+                {
+                    return new SupportParticipantMembershipEvidence(
+                        $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
+                        'synthetic-current-membership:103',
+                    );
+                }
+            },
         );
 
         self::assertSame('participant-103', $operations->assertCurrent(
@@ -171,5 +182,49 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         )['participant_reference']);
         self::assertSame(2, $operations->revoke($participant, 1, $actor, 'revoke participant transaction test'));
         self::assertSame([2, 2], $guard->transactionLevels);
+    }
+
+    public function test_current_read_is_fenced_when_authoritative_membership_is_lost(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $tickets = new SupportTicketLedger;
+        $participants = new SupportParticipantLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $participant = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($tickets, $participants, $ticket, $participant, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'TKT-000104', 'question', 'Participant authority ticket', 'Details.',
+                'requester-104', 'account-104', 'organization-104', 'unit-104', 'provider-104', 'provider-104',
+                'support-ticket-key-104', $actor, 'materialize participant authority ticket',
+            );
+            $participants->add(
+                $participant, $ticket, 'participant-104', 'customer', 'account-104', 'support.ticket',
+                'synthetic-membership:104', 'normal', 'support-participant-key-104', $actor,
+                'grant participant for authority test',
+            );
+        });
+        $lostAuthority = new class implements SupportParticipantMembershipResolver
+        {
+            public function resolve(CanonicalIdentifier $ticket, string $participantReference, string $participantRole,
+                string $scopeReference, string $purpose): SupportParticipantMembershipEvidence
+            {
+                throw new InvalidArgumentException('Current participant membership is unavailable.');
+            }
+        };
+
+        $this->expectExceptionMessage('Current participant membership is unavailable.');
+        (new AuthorizedSupportParticipantOperations($participants, $tickets, $guard, $lostAuthority))
+            ->assertCurrent($participant, $ticket, 'participant-104', 'support.ticket', $actor,
+                'read participant after membership loss');
     }
 }
