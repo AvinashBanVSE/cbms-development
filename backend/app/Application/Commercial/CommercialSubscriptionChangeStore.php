@@ -180,7 +180,7 @@ final readonly class CommercialSubscriptionChangeStore
         if ($requireActiveSale) {
             $query->where('catalogues.state', CommercialCatalogueRecordState::Active->value);
         }
-        $encoded = $query->value('versions.definition');
+        $encoded = $query->sharedLock()->value('versions.definition');
         if (! is_string($encoded)) {
             throw new InvalidArgumentException('Commercial subscription change Product is unavailable.');
         }
