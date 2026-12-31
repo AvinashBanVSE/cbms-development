@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Application\Installation;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
-/** One non-secret, independently sourced readiness state and its evidence reference. */
+/** One non-secret readiness result bound to an exact staged installation and expiry. */
 final readonly class ProtectedInstallationReadinessEvidenceComponent
 {
     public function __construct(
@@ -17,6 +18,7 @@ final readonly class ProtectedInstallationReadinessEvidenceComponent
         public string $secretId,
         public int $generation,
         public string $inputFingerprint,
+        public CarbonImmutable $validUntil,
     ) {
         if ($reference === '' || $reference !== trim($reference) || strlen($reference) > 255
             || preg_match('/[\r\n\x00]/', $reference) === 1

@@ -36,17 +36,23 @@ final readonly class ProtectedInstallationReadinessEvidenceAssembler
             || $plan->generation !== $reconciliation->generation
             || $plan->inputFingerprint !== $reconciliation->inputFingerprint
             || ! hash_equals($plan->computedFingerprint(), $plan->inputFingerprint)
+            || $validUntil->lessThanOrEqualTo(CarbonImmutable::now())
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $providerPurpose) !== 1) {
             throw new InvalidArgumentException('Protected installation readiness evidence binding is unavailable.');
         }
 
-        foreach ([
+        $components = [
             $database, $secretManagement, $ownerIdentity, $accountBinding, $emailVerification,
             $credentialEstablishment, $mfaEnrollment, $providerRoute, $sender, $configuration,
             $recovery, $audit,
-        ] as $component) {
-            if (! $component->matches($plan, $reconciliation)) {
+        ];
+        $now = CarbonImmutable::now();
+        foreach ($components as $component) {
+            if (! $component->matches($plan, $reconciliation) || $now->greaterThanOrEqualTo($component->validUntil)) {
                 throw new InvalidArgumentException('Protected installation readiness evidence binding is unavailable.');
+            }
+            if ($component->validUntil->lessThan($validUntil)) {
+                $validUntil = $component->validUntil;
             }
         }
 
