@@ -13,7 +13,14 @@ use InvalidArgumentException;
 /** Binds current recipient resolution to the exact claimed durable intent and occurrence. */
 final readonly class NotificationIntentRecipientSelectionWorkflow
 {
-    public function __construct(private NotificationRecipientSelectionService $selection) {}
+    private NotificationPolicyChannelBindingResolver $channels;
+
+    public function __construct(
+        private NotificationRecipientSelectionService $selection,
+        ?NotificationPolicyChannelBindingResolver $channels = null,
+    ) {
+        $this->channels = $channels ?? new DatabaseNotificationPolicyChannelBindingResolver;
+    }
 
     public function resolve(
         CanonicalIdentifier $intent,
@@ -51,6 +58,10 @@ final readonly class NotificationIntentRecipientSelectionWorkflow
         if ($selection->purpose !== $purpose) {
             throw new InvalidArgumentException('Notification intent purpose does not match its effective policy.');
         }
+        $channel = $this->channels->current($selection->configuration->channelCatalogue);
+        if ($channel->catalogue->value !== $selection->configuration->channelCatalogue->value) {
+            throw new InvalidArgumentException('Notification policy channel binding does not match its effective version.');
+        }
 
         return new NotificationIntentRecipientSelection(
             $intent,
@@ -58,6 +69,7 @@ final readonly class NotificationIntentRecipientSelectionWorkflow
             $policyVersion,
             $purpose,
             $selection,
+            $channel,
         );
     }
 

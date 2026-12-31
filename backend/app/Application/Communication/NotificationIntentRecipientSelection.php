@@ -15,5 +15,6 @@ final readonly class NotificationIntentRecipientSelection
         public CanonicalIdentifier $policyVersion,
         public string $purpose,
         public NotificationRecipientSelection $recipients,
+        public NotificationPolicyChannelBinding $channel,
     ) {}
 }

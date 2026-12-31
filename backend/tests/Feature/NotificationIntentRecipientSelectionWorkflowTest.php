@@ -9,6 +9,8 @@ use App\Application\Communication\NotificationEventOccurrence;
 use App\Application\Communication\NotificationEventOccurrenceReader;
 use App\Application\Communication\NotificationIntentRecipientSelectionWorkflow;
 use App\Application\Communication\NotificationIntentState;
+use App\Application\Communication\NotificationPolicyChannelBinding;
+use App\Application\Communication\NotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationPolicyApplicabilityResolver;
 use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyEffectiveVersionReader;
@@ -50,6 +52,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase
 
             $workflow = new NotificationIntentRecipientSelectionWorkflow(
                 $this->selectionService($occurrence, $version, $recipient),
+                $this->channelBindingResolver(),
             );
             $resolved = $workflow->resolve($intent, $worker);
 
@@ -57,6 +60,8 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase
             self::assertSame($occurrence->value, $resolved->occurrence->value);
             self::assertSame($version->value, $resolved->policyVersion->value);
             self::assertSame('account.security', $resolved->purpose);
+            self::assertSame('email', $resolved->channel->channel);
+            self::assertSame(1, $resolved->channel->generation);
             self::assertSame([$recipient->value], array_map(
                 static fn (NotificationRecipientCandidate $candidate): string => $candidate->reference,
                 $resolved->recipients->recipients,
@@ -82,11 +87,38 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase
                 $worker, 'materialize unclaimed intent');
             $workflow = new NotificationIntentRecipientSelectionWorkflow(
                 $this->selectionService($occurrence, $version, CanonicalIdentifier::generate()),
+                $this->channelBindingResolver(),
             );
 
             $this->expectExceptionMessage('Claimed notification intent is unavailable.');
             $workflow->resolve($intent, $worker);
         });
+    }
+
+    public function test_database_channel_binding_resolver_rejects_missing_catalogue_inside_transaction(): void
+    {
+        DB::transaction(function (): void {
+            try {
+                (new \App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver)
+                    ->current(CanonicalIdentifier::generate());
+                self::fail('A missing channel catalogue produced an effective binding.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Active notification policy channel catalogue is unavailable.', $exception->getMessage());
+            }
+        });
+    }
+
+    private function channelBindingResolver(): NotificationPolicyChannelBindingResolver
+    {
+        return new class implements NotificationPolicyChannelBindingResolver
+        {
+            public function current(CanonicalIdentifier $catalogue): NotificationPolicyChannelBinding
+            {
+                return new NotificationPolicyChannelBinding(
+                    $catalogue, 'email', CanonicalIdentifier::generate(), 3, 1,
+                );
+            }
+        };
     }
 
     private function selectionService(
