@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -39,6 +40,7 @@ final readonly class AuthorizedSupportDiagnosticDisclosureOperations
             $projectionReference, $underlyingAuthorityReference, $approvalReference, $expiresAt,
             $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $before = $this->tickets->snapshot($ticket);
             $this->authority->verify('support_diagnostic_disclosures.grant', $actor, $before, [
                 ...$before, 'record_family' => 'support', 'record_type' => 'support_diagnostic_disclosure',
@@ -65,6 +67,7 @@ final readonly class AuthorizedSupportDiagnosticDisclosureOperations
         string $reason,
     ): int {
         return DB::transaction(function () use ($disclosure, $expectedRevision, $actor, $reason): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($disclosure);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support diagnostic disclosure is unavailable or stale.');
@@ -90,6 +93,7 @@ final readonly class AuthorizedSupportDiagnosticDisclosureOperations
         return DB::transaction(function () use (
             $disclosure, $ticket, $recipientReference, $purpose, $projectionReference, $actor, $reason,
         ): array {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($disclosure);
             $this->authority->verify('support_diagnostic_disclosures.read', $actor, $before, [
                 ...$before, 'ticket_id' => $ticket->value, 'recipient_reference' => $recipientReference,
