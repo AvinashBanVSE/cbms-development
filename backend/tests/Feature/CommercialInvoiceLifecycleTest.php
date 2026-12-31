@@ -14,6 +14,7 @@ use App\Application\Commercial\CommercialInvoiceStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -107,6 +108,29 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
 
         $this->expectExceptionMessage('Commercial invoice snapshot integrity check failed.');
         $store->snapshot($invoice);
+    }
+
+    public function test_database_rejects_invoice_line_snapshot_that_disagrees_with_line_columns(): void
+    {
+        [$actor] = $this->fixtures();
+        $invoice = (new CommercialInvoiceStore($this))->createDraft(
+            $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00')),
+            $actor,
+            'create invoice before database line binding check',
+        );
+        $line = [
+            'line_reference' => 'line:second', 'source_reference' => 'order:second',
+            'product_reference' => 'customer.addon', 'product_version' => 1,
+            'price_reference' => 'price:extra', 'quantity' => 1, 'amount_minor' => 100,
+        ];
+        $snapshot = $line;
+        $snapshot['source_reference'] = 'order:forged';
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoice_lines')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
+            ...$line, 'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
     }
 
     public function test_rejects_corrupt_invoice_line_replays_and_issue_without_changing_state(): void
