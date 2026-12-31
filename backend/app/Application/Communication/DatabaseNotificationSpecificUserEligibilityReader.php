@@ -125,10 +125,14 @@ final class DatabaseNotificationSpecificUserEligibilityReader implements Notific
             if (! $this->bindingCreatedBy($row, $at)) {
                 return null;
             }
-            $entityFact = $this->businessEntityFact($row, $basis, $at);
+            $currentEntityFact = $this->businessEntityFact($row, 'current_authorized', CarbonImmutable::now('UTC'));
+            $entityFact = $basis === 'event'
+                ? $this->businessEntityFact($row, 'event', $at)
+                : $currentEntityFact;
 
-            return $entityFact === null ? null
-                : $context.':'.$scope->value.':'.DatabaseRow::string($row, 'created_at').':'.$entityFact;
+            return $currentEntityFact === null || $entityFact === null ? null
+                : $context.':'.$scope->value.':'.DatabaseRow::string($row, 'created_at').':'
+                    .$currentEntityFact.':'.$entityFact;
         }
         if ($context !== 'unit') {
             return null;
@@ -156,11 +160,11 @@ final class DatabaseNotificationSpecificUserEligibilityReader implements Notific
             || ! $this->bindingCreatedBy((object) ['created_at' => DatabaseRow::string($row, 'binding_created_at')], $at)) {
             return null;
         }
+        if (DatabaseRow::nullableString($row, 'ended_at') !== null
+            || DatabaseRow::nullableString($row, 'suspended_at') !== null) {
+            return null;
+        }
         if ($basis === 'current_authorized') {
-            if (DatabaseRow::nullableString($row, 'ended_at') !== null
-                || DatabaseRow::nullableString($row, 'suspended_at') !== null) {
-                return null;
-            }
             $associationState = 'active';
             $associationVersion = DatabaseRow::integer($row, 'association_version');
         } else {
@@ -173,11 +177,16 @@ final class DatabaseNotificationSpecificUserEligibilityReader implements Notific
                 return null;
             }
         }
-        $unitFact = $this->businessEntityFact($row, $basis, $at, 'unit');
-        $parentFact = $this->businessEntityFact($row, $basis, $at, 'parent');
+        $currentUnitFact = $this->businessEntityFact($row, 'current_authorized', CarbonImmutable::now('UTC'), 'unit');
+        $currentParentFact = $this->businessEntityFact($row, 'current_authorized', CarbonImmutable::now('UTC'), 'parent');
+        $unitFact = $basis === 'event'
+            ? $this->businessEntityFact($row, 'event', $at, 'unit') : $currentUnitFact;
+        $parentFact = $basis === 'event'
+            ? $this->businessEntityFact($row, 'event', $at, 'parent') : $currentParentFact;
 
-        return $unitFact === null || $parentFact === null ? null
-            : 'unit:'.DatabaseRow::string($row, 'association_id').':'.$associationVersion.':'.$associationState.':'.$unitFact.':'.$parentFact;
+        return $currentUnitFact === null || $currentParentFact === null || $unitFact === null || $parentFact === null ? null
+            : 'unit:'.DatabaseRow::string($row, 'association_id').':'.DatabaseRow::integer($row, 'association_version')
+                .':'.$associationVersion.':'.$associationState.':'.$currentUnitFact.':'.$currentParentFact.':'.$unitFact.':'.$parentFact;
     }
 
     private function bindingCreatedBy(?object $row, CarbonImmutable $at): bool

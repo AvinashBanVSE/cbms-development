@@ -117,6 +117,29 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
         self::assertSame($successor->value, $current->reference);
     }
 
+    public function test_event_time_selection_rejects_a_context_that_is_now_suspended(): void
+    {
+        $reader = new DatabaseNotificationDesignatedAdministratorEligibilityReader(
+            new DatabaseNotificationSpecificUserEligibilityReader,
+        );
+        [, $scope, $occurredAt] = $this->activeDesignatedAccount('provider');
+        self::assertNotNull($reader->designatedAdministrator(
+            'provider', $scope->value, 'support.communication', 'event', $occurredAt,
+        ));
+
+        DB::table('business_entities')->where('id', $scope->value)->update([
+            'state' => 'Suspended', 'version' => 3,
+            'lifecycle_operation_id' => CanonicalIdentifier::generate()->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'suspend isolated provider fixture',
+            'lifecycle_effective_at' => CarbonImmutable::now('UTC'), 'updated_at' => CarbonImmutable::now('UTC'),
+        ]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertNull($reader->designatedAdministrator(
+            'provider', $scope->value, 'support.communication', 'event', $occurredAt,
+        ));
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CarbonImmutable} */
     private function activeDesignatedAccount(string $context): array
     {
