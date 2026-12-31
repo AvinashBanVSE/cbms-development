@@ -16,20 +16,12 @@ final readonly class DatabaseRecoveryNoticeDispatchAdmission implements Recovery
 
     public function assertCurrent(RecoveryNoticeIntent $intent, ProviderRouteSelectionCandidate $route): void
     {
-        // Resolve governance from the submitted purpose at runtime. Unknown purpose fails closed. The registered
-        // Recovery Notice is required, uses the approved independent basis, and is outside optional preference scope.
-        $governance = match ($intent->message->purpose) {
-            RecoveryNoticePurposeContract::PURPOSE => [
-                'basis' => RecoveryNoticePurposeContract::BASIS_IDENTITY,
-                'consent_required' => RecoveryNoticePurposeContract::CONSENT_REQUIRED,
-                'ordinary_preferences_may_suppress' => RecoveryNoticePurposeContract::ORDINARY_PREFERENCES_MAY_SUPPRESS,
-                'recipient' => RecoveryNoticePurposeContract::RECIPIENT_BINDING,
-            ],
-            default => null,
-        };
-        if ($governance === null) {
-            throw new InvalidArgumentException('Recovery Notice purpose governance is unavailable.');
-        }
+        // Validate the source-owned classification and basis before current
+        // recipient/route checks so a changed registration fails closed.
+        RecoveryNoticeDispatchPurposeGate::assertEligible(
+            $intent->message->purpose,
+            RecoveryNoticePurposeContract::consentPurposeContract(),
+        );
 
         if (DB::transactionLevel() < 1
             || ! $intent->principal->allowsDispatch()
