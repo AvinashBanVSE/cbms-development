@@ -98,6 +98,33 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         self::assertSame(0, $adapter->readCalls);
     }
 
+    public function test_content_with_missing_scan_evidence_reference_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context,
+                $this->version($bytes, 'provider-version:01JCONTENT', scanEvidenceReference: null)),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject missing scan evidence');
+            self::fail('Content without scan evidence reference was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $adapter->readCalls);
+    }
+
     public function test_content_retrieval_rejects_control_characters_in_reason_before_authorization_or_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
@@ -364,7 +391,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         string $versionReference,
         ?string $scannerReference = 'scanner:synthetic',
         ?string $scannerVersion = 'v1',
-        string $scanEvidenceReference = 'scan-evidence:01JCONTENT',
+        ?string $scanEvidenceReference = 'scan-evidence:01JCONTENT',
     ): ObjectStorageMetadataVersion
     {
         return new ObjectStorageMetadataVersion(
