@@ -51,7 +51,7 @@ final readonly class AuthorizedSupportEscalationOperations
                 $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
             ): ExecutionOutcome {
                 $ticketSnapshot = $this->tickets->snapshot($sourceTicket);
-                $this->authority->verify('support_escalations.create', $actor, [], [
+                $this->authority->verify('support_escalations.create', $actor, $ticketSnapshot, [
                     'record_family' => 'support', 'record_type' => 'support_escalation',
                     'record_id' => $escalation->value, 'escalation_reference' => $escalationReference,
                     'source_ticket_id' => $sourceTicket->value, 'purpose' => $purpose,
