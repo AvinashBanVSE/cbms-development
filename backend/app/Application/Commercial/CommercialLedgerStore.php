@@ -18,7 +18,10 @@ use JsonException;
  */
 final readonly class CommercialLedgerStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialLedgerPostingContractVerifier $postingContracts = new FailClosedCommercialLedgerPostingContractVerifier,
+    ) {}
 
     public function registerAccount(
         string $contextReference,
@@ -145,6 +148,7 @@ final readonly class CommercialLedgerStore
 
                 return $journal;
             }
+            $this->postingContracts->verifyOriginal($definition);
             $period = DB::table('commercial_ledger_periods')->where('context_reference', $definition->contextReference)
                 ->where('stable_reference', $definition->periodReference)->lockForUpdate()->first();
             if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
@@ -228,6 +232,7 @@ final readonly class CommercialLedgerStore
 
                 return $journal;
             }
+            $this->postingContracts->verifyCorrection($definition);
             $original = DB::table('commercial_ledger_journals')->where('id', $definition->originalJournal->value)
                 ->lockForUpdate()->first();
             if ($original === null

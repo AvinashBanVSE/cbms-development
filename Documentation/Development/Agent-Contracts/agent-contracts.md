@@ -139,6 +139,8 @@ For Group 11 §11.10/§13.2 idempotent initiation, `CommercialPaymentAttemptStor
 
 For exact commercial replay, `CommercialSubscriptionStore::scheduleRenewal`, `CommercialPurchasedAddonStore::scheduleRenewal`, `CommercialOrderStore::persistDraft`, `CommercialLedgerStore::post`/`postCorrection` and `CommercialPaymentReconciliationStore::reconcileInvoice` recheck their current operation authority after validating persisted request identity and before returning the existing effect. Their lifecycle, order, ledger and reconciliation feature tests include denied replay and authorized replay source; journal replay remains valid after period closure subject to current authority. Database-backed execution remains deferred.
 
+`CommercialLedgerStore::post` and `postCorrection` now invoke the typed `CommercialLedgerPostingContractVerifier` for new effects. Its production default fails closed until the authoritative source-event and posting-template adapter is registered; the accepting implementation exists only under test support. No posting account, amount rule or template value is inferred by this boundary.
+
 ## Required logical contract inventory
 
 Maintain one entry per authoritative non-obvious contract, including stable reference, normative source, owner, allowed callers/dependencies, trusted context and target binding, preconditions and independent guards, typed inputs/outputs, failure semantics, state/transaction boundaries, idempotency/concurrency, event/audit/retention effects, affected tests and package. At actual delivery add verified symbols, paths, schema, exact source revision and integrity checks. Do not describe hypothetical source as verified.

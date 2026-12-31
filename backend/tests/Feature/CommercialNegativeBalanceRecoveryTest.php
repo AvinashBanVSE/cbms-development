@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialLedgerPostingContractVerifier;
 use Tests\TestCase;
 
 final class CommercialNegativeBalanceRecoveryTest extends TestCase implements AuthorityChangeGuard
@@ -111,7 +112,7 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
     private function fixtures(): array
     {
         $actor = CanonicalIdentifier::generate();
-        $ledger = new CommercialLedgerStore($this);
+        $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
         $ledger->registerAccount('commercial-account:recovery-1', 'account:receivable', $actor,
             'register recovery receivable account');
         $ledger->openPeriod('commercial-account:recovery-1', 'period:2028',

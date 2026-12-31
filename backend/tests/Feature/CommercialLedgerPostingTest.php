@@ -15,6 +15,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialLedgerPostingContractVerifier;
 use Tests\TestCase;
 
 final class CommercialLedgerPostingTest extends TestCase implements AuthorityChangeGuard
@@ -24,6 +25,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     private ?string $lastOperation = null;
 
     private ?string $deniedOperation = null;
+
+    private ?AcceptingCommercialLedgerPostingContractVerifier $postingContracts = null;
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
@@ -41,6 +44,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         $definition = $this->definition();
         $journal = $store->post($definition, $actor, 'post approved balanced source event');
+        self::assertNotNull($this->postingContracts);
+        self::assertContains('original:'.$definition->sourceEventReference, $this->postingContracts->verified);
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
         self::assertSame(1, DB::table('commercial_ledger_history')->where('journal_id', $journal->value)->count());
 
@@ -56,6 +61,20 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $this->deniedOperation = null;
         $replayed = $store->post($definition, $actor, 'replay approved source event');
         self::assertSame($journal->value, $replayed->value);
+    }
+
+    public function test_posting_fails_closed_without_a_verified_source_event_and_template(): void
+    {
+        [$actor] = $this->fixtures();
+        $store = new CommercialLedgerStore($this);
+
+        try {
+            $store->post($this->definition(), $actor, 'reject unverified source event');
+            self::fail('A balanced journal posted without a verified source event and template.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_ledger_journals')->count());
     }
 
     public function test_rejects_a_source_event_replayed_with_a_different_idempotency_key(): void
@@ -256,7 +275,16 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             self::assertStringContainsString('does not offset', $error->getMessage());
         }
         $valid = $reverse(1000, 'valid');
+        try {
+            (new CommercialLedgerStore($this))->postCorrection($valid, $actor,
+                'reject correction without verified posting template');
+            self::fail('A correction posted without a verified posting template.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger correction posting contract is unavailable.', $exception->getMessage());
+        }
         $id = $store->postCorrection($valid, $actor, 'offset original');
+        self::assertNotNull($this->postingContracts);
+        self::assertContains('correction:'.$original->value, $this->postingContracts->verified);
         $this->deniedOperation = 'commercial_ledger_journals.post_correction';
         try {
             $store->postCorrection($valid, $actor, 'deny correction replay');
@@ -283,7 +311,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     private function fixtures(): array
     {
         $actor = CanonicalIdentifier::generate();
-        $store = new CommercialLedgerStore($this);
+        $this->postingContracts = new AcceptingCommercialLedgerPostingContractVerifier;
+        $store = new CommercialLedgerStore($this, $this->postingContracts);
         $store->registerAccount('commercial-account:ledger-1', 'account:receivable', $actor, 'register receivable ledger account');
         $store->registerAccount('commercial-account:ledger-1', 'account:revenue', $actor, 'register revenue ledger account');
         $store->openPeriod('commercial-account:ledger-1', 'period:2028',
