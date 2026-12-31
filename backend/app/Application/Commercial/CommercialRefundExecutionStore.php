@@ -108,13 +108,18 @@ final readonly class CommercialRefundExecutionStore
                     !== $evidence->currency) {
                 throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
             }
+            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial refund context');
             $method = DB::table('commercial_payment_attempts')
                 ->where('id', $this->rowValue($row, 'payment_attempt_id'))
-                ->where('context_reference', $this->rowValue($row, 'context_reference'))->value('method_reference');
-            if (! is_string($method) || $method === '' || DB::table('commercial_refund_executions')
-                ->where('context_reference', $this->rowValue($row, 'context_reference'))
+                ->where('context_reference', $context)->value('method_reference');
+            if (! is_string($method) || $method === '') {
+                throw new InvalidArgumentException('Commercial refund execution is already recorded.');
+            }
+            $this->lock('commercial-refund-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+            if (DB::table('commercial_refund_executions')
+                ->where('context_reference', $context)
                 ->whereIn('payment_attempt_id', DB::table('commercial_payment_attempts')
-                    ->select('id')->where('method_reference', $method))
+                    ->select('id')->where('context_reference', $context)->where('method_reference', $method))
                 ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
                 throw new InvalidArgumentException('Commercial refund execution is already recorded.');
             }

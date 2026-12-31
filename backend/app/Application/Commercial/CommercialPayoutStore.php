@@ -157,8 +157,11 @@ final readonly class CommercialPayoutStore
                 throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
             }
             // 11.12: one external execution must not settle another instruction.
-            if (DB::table('commercial_payouts')->where('context_reference', $this->rowValue($row, 'context_reference'))
-                ->where('method_reference', $this->rowValue($row, 'method_reference'))
+            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Payout context');
+            $method = $this->stringValue($this->rowValue($row, 'method_reference'), 'Payout method');
+            $this->lock('payout-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+            if (DB::table('commercial_payouts')->where('context_reference', $context)
+                ->where('method_reference', $method)
                 ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
                 throw new InvalidArgumentException('Commercial payout execution is already recorded.');
             }

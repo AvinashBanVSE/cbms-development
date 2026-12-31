@@ -98,8 +98,12 @@ final readonly class CommercialPaymentAttemptStore
                 throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
             }
             $method = $this->rowValue($row, 'method_reference');
-            if (! is_string($method) || $method === '' || DB::table('commercial_payment_attempts')
-                ->where('context_reference', $this->rowValue($row, 'context_reference'))
+            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial payment context');
+            if (! is_string($method) || $method === '') {
+                throw new InvalidArgumentException('Commercial payment execution is already recorded.');
+            }
+            $this->lock('commercial-payment-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+            if (DB::table('commercial_payment_attempts')->where('context_reference', $context)
                 ->where('method_reference', $method)
                 ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
                 throw new InvalidArgumentException('Commercial payment execution is already recorded.');
