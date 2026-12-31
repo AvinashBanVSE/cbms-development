@@ -114,6 +114,20 @@ final class CommercialInitialOfferResolver
             $configuration->productVersion, $configuration->acceptedTerms,
             $now, $until->toDateTimeImmutable());
 
+        $providerAgreementReference = null;
+        $providerAgreementVersion = null;
+        if ($provider !== null) {
+            $agreement = (new CommercialProviderAgreementResolver)->resolve(
+                $provider->value, $configuration->productReference, $now,
+            );
+            $termReference = $configuration->acceptedTerms['terms_reference'] ?? null;
+            if (! is_string($termReference) || ! in_array($termReference, $agreement->definition->termReferences, true)) {
+                throw new InvalidArgumentException('Configured initial Trial terms are outside the current Provider agreement.');
+            }
+            $providerAgreementReference = $agreement->agreementReference;
+            $providerAgreementVersion = $agreement->agreementVersion;
+        }
+
         // Offer acceptance and policy evidence are required from the trusted
         // onboarding caller; the resolver never fabricates those references.
         $stableReference = $this->stringValue($this->rowValue($row, 'stable_reference'));
@@ -121,7 +135,7 @@ final class CommercialInitialOfferResolver
         $offer = new CommercialInitialOffer($definition, CommercialSubscriptionState::Trial,
             $provider, $configuration->commercialContextReference, $capacity,
             $configuration->reservationSeconds, $acceptanceReference, $activationEvidence,
-            $stableReference, $version);
+            $stableReference, $version, $providerAgreementReference, $providerAgreementVersion);
         if ($version < 1) {
             throw new InvalidArgumentException('Configured initial Trial identity is unavailable.');
         }

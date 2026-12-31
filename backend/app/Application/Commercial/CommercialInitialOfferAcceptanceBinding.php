@@ -35,6 +35,8 @@ final readonly class CommercialInitialOfferAcceptanceBinding
             'commercial_account_reference' => $terms->commercialAccountReference,
             'provider_reference' => $this->offer->provider?->value,
             'commercial_context_reference' => $this->offer->commercialContext,
+            'provider_agreement_reference' => $this->offer->providerAgreementReference,
+            'provider_agreement_version' => $this->offer->providerAgreementVersion,
             'product_reference' => $terms->productReference,
             'product_version' => $terms->productVersion,
             'terms_fingerprint' => $terms->termsFingerprint(),

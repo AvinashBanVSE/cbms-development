@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
+use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -36,7 +37,7 @@ final readonly class CommercialProviderAgreementDefinition
         public DateTimeImmutable $effectiveFrom,
         public ?DateTimeImmutable $effectiveUntil,
     ) {
-        self::identifier($providerReference, 'Commercial agreement provider reference');
+        self::providerReference($providerReference);
         self::identifier($sellerReference, 'Commercial agreement seller reference');
         self::identifier($issuerReference, 'Commercial agreement issuer reference');
         self::identifier($collectorReference, 'Commercial agreement collector reference');
@@ -130,6 +131,17 @@ final readonly class CommercialProviderAgreementDefinition
     {
         if (preg_match('/^[a-z][a-z0-9_.-]{0,149}$/D', $value) !== 1) {
             throw new InvalidArgumentException($label.' is unavailable.');
+        }
+    }
+
+    private static function providerReference(string $value): void
+    {
+        try {
+            CanonicalIdentifier::fromString($value);
+
+            return;
+        } catch (InvalidArgumentException) {
+            self::identifier($value, 'Commercial agreement provider reference');
         }
     }
 

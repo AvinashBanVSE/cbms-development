@@ -92,7 +92,10 @@ final readonly class CommercialInitialProvisioning
             $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
                 'attempt' => $attempt, 'subject' => $definition->subjectReference,
                 'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,
-                'context' => $offer->commercialContext, 'family' => $definition->family->value,
+                'context' => $offer->commercialContext,
+                'provider_agreement' => $offer->providerAgreementReference,
+                'provider_agreement_version' => $offer->providerAgreementVersion,
+                'family' => $definition->family->value,
                 'product' => $definition->productReference, 'version' => $definition->productVersion,
                 'terms' => $definition->termsFingerprint(), 'activation' => $target->value,
                 'from' => CommercialInstant::encode($definition->effectiveFrom),

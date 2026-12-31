@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
+use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ final class CommercialProviderAgreementResolver
         string $productReference,
         DateTimeImmutable $at,
     ): CommercialProviderAgreementSelection {
-        $this->reference($providerReference, 'Commercial agreement provider reference');
+        $this->providerReference($providerReference);
         $this->reference($productReference, 'Commercial agreement product reference');
         $point = CarbonImmutable::instance($at);
         $matches = [];
@@ -75,6 +76,17 @@ final class CommercialProviderAgreementResolver
     {
         if (preg_match('/^[a-z][a-z0-9_.-]{0,149}$/D', $value) !== 1) {
             throw new InvalidArgumentException($label.' is unavailable.');
+        }
+    }
+
+    private function providerReference(string $value): void
+    {
+        try {
+            CanonicalIdentifier::fromString($value);
+
+            return;
+        } catch (InvalidArgumentException) {
+            $this->reference($value, 'Commercial agreement provider reference');
         }
     }
 

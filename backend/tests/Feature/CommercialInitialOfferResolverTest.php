@@ -16,6 +16,8 @@ use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialInitialOfferDefinition;
 use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
@@ -259,6 +261,23 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         ), $actor, 'create Provider capacity Subscription');
         $subscriptions->transition($providerSubscription, 1, CommercialSubscriptionState::Active, $actor,
             'activate Provider capacity Subscription');
+        $agreement = new CommercialProviderAgreementDefinition(
+            $provider->value, CommercialPolicyModel::DirectSales, ['product.initial.customer'],
+            ['provider.customer.unapproved.trial'], 'portal.seller', 'portal.issuer', 'portal.collector',
+            'provider.beneficiary', 'INR', new DateTimeImmutable('2000-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $agreementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.provider.initial.unapproved', 1,
+            $agreement->toArray(),
+        ), $actor, 'register Provider agreement without initial Trial terms');
+        $catalogue->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish Provider agreement without initial Trial terms');
+        $agreementId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.provider.initial.unapproved')->value('id');
+        self::assertIsString($agreementId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($agreementId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate Provider agreement without initial Trial terms');
         DB::table('capacity_pools')->insert([
             ['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1],
             ['pool_key' => 'providers.customers.fixture', 'limit_value' => 0, 'version' => 1],
@@ -285,6 +304,34 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
             new TemplateSelection(CanonicalIdentifier::generate(), 1), false, hash('sha256', 'provider-customer-initial'),
             $provider, new CreationOfferAcceptance('acceptance:provider-customer', 'activation:provider-capacity'));
+        try {
+            DB::transaction(fn () => (new CommercialInitialOfferResolver)->configuredTrial(
+                $trusted, $plan, 'acceptance:provider-customer', 'activation:provider-capacity',
+            ));
+            self::fail('A Provider initial Trial outside the active Provider Agreement was selected.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Configured initial Trial terms are outside the current Provider agreement.', $exception->getMessage(),
+            );
+        }
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($agreementId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'deactivate Provider agreement without initial Trial terms');
+        $agreement = new CommercialProviderAgreementDefinition(
+            $provider->value, CommercialPolicyModel::DirectSales, ['product.initial.customer'],
+            ['provider.customer.initial.trial'], 'portal.seller', 'portal.issuer', 'portal.collector',
+            'provider.beneficiary', 'INR', new DateTimeImmutable('2000-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $agreementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.provider.initial', 1, $agreement->toArray(),
+        ), $actor, 'register Provider initial Trial agreement');
+        $catalogue->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish Provider initial Trial agreement');
+        $agreementId = DB::table('commercial_catalogues')->where('stable_reference', 'agreement.provider.initial')
+            ->value('id');
+        self::assertIsString($agreementId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($agreementId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate Provider initial Trial agreement');
         $legal = CanonicalIdentifier::generate();
         $professional = CanonicalIdentifier::generate();
         DB::table('business_legal_identities')->insert([
@@ -310,8 +357,8 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
         ]);
 
-        $provisioning = new CommercialInitialProvisioning($this, new CapacityReservation,
-            new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier);
+        $acceptanceVerifier = new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+        $provisioning = new CommercialInitialProvisioning($this, new CapacityReservation, $acceptanceVerifier);
         try {
             DB::transaction(fn () => $provisioning->establishConfiguredTrial(
                 $trusted, $plan, $attempt, 'reject indirect Customer Trial without Provider capacity',
@@ -336,6 +383,11 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame($plan->accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
             ->where('pool_key', 'users.fixture')->value('subject_key'));
         self::assertSame(2, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
+        self::assertSame('agreement.provider.initial', $acceptanceVerifier->bindings[1]['provider_agreement_reference']);
+        self::assertSame(1, $acceptanceVerifier->bindings[1]['provider_agreement_version']);
+        self::assertNotNull($this->initialActivationEvidence);
+        self::assertSame('agreement.provider.initial', $this->initialActivationEvidence['provider_agreement']);
+        self::assertSame(1, $this->initialActivationEvidence['provider_agreement_version']);
     }
 
     public function test_zero_initial_user_capacity_rolls_back_the_configured_trial(): void
