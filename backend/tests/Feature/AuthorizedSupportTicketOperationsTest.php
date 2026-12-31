@@ -9,6 +9,9 @@ use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedSupportTicketOperations;
 use App\Application\Support\SupportNotificationExecutionContracts;
+use App\Application\Support\SupportSlaCycleType;
+use App\Application\Support\SupportSlaMeasurementLedger;
+use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketPriority;
@@ -70,6 +73,12 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame('support_tickets.triage', $guard->calls[1]['operation']);
         self::assertSame('p3', $guard->calls[1]['before']['priority']);
         self::assertSame('p2', $guard->calls[1]['after']['priority']);
+        (new SupportSlaMeasurementLedger)->record(
+            CanonicalIdentifier::generate(), $ticket, 2, 'cycle-triage-breach', SupportSlaCycleType::Resolution,
+            SupportSlaMeasurementOutcome::Breached, 'sla-policy', '1', 'sla-calendar', '1', 'Asia/Kolkata',
+            new \DateTimeImmutable('2027-01-01T06:00:00Z'), 900, 'support-triage-breach-'.$ticket->value,
+            $actor, 'record breached resolution before priority change',
+        );
         self::assertSame(3, $operations->assessTriage(
             $ticket, 2, SupportTicketImpact::High, SupportTicketUrgency::Medium,
             $actor, 'agent validates priority', SupportTicketPriority::P1,
@@ -88,6 +97,8 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'impact' => $snapshot['impact'], 'urgency' => $snapshot['urgency'], 'priority' => $snapshot['priority'],
         ]);
         self::assertSame('p1', DB::table('support_tickets')->where('id', $ticket->value)->value('priority'));
+        self::assertSame(1, DB::table('support_ticket_sla_measurements')->where('ticket_id', $ticket->value)
+            ->where('outcome', 'breached')->count());
 
         try {
             $operations->assessTriage(
