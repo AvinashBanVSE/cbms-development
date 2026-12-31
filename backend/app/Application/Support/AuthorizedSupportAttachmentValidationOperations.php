@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -40,6 +41,7 @@ final readonly class AuthorizedSupportAttachmentValidationOperations
             $actualByteSize, $contentDigest, $outcome, $scannerReference, $scannerVersion,
             $checkedAt, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $before = $this->attachments->snapshot($attachment);
             if (($before['revision'] ?? null) !== $attachmentRevision) {
                 throw new InvalidArgumentException('Support attachment validation revision is unavailable.');

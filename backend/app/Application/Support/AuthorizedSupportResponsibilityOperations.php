@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use InvalidArgumentException;
 
 /** Applies central authority and exact ticket binding before responsibility assignment or reassignment. */
@@ -56,6 +57,7 @@ final readonly class AuthorizedSupportResponsibilityOperations
                 $responsibility, $ticket, $ticketRevision, $assignmentReference, $deskReference,
                 $queueReference, $agentReference, $idempotencyKey, $actor, $reason,
             ): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $ticketSnapshot = $this->tickets->snapshot($ticket);
                 if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');

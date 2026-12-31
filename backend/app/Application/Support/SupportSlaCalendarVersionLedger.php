@@ -41,6 +41,12 @@ final readonly class SupportSlaCalendarVersionLedger
         return DB::transaction(function () use (
             $versionId, $calendar, $weeklyHours, $holidays, $effectiveFrom, $effectiveUntil, $actor, $reason,
         ): CanonicalIdentifier {
+            // Serialize all identity and effective-window decisions for one calendar
+            // before reading the version row. Under READ COMMITTED, a waiter then
+            // observes a concurrently committed identical version and can replay it.
+            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+                'support-sla-calendar:'.$calendar->reference,
+            ]);
             $existing = DB::table('support_sla_calendar_versions')->where('calendar_reference', $calendar->reference)
                 ->where('calendar_version', $calendar->version)->lockForUpdate()->first();
             if ($existing !== null) {
@@ -64,9 +70,6 @@ final readonly class SupportSlaCalendarVersionLedger
             if (DB::table('support_sla_calendar_versions')->where('id', $versionId->value)->exists()) {
                 throw new InvalidArgumentException('Support SLA calendar version identity already exists.');
             }
-            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-                'support-sla-calendar:'.$calendar->reference,
-            ]);
             $this->assertNoEffectiveWindowOverlap($calendar->reference, $effectiveFrom, $effectiveUntil);
             DB::table('support_sla_calendar_versions')->insert([
                 'id' => $versionId->value, 'calendar_reference' => $calendar->reference,

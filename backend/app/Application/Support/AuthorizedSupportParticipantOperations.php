@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -39,6 +40,7 @@ final readonly class AuthorizedSupportParticipantOperations
             $participant, $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
             $classification, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $membership = $this->membership->resolve(
                 $ticket, $participantReference, $participantRole, $scopeReference, $purpose,
             );
@@ -65,6 +67,7 @@ final readonly class AuthorizedSupportParticipantOperations
         CanonicalIdentifier $actor, string $reason): int
     {
         return DB::transaction(function () use ($participant, $expectedRevision, $actor, $reason): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($participant);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support participant is unavailable or stale.');
@@ -82,6 +85,7 @@ final readonly class AuthorizedSupportParticipantOperations
         string $participantReference, string $purpose, CanonicalIdentifier $actor, string $reason): array
     {
         return DB::transaction(function () use ($participant, $ticket, $participantReference, $purpose, $actor, $reason): array {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($participant);
             if (($before['ticket_id'] ?? null) !== $ticket->value
                 || ($before['participant_reference'] ?? null) !== $participantReference

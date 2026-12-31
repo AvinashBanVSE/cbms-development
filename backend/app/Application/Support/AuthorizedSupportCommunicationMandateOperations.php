@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -41,6 +42,7 @@ final readonly class AuthorizedSupportCommunicationMandateOperations
             $authorizedActorReference, $senderIdentityReference, $contentTemplateReference,
             $authorizationReference, $validFrom, $validUntil, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $before = $this->tickets->snapshot($ticket);
             $this->authority->verify('support_communication_mandates.grant', $actor, $before, [
                 ...$before, 'record_family' => 'support', 'record_type' => 'support_communication_mandate',
@@ -66,6 +68,7 @@ final readonly class AuthorizedSupportCommunicationMandateOperations
         CanonicalIdentifier $actor, string $reason): int
     {
         return DB::transaction(function () use ($mandate, $expectedRevision, $actor, $reason): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($mandate);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support communication mandate is unavailable or stale.');
@@ -88,6 +91,7 @@ final readonly class AuthorizedSupportCommunicationMandateOperations
             $mandate, $ticket, $providerReference, $contextReference, $operationReference,
             $purpose, $senderIdentityReference, $contentTemplateReference, $actor, $reason, $at,
         ): array {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($mandate);
             $this->authority->verify('support_communication_mandates.use', $actor, $before, [
                 ...$before, 'ticket_id' => $ticket->value, 'provider_reference' => $providerReference,

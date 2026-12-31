@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -37,6 +38,7 @@ final readonly class AuthorizedKnowledgeArticleOperations
             $publicationScopeReference, $audienceReference, $brandReference, $title, $body,
             $idempotencyKey, $author, $reason,
         ): void {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_knowledge_articles.create', $author, [], [
                 'record_family' => 'support', 'record_type' => 'knowledge_article', 'record_id' => $article->value,
                 'article_key' => $articleKey, 'article_reference' => $articleReference, 'version' => $version,
@@ -60,6 +62,7 @@ final readonly class AuthorizedKnowledgeArticleOperations
         string $reason,
     ): int {
         return DB::transaction(function () use ($article, $expectedRevision, $next, $evidenceReference, $actor, $reason): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($article);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support knowledge article is unavailable or stale.');

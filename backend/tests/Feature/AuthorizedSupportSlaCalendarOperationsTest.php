@@ -9,6 +9,7 @@ use App\Application\Support\AuthorizedSupportSlaCalendarOperations;
 use App\Application\Support\SupportSlaCalendarDefinition;
 use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,7 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_type'] ?? null) !== 'support_sla_calendar_version'
@@ -48,12 +50,19 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
         ], ['2027-01-04']);
 
         DB::transaction(function () use ($operations, $actor, $versionId, $calendar): void {
-            $operations->define(
+            $first = $operations->define(
                 $versionId, $calendar,
                 CarbonImmutable::parse('2027-01-01 00:00:00 UTC'),
                 CarbonImmutable::parse('2027-02-01 00:00:00 UTC'),
                 $actor, 'define synthetic support calendar',
             );
+            $replayed = $operations->define(
+                $versionId, $calendar,
+                CarbonImmutable::parse('2027-01-01 00:00:00 UTC'),
+                CarbonImmutable::parse('2027-02-01 00:00:00 UTC'),
+                $actor, 'replay synthetic support calendar',
+            );
+            self::assertSame($first->value, $replayed->value);
             $effective = $operations->effectiveAt(
                 'calendar-synthetic', CarbonImmutable::parse('2027-01-15 12:00:00 UTC'),
                 $actor, 'read effective support calendar',
@@ -62,8 +71,10 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
             self::assertSame(['2027-01-04'], $effective->holidays());
         });
 
-        self::assertSame(['support_sla_calendars.define', 'support_sla_calendars.read'], $guard->operations);
-        self::assertSame([3, 3], $guard->transactionLevels);
+        self::assertSame([
+            'support_sla_calendars.define', 'support_sla_calendars.define', 'support_sla_calendars.read',
+        ], $guard->operations);
+        self::assertSame([3, 3, 3], $guard->transactionLevels);
         self::assertSame(1, DB::table('support_sla_calendar_versions')
             ->where('calendar_reference', 'calendar-synthetic')->count());
     }
@@ -73,7 +84,10 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
         $guard = new class implements AuthorityChangeGuard
         {
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
-                array $after, string $reason): void {}
+                array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+            }
         };
         $operations = new AuthorizedSupportSlaCalendarOperations(new SupportSlaCalendarVersionLedger, $guard);
         $actor = CanonicalIdentifier::generate();

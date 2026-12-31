@@ -6,6 +6,7 @@ namespace App\Application\Communication;
 
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -29,6 +30,7 @@ final readonly class NotificationIntentRecipientSelectionWorkflow
         if (DB::transactionLevel() < 1) {
             throw new InvalidArgumentException('Notification intent recipient selection requires its owning transaction.');
         }
+        SecurityChangeFence::acquire();
         $intentRow = DB::table('communication_notification_intents')->where('id', $intent->value)
             ->lockForUpdate()->first();
         if ($intentRow === null

@@ -18,6 +18,7 @@ use App\Application\Support\SupportProblemLedger;
 use App\Application\Support\SupportProblemState;
 use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -39,6 +40,10 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                if (str_starts_with($operation, 'support_knowledge_articles.')
+                    || str_starts_with($operation, 'support_problems.')) {
+                    SecurityChangeFence::assertHeld();
+                }
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'

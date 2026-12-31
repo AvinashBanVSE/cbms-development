@@ -11,6 +11,7 @@ use App\Application\Support\SupportParticipantMembershipResolver;
 use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -28,10 +29,14 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
             public array $operations = [];
             /** @var list<array<string,mixed>> */
             public array $afterFacts = [];
+            /** @var list<bool> */
+            public array $fenceHeld = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
+                $this->fenceHeld[] = true;
                 $this->operations[] = $operation;
                 $this->afterFacts[] = $after;
                 if (($after['record_family'] ?? null) !== 'support'
@@ -75,6 +80,7 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         });
 
         self::assertSame(['support_participants.add', 'support_participants.read'], $guard->operations);
+        self::assertSame([true, true], $guard->fenceHeld);
         self::assertSame('synthetic-membership:102', $guard->afterFacts[1]['current_membership_evidence_reference']);
 
         DB::table('support_ticket_participants')->where('id', $participant->value)
@@ -154,11 +160,15 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         {
             /** @var list<int> */
             public array $transactionLevels = [];
+            /** @var list<bool> */
+            public array $fenceHeld = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->transactionLevels[] = DB::transactionLevel();
+                SecurityChangeFence::assertHeld();
+                $this->fenceHeld[] = true;
             }
         };
         $tickets = new SupportTicketLedger;
@@ -199,6 +209,7 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         )['participant_reference']);
         self::assertSame(2, $operations->revoke($participant, 1, $actor, 'revoke participant transaction test'));
         self::assertSame([2, 2], $guard->transactionLevels);
+        self::assertSame([true, true], $guard->fenceHeld);
     }
 
     public function test_current_read_is_fenced_when_authoritative_membership_is_lost(): void

@@ -22,6 +22,30 @@ final class SupportSlaWarningLedgerTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_identical_policy_version_definition_replays_without_creating_an_overlapping_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $policies = new SupportSlaPolicyVersionLedger;
+        $effectiveFrom = CarbonImmutable::parse('2027-01-01 00:00:00 UTC');
+        $effectiveUntil = CarbonImmutable::parse('2027-02-01 00:00:00 UTC');
+
+        $first = $policies->define(
+            $policy, 'policy-idempotent', 'v1', SupportSlaCycleType::Resolution, 3600,
+            SupportSlaThresholdPolicy::defaultThresholds(), false,
+            $effectiveFrom, $effectiveUntil, $actor, 'define synthetic policy version',
+        );
+        $replay = $policies->define(
+            $policy, 'policy-idempotent', 'v1', SupportSlaCycleType::Resolution, 3600,
+            SupportSlaThresholdPolicy::defaultThresholds(), false,
+            $effectiveFrom, $effectiveUntil, $actor, 'replay synthetic policy version',
+        );
+
+        self::assertSame($first->value, $replay->value);
+        self::assertSame(1, DB::table('support_sla_policy_versions')
+            ->where('policy_reference', 'policy-idempotent')->count());
+    }
+
     public function test_policy_versions_reject_overlapping_effective_windows(): void
     {
         $actor = CanonicalIdentifier::generate();

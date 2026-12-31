@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -28,6 +29,7 @@ final readonly class AuthorizedSupportSlaCalendarOperations
         return DB::transaction(function () use (
             $versionId, $calendar, $effectiveFrom, $effectiveUntil, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_sla_calendars.define', $actor, [], [
                 'record_family' => 'support', 'record_type' => 'support_sla_calendar_version',
                 'record_id' => $versionId->value, 'calendar_reference' => $calendar->reference,
@@ -48,6 +50,7 @@ final readonly class AuthorizedSupportSlaCalendarOperations
         string $reason,
     ): SupportSlaCalendarDefinition {
         return DB::transaction(function () use ($calendarReference, $at, $actor, $reason): SupportSlaCalendarDefinition {
+            SecurityChangeFence::acquire();
             $calendar = $this->calendars->effectiveAt($calendarReference, $at);
             $this->authority->verify('support_sla_calendars.read', $actor, [
                 'record_family' => 'support', 'record_type' => 'support_sla_calendar_version',

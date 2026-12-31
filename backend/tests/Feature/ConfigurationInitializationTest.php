@@ -68,6 +68,10 @@ final class ConfigurationInitializationTest extends TestCase
         $operations->register(new RegisteredOperation('fixture.setup', 'security', 'Master §15.11.4', ['provider'],
             ['credential.setup_mode', 'credential.setup_channel']));
         $inventory = new InitializationInventory($configuration, $operations);
+        $settings = array_column($inventory->settings('provider'), null, 'key');
+        self::assertSame(['fixture.setup'], $settings['credential.setup_mode']['requiredBeforeOperations']);
+        self::assertSame(['fixture.setup'], $settings['credential.setup_channel']['requiredBeforeOperations']);
+        self::assertSame([], $settings['platform.currency']['requiredBeforeOperations']);
         $reads = [];
         $values = $inventory->currentPrerequisites('fixture.setup', 'provider', function (string $key) use ($configuration, &$reads): EffectiveSetting {
             $reads[] = $key;

@@ -82,9 +82,18 @@ final class SessionSettingDefinitionsTest extends TestCase
     public function test_approved_display_settings_support_only_registered_inherited_overrides(): void
     {
         $configuration = app(TypedConfiguration::class);
+        $inventory = array_column(app(InitializationInventory::class)->settings('main'), null, 'key');
         $date = $configuration->definition('platform.date_display_format');
         $time = $configuration->definition('platform.time_display_format');
         $weekStart = $configuration->definition('platform.week_start_day');
+
+        self::assertSame(['DD/MM/YYYY', 'YYYY-MM-DD'], $inventory['platform.date_display_format']['allowedValues']);
+        self::assertSame(['12-hour AM/PM', '24-hour'], $inventory['platform.time_display_format']['allowedValues']);
+        self::assertSame(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+            $inventory['platform.week_start_day']['allowedValues']);
+        self::assertSame(['INR'], $inventory['platform.currency']['allowedValues']);
+        self::assertSame(['main', 'provider', 'organization', 'unit'], $inventory['platform.currency']['contexts']);
+        self::assertSame(['main', 'provider', 'organization', 'unit'], $inventory['platform.date_display_format']['contexts']);
 
         self::assertTrue($date->inheritable);
         self::assertTrue($date->overridable);

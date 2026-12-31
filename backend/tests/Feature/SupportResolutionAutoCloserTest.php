@@ -13,6 +13,7 @@ use App\Application\Support\MajorIncidentLedger;
 use App\Application\Support\SupportOperationalTicketLinkLedger;
 use App\Application\Support\SupportTicketState;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,7 @@ final class SupportResolutionAutoCloserTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 if (($before['record_type'] ?? null) !== 'support_ticket'
                     || ($before['state'] ?? null) !== SupportTicketState::Resolved->value
