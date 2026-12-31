@@ -12,29 +12,34 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialOrderExecutionEvidence;
 use App\Application\Commercial\CommercialOrderStore;
 use App\Application\Commercial\CommercialSubscriptionChangeDefinition;
 use App\Application\Commercial\CommercialSubscriptionChangeStore;
 use App\Application\Commercial\CommercialSubscriptionChangeType;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
-use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialSubscriptionChangeStoreTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private bool $denyCompletion = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->denyCompletion && $operation === 'commercial_orders.transition') {
+            throw new InvalidArgumentException('Order completion denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -42,7 +47,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     public function test_binds_upgrade_to_the_existing_order_lifecycle_and_replays_idempotently(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
-        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
         $definition = new CommercialSubscriptionChangeDefinition(
             $subscription, CommercialSubscriptionChangeType::Upgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
@@ -50,20 +56,94 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         );
 
         $order = $changes->createDraft($definition, $actor, 'schedule approved subscription upgrade');
+        $targetId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.pro')->value('id');
+        self::assertIsString($targetId);
+        (new CommercialCatalogueDefinitionStore($this))->transitionCatalogue(CanonicalIdentifier::fromString($targetId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'retire target sale after accepted draft');
         self::assertSame($order->value, $changes->createDraft($definition, $actor,
             'replay subscription upgrade')->value);
         self::assertSame('subscription.upgrade', DB::table('commercial_orders')->where('id', $order->value)
             ->value('operation_reference'));
         self::assertSame($subscription->value, DB::table('commercial_orders')->where('id', $order->value)
             ->value('accepted_terms->current_subscription_id'));
+        $orders->submit($order, 1, $actor, 'submit pending upgrade');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.upgrade', $fingerprint, 'result:upgrade-unimplemented'), $actor,
+                'reject false upgrade completion');
+            self::fail('An upgrade without an execution handler was marked complete.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order execution handler is unavailable.', $exception->getMessage());
+        }
+        self::assertSame('pending', $orders->snapshot($order)['state']);
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+    }
+
+    public function test_scheduled_cancellation_commits_both_histories_only_at_cutoff(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $change = new CommercialSubscriptionChangeStore($orders);
+        $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = $change->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Cancellation, ['terms_reference' => 'accepted'],
+            $cutoff, null, 'subscription-change:scheduled',
+        ), $actor, 'cancel at term end');
+        $orders->submit($order, 1, $actor, 'submit accepted cancellation');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $evidence = new CommercialOrderExecutionEvidence('subscription.cancellation', $fingerprint, 'result:cancel');
+        $this->travelTo($cutoff->modify('-1 second'));
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'reject early execution');
+            self::fail('Subscription cancelled early.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('execution window', $error->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        $this->travelTo($cutoff);
+        $this->denyCompletion = true;
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'deny final order change');
+            self::fail('Order completion bypassed authority.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Order completion denied.', $error->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        $this->denyCompletion = false;
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor, 'execute cancellation'));
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertSame('cancelled', DB::table('commercial_subscription_history')
+            ->where('subscription_id', $subscription->value)->where('revision', 3)->value('to_state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->denyCompletion = true;
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'reject unauthorized cancellation replay');
+            self::fail('An unauthorized cancellation replay returned the result.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Order completion denied.', $error->getMessage());
+        }
+        $this->denyCompletion = false;
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor, 'replay committed cancellation'));
+        self::assertSame(3, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+
+        $conflictingEvidence = new CommercialOrderExecutionEvidence(
+            'subscription.cancellation', $fingerprint, 'result:different-cancellation',
+        );
+        $this->expectExceptionMessage('Commercial order completion replay conflicts.');
+        $orders->complete($order, 2, $conflictingEvidence, $actor, 'reject conflicting cancellation replay');
     }
 
     public function test_rejects_terminal_subscription_sources(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
-        $subscriptions = new CommercialSubscriptionStore($this);
-        $subscriptions->transition($subscription, 2, CommercialSubscriptionState::Cancelled, $actor,
+        $this->travelTo(new DateTimeImmutable('2028-12-31T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 2, $actor,
             'cancel source subscription');
         $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
 
@@ -76,6 +156,91 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Terminal commercial subscription cannot be changed.', $exception->getMessage());
         }
+    }
+
+    public function test_upgrade_and_downgrade_drafts_require_an_active_published_product_in_the_same_family(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+
+        foreach ([
+            ['product_reference' => 'product.missing', 'product_version' => 1],
+            ['product_reference' => 'provider.plan', 'product_version' => 1],
+            ['product_reference' => 'customer.inactive', 'product_version' => 1],
+        ] as $index => $terms) {
+            if ($index === 1) {
+                $catalogue = new CommercialCatalogueDefinitionStore($this);
+                $providerProduct = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                    CommercialCatalogueRecordType::Product, 'provider.plan', 1, [
+                        'family' => 'service_provider', 'module_references' => [], 'entitlement_references' => [],
+                        'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                        'restriction_references' => [], 'override_references' => [],
+                    ],
+                ), $actor, 'register wrong-family change product');
+                $catalogue->transitionVersion($providerProduct, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish wrong-family change product');
+                $id = DB::table('commercial_catalogues')->where('stable_reference', 'provider.plan')->value('id');
+                self::assertIsString($id);
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Active, $actor, 'activate wrong-family change product');
+            }
+            if ($index === 2) {
+                $catalogue = new CommercialCatalogueDefinitionStore($this);
+                $inactiveProduct = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                    CommercialCatalogueRecordType::Product, 'customer.inactive', 1, [
+                        'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                        'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                        'restriction_references' => [], 'override_references' => [],
+                    ],
+                ), $actor, 'register inactive change product');
+                $catalogue->transitionVersion($inactiveProduct, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish inactive change product');
+                $id = DB::table('commercial_catalogues')->where('stable_reference', 'customer.inactive')->value('id');
+                self::assertIsString($id);
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Active, $actor, 'activate change product before retirement');
+                $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id),
+                    CommercialCatalogueRecordState::Inactive, $actor, 'retire change product');
+            }
+
+            foreach ([CommercialSubscriptionChangeType::Upgrade, CommercialSubscriptionChangeType::Downgrade] as $type) {
+                try {
+                    $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                        $subscription, $type, $terms, new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
+                        'subscription-change:invalid-target:'.$index.':'.$type->value,
+                    ), $actor, 'reject unavailable target Product');
+                    self::fail('A change order accepted an unavailable or wrong-family Product.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Commercial subscription change Product is unavailable.', $exception->getMessage());
+                }
+            }
+        }
+
+        self::assertSame(0, DB::table('commercial_orders')->whereIn('operation_reference', [
+            'subscription.upgrade', 'subscription.downgrade',
+        ])->count());
+    }
+
+    public function test_rejects_changed_source_terms_before_creating_a_change_order(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['price_reference' => 'unaccepted.price'], JSON_THROW_ON_ERROR),
+        ]);
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Upgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:tampered-terms',
+            ), $actor, 'reject change from altered source terms');
+            self::fail('A change order was created from altered subscription terms.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription accepted terms integrity check failed.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_orders')->where('operation_reference', 'subscription.upgrade')->count());
     }
 
     public function test_rejects_cancellation_before_the_current_term_end(): void
@@ -91,6 +256,110 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial cancellation cannot precede the current term end.', $exception->getMessage());
         }
+    }
+
+    public function test_downgrade_cannot_precede_the_next_billing_cycle(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Downgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                new DateTimeImmutable('2028-12-30T23:59:59+00:00'), null,
+                'subscription-change:early-downgrade',
+            ), $actor, 'reject downgrade before next billing cycle');
+            self::fail('A base downgrade took effect before the next billing cycle.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial downgrade cannot precede the next billing cycle.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_orders')->where('operation_reference', 'subscription.downgrade')->count());
+
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00+00:00'), null,
+            'subscription-change:next-cycle-downgrade',
+        ), $actor, 'schedule downgrade at next billing cycle');
+        self::assertSame('subscription.downgrade', DB::table('commercial_orders')->where('id', $order->value)
+            ->value('operation_reference'));
+    }
+
+    public function test_scheduled_subscription_change_can_be_withdrawn_before_effective_time_and_replayed(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:withdraw-before-cutoff',
+        ), $actor, 'schedule downgrade eligible for withdrawal');
+        $orders->submit($order, 1, $actor, 'submit scheduled downgrade');
+
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'withdraw scheduled downgrade before cutoff'));
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'replay scheduled downgrade withdrawal'));
+        self::assertSame('cancelled', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_scheduled_subscription_change_cannot_be_withdrawn_at_or_after_effective_time(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $effectiveAt = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            $effectiveAt, null, 'subscription-change:withdraw-at-cutoff',
+        ), $actor, 'schedule downgrade with fixed cutoff');
+        $orders->submit($order, 1, $actor, 'submit downgrade with fixed cutoff');
+        $this->travelTo($effectiveAt);
+
+        $this->expectExceptionMessage('Scheduled commercial change can only be withdrawn before its effective time.');
+        $changes->withdrawBeforeEffectiveTime($order, 2, $actor, 'reject withdrawal at cutoff');
+    }
+
+    public function test_different_pending_changes_for_one_subscription_require_explicit_resolution(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $first = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:conflict-first',
+        ), $actor, 'schedule first subscription change');
+
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Cancellation,
+                ['reason_reference' => 'accepted'],
+                new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:conflict-second',
+            ), $actor, 'reject conflicting subscription change');
+            self::fail('A second pending change replaced or overlapped the first without resolution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Another scheduled commercial change already exists.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_orders')->where('subject_reference', 'organization:customer-1')
+            ->whereIn('operation_reference', ['subscription.downgrade', 'subscription.cancellation'])->count());
+
+        $orders->cancel($first, 1, $actor, 'resolve the first scheduled change');
+        $replacement = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Cancellation,
+            ['reason_reference' => 'accepted'],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:after-resolution',
+        ), $actor, 'schedule a change after explicit resolution');
+        self::assertSame('subscription.cancellation', $orders->snapshot($replacement)['operation_reference']);
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
@@ -113,16 +382,36 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $catalogueId = CanonicalIdentifier::fromString($catalogueIdValue);
         $catalogue->transitionCatalogue($catalogueId, CommercialCatalogueRecordState::Active, $actor,
             'activate change test product');
+        $targetVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.pro', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register upgrade test Product');
+        $catalogue->transitionVersion($targetVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish upgrade test Product');
+        $targetId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.pro')->value('id');
+        self::assertIsString($targetId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($targetId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate upgrade test Product');
+        $targetDraft = $catalogue->registerNextDraftVersion(CommercialCatalogueRecordType::Product,
+            'customer.pro', ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => []],
+            $actor, 'register next upgrade test Product version');
+        $catalogue->transitionVersion($targetDraft, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish next upgrade test Product version');
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             $accountReference, 'main-portal:direct',
         ), $actor, 'register change test account');
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, $subjectReference, $accountReference, 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1'],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2028-12-31T00:00:00+00:00'),
         ), $actor, 'create change test subscription');
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate change test subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate change test subscription');
 
         return [$actor, $subscription];
     }

@@ -15,17 +15,25 @@ use App\Application\Commercial\CommercialSettlementObligationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialSettlementBalanceReaderTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private bool $denyObligationRegistration = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->denyObligationRegistration && $operation === 'commercial_settlement_obligations.register') {
+            throw new InvalidArgumentException('Commercial settlement obligation registration denied.');
+        }
     }
 
     public function test_derives_reserved_settled_and_outstanding_amounts_from_payout_states(): void
@@ -39,7 +47,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame(0, $initial->settledMinor);
         self::assertSame('unsettled', $initial->status());
 
-        $payoutStore = new CommercialPayoutStore($this);
+        $payoutStore = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $payoutStore->process($payouts[0], 1, $actor, 'process first settlement');
         $reserved = $reader->read('provider.main', 'obligation.1');
         self::assertSame(400, $reserved->reservedMinor);
@@ -70,7 +78,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
     public function test_failed_payout_does_not_extinguish_the_underlying_obligation(): void
     {
         [$actor, , $payouts] = $this->fixture();
-        $store = new CommercialPayoutStore($this);
+        $store = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $store->process($payouts[0], 1, $actor, 'process failed settlement');
         $store->recordOutcome($payouts[0], 2, new CommercialPayoutOutcomeEvidence(
             CommercialPayoutState::Failed, 'provider.payout.failed', 400, 'INR', 'evidence.payout.failed',
@@ -81,6 +89,62 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame(0, $balance->settledMinor);
         self::assertSame(1000, $balance->outstandingMinor);
         self::assertSame('unsettled', $balance->status());
+    }
+
+    public function test_rejects_a_settlement_total_that_exceeds_supported_integer_precision(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.precision', 'obligation.precision', 'provider.beneficiary', PHP_INT_MAX, 'INR',
+            ), $actor, 'register precision boundary obligation');
+        $allocationAmount = intdiv(PHP_INT_MAX, 2) + 1;
+
+        foreach ([1, 2] as $number) {
+            $payout = CanonicalIdentifier::generate();
+            $idempotencyKey = 'payout.precision.'.$number;
+            $snapshot = [
+                'payout_id' => $payout->value,
+                'context_reference' => 'provider.precision',
+                'beneficiary_reference' => 'provider.beneficiary',
+                'method_reference' => 'bank.method',
+                'currency' => 'INR',
+                'amount_minor' => $allocationAmount,
+                'idempotency_key' => $idempotencyKey,
+                'allocations' => [['obligation_reference' => 'obligation.precision',
+                    'amount_minor' => $allocationAmount]],
+                'state' => CommercialPayoutState::Pending->value,
+            ];
+            DB::table('commercial_payouts')->insert([
+                'id' => $payout->value,
+                'context_reference' => 'provider.precision',
+                'beneficiary_reference' => 'provider.beneficiary',
+                'method_reference' => 'bank.method',
+                'amount_minor' => $allocationAmount,
+                'currency' => 'INR',
+                'idempotency_key' => $idempotencyKey,
+                'state' => CommercialPayoutState::Pending->value,
+                'revision' => 1,
+                'outcome_provider_reference' => null,
+                'outcome_evidence_reference' => null,
+                'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+                'actor_reference' => $actor->value,
+                'reason' => 'precision boundary fixture',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('commercial_payout_allocations')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'payout_id' => $payout->value,
+                'obligation_id' => $obligation->value,
+                'amount_minor' => $allocationAmount,
+                'currency' => 'INR',
+                'created_at' => now(),
+            ]);
+        }
+
+        $this->expectExceptionMessage('Settlement reserved amount is unavailable.');
+        (new CommercialSettlementBalanceReader)->read('provider.precision', 'obligation.precision');
     }
 
     public function test_settlement_obligation_registration_is_idempotent_and_snapshot_is_complete(): void
@@ -103,6 +167,29 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
             'amount_minor' => 1250,
             'currency' => 'INR',
         ], $store->snapshot($obligation));
+    }
+
+    public function test_settlement_obligation_registration_replay_rechecks_authority_without_duplicates(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $definition = new CommercialSettlementObligationDefinition(
+            'provider.replay', 'obligation.replay', 'provider.beneficiary', 1250, 'INR',
+        );
+        $store = new CommercialSettlementObligationStore($this);
+        $obligation = $store->register($definition, $actor, 'register replay settlement');
+
+        $this->denyObligationRegistration = true;
+        try {
+            $store->register($definition, $actor, 'deny settlement registration replay');
+            self::fail('An unauthorized settlement obligation replay returned its identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial settlement obligation registration denied.', $exception->getMessage());
+        }
+
+        $this->denyObligationRegistration = false;
+        self::assertSame($obligation->value, $store->register($definition, $actor,
+            'authorize settlement registration replay')->value);
+        self::assertSame(1, DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->count());
     }
 
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void
@@ -132,7 +219,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         try {
             $store->register($definition, $actor, ' invalid reason');
             self::fail('An invalid settlement reason was accepted.');
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
         }
 
@@ -148,7 +235,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
             new CommercialSettlementObligationDefinition(
                 'provider.main', 'obligation.1', 'provider.beneficiary', 1000, 'INR',
             ), $actor, 'register settlement obligation');
-        $store = new CommercialPayoutStore($this);
+        $store = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $first = $store->initiate(new CommercialPayoutDefinition(
             'provider.main', 'provider.beneficiary', 'bank.method', 'INR',
             [['obligation_reference' => 'obligation.1', 'amount_minor' => 400]], 'payout.1',

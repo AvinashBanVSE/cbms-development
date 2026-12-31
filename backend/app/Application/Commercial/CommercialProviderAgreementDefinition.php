@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
-use Carbon\CarbonImmutable;
+use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -37,7 +37,7 @@ final readonly class CommercialProviderAgreementDefinition
         public DateTimeImmutable $effectiveFrom,
         public ?DateTimeImmutable $effectiveUntil,
     ) {
-        self::identifier($providerReference, 'Commercial agreement provider reference');
+        self::providerReference($providerReference);
         self::identifier($sellerReference, 'Commercial agreement seller reference');
         self::identifier($issuerReference, 'Commercial agreement issuer reference');
         self::identifier($collectorReference, 'Commercial agreement collector reference');
@@ -99,9 +99,9 @@ final readonly class CommercialProviderAgreementDefinition
             'collector_reference' => $this->collectorReference,
             'beneficiary_reference' => $this->beneficiaryReference,
             'currency' => $this->currency,
-            'effective_from' => CarbonImmutable::instance($this->effectiveFrom)->toIso8601String(),
+            'effective_from' => CommercialInstant::encode($this->effectiveFrom),
             'effective_until' => $this->effectiveUntil === null
-                ? null : CarbonImmutable::instance($this->effectiveUntil)->toIso8601String(),
+                ? null : CommercialInstant::encode($this->effectiveUntil),
         ];
     }
 
@@ -134,10 +134,21 @@ final readonly class CommercialProviderAgreementDefinition
         }
     }
 
+    private static function providerReference(string $value): void
+    {
+        try {
+            CanonicalIdentifier::fromString($value);
+
+            return;
+        } catch (InvalidArgumentException) {
+            self::identifier($value, 'Commercial agreement provider reference');
+        }
+    }
+
     private static function date(string $value, string $label): DateTimeImmutable
     {
         try {
-            return CarbonImmutable::parse($value)->toDateTimeImmutable();
+            return CommercialInstant::parse($value);
         } catch (\Throwable $exception) {
             throw new InvalidArgumentException($label.' is unavailable.', previous: $exception);
         }

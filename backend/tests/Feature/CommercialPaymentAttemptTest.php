@@ -8,7 +8,9 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
+use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
@@ -19,23 +21,46 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPaymentAttemptTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payment initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+    }
+
+    public function test_one_provider_outcome_cannot_confirm_two_payment_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $source, 'method:manual', 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
     }
 
     public function test_keeps_attempt_and_invoice_states_separate_until_authoritative_outcome(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $store = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
             1500, 'INR', 'payment:key-1');
         $attempt = $store->initiate($definition, $actor, 'initiate reviewed payment attempt');
@@ -52,7 +77,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
     public function test_rejects_mismatched_outcome_evidence_and_conflicting_idempotency(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $store = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
             1500, 'INR', 'payment:key-2');
         $attempt = $store->initiate($definition, $actor, 'initiate second payment attempt');
@@ -69,6 +94,53 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         ), $actor, 'reject mismatched payment evidence');
     }
 
+    public function test_default_fail_closed_verifier_keeps_an_unverified_outcome_unresolved(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempt = (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))
+            ->initiate(new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
+                1500, 'INR', 'payment:key-unverified'), $actor, 'prepare unverified payment outcome');
+        $store = new CommercialPaymentAttemptStore($this);
+
+        try {
+            $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+                CommercialPaymentAttemptState::Successful, 'provider:unverified', 1500, 'INR', 'evidence:unverified',
+            ), $actor, 'reject unauthenticated outcome');
+            self::fail('An outcome without an authoritative verifier was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame('initiated', $store->snapshot($attempt)['state']);
+        self::assertSame(1, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+    }
+
+    public function test_idempotent_initiation_replay_returns_the_existing_attempt_after_invoice_is_paid(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
+            1500, 'INR', 'payment:key-paid-replay');
+        $attempt = $store->initiate($definition, $actor, 'initiate payment before settlement');
+        $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:paid-replay', 1500, 'INR', 'evidence:paid-replay',
+        ), $actor, 'record verified payment outcome');
+        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+            'allocate payment and close invoice');
+        self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+
+        $this->deniedOperation = 'commercial_payment_attempts.initiate';
+        try {
+            $store->initiate($definition, $actor, 'deny payment initiation replay');
+            self::fail('An unauthorized payment initiation replay returned the existing attempt.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame($attempt->value, $store->initiate($definition, $actor,
+            'replay original payment initiation')->value);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
@@ -82,7 +154,8 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
                 'line_reference' => 'line:one', 'source_reference' => 'order:one',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create payment invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue payment invoice');
 

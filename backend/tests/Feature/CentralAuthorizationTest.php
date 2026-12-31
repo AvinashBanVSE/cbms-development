@@ -50,6 +50,16 @@ use App\Application\Authorization\RoleGovernance;
 use App\Application\Authorization\RoleOwner;
 use App\Application\Authorization\RoleTemplates;
 use App\Application\Authorization\TemplateSelection;
+use App\Application\Commercial\CommercialAccountDefinition;
+use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialCatalogueDefinition;
+use App\Application\Commercial\CommercialCatalogueDefinitionStore;
+use App\Application\Commercial\CommercialCatalogueRecordState;
+use App\Application\Commercial\CommercialCatalogueRecordType;
+use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialInitialOfferDefinition;
+use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Communication\AuthenticatedChannelCatalogueChange;
 use App\Application\Communication\AuthenticatedMessageTemplateChange;
 use App\Application\Communication\AuthenticatedProviderConfigurationChange;
@@ -146,8 +156,10 @@ use App\Application\Provisioning\AuthenticatedCreation;
 use App\Application\Provisioning\CreationApprovalGateway;
 use App\Application\Provisioning\CreationCapacity;
 use App\Application\Provisioning\CreationIntent;
+use App\Application\Provisioning\CreationOfferAcceptance;
 use App\Application\Provisioning\CreationPlan;
 use App\Application\Provisioning\CreationPrerequisites;
+use App\Application\Provisioning\DatabaseCreationPrerequisites;
 use App\Application\Provisioning\StructuralRecordValidator;
 use App\Application\Security\AdministrativeRecovery;
 use App\Application\Security\AdministrativeRecoveryEffects;
@@ -210,6 +222,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
 final class CentralAuthorizationTest extends TestCase implements AuthorityChangeGuard, RoleChangeAuthority, SessionBindingProvider
@@ -4357,6 +4370,112 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
     }
 
+    public function test_database_creation_prerequisites_compose_initial_trial_authority_and_capacity(): void
+    {
+        [$main, $root, $rootSession] = $this->policyRoot();
+        $this->securityWriter()->execute($root, $rootSession, self::SECRET, $main, $this->initialSecurityPolicy(),
+            'initialize-security', $this->unusedConfigurationProof());
+        [$actor, $session] = $this->account($main);
+        $this->scopeRow($actor, $main, 'Self');
+        $this->grant($actor, 'organizations.provision');
+        $creator = TrustedContext::fromVerifiedFacts($actor->account, $actor->account, 'main', $main->id, 'provisioning');
+        $proof = new SessionAdministrationProof('fixture-commercial-creation', null);
+        DB::table('credential_identities')->where('user_id', $actor->account->value)->update([
+            'password_hash' => password_hash($proof->password, PASSWORD_BCRYPT, ['cost' => 4]), 'established_at' => now(),
+        ]);
+
+        $commercial = new CommercialCatalogueDefinitionStore($this);
+        $capacityVersion = $commercial->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.initial.users.integration', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.initial.users.integration',
+                'reservation_reference' => 'users.initial.integration', 'restriction_references' => []],
+        ), $actor->account, 'register test initial User capacity');
+        $commercial->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor->account, 'publish test initial User capacity');
+        $capacityCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.initial.users.integration')->value('id');
+        self::assertIsString($capacityCatalogueId);
+        $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueId);
+        $commercial->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
+            $actor->account, 'activate test initial User capacity');
+
+        $productVersion = $commercial->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.initial.customer.integration', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => ['capacity.initial.users.integration'], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
+        ), $actor->account, 'register test initial Customer product');
+        $commercial->transitionVersion($productVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor->account, 'publish test initial Customer product');
+        $productCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'product.initial.customer.integration')->value('id');
+        self::assertIsString($productCatalogueId);
+        $productCatalogue = CanonicalIdentifier::fromString($productCatalogueId);
+        $commercial->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Active,
+            $actor->account, 'activate test initial Customer product');
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:initial-customer.integration', 'main-portal:direct',
+        ), $actor->account, 'register test initial Customer commercial context');
+
+        $offer = new CommercialInitialOfferDefinition(CommercialSubscriptionFamily::Customer, null,
+            'commercial-account:initial-customer.integration', 'main-portal:direct',
+            'product.initial.customer.integration', 1,
+            ['terms_reference' => 'fixture.initial.customer.trial', 'trial_entitlement_references' => []],
+            2592000, 'users.initial.integration', null, 60,
+            new \DateTimeImmutable('2000-01-01T00:00:00Z'), null);
+        $offerVersion = $commercial->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::InitialOffer, 'initial.trial.customer.integration', 1, $offer->toArray(),
+        ), $actor->account, 'register test initial Customer Trial');
+        $commercial->transitionVersion($offerVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor->account, 'publish test initial Customer Trial');
+        $offerCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'initial.trial.customer.integration')->value('id');
+        self::assertIsString($offerCatalogueId);
+        $offerCatalogue = CanonicalIdentifier::fromString($offerCatalogueId);
+        $commercial->transitionCatalogue($offerCatalogue, CommercialCatalogueRecordState::Active,
+            $actor->account, 'activate test initial Customer Trial');
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.initial.integration', 'limit_value' => 1, 'version' => 1]);
+
+        $business = CanonicalIdentifier::generate();
+        $initialAccount = new InitialAccount($business->value.'@example.test');
+        $templates = new RoleTemplates($this->catalogue, $this);
+        $profile = $templates->publishInitialProfile($main, 'organization');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null, $profile,
+            accountBinding: $initialAccount->binding($business),
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:fixture-integration', 'activation:fixture-policy'));
+        $execution = new ExecutionTransaction(new EventRegistry);
+        $prerequisites = new DatabaseCreationPrerequisites($this->evaluator,
+            new CommercialInitialProvisioning($this, new CapacityReservation,
+                new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier));
+        $withoutAcceptance = new CreationPlan($business, BusinessKind::Organization, null, null, $profile,
+            accountBinding: $initialAccount->binding($business));
+        try {
+            $prerequisites->assertCommercialBeforeAccount($creator, $withoutAcceptance, $business, 'unbound-attempt');
+            self::fail('Initial commercial provisioning accepted missing acceptance evidence.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial creation is unavailable.', $error->getMessage());
+        }
+        $gateway = new AuthenticatedCreation($this->evaluator, $this->sessionLedger,
+            new AtomicCreationContract(new DomainTransactionBoundary($execution), new StructuralRecordValidator,
+                $prerequisites, new EntityRoles($this->catalogue, $templates, $this)),
+            new ApprovalService(new ApprovalPolicyResolver, $execution, new AttemptReconciler));
+        $key = hash('sha256', $business->value);
+
+        self::assertSame($business->value, $gateway->assemble($creator, $session, self::SECRET, $proof, $plan, $key, $key,
+            fn (string $attempt) => $this->business('organization', active: false, id: $business)->id, $initialAccount)->value);
+
+        $attempt = DB::table('execution_attempts')->where('owner', 'business-identity')->where('operation', 'organizations.provision')
+            ->where('request_key', $key)->sole();
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('family', 'customer')
+            ->where('subject_reference', $business->value)->value('state'));
+        self::assertDatabaseHas('capacity_allocations', ['pool_key' => 'users.initial.integration',
+            'subject_key' => $plan->accountBinding, 'attempt_id' => $attempt->id, 'state' => 'consumed']);
+        $account = DB::table('administrative_designations')->where('business_id', $business->value)->value('account_id');
+        self::assertIsString($account);
+        self::assertDatabaseHas('authorization_role_assignments', ['initial_attempt_id' => $attempt->id, 'account_id' => $account]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+    }
+
     public function test_main_organization_creation_binds_direct_or_selected_provider_to_scope_review_and_replay(): void
     {
         [$main, $root, $rootSession] = $this->policyRoot();
@@ -7030,7 +7149,7 @@ final class CreationCapacityFixture implements CreationPrerequisites
 
     public function assertCurrentCreator(TrustedContext $actor, CreationPlan $plan): void {}
 
-    public function assertCommercialBeforeAccount(CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
+    public function assertCommercialBeforeAccount(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
     {
         $this->reservations = [];
         $customer = $plan->kind === BusinessKind::Organization && DB::table('service_provider_relationships')
@@ -7053,11 +7172,13 @@ final class CreationCapacityFixture implements CreationPrerequisites
         return $pools;
     }
 
-    public function assertCompleteAuthorityAndCapacity(CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt, ?CreationCapacity $capacity = null): void
     {
+        if ($this->reservations !== [] && ! $this->convert) {
+            throw new InvalidArgumentException('Fixture final authority and capacity checks are not enabled.');
+        }
         if ($this->convert) {
-            foreach ($this->reservations as $pool => $reservation) {
-                (new CapacityReservation)->convert($pool, $reservation, $attempt);
+            foreach ($this->reservations as $reservation) {
                 if ($this->substituteSubject) {
                     DB::table('capacity_allocations')->where('id', $reservation)->update(['subject_key' => 'another-target']);
                 }

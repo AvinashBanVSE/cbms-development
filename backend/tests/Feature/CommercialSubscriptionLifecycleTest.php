@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\TemplateSelection;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
@@ -12,17 +13,40 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialInitialOffer;
+use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialOfferResolver;
+use App\Application\Commercial\CommercialOfferSelection;
+use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProviderAgreementDefinition;
+use App\Application\Commercial\CommercialSubscriptionActivationBinding;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
+use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialTrialConversionDefinition;
+use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
+use App\Application\Execution\CapacityReservation;
+use App\Application\Execution\TrustedContext;
+use App\Application\Provisioning\CreationCapacity;
+use App\Application\Provisioning\CreationOfferAcceptance;
+use App\Application\Provisioning\CreationPlan;
+use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+use Tests\Support\AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+use Tests\Support\AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier;
+use Tests\Support\AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialSubscriptionLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -32,12 +56,134 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
     /** @var list<string> */
     private array $operations = [];
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial subscription renewal denied.');
+        }
         $this->operations[] = $operation;
+    }
+
+    public function test_initial_trial_selection_reserves_first_user_and_rolls_back_when_capacity_is_missing(): void
+    {
+        [$actor] = $this->storeWithActiveProduct();
+        $this->travelTo(new DateTimeImmutable('2028-05-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $binding = hash('sha256', 'test-initial-account');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $binding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:fixture', 'approval:fixture'));
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+            'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+        $terms = new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+            'commercial-account:customer-1', 'customer.base', 1,
+            ['terms_reference' => 'test.trial', 'trial_entitlement_references' => []],
+            new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $offer = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+        $acceptanceVerifier = new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+        $commercial = new CommercialInitialProvisioning($this, new CapacityReservation, $acceptanceVerifier);
+        $unlistedPool = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.unlisted', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$unlistedPool], 'reject unlisted capacity pool');
+            self::fail('An initial offer reserved capacity omitted from its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial capacity is not uniquely included in the published product.',
+                $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        $unlistedEntitlement = new CommercialInitialOffer(
+            new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+                'commercial-account:customer-1', 'customer.base', 1,
+                ['terms_reference' => 'test.trial', 'trial_entitlement_references' => ['feature.unlisted']],
+                new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z')),
+            CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture',
+        );
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$unlistedEntitlement],
+                'reject entitlement outside published product');
+            self::fail('Initial Trial accepted an entitlement outside its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial Trial entitlement is not included in the published product.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        foreach ([[], [$offer, $offer], [$offer]] as $candidates) {
+            try {
+                $commercial->establish($trusted, $plan, $attempt, null, $candidates, 'deny incomplete activation');
+                self::fail('Missing, ambiguous or unfunded trial established.');
+            } catch (InvalidArgumentException $error) {
+                self::assertSame(count($candidates) === 1 ? 'Unknown capacity pool.' : 'Initial Trial selection is missing or ambiguous.',
+                    $error->getMessage());
+            }
+            self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        }
+        try {
+            (new CommercialInitialProvisioning($this, new CapacityReservation))->establish(
+                $trusted, $plan, $attempt, null, [$offer], 'reject unverified acceptance evidence',
+            );
+            self::fail('Initial commercial provisioning accepted unverified evidence references.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial acceptance evidence verification is unavailable.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        $mismatchedAcceptance = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null,
+            'main-portal:direct', new CreationCapacity('users.fixture', null, null), 60,
+            'acceptance:other', 'approval:fixture');
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$mismatchedAcceptance],
+                'reject acceptance for different terms');
+            self::fail('Evidence for another accepted offer authorized this creation.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial acceptance evidence is unavailable.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
+        $commercial->establish($trusted, $plan, $attempt, null, [$offer], 'establish accepted trial');
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->value('state'));
+        self::assertSame($binding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('state', 'reserved')->value('subject_key'));
+        self::assertSame($attempt, $acceptanceVerifier->bindings[0]['attempt_reference']);
+        self::assertSame($actor->value, $acceptanceVerifier->bindings[0]['account_reference']);
+        self::assertSame($trusted->context->value, $acceptanceVerifier->bindings[0]['actor_context_reference']);
+        self::assertSame($business->value, $acceptanceVerifier->bindings[0]['business_reference']);
+        self::assertSame('customer', $acceptanceVerifier->bindings[0]['family']);
+        self::assertSame('customer.base', $acceptanceVerifier->bindings[0]['product_reference']);
+        self::assertSame($terms->termsFingerprint(), $acceptanceVerifier->bindings[0]['terms_fingerprint']);
+        self::assertSame('trial', $acceptanceVerifier->bindings[0]['activation_state']);
+        self::assertSame('acceptance:fixture', $acceptanceVerifier->bindings[0]['acceptance_reference']);
+        self::assertSame('approval:fixture', $acceptanceVerifier->bindings[0]['activation_evidence']);
+        self::assertSame('users.fixture', $acceptanceVerifier->bindings[0]['user_capacity_reference']);
+        self::assertSame(60, $acceptanceVerifier->bindings[0]['reservation_seconds']);
     }
 
     public function test_creates_pending_subscription_with_immutable_terms_and_history(): void
@@ -55,25 +201,264 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame('commercial_subscriptions.create', $this->operations[count($this->operations) - 1]);
     }
 
+    public function test_pending_regular_activation_requires_exact_verified_activation_evidence(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor] = $this->storeWithActiveProduct();
+        $store = new CommercialSubscriptionStore($this);
+        $subscription = $store->createPending($this->definition(), $actor, 'create regular subscription');
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject regular activation without evidence');
+            self::fail('Pending regular subscription activated without verified conditions.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation evidence is required.', $exception->getMessage());
+        }
+        $binding = CommercialSubscriptionTestSupport::activationBinding($subscription, 1, $actor);
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject regular activation without authoritative verifier', $binding);
+            self::fail('Pending regular subscription activated without an authoritative evidence verifier.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation evidence verification is unavailable.',
+                $exception->getMessage());
+        }
+
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            $store->snapshot($subscription)['state']);
+        self::assertSame(1, $store->snapshot($subscription)['revision']);
+        self::assertSame(1, DB::table('commercial_subscription_history')
+            ->where('subscription_id', $subscription->value)->count());
+
+        $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $verifiedStore = CommercialSubscriptionTestSupport::store($this, activationVerifier: $activationVerifier);
+        $verifiedSubscription = $verifiedStore->createPending($this->definition(), $actor,
+            'create exact evidence activation fixture');
+        $accepted = CommercialSubscriptionTestSupport::activationBinding($verifiedSubscription, 1, $actor);
+        $wrongActor = CanonicalIdentifier::generate();
+        $mismatched = new CommercialSubscriptionActivationBinding(
+            $accepted->subscription,
+            $accepted->expectedRevision,
+            $accepted->acceptedSubscription,
+            $wrongActor,
+            $accepted->activationConditionReference,
+            $accepted->evidenceReference,
+        );
+        try {
+            $verifiedStore->transition($verifiedSubscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject mismatched activation actor', $mismatched);
+            self::fail('A mismatched actor activation binding reached the evidence verifier.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation binding is unavailable.', $exception->getMessage());
+        }
+        self::assertCount(0, $activationVerifier->bindings);
+
+        $changedTerms = new CommercialSubscriptionDefinition(
+            $accepted->acceptedSubscription->family,
+            $accepted->acceptedSubscription->subjectReference,
+            $accepted->acceptedSubscription->commercialAccountReference,
+            $accepted->acceptedSubscription->productReference,
+            $accepted->acceptedSubscription->productVersion,
+            ['terms_reference' => 'terms.changed-after-acceptance'],
+            $accepted->acceptedSubscription->effectiveFrom,
+            $accepted->acceptedSubscription->effectiveUntil,
+        );
+        $mismatchedTerms = new CommercialSubscriptionActivationBinding(
+            $accepted->subscription,
+            $accepted->expectedRevision,
+            $changedTerms,
+            $accepted->actor,
+            $accepted->activationConditionReference,
+            $accepted->evidenceReference,
+        );
+        try {
+            $verifiedStore->transition($verifiedSubscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject changed accepted terms', $mismatchedTerms);
+            self::fail('Changed accepted terms reached the activation evidence verifier.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation binding is unavailable.', $exception->getMessage());
+        }
+        self::assertCount(0, $activationVerifier->bindings);
+
+        self::assertSame(2, $verifiedStore->transition($verifiedSubscription, 1,
+            CommercialSubscriptionState::Active, $actor, 'activate exact verified subscription', $accepted));
+        self::assertCount(1, $activationVerifier->bindings);
+        self::assertSame($verifiedSubscription->value,
+            $activationVerifier->bindings[0]->subscription->value);
+        $historySnapshot = DB::table('commercial_subscription_history')
+            ->where('subscription_id', $verifiedSubscription->value)->where('revision', 2)
+            ->value('snapshot');
+        self::assertIsString($historySnapshot);
+        $history = json_decode($historySnapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($history);
+        self::assertSame($accepted->toArray(), $history['activation_evidence'] ?? null);
+    }
+
+    public function test_trial_activation_rejects_entitlements_absent_from_the_published_product(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $this->travelTo(new DateTimeImmutable('2028-05-01T00:00:00Z'));
+        $subscription = $store->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:customer-1', 'commercial-account:customer-1',
+            'customer.base', 1,
+            ['terms_reference' => 'test.trial', 'trial_entitlement_references' => ['feature.unlisted']],
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'),
+        ), $actor, 'create Trial terms with an unsupported entitlement');
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor,
+                'reject unsupported Trial entitlement');
+            self::fail('A Trial activated an entitlement absent from its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial Trial entitlement is not included in the published product.', $error->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
+    }
+
+    public function test_trial_cannot_become_active_without_a_separate_conversion_evidence_path(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create convertible Trial');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial');
+
+        try {
+            $store->transition($subscription, 2, CommercialSubscriptionState::Active, $actor,
+                'reject conversion without separately accepted terms');
+            self::fail('A Trial became Active without a conversion evidence path.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame(
+                'Trial conversion requires separately accepted terms and verified activation conditions.',
+                $error->getMessage(),
+            );
+        }
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(2, DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('revision'));
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
+    }
+
+    public function test_transition_rejects_accepted_terms_changed_without_matching_fingerprint(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create integrity fixture');
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['price_reference' => 'changed.price'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject altered accepted terms');
+            self::fail('Subscription with altered accepted terms was activated.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Subscription accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+    }
+
     public function test_enforces_the_authoritative_subscription_state_graph_and_revision(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $store] = $this->storeWithActiveProduct();
         $subscription = $store->createPending($this->definition(), $actor, 'create subscription lifecycle fixture');
 
         self::assertSame(2, $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate eligible trial'));
+        $this->travelTo(new DateTimeImmutable('2029-01-02T00:00:00Z'));
         self::assertSame(3, $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter approved grace period'));
         self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription'));
-        self::assertSame(5, $store->transition($subscription, 4, CommercialSubscriptionState::Active, $actor, 'restore eligible subscription'));
-        self::assertSame(6, $store->transition($subscription, 5, CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription at governed boundary'));
+        self::assertSame(5, CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 4, $actor,
+            'cancel subscription at governed boundary'));
 
         try {
-            $store->transition($subscription, 6, CommercialSubscriptionState::Active, $actor, 'reject terminal revival');
+            $store->transition($subscription, 5, CommercialSubscriptionState::Active, $actor, 'reject terminal revival');
             self::fail('A cancelled subscription was revived.');
         } catch (InvalidArgumentException $exception) {
             self::assertStringContainsString('transition', strtolower($exception->getMessage()));
         }
-        self::assertSame(6, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
-        self::assertSame(6, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+        self::assertSame(5, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+        self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_subscription_cannot_be_cancelled_without_a_scheduled_end_of_term_order(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create cancellation guard fixture');
+        CommercialSubscriptionTestSupport::activate($store, $subscription, 1, $actor,
+            'activate cancellation guard fixture');
+
+        try {
+            $store->transition($subscription, 2, CommercialSubscriptionState::Cancelled, $actor,
+                'reject immediate cancellation without accepted order');
+            self::fail('A subscription was cancelled without its accepted end-of-term Order.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription cancellation evidence is required.', $exception->getMessage());
+        }
+
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_grace_transition_requires_an_accepted_effective_window(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create grace policy fixture');
+        CommercialSubscriptionTestSupport::activate($store, $subscription, 1, $actor, 'activate subscription');
+
+        $this->expectExceptionMessage('Commercial Grace terms are unavailable or outside their effective window.');
+        $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor,
+            'reject grace without accepted window');
+    }
+
+    public function test_trial_extension_uses_accepted_count_and_duration_limits(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $base = $this->definition();
+        $definition = new CommercialSubscriptionDefinition(
+            $base->family,
+            $base->subjectReference,
+            $base->commercialAccountReference,
+            $base->productReference,
+            $base->productVersion,
+            $base->acceptedTerms + ['trial_extension_policy' => [
+                'maximum_count' => 1,
+                'maximum_seconds_per_extension' => 3600,
+            ]],
+            $base->effectiveFrom,
+            $base->effectiveUntil,
+        );
+        $subscription = $store->createPending($definition, $actor, 'create extendable Trial');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate extendable Trial');
+        $originalUntil = DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until');
+
+        self::assertSame(3, $store->extendTrial($subscription, 2, 3600, $actor, 'extend within accepted limits'));
+        self::assertGreaterThan($originalUntil,
+            DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->whereRaw("snapshot->>'event' = ?", ['trial_extension'])->count());
+
+        $this->expectExceptionMessage('Accepted Trial extension count is exhausted.');
+        $store->extendTrial($subscription, 3, 3600, $actor, 'reject extension beyond accepted count');
+    }
+
+    public function test_trial_without_accepted_extension_policy_cannot_be_extended(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create non-extendable Trial');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate non-extendable Trial');
+
+        $this->expectExceptionMessage('Accepted Trial extension policy is unavailable.');
+        $store->extendTrial($subscription, 2, 60, $actor, 'reject Trial extension without accepted policy');
     }
 
     public function test_rejects_stale_revision_duplicate_open_base_and_ineligible_product(): void
@@ -162,14 +547,170 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             $actor, 'expire ended subscription term'));
     }
 
+    public function test_trial_restores_only_inside_its_original_term_without_reissuing(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'review trial');
+        $this->travelTo(new DateTimeImmutable('2028-01-01T00:00:00Z'));
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'start trial');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend trial');
+        self::assertSame(4, $store->transition($id, 3, CommercialSubscriptionState::Trial, $actor, 'restore trial'));
+        $store->transition($id, 4, CommercialSubscriptionState::Suspended, $actor, 'suspend again');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        try {
+            $store->transition($id, 5, CommercialSubscriptionState::Trial, $actor, 'expired restoration');
+            self::fail('Expired trial restored.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('trial term', $error->getMessage());
+        }
+        self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $id->value)->count());
+    }
+
+    public function test_suspended_trial_cannot_restore_as_active(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create suspended Trial');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'start Trial');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend Trial');
+
+        $this->expectExceptionMessage('restoration must retain its prior state');
+        $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'reject Trial restoration as Active');
+    }
+
+    public function test_suspended_active_subscription_restores_in_its_original_valid_term(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create restorable subscription');
+        CommercialSubscriptionTestSupport::activate($store, $id, 1, $actor, 'activate subscription');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription');
+
+        self::assertSame(4, $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'restore Active before its term ends'));
+    }
+
+    public function test_suspended_subscription_restoration_fails_closed_without_current_restriction_verification(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor] = $this->storeWithActiveProduct();
+        $restorationVerifier = new AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier;
+        $store = CommercialSubscriptionTestSupport::store($this, restorationVerifier: $restorationVerifier);
+        $subscription = $store->createPending($this->definition(), $actor, 'create restoration verification fixture');
+        CommercialSubscriptionTestSupport::activate($store, $subscription, 1, $actor,
+            'activate restoration verification fixture');
+        $store->transition($subscription, 2, CommercialSubscriptionState::Suspended, $actor,
+            'suspend restoration verification fixture');
+
+        try {
+            (new CommercialSubscriptionStore($this))->transition($subscription, 3,
+                CommercialSubscriptionState::Active, $actor, 'reject restoration without current checks');
+            self::fail('A suspended subscription restored without current restriction verification.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription restoration eligibility verification is unavailable.',
+                $exception->getMessage());
+        }
+        self::assertSame('suspended', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(3, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+        self::assertCount(0, $restorationVerifier->bindings);
+
+        self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Active, $actor,
+            'restore after current checks accept the exact term'));
+        self::assertCount(1, $restorationVerifier->bindings);
+        self::assertInstanceOf(CommercialSubscriptionRestorationBinding::class, $restorationVerifier->bindings[0]);
+        self::assertSame($subscription->value, $restorationVerifier->bindings[0]->subscription->value);
+        self::assertSame('suspended', $restorationVerifier->bindings[0]->currentState->value);
+        self::assertSame('suspended', $restorationVerifier->bindings[0]->priorState->value);
+        self::assertSame('active', $restorationVerifier->bindings[0]->targetState->value);
+        self::assertSame('suspend restoration verification fixture', $restorationVerifier->bindings[0]->suspensionReason);
+        self::assertSame($this->definition()->termsFingerprint(),
+            $restorationVerifier->bindings[0]->acceptedTermsFingerprint);
+        $restoredHistory = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->where('revision', 4)->value('snapshot');
+        self::assertIsString($restoredHistory);
+        $restoredSnapshot = json_decode($restoredHistory, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($restoredSnapshot);
+        self::assertSame($restorationVerifier->bindings[0]->toArray(), $restoredSnapshot['restoration_evidence'] ?? null);
+    }
+
+    public function test_suspended_active_subscription_cannot_restore_after_its_term(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create suspended subscription');
+        CommercialSubscriptionTestSupport::activate($store, $id, 1, $actor, 'activate subscription');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription');
+        DB::table('commercial_subscriptions')->where('id', $id->value)->update([
+            'effective_until' => '2028-05-01T00:00:00Z',
+        ]);
+
+        $this->expectExceptionMessage('term is unavailable for restoration');
+        $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'reject expired Active restoration');
+    }
+
+    public function test_open_ended_term_cannot_become_a_trial(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $term = $this->definition();
+        $id = $store->createPending(new CommercialSubscriptionDefinition(
+            $term->family, $term->subjectReference, $term->commercialAccountReference,
+            $term->productReference, $term->productVersion, $term->acceptedTerms, $term->effectiveFrom,
+        ), $actor, 'review open term');
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $this->expectExceptionMessage('trial term is unavailable');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'deny unlimited trial');
+    }
+
+    public function test_trial_activation_requires_explicit_accepted_entitlement_policy(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.terms.v1'],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'create trial candidate without entitlement policy');
+
+        $this->expectExceptionMessage('Accepted subscription entitlement policy is unavailable.');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor,
+            'reject trial without accepted entitlement policy');
+    }
+
+    public function test_initial_trial_offer_requires_explicit_accepted_entitlement_policy(): void
+    {
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.terms.v1'],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        $this->expectExceptionMessage('Accepted subscription entitlement policy is unavailable.');
+        new CommercialInitialOffer($definition, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+    }
+
     public function test_trial_cannot_be_reactivated_after_a_previous_trial_for_the_same_subject_and_family(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $store] = $this->storeWithActiveProduct();
         $first = $store->createPending($this->definition(), $actor, 'create first trial candidate');
         self::assertSame(2, $store->transition($first, 1, CommercialSubscriptionState::Trial,
             $actor, 'activate first trial'));
-        self::assertSame(3, $store->transition($first, 2, CommercialSubscriptionState::Cancelled,
-            $actor, 'end first trial arrangement'));
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        self::assertSame(3, CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor,
+            'end first trial arrangement'));
 
         $second = $store->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer,
@@ -187,12 +728,80 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'reject repeated trial activation');
     }
 
+    public function test_authorized_repeat_trial_requires_exact_prior_history_and_current_terms_evidence(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor] = $this->storeWithActiveProduct();
+        $verifier = new AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
+        $store = CommercialSubscriptionTestSupport::store($this, $verifier);
+        $first = $store->createPending($this->definition(), $actor, 'create original Trial');
+        $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor, 'end original Trial');
+
+        $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
+        $terms = $this->definition()->acceptedTerms + [
+            'trial_repeat_eligibility_reference' => 'trial-repeat:approved-1',
+            'trial_repeat_activation_evidence' => 'trial-repeat-evidence:approved-1',
+        ];
+        $secondDefinition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $terms,
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        );
+        $second = $store->createPending($secondDefinition, $actor, 'create explicitly eligible repeat Trial');
+        $store->transition($second, 1, CommercialSubscriptionState::Trial, $actor,
+            'activate explicitly eligible repeat Trial');
+
+        self::assertCount(1, $verifier->bindings);
+        self::assertInstanceOf(CommercialTrialRepeatEligibilityBinding::class, $verifier->bindings[0]);
+        self::assertSame(CommercialSubscriptionFamily::Customer, $verifier->bindings[0]->family);
+        self::assertSame('organization:customer-1', $verifier->bindings[0]->subjectReference);
+        self::assertSame($second->value, $verifier->bindings[0]->currentSubscription->value);
+        self::assertSame([$first->value], $verifier->bindings[0]->priorTrialSubscriptionIds);
+        self::assertSame($secondDefinition->termsFingerprint(), $verifier->bindings[0]->acceptedTermsFingerprint);
+    }
+
+    public function test_repeat_trial_evidence_fails_closed_without_a_configured_verifier(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $first = $store->createPending($this->definition(), $actor, 'create original Trial');
+        $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor, 'end original Trial');
+
+        $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $this->definition()->acceptedTerms + [
+                'trial_repeat_eligibility_reference' => 'trial-repeat:approved-1',
+                'trial_repeat_activation_evidence' => 'trial-repeat-evidence:approved-1',
+            ],
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        );
+        $second = $store->createPending($definition, $actor, 'create repeat Trial with evidence references');
+
+        $this->expectExceptionMessage('repeat eligibility evidence verification is unavailable');
+        $store->transition($second, 1, CommercialSubscriptionState::Trial, $actor,
+            'reject repeat Trial without production verifier');
+    }
+
     public function test_schedules_a_non_overlapping_renewal_as_a_new_logical_subscription(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
         $current = $store->createPending($this->definition(), $actor, 'create current subscription');
-        $store->transition($current, 1, CommercialSubscriptionState::Active, $actor,
-            'activate current subscription');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor, 'activate current subscription');
 
         $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
             $current,
@@ -214,12 +823,212 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
     }
 
+    public function test_trial_conversion_requires_exact_acceptance_and_schedules_a_new_paid_term_after_trial(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial for accepted conversion');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial for conversion');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection();
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $verifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            /** @var list<CommercialTrialConversionAcceptanceBinding> */
+            public array $bindings = [];
+
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void
+            {
+                $this->bindings[] = $binding;
+            }
+        };
+        $conversionStore = CommercialSubscriptionTestSupport::store($this, trialConversionVerifier: $verifier);
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection, 'acceptance:paid-v2');
+
+        $paid = $conversionStore->scheduleTrialConversion($conversion, $actor, 'schedule accepted Trial conversion');
+
+        self::assertSame(1, count($verifier->bindings));
+        self::assertSame('acceptance:paid-v2', $verifier->bindings[0]->toArray()['acceptance_reference']);
+        self::assertSame($trial->value, DB::table('commercial_subscriptions')->where('id', $paid->value)
+            ->value('replaces_subscription_id'));
+        self::assertSame(CommercialSubscriptionState::Trial->value,
+            DB::table('commercial_subscriptions')->where('id', $trial->value)->value('state'));
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            DB::table('commercial_subscriptions')->where('id', $paid->value)->value('state'));
+        self::assertSame($replacement->termsFingerprint(), DB::table('commercial_subscriptions')
+            ->where('id', $paid->value)->value('accepted_terms_fingerprint'));
+        self::assertSame($paid->value, $conversionStore->scheduleTrialConversion(
+            $conversion, $actor, 'replay accepted Trial conversion',
+        )->value);
+        self::assertSame(1, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+    }
+
+    public function test_trial_conversion_fails_closed_without_acceptance_verifier_and_rejects_overlap(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial without conversion verifier');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial without conversion verifier');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection();
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection, 'acceptance:paid-v2');
+
+        try {
+            $store->scheduleTrialConversion($conversion, $actor, 'reject conversion without evidence verifier');
+            self::fail('Trial conversion proceeded without an acceptance verifier.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion acceptance verification is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+
+        $verifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            public int $calls = 0;
+
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void
+            {
+                $this->calls++;
+            }
+        };
+        $overlappingReplacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2028-12-31T23:59:59Z'),
+            new DateTimeImmutable('2029-12-31T23:59:59Z'),
+        );
+        $overlapping = new CommercialTrialConversionDefinition($trial, 2, $overlappingReplacement, $selection,
+            'acceptance:paid-v2');
+        try {
+            CommercialSubscriptionTestSupport::store($this, trialConversionVerifier: $verifier)->scheduleTrialConversion(
+                $overlapping, $actor, 'reject overlapping Trial conversion',
+            );
+            self::fail('An overlapping Trial conversion was scheduled.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion would overlap or use an ineligible Trial.', $exception->getMessage());
+        }
+        self::assertSame(0, $verifier->calls);
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+
+        $this->deniedOperation = 'commercial_subscriptions.convert_trial';
+        try {
+            CommercialSubscriptionTestSupport::store($this, trialConversionVerifier: $verifier)->scheduleTrialConversion(
+                $conversion, $actor, 'reject unauthorized Trial conversion',
+            );
+            self::fail('An unauthorized Trial conversion was scheduled.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame(1, $verifier->calls);
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+    }
+
+    public function test_renewal_replay_returns_the_exact_replacement_and_rejects_changed_terms(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create idempotent renewal source');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor,
+            'activate idempotent renewal source');
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['price_reference' => 'approved.price.v2', 'policy_reference' => 'approved.policy.v2'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $replacement),
+            $actor, 'schedule idempotent renewal');
+
+        $this->deniedOperation = 'commercial_subscriptions.renew';
+        try {
+            $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $replacement), $actor,
+                'deny renewal replay');
+            self::fail('An unauthorized subscription renewal replay returned the existing replacement.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame($renewal->value, $store->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($current, $replacement), $actor,
+            'replay idempotent renewal',
+        )->value);
+        self::assertSame(1, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $current->value)->count());
+
+        $changed = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['price_reference' => 'approved.price.v3', 'policy_reference' => 'approved.policy.v3'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $this->expectExceptionMessage('renewal idempotency key conflicts');
+        $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $changed), $actor,
+            'reject changed renewal replay');
+    }
+
+    public function test_inactive_product_sale_state_does_not_decide_renewal_eligibility(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create current subscription');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor, 'activate current subscription');
+        $productId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.base')->value('id');
+        self::assertIsString($productId);
+        (new CommercialCatalogueDefinitionStore($this))->transitionCatalogue(CanonicalIdentifier::fromString($productId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'stop new sales before accepted renewal');
+
+        $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $current,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer,
+                'organization:customer-1',
+                'commercial-account:customer-1',
+                'customer.base',
+                1,
+                ['price_reference' => 'approved.price.v2', 'policy_reference' => 'approved.policy.v2'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'renew under separately accepted terms');
+
+        self::assertSame($current->value, DB::table('commercial_subscriptions')
+            ->where('id', $renewal->value)->value('replaces_subscription_id'));
+    }
+
     public function test_rejects_a_renewal_that_overlaps_the_current_term(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
         $current = $store->createPending($this->definition(), $actor, 'create current subscription');
-        $store->transition($current, 1, CommercialSubscriptionState::Active, $actor,
-            'activate current subscription');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor, 'activate current subscription');
 
         $this->expectExceptionMessage('overlap');
         $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
@@ -237,15 +1046,52 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         ), $actor, 'reject overlapping renewal');
     }
 
+    public function test_renewal_cannot_overlap_an_active_accepted_grace_window(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2029-01-02T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create Grace renewal source');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor, 'activate Grace renewal source');
+        $store->transition($current, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter accepted Grace window');
+
+        $this->expectExceptionMessage('overlap');
+        $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $current,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer,
+                'organization:customer-1',
+                'commercial-account:customer-1',
+                'customer.base',
+                1,
+                ['terms_reference' => 'approved.terms.renewal'],
+                new DateTimeImmutable('2029-01-05T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-05T00:00:00+00:00'),
+            ),
+        ), $actor, 'reject renewal during current Grace window');
+    }
+
     /** @return array{CanonicalIdentifier,CommercialSubscriptionStore} */
     private function storeWithActiveProduct(): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.users', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => []],
+        ), $actor, 'register initial user capacity');
+        $catalogue->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish initial user capacity');
+        $capacityCatalogueValue = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.users')->value('id');
+        self::assertIsString($capacityCatalogueValue);
+        $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueValue);
+        $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate initial user capacity');
         $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'customer.base', 1,
             ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'capacity_references' => ['capacity.users'], 'compatibility_references' => [], 'allowed_addon_types' => [],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register subscription product');
         $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor, 'publish subscription product');
@@ -257,7 +1103,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'commercial-account:customer-1', 'main-portal:direct',
         ), $actor, 'register customer subscription account');
 
-        return [$actor, new CommercialSubscriptionStore($this)];
+        return [$actor, CommercialSubscriptionTestSupport::store($this)];
     }
 
     private function definition(): CommercialSubscriptionDefinition
@@ -266,9 +1112,77 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             CommercialSubscriptionFamily::Customer,
             'organization:customer-1', 'commercial-account:customer-1', 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1',
-                'terms_reference' => 'approved.terms.v1'],
+                'terms_reference' => 'approved.terms.v1', 'trial_entitlement_references' => [],
+                'grace_entitlement_references' => [], 'grace_effective_from' => '2029-01-02T00:00:00Z',
+                'grace_effective_until' => '2029-01-08T00:00:00Z', 'trial_grace_allowed' => true],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         );
+    }
+
+    private function paidOfferSelection(): CommercialOfferSelection
+    {
+        return (new CommercialOfferResolver)->resolve(
+            'provider.main', 'customer.base', 1, 'main.portal', 'customer.standard', 'terms.provider.v1',
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+        );
+    }
+
+    private function publishPaidOfferDefinitions(CanonicalIdentifier $actor): void
+    {
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $price = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::PriceBook, 'price.trial-conversion.v1', 1,
+            ['product_reference' => 'customer.base', 'product_version' => 1,
+                'commercial_context_reference' => 'main.portal', 'prices' => [[
+                    'price_reference' => 'price.paid-v1', 'currency' => 'INR', 'amount_minor' => 1500,
+                    'billing_interval_reference' => 'monthly', 'eligibility_reference' => 'customer.standard',
+                    'valid_from' => '2028-01-01T00:00:00+00:00', 'valid_until' => '2030-01-01T00:00:00+00:00',
+                ]]],
+        ), $actor, 'register paid Trial conversion price');
+        $store->transitionVersion($price, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion price');
+        $priceCatalogue = $this->catalogueId('price.trial-conversion.v1');
+        $store->transitionCatalogue($priceCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion price');
+
+        $agreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['customer.base'], ['terms.provider.v1'],
+            'portal.seller', 'portal.issuer', 'portal.collector', 'provider.beneficiary', 'INR',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $agreementVersion = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.trial-conversion.v1', 1,
+            $agreement->toArray(),
+        ), $actor, 'register paid Trial conversion agreement');
+        $store->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion agreement');
+        $agreementCatalogue = $this->catalogueId('agreement.trial-conversion.v1');
+        $store->transitionCatalogue($agreementCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion agreement');
+
+        $policy = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::CommercialPolicy, 'policy.trial-conversion.v1', 1,
+            ['model' => CommercialPolicyModel::DirectSales->value,
+                'product_references' => ['customer.base'],
+                'provider_agreement_references' => ['agreement.trial-conversion.v1'],
+                'eligibility_references' => ['customer.standard'],
+                'term_references' => ['terms.provider.v1']],
+        ), $actor, 'register paid Trial conversion policy');
+        $store->transitionVersion($policy, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion policy');
+        $policyCatalogue = $this->catalogueId('policy.trial-conversion.v1');
+        $store->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion policy');
+    }
+
+    private function catalogueId(string $reference): CanonicalIdentifier
+    {
+        $value = DB::table('commercial_catalogues')->where('stable_reference', $reference)->value('id');
+        if (! is_string($value) || $value === '') {
+            throw new InvalidArgumentException('Commercial test catalogue identity is unavailable.');
+        }
+
+        return CanonicalIdentifier::fromString($value);
     }
 }

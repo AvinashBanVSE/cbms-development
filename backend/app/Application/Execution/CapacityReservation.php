@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Execution;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -23,6 +24,15 @@ final class CapacityReservation
             if ($record === null) {
                 throw new InvalidArgumentException('Unknown capacity pool.');
             }
+            // Expiry alone is not proof of noncommit. Reclaim only a hold
+            // whose operation is authoritatively aborted; uncertain and
+            // pending attempts remain fenced even after their deadline.
+            DB::table('capacity_allocations')->where('pool_key', $pool)->where('state', 'reserved')
+                ->whereRaw('expires_at <= clock_timestamp()')
+                ->whereExists(static fn (Builder $query) => $query->selectRaw('1')->from('execution_attempts')
+                    ->whereColumn('execution_attempts.id', 'capacity_allocations.attempt_id')
+                    ->where('execution_attempts.status', 'aborted'))
+                ->update(['state' => 'released']);
             $existing = DB::table('capacity_allocations')->where('pool_key', $pool)->where('subject_key', $subject)
                 ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->first();
             if ($existing !== null) {

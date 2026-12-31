@@ -24,6 +24,7 @@ final readonly class CommercialInvoiceDefinition
         public string $currency,
         public DateTimeImmutable $dueAt,
         array $lines,
+        public CommercialInvoiceResponsibilityContext $responsibility,
     ) {
         self::reference($contextReference, 'Commercial invoice context');
         self::reference($commercialAccountReference, 'Commercial invoice account');
@@ -45,7 +46,7 @@ final readonly class CommercialInvoiceDefinition
             foreach (['line_reference', 'source_reference', 'product_reference', 'price_reference'] as $key) {
                 self::reference($line[$key], 'Commercial invoice line reference');
             }
-            if ($line['product_version'] < 1 || $line['quantity'] < 1 || $line['amount_minor'] < 1) {
+            if ($line['product_version'] < 1 || $line['quantity'] < 1 || $line['amount_minor'] < 0) {
                 throw new InvalidArgumentException('Commercial invoice line is unavailable.');
             }
             if (in_array($line['line_reference'], $lineReferences, true)) {
@@ -81,6 +82,7 @@ final readonly class CommercialInvoiceDefinition
             return json_encode([
                 'context_reference' => $this->contextReference,
                 'commercial_account_reference' => $this->commercialAccountReference,
+                'responsibility' => $this->responsibility->toArray(),
                 'currency' => $this->currency, 'due_at' => $this->dueAt->format(DATE_ATOM),
                 'lines' => $this->lines, 'total_minor' => $this->totalMinor(),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

@@ -67,12 +67,14 @@ This incremental matrix selects work; normative requirements and the Roadmap rem
 | GF-06C | Not started as a package | Not applicable | GF-05A plus GF-06A/B communication prerequisites |
 | GF-06D | Not started as a package | Not applicable | Roadmap prerequisites and eligible support/operational work |
 | GF-06E | Not started as a package | Not applicable | Roadmap prerequisites and eligible Support implementation |
-| GF-07A | Not started | Not applicable | GF-04D and GF-06A prerequisites |
-| GF-07B | Not started | Not applicable | Roadmap commercial/catalogue prerequisites |
-| GF-07C | Not started | Not applicable | Roadmap subscription/entitlement prerequisites |
-| GF-07D | Not started | Not applicable | Roadmap module/capacity prerequisites |
-| GF-07E | Not started | Not applicable | GF-07A–D, GF-06D and eligible integration evidence |
-| GF-07F | Not started | Not applicable | Roadmap support/operational prerequisites |
+| GF-07A | PARTIALLY IMPLEMENTED — 11.03 strict price validity and precision; Price Book publication requires its exact Product version to be Published; 11.04 typed stable-module dependency references, published-dependency validation, serialized cycle rejection at module-version publication; Module applicability is limited to current supported business entity types; Product publication checks transitive latest Published Module dependency applicability against its Subscription Family and requires published non-self compatibility Product references, including Customer modules scoped to covered Distributor/Shop units; corresponding positive/negative regression source added (focused PHP syntax, Pint and app PHPStan pass; database-backed PHPUnit deferred); exact idempotent draft registration rechecks current authority (positive and denied replay test source added) | Verification pending, independent acceptance pending | Catalogue authority, runtime dependency availability, entitlement composition and unified storage integration; versioned Add-on definitions now bind eligible families, exact compatible Product versions, exact entitlement and Capacity reference/version bindings and explicit service-only independent eligibility; publication rejects missing exact Published Product/Entitlement versions; versioned Add-on definitions now bind explicit min/max quantity and stackability policy; legacy definitions retain a one-unit nonstackable interpretation; purchase bounds and overlapping stackability limits have positive/negative definition and lifecycle test source in backend/tests/Feature/CommercialAddonDefinitionTest.php and backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php (focused PHP syntax, Pint and PHPStan pass; the standalone definition suite passes 7 tests / 23 assertions; database-backed lifecycle execution remains deferred because its configured PostgreSQL host is unavailable); capacity quantity composition and billing integration remain open |
+| GF-07B | PARTIALLY IMPLEMENTED — 11.07–08 finite Trial activation and restoration; repeated Trial activation now requires a fail-closed verifier bound to exact prior Trial history, subject/family and accepted terms, with opaque eligibility and activation evidence references (positive binding test, missing-reference denial and explicit default-verifier fail-closed regression source added; no production repeat-evidence verifier is registered); accepted Trial entitlement subsets, explicit finite Grace windows and accepted Grace subsets, Trial Grace only when expressly accepted, Trial extensions bounded by accepted count/duration before expiry with immutable history, and suspended subscriptions restore only to their prior state within its still-valid window after exact current-restriction verification; the default verifier fails closed; a direct Trial-to-Active transition remains fail-closed without separately accepted conversion terms and verified activation conditions; explicit scheduleTrialConversion validates the current Trial and re-resolved offer, requires an acceptance-evidence verifier, and schedules a non-overlapping Pending Activation replacement with lineage (positive acceptance/replay plus missing-verifier, overlap and authority-denial regression source in CommercialSubscriptionLifecycleTest; production acceptance verifier and subsequent verified activation remain pending); 11.11 agreement dates; AR-04 reclaims an expired reservation only after the linked attempt is authoritatively aborted, retaining pending/uncertain holds; subscription change drafts now verify the persisted accepted-terms fingerprint before seeding an order, with regression source; subscription transitions and renewals (CommercialSubscriptionStore returns the exact existing replacement on a replay of the same source and accepted term; changed product, terms, or effective time conflicts; regression source added in CommercialSubscriptionLifecycleTest; focused PHP syntax, Pint, and PHPStan pass; database-backed PHPUnit deferred), base entitlement eligibility, and purchased add-on activation and renewal verify persisted accepted-terms fingerprints; exact add-on renewal replay returns its existing lineage replacement and changed terms conflict (regression source added in CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint, and PHPStan pass; database-backed PHPUnit deferred); purchased Add-on creation and renewal now serialize by a subject/account-scoped idempotency key, recheck current authority on exact replay, reject changed accepted terms under the same key, and prevent a renewal key from replaying as a new purchase (positive and negative regression source added in CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); active or suspended Add-ons now reject cancellation before their accepted finite term end, with early-denial and exact-boundary regression source; purchased Add-on creation and renewal serialize by subject/account and reject overlapping duplicate Boolean entitlement grants and grants already included in the exact base Product, with positive/negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); versioned Add-on quantity is part of accepted-term fingerprints, per-purchase bounds are enforced, and overlapping purchases require matching Add-on version, explicit stackability and a total within the catalogue maximum (positive/negative definition and lifecycle test source in CommercialAddonDefinitionTest and CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint and PHPStan pass; the standalone definition suite passes 7 tests / 23 assertions; database-backed lifecycle execution remains deferred because its configured PostgreSQL host is unavailable); subscription cancellation now requires exact source-bound end-of-term Order evidence with atomic subscription/Order history; end-of-term Add-on cancellation requests now use immutable Commercial Orders bound to the exact source revision and accepted terms; current Add-on access remains effective until cutoff, completion transitions the exact Add-on and Order in one transaction, and requests may be withdrawn only before effective time (positive/negative regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); explicitly accepted immediate alternatives and automated execution/route integration remain open; current entitlement resolution and capacity reservation for an existing subscription follow its published Product and Capacity versions after new-sale eligibility is deactivated, including after the Entitlement catalogue is taken off sale; add-on compatibility follows the base subscription's exact published Product version independently of the Product's current sale state; entitlement eligibility now includes only active purchased Add-ons bound to the exact base Subscription, Commercial Account, accepted Add-on version, compatible family/Product version and own effective term, and records each purchased Add-on ID and accepted quantity as a distinct deterministic source; same-version stacked Boolean sources remain independently traceable and compose using Boolean OR; positive, stacked, suspended, expired and sale-deactivation regression source added (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); the isolated Add-on definition check passes 4 tests / 11 assertions, with focused syntax, Pint and PHPStan passing; database-backed PHPUnit remains deferred; renewal checks the exact published Product version/family, does not infer eligibility from current new-sale state, and cannot overlap the accepted Grace window; upgrade/downgrade drafts bind an exact Active, Published same-family target Product, while idempotent replay preserves an already accepted draft after sale eligibility closes (regression source added; focused PHP syntax, Pint and PHPStan pass; PHPUnit not executed: bootstrap requires DB_HOST=cbms-postgres, which is absent in the current environment); exact CommercialSubscriptionStore and CommercialPurchasedAddonStore renewal replays recheck current renewal authority (positive and denied replay regression source added); Commercial Account registration replays recheck current authority without duplicating history (positive and denied replay test source added). | Verification pending, independent acceptance pending | Activation evidence, Grace policy configuration/production binding, conversion, upgrade/downgrade/amendment execution, reservations and production restoration-restriction adapter |
+| GF-07C | PARTIALLY IMPLEMENTED — 11.12 linked reversal offsets, replay and duplicate protection; 11.14-A overlap checks and period lifecycle changes serialize per ledger context; original and correction postings serialize on context-bound source-event identity; exact idempotent original and correction replays now return their persisted journals after period closure, with positive and negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred; previous focused suite: 8 tests / 98 assertions); exact original and correction journal replays recheck current posting authority, including after period closure (positive and denied replay regression source added); new journal and correction posting now require the source-event/template verifier contract; production default fails closed and isolated tests use a synthetic verifier; Open→Closed now requires exact-period financial-validation evidence and Closed→Open requires exact-period configured-approval evidence; both evidence references are retained in immutable period history and authority snapshots (positive/negative regression source added; focused syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); ledger accounts, original journals and corrections now bind INR only under Master §14.7; non-INR account/posting inputs are rejected by application and database constraints, with regression source (focused PHP syntax, Pint, PHPStan and diff checks pass; database-backed PHPUnit and migration execution deferred); legacy accounts without entries can be bound only through an authorized explicit currency declaration; journals now persist the normative Draft→Posted/Discarded lifecycle with balanced source-linked drafts, exact retry promotion, authorized discard, immutable terminal history, open-period revalidation and corresponding positive/negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed execution and migration qualification deferred) | Verification pending, independent acceptance pending | Production financial-validation and configured-approval adapters and registration; source event registration, posting templates and downstream financial integration |
+| GF-07D | PARTIALLY IMPLEMENTED — 11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds; exact payment-allocation replay returns the existing allocation after invoice settlement, while a different-amount duplicate is rejected; settlement balances use one database snapshot; invoice reconciliation now reads payment state and allocation totals in one database statement while holding the target invoice lock; payment, payout, refund and chargeback provider-reference duplicate checks serialize by context/method/reference; payment outcomes require an injected evidence verifier bound to exact attempt, account, invoice, method, amount, currency, context, state and revision, with a locked snapshot recheck; the default fail-closed verifier rejects unverified outcomes and the synthetic verifier is test-only; refund, payout and chargeback outcomes now use a common injected evidence verifier bound to the exact instruction, related payment or beneficiary, method, allocation set, amount, currency, context, state and revision, with a locked snapshot recheck and test-only accepting verifier; payment initiation replay returns the exact existing attempt after invoice settlement, a full refund retry returns its existing execution after the payment reaches Reversed/Refunded, and chargeback retry likewise preserves its exact execution after later full payment reversal, with regression source; exact payment, allocation, refund, chargeback and payout initiation replays now recheck current authority (positive and denied replay test source added); commercial order transitions recompute the accepted-terms fingerprint from persisted accepted terms before completion; exact committed cancellation completion replay rechecks current authority and returns the existing revision only for matching operation, terms fingerprint and terminal evidence; conflicting replay is rejected (regression source added; focused PHP syntax, Pint and PHPStan pass; PHPUnit deferred); Failed transitions now require an injected verifier bound to the exact pending order, context, account, subject, operation, accepted-terms fingerprint, schedule and revision, with a default fail-closed verifier and test-only accepting fixture; only the implemented cancellation operation may complete, and unsupported order operations fail closed; negative-balance recovery exact replay rechecks current authority (regression source added; focused PHP syntax, Pint and PHPStan pass; PHPUnit not executed: bootstrap requires DB_HOST=cbms-postgres, which is absent in the current environment); exact commercial order creation and invoice reconciliation replays recheck current authority (positive and denied replay regression source added); settlement-obligation registration replays recheck current authority without duplicates (positive and denied replay test source added); settlement balance reads now reject numeric totals above supported PHP integer precision instead of saturating the displayed amount (overflow regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed execution deferred). | Verification pending, independent acceptance pending | Ledger binding, legal adjustments, provider/manual evidence verifier adapters and registration, disputes, settlement, payout and recovery integration |
+| GF-07E | PARTIALLY IMPLEMENTED — 11.03/11.11 current agreement and price checks on governed offer drafts; atomic creation preserves trusted actor context and converts the exact locked reservation set; first-user capacity binds to the exact active Published Customer Product; indirect Provider Customer capacity binds to one current eligible Service Provider Subscription and its exact Published Product instead of the Customer Product, with both pools reserved in the same creation attempt; versioned initial-Trial offer configuration is scoped by family/Provider context and effective window, publication binds an active published product, rejects Trial entitlements outside that Product and pins the unique capacity definitions, activation rejects overlapping offers; selected accepted regular offers now bind into CreationPlan replay identity and use the same pre-account atomic subscription/capacity establishment path; their immutable Product/Price Book/Provider Agreement/policy quote snapshot is included in replay and acceptance evidence, and establishment re-resolves that exact current quote under Product, Price Book, Agreement, Policy and Capacity share locks before activation; inactive first-user Capacity fails before subscription or reservation; a second-connection policy-deactivation race is covered by regression source (positive evidence-traceability and stale-policy rejection regression source added); existing Organization subscriptions now supply one typed combined Business Unit capacity pool for Distributor/Shop reservation, with per-capacity configured finite validity, missing-validity fail-closed denial and no unit subscription (positive/negative regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); the resolver pins the current offer version into initial-activation evidence before the existing subscription/reservation path runs; indirect onboarding resolves one active Provider Agreement for the exact Provider, Product and effective time, requires the configured Trial terms to belong to that Agreement, and binds its exact reference/version into acceptance and authority evidence; commercial acceptance and activation-evidence references are included in the exact creation replay binding; initial provisioning now requires an injected verifier bound to the exact creator, attempt, subject, provider/context and Agreement/version, Product/version, accepted-terms fingerprint, activation state, configuration and capacity references; default verifier fails closed and synthetic acceptance is test-only (regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); initial onboarding acceptance and authority evidence bind each exact published Capacity version and definition fingerprint (positive regression source added); final atomic completion carries the initial offer acceptance binding across the pre-account, account, Role/scope and Capacity steps, then verifies the exact persisted Subscription identity, accepted terms, Product version, effective interval, activation state, revision/history and unique open subject against the same attempt (Trial and regular positive plus wrong-attempt and changed-terms negative test source added; focused PHP syntax, Pint and PHPStan pass; DB-backed PHPUnit deferred); rollback regression source now covers a failure after initial Subscription creation and exact first-User reservation but before account completion (focused PHP syntax, Pint and PHPStan pass; database-backed execution deferred) | Verification pending, independent acceptance pending | Authoritative acceptance evidence store/verifier adapter and registration; validated regular-plan selection; configured commercial-authority composition; capacity add-on composition; remaining operation-readiness, usage and storage integration |
+| GF-07F | PARTIALLY IMPLEMENTED — SUP.R039–040 purpose intersection and premium eligibility filter; accepted premium SLA terms feed the authorized Support measurement operation with exact ticket revision and affected-entity binding; SLA resolution selects one current active Provider Agreement for the commercial account Provider context, Product and effective time, rejects accepted terms outside that Agreement, and records its exact reference/version in immutable SLA measurement evidence (positive/negative regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred) | Verification pending, independent acceptance pending | Authoritative purpose and support route binding; calendar and representative integration |
+
+A-14 through `f1f79f7` on `development/codex-a` covers the partial behaviors above. GF-07B add-on renewal now remains bound to the original base subscription or a descendant in its recorded renewal lineage; an unrelated replacement base for the same subject/account is rejected. Existing-subscription capacity reservation also verifies the persisted accepted-terms fingerprint before reserving and rejects altered terms without allocating capacity. Base downgrade drafts cannot precede the current subscription's next billing-cycle boundary; early and on-boundary feature cases are recorded in `backend/tests/Feature/CommercialSubscriptionChangeStoreTest.php`. GF-07D now permits cancelling a Draft Order before submission per the six-state lifecycle; its regression is in `backend/tests/Feature/CommercialOrderLifecycleTest.php`. Positive and negative feature test source is in `backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php` and `backend/tests/Feature/CommercialCapacityReservationTest.php`; PHP syntax, changed-file Pint and targeted PHPStan pass. Database-backed PHPUnit and migration qualification remain deferred. Focused standalone PHPUnit checks passed for price validity and support purpose filtering. PostgreSQL migrations, feature execution, concurrency, full regression, coverage, formal qualification and acceptance are deferred. Use Roadmap §4 package ownership when inherited aggregate rows span packages. No operational exposure is authorized.
 
 ### Requirement-level completion matrix — machine-validated, provisional inventory
 
@@ -18579,17 +18581,21 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Foundation Requirement Map row 56: [11](../../Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md) 11.01–11.06; Master 14",
           "package": "GF-07A",
           "outcome": "Catalogue, price/policy, base plans/add-ons, entitlement/capacity",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Expand the exact normative clauses and applicable scenarios, then reconcile implementation, verification and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18605,17 +18611,21 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.01–11.06 — catalogue, price/policy, base plans, add-ons, entitlements and capacity",
           "package": "GF-07A",
           "outcome": "GF-07A commercial catalogue and capacity obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18627,20 +18637,24 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07A",
           "source": "Greenfield Development Roadmap §4, GF-07A",
           "package": "GF-07A",
-          "outcome": "Earliest eligible commercial/platform capability after prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Catalogue, price and policy versions, typed entitlements and capacity.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07A"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07A",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Establish exact normative package inventory after GF-04D/GF-06A prerequisites.",
-          "dependency": "GF-04D and GF-06A.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-04D, GF-06A",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable GF-07A obligations are atomically implemented, verified and reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07A obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07A"
           ]
@@ -18656,17 +18670,36 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Foundation Requirement Map row 57: [11](../../Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md) 11.07–11.09; §16; Master 14",
           "package": "GF-07B",
           "outcome": "Trial, activate/renew, upgrade/downgrade/amend/cancel/expire",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCancellationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialInitialOfferAcceptanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
+            "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Expand the exact normative clauses and applicable scenarios, then reconcile implementation, verification and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/CommercialSubscriptionChangeStoreTest.php",
+            "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–08 finite Trial activation and restoration; suspended restoration now verifies the exact current subscription, prior state, accepted terms and revision before mutation and records the binding in transition history; the production default fails closed. Ordinary Pending Activation → Active now requires a revision-, actor-, subscription- and exact-terms-bound evidence verifier, with production default fail-closed. Direct subscription cancellation now requires one exact pending end-of-term Order bound to the source revision and accepted terms; Order execution and subscription history share one transaction (direct-cancellation denial and order-path regression source). The authorized initial-offer path reuses only its already verified acceptance binding within the same atomic transaction. 11.09 base renewal serializes the purchased-Add-on entitlement scope and checks each overlapping dependent Add-on bound to the source subscription against exact published replacement Product/Add-on versions, including Boolean duplication. Positive and negative test source exists. Focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Production verifier for authoritative payment or other approved activation conditions; configured activation evidence ownership; grace and extension policy, conversion, executable upgrade/downgrade/amendment effects, capacity/usage and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18681,17 +18714,36 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.07–11.09 — trial, activation, renewal, upgrade, downgrade, amendment and cancellation",
           "package": "GF-07B",
           "outcome": "GF-07B subscription lifecycle obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCancellationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialInitialOfferAcceptanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
+            "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/CommercialSubscriptionChangeStoreTest.php",
+            "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–08 finite Trial activation and restoration; suspended restoration now verifies the exact current subscription, prior state, accepted terms and revision before mutation and records the binding in transition history; the production default fails closed. Ordinary Pending Activation → Active now requires a revision-, actor-, subscription- and exact-terms-bound evidence verifier, with production default fail-closed. Direct subscription cancellation now requires one exact pending end-of-term Order bound to the source revision and accepted terms; Order execution and subscription history share one transaction (direct-cancellation denial and order-path regression source). The authorized initial-offer path reuses only its already verified acceptance binding within the same atomic transaction. 11.09 base renewal serializes the purchased-Add-on entitlement scope and checks each overlapping dependent Add-on bound to the source subscription against exact published replacement Product/Add-on versions, including Boolean duplication. Positive and negative test source exists. Focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Production verifier for authoritative payment or other approved activation conditions; configured activation evidence ownership; grace and extension policy, conversion, executable upgrade/downgrade/amendment effects, capacity/usage and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18703,20 +18755,44 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07B",
           "source": "Greenfield Development Roadmap §4, GF-07B",
           "package": "GF-07B",
-          "outcome": "Commercial/catalogue capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Commercial accounts, agreements, subscriptions, trials, add-ons and capacity.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07B"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07B",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionAcceptanceBinding.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionAcceptanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCancellationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationBinding.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialSubscriptionActivationEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialInitialOfferAcceptanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/CommercialInitialProvisioning.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionChangeStore.php",
+            "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
+            "backend/app/Application/Commercial/CommercialOrderStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact commercial/catalogue requirements.",
-          "dependency": "GF-07A and roadmap commercial prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/CommercialSubscriptionChangeStoreTest.php",
+            "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–09 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Suspended restoration now verifies the exact current subscription, prior state, accepted terms and revision before mutation and records the binding in transition history; the production default fails closed. Ordinary Pending Activation → Active requires exact revision-, actor-, subscription- and accepted-terms-bound evidence; default verifier fails closed, and initial onboarding reuses only its verified initial-offer acceptance binding in the atomic creation transaction. Direct subscription cancellation requires one exact pending end-of-term Order bound to source revision and terms; subscription and Order history are atomic. Scheduled changes can be withdrawn before effective time. A second Draft/Pending subscription change is rejected under the source subscription lock until the existing change is explicitly resolved. Purchased Add-on transitions verify accepted-term integrity before every lifecycle mutation, and exact retries replay the same history-bound revision only for the original actor and reason. Base renewal serializes the Add-on entitlement scope and rejects overlapping dependent Add-ons that are incompatible with the exact replacement Product/version or duplicate a Boolean entitlement, without deleting or changing the accepted Add-on. Positive and negative test source exists. Focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Production acceptance-evidence adapter for regular activation and Trial conversion, with authoritative payment or other approved-condition ownership; executable upgrade/downgrade/amendment effects; capacity, usage and restoration integration; full cross-package revalidation and clause/adverse-scenario reconciliation. Database checks and qualification deferred.",
+          "dependency": "GF-07A",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable catalogue/commercial obligations are source-bound and reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07B obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07B"
           ]
@@ -18758,17 +18834,22 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.10–11.12 — order, invoice, payment, allocation, reconciliation and double-entry ledger",
           "package": "GF-07C",
           "outcome": "GF-07C financial ledger and commercial reconciliation obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialLedgerStore.php",
+            "backend/app/Application/Commercial/CommercialLedgerCorrectionDefinition.php",
+            "backend/app/Application/Commercial/CommercialLedgerPostingDefinition.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialLedgerPostingTest.php"
+          ],
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Ledger account and period setup replays recheck current authorization; exact period close/reopen retries are history-bound, authorized and do not duplicate transitions. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Source event registration, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18777,23 +18858,60 @@ The following structured block is part of this sole Status Register; it is not a
           ]
         },
         {
-          "id": "ROADMAP.GF-07C",
-          "source": "Greenfield Development Roadmap §4, GF-07C",
+          "id": "MASTER.14.14-D.5.FINANCIAL-JOURNAL-LIFECYCLE",
+          "source": "Master §14.14-D.5 — Financial Journal lifecycle",
           "package": "GF-07C",
-          "outcome": "Subscription and entitlement capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Initial Draft; balanced authorized source-linked Draft→Posted or authorized Draft→Discarded; immutable terminal history and no posted balance effect from drafts.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07C"
+            "Documentation/Normative/Master/CBM_MASTER_BUSINESS_AND_ARCHITECTURE_DECISIONS..md §14.14-D.5",
+            "backend/app/Application/Commercial/CommercialLedgerStore.php",
+            "backend/database/migrations/2026_12_31_070409_add_commercial_journal_lifecycle.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact subscription/entitlement requirements.",
-          "dependency": "GF-07A/B and roadmap subscription prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialLedgerPostingTest.php"
+          ],
+          "integration": "Original and correction posting workflows persist Drafted history and use atomic, history-backed terminal transitions. Exact Draft retries revalidate source, period, effective date, account currency and authority before posting. Draft discard is authorized, replay-safe and cannot revive a terminal journal. Focused static checks are recorded in the development checkpoint; database execution and migration qualification are deferred. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Production source-event registration, posting template and downstream financial adapters; database-backed lifecycle and concurrency verification; reconcile remaining Master §14.14-D.5 scenarios.",
+          "dependency": "GF-07B",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable subscription/entitlement obligations are implemented and independently reviewed.",
+          "closure_criteria": "Map all applicable Master §14.14-D.5 behavior, security, persistence and adverse scenarios to production implementation and test source. Require verification, qualification and independent review for acceptance.",
+          "related_packages": [
+            "GF-07C"
+          ]
+        },
+        {
+          "id": "ROADMAP.GF-07C",
+          "source": "Greenfield Development Roadmap §4, GF-07C",
+          "package": "GF-07C",
+          "outcome": "Commercial ledger, periods and posting integrity.",
+          "implementation": "PARTIAL",
+          "verification": "NOT VERIFIED",
+          "acceptance": "PENDING",
+          "source_refs": [
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07C",
+            "backend/app/Application/Commercial/CommercialLedgerStore.php",
+            "backend/app/Application/Commercial/CommercialLedgerPeriodGovernanceBinding.php",
+            "backend/app/Application/Commercial/CommercialLedgerPeriodGovernanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier.php",
+            "backend/database/migrations/2026_12_31_070408_bind_commercial_ledger_currency.php",
+            "backend/database/migrations/2026_12_31_070409_add_commercial_journal_lifecycle.php",
+            "backend/app/Application/Commercial/CommercialLedgerCorrectionDefinition.php",
+            "backend/app/Application/Commercial/CommercialLedgerPostingDefinition.php"
+          ],
+          "test_refs": [
+            "backend/tests/Feature/CommercialLedgerPostingTest.php",
+            "backend/tests/Support/AcceptingCommercialLedgerPeriodGovernanceEvidenceVerifier.php"
+          ],
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Open→Closed now requires an injected exact-period financial-validation evidence reference; Closed→Open requires an injected exact-period configured-approval evidence reference. Both references are retained in immutable period history and included in authority evidence. Account, original journal and correction records now bind INR only under Master §14.7; application and DB checks reject non-INR entries and corrections. An unposted legacy account can receive currency only through explicit authorized binding. Original and correction journals now start Draft, persist Drafted history, and transition only to Posted or Discarded; posting rechecks source contract, period, date, accounts and INR, exact Draft retry promotes under lock, and Discarded/Posted states remain terminal. DB triggers bind state changes to immutable lifecycle history and posted-only reversal uniqueness. Positive, denied, replay, terminal and correction regression source is in CommercialLedgerPostingTest. Production posting and period governance defaults fail closed; tests use synthetic evidence only. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Production financial-validation and configured-approval adapters and registration; source-event registration; posting templates; downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07B",
+          "independent_acceptance": "PENDING",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07C obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07C"
           ]
@@ -18831,20 +18949,36 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07D",
           "source": "Greenfield Development Roadmap §4, GF-07D",
           "package": "GF-07D",
-          "outcome": "Module and capacity capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Orders, invoicing, payments, allocations, reconciliation and settlement.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07D"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07D",
+            "backend/app/Application/Commercial/CommercialOrderStore.php",
+            "backend/app/Application/Commercial/CommercialInvoiceStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentAllocationStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentReconciliationStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentReservations.php",
+            "backend/app/Application/Commercial/CommercialSettlementBalanceReader.php",
+            "backend/app/Application/Commercial/CommercialChargebackExecutionStore.php",
+            "backend/app/Application/Commercial/CommercialRefundExecutionStore.php",
+            "backend/database/migrations/2026_12_31_070401_enable_commercial_split_allocations.php",
+            "backend/database/migrations/2026_12_31_070402_preserve_commercial_invoice_issue_terms.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact module/capacity requirements.",
-          "dependency": "GF-07A–GF-07C and capacity contracts.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialOrderLifecycleTest.php",
+            "backend/tests/Feature/CommercialInvoiceLifecycleTest.php",
+            "backend/tests/Feature/CommercialPaymentAllocationTest.php",
+            "backend/tests/Feature/CommercialSettlementBalanceReaderTest.php",
+            "backend/tests/Feature/CommercialChargebackExecutionTest.php"
+          ],
+          "integration": "11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds. Order expiry retries revalidate authority and return the committed terminal revision without duplicating history. Settlement balance reads now reject aggregate reserved/settled totals that exceed supported integer precision; boundary regression source is in CommercialSettlementBalanceReaderTest. DB-backed execution is deferred. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Ledger binding, legal adjustments, authenticated payment evidence, disputes, settlement, payout and recovery integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07C",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable module/capacity obligations are implemented and independently reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07D obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07D"
           ]
@@ -18906,20 +19040,31 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07E",
           "source": "Greenfield Development Roadmap §4, GF-07E",
           "package": "GF-07E",
-          "outcome": "Eligible integrated platform/commercial operations.",
-          "implementation": "NOT STARTED",
+          "outcome": "Commercial composition and provisioning readiness.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07E"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07E",
+            "backend/app/Application/Provisioning/CreationPrerequisites.php",
+            "backend/app/Application/Provisioning/DatabaseCreationPrerequisites.php",
+            "backend/app/Application/Provisioning/AtomicCreationContract.php",
+            "backend/app/Application/Commercial/CommercialInitialProvisioning.php",
+            "backend/app/Application/Commercial/CommercialOfferResolver.php",
+            "backend/app/Application/Commercial/CommercialOfferSelection.php",
+            "backend/app/Application/Commercial/CommercialOrderStore.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact integration requirements after GF-07A–D.",
-          "dependency": "GF-07A–GF-07D, GF-06D and integration evidence.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialOfferResolverTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php",
+            "backend/tests/Feature/CentralAuthorizationTest.php"
+          ],
+          "integration": "11.03/11.11 current agreement and price checks on governed offer drafts. The database prerequisite participant establishes the exact regular offer or deterministic configured Trial before the first account, reserves the commercial owner's exact User/Provider/Business Unit pools, and checks the persisted initial Subscription, Role, scope, grants and capacity before the shared atomic conversion. New regression source also exercises rollback after initial Subscription and User reservation creation when the later account stage fails. Internal only; no serving route is registered.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Authoritative acceptance-evidence store/verifier and production composition; validated regular-plan selection; remaining authorization/approval integration; capacity Add-on composition; usage, storage and communication integration. No serving route is registered. Database-backed execution, qualification and independent acceptance remain pending.",
+          "dependency": "GF-07A, GF-07B, GF-07C, GF-07D, GF-06D",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "Integrated operations and cross-package evidence pass all applicable gates.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07E obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07E"
           ]
@@ -18934,20 +19079,25 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07F",
           "source": "Greenfield Development Roadmap §4, GF-07F",
           "package": "GF-07F",
-          "outcome": "Support/operational readiness and final eligible GF-07 Backend obligations.",
-          "implementation": "NOT STARTED",
+          "outcome": "Basic and premium support applicability and accepted SLA terms.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07F"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07F",
+            "backend/app/Application/Commercial/CommercialSupportEntitlementResolver.php",
+            "backend/app/Application/Commercial/CommercialSupportPurpose.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact Support/operations requirements after preceding packages.",
-          "dependency": "GF-07E, GF-06E and support/operational prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialSupportIntersectionTest.php",
+            "backend/tests/Feature/CommercialSupportEntitlementResolverTest.php"
+          ],
+          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Authoritative purpose and support route binding, accepted SLA terms, calendar and representative integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-06E, GF-07E",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable GF-07F obligations, integration, verification and independent review are recorded.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07F obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07F"
           ]

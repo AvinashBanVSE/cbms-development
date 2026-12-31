@@ -16,15 +16,21 @@ use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payout initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -46,6 +52,14 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
             ], 'payout:key:one',
         );
         $payout = $payouts->initiate($definition, $actor, 'reserve approved settlement payout');
+        $this->deniedOperation = 'commercial_payouts.initiate';
+        try {
+            $payouts->initiate($definition, $actor, 'deny payout initiation replay');
+            self::fail('An unauthorized payout initiation replay returned the existing payout.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payout initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($payout->value, $payouts->initiate($definition, $actor, 'replay settlement payout')->value);
         $snapshot = $payouts->snapshot($payout);
         self::assertSame(CommercialPayoutState::Pending->value, $snapshot['state']);
@@ -63,6 +77,65 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         ), $actor, 'record confirmed payout');
         self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
         self::assertSame(3, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+    }
+
+    public function test_equal_totals_cannot_redirect_payout_or_reuse_provider_execution(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        foreach (['first', 'second'] as $reference) {
+            $obligations->register(new CommercialSettlementObligationDefinition(
+                'commercial-account:settlement-1', $reference, 'provider:one', 500, 'INR',
+            ), $actor, 'register obligation');
+        }
+        $definition = static fn (string $key, int $first) => new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR', [
+                ['obligation_reference' => 'first', 'amount_minor' => $first],
+                ['obligation_reference' => 'second', 'amount_minor' => 500 - $first],
+            ], $key,
+        );
+        $one = $payouts->initiate($definition('key:one', 200), $actor, 'reserve first payout');
+        try {
+            $payouts->initiate($definition('key:one', 300), $actor, 'reject changed allocations');
+            self::fail('Replayed a different distribution.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('idempotency key conflicts', $error->getMessage());
+        }
+        $two = $payouts->initiate($definition('key:two', 300), $actor, 'reserve second payout');
+        $evidence = new CommercialPayoutOutcomeEvidence(CommercialPayoutState::Successful,
+            'provider:single-transfer', 500, 'INR', 'evidence:one');
+        $payouts->recordOutcome($one, 1, $evidence, $actor, 'record first transfer');
+        try {
+            $payouts->recordOutcome($two, 1, $evidence, $actor, 'reject duplicate transfer');
+            self::fail('Single transfer settled two payouts.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('already recorded', $error->getMessage());
+        }
+        self::assertSame('pending', $payouts->snapshot($two)['state']);
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_payout_unresolved(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:unverified', 'provider:one', 500, 'INR',
+        ), $actor, 'register unverified payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:unverified', 'amount_minor' => 500]], 'payout:key:unverified',
+        ), $actor, 'prepare unverified payout outcome');
+
+        try {
+            (new CommercialPayoutStore($this))->recordOutcome($payout, 1, new CommercialPayoutOutcomeEvidence(
+                CommercialPayoutState::Successful, 'provider:unverified-payout', 500, 'INR',
+                'evidence:unverified-payout',
+            ), $actor, 'reject unauthenticated payout outcome');
+            self::fail('An unverified payout outcome was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial execution evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(CommercialPayoutState::Pending->value, $payouts->snapshot($payout)['state']);
+        self::assertSame(1, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
     }
 
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
@@ -110,6 +183,7 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
     {
         $actor = CanonicalIdentifier::generate();
 
-        return [$actor, new CommercialSettlementObligationStore($this), new CommercialPayoutStore($this)];
+        return [$actor, new CommercialSettlementObligationStore($this),
+            new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier)];
     }
 }

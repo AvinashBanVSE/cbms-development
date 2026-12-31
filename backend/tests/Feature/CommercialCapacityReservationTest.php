@@ -16,7 +16,6 @@ use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -24,6 +23,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialCapacityReservationTest extends TestCase implements AuthorityChangeGuard
@@ -37,7 +37,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         self::assertNotSame('', trim($reason));
     }
 
-    public function test_reservation_requires_current_subscription_and_published_product_capacity(): void
+    public function test_reservation_uses_accepted_product_version_after_product_sale_is_deactivated(): void
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -84,7 +84,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'commercial-account:capacity-1', 'main-portal:direct',
         ), $actor, 'register capacity commercial account');
 
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(
             new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer,
                 'organization:capacity-1',
@@ -98,8 +99,12 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             $actor,
             'create capacity subscription',
         );
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate capacity subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate capacity subscription');
+        $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'preserve current contract capacity after sale closure');
+        $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'preserve current contract capacity after capacity sale closure');
         DB::table('capacity_pools')->insert(['pool_key' => 'test-user-pool', 'limit_value' => 1, 'version' => 1]);
 
         $attempt = CanonicalIdentifier::generate();
@@ -110,10 +115,42 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'status' => 'pending', 'created_at' => now(),
         ]);
         $reservation = new CommercialCapacityReservation(new CapacityReservation);
+        $acceptedTerms = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('accepted_terms');
+        self::assertIsString($acceptedTerms);
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'tampered.terms'], JSON_THROW_ON_ERROR),
+        ]);
+        try {
+            $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1', $attempt->value, 60);
+            self::fail('Capacity reservation accepted a subscription with altered accepted terms.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial subscription accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $attempt->value)->exists());
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => $acceptedTerms,
+        ]);
+        $other = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $other->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:other', 'request_key' => $other->value,
+            'fingerprint' => hash('sha256', $other->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1', $other->value, 60);
+            self::fail('Cross-context operation acquired capacity.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('attempt binding', $error->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $other->value)->exists());
         $allocation = $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1',
             $attempt->value, 60);
 
         self::assertNotSame('', $allocation);
+        self::assertSame($allocation, $reservation->reserve($subscription, 'capacity.users',
+            'organization:capacity-1', $attempt->value, 60));
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
         $reservation->convert($subscription, 'capacity.users', 'organization:capacity-1', $allocation, $attempt->value);
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
@@ -132,9 +169,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             self::assertSame('Commercial capacity subscription binding is unavailable.', $exception->getMessage());
         }
 
-        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
-            'effective_until' => now()->subMinute(),
-        ]);
+        $this->setSubscriptionEnd($subscription, now()->subMinute()->toDateTimeImmutable());
         try {
             $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1', $attempt->value, 60);
             self::fail('An expired commercial subscription reserved capacity.');
@@ -142,9 +177,9 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             self::assertSame('Commercial subscription term is not currently valid.', $exception->getMessage());
         }
 
-        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
-            'effective_until' => now()->addYear(), 'state' => CommercialSubscriptionState::Suspended->value,
-        ]);
+        $this->setSubscriptionEnd($subscription, now()->addYear()->toDateTimeImmutable());
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->update(['state' => CommercialSubscriptionState::Suspended->value]);
         try {
             $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1', $attempt->value, 60);
             self::fail('A suspended commercial subscription reserved capacity.');
@@ -207,5 +242,42 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             CanonicalIdentifier::generate(), 'capacity.missing', 'organization:missing',
             CanonicalIdentifier::generate()->value, 60,
         );
+    }
+
+    private function setSubscriptionEnd(CanonicalIdentifier $subscription, DateTimeImmutable $effectiveUntil): void
+    {
+        $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
+        self::assertNotNull($row);
+        $acceptedTerms = $row->accepted_terms;
+        $familyValue = $row->family;
+        $subjectReference = $row->subject_reference;
+        $accountReference = $row->commercial_account_reference;
+        $productReference = $row->product_reference;
+        $productVersionValue = $row->product_version;
+        $effectiveFrom = $row->effective_from;
+        if (! is_string($acceptedTerms) || ! is_string($familyValue) || ! is_string($subjectReference)
+            || ! is_string($accountReference) || ! is_string($productReference) || ! is_string($effectiveFrom)) {
+            throw new InvalidArgumentException('Subscription fixture is unavailable.');
+        }
+        if (is_int($productVersionValue)) {
+            $productVersion = $productVersionValue;
+        } elseif (is_string($productVersionValue) && ctype_digit($productVersionValue)) {
+            $productVersion = (int) $productVersionValue;
+        } else {
+            throw new InvalidArgumentException('Subscription Product version is unavailable.');
+        }
+        $terms = json_decode($acceptedTerms, true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms)) {
+            throw new InvalidArgumentException('Subscription fixture terms are unavailable.');
+        }
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($familyValue), $subjectReference,
+            $accountReference, $productReference, $productVersion, $terms,
+            new DateTimeImmutable($effectiveFrom), $effectiveUntil,
+        );
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'effective_until' => $effectiveUntil,
+            'accepted_terms_fingerprint' => $definition->termsFingerprint(),
+        ]);
     }
 }

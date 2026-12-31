@@ -15,14 +15,33 @@ use JsonException;
 /** Persists the independent Commercial Order / Scheduled Change lifecycle. */
 final readonly class CommercialOrderStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialOrderFailureEvidenceVerifier $failureVerifier = new FailClosedCommercialOrderFailureEvidenceVerifier,
+    ) {}
 
     public function createDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
         string $reason): CanonicalIdentifier
     {
+        return $this->persistDraft($definition, $actor, $reason, null);
+    }
+
+    /** 11.03/10/11. Re-resolve a quoted offer under the catalogue write fence. */
+    public function createOfferDraft(CommercialOfferSelection $quote, string $account, string $subject,
+        string $operation, string $key, CanonicalIdentifier $actor, string $reason): CanonicalIdentifier
+    {
+        $definition = new CommercialOrderDefinition($quote->price->commercialContextReference,
+            $account, $subject, $operation, $quote->snapshot(), null, null, $key);
+
+        return $this->persistDraft($definition, $actor, $reason, $quote);
+    }
+
+    private function persistDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
+        string $reason, ?CommercialOfferSelection $quote): CanonicalIdentifier
+    {
         $this->requireReason($reason);
 
-        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason, $quote): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $account = DB::table('commercial_accounts')->where('stable_reference', $definition->commercialAccountReference)
                 ->first();
@@ -34,19 +53,36 @@ final readonly class CommercialOrderStore
             $existing = DB::table('commercial_orders')->where('context_reference', $definition->contextReference)
                 ->where('idempotency_key', $definition->idempotencyKey)->first();
             if ($existing !== null) {
+                $this->assertAcceptedTermsIntegrity($existing);
                 if ($this->stringValue($this->rowValue($existing, 'commercial_account_reference'), 'Commercial order account')
                         !== $definition->commercialAccountReference
                     || $this->stringValue($this->rowValue($existing, 'subject_reference'), 'Commercial order subject')
                         !== $definition->subjectReference
                     || $this->stringValue($this->rowValue($existing, 'operation_reference'), 'Commercial order operation')
                         !== $definition->operationReference
+                    || $this->schedule($existing, 'effective_at') != $definition->effectiveAt
+                    || $this->schedule($existing, 'expires_at') != $definition->expiresAt
                     || $this->stringValue($this->rowValue($existing, 'accepted_terms_fingerprint'), 'Commercial order terms')
                         !== $definition->termsFingerprint) {
                     throw new InvalidArgumentException('Commercial order idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $order = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial order identity'));
+                $this->authority->verify('commercial_orders.create', $actor, [], $this->snapshotFromRow($existing), $reason);
+
+                return $order;
+            }
+            if ($quote !== null) {
+                $price = $quote->price;
+                $current = (new CommercialOfferResolver)->resolve(
+                    $quote->agreement->definition->providerReference, $price->productReference,
+                    $price->productVersion, $definition->contextReference, $price->eligibilityReference,
+                    $quote->termReference, CarbonImmutable::now(),
+                );
+                if ($current->snapshot() !== $definition->acceptedTerms) {
+                    throw new InvalidArgumentException('Commercial offer has changed.');
+                }
             }
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->snapshotFromDefinition($id->value, $definition, CommercialOrderState::Draft, 1);
@@ -57,7 +93,7 @@ final readonly class CommercialOrderStore
                 'subject_reference' => $definition->subjectReference, 'operation_reference' => $definition->operationReference,
                 'accepted_terms' => $this->encode($definition->acceptedTerms),
                 'accepted_terms_fingerprint' => $definition->termsFingerprint,
-                'effective_at' => $definition->effectiveAt, 'expires_at' => $definition->expiresAt,
+                'effective_at' => $definition->effectiveAt?->format('Y-m-d\TH:i:s.uP'), 'expires_at' => $definition->expiresAt?->format('Y-m-d\TH:i:s.uP'),
                 'idempotency_key' => $definition->idempotencyKey, 'state' => CommercialOrderState::Draft->value,
                 'revision' => 1, 'actor_reference' => $actor->value, 'reason' => $reason,
                 'created_at' => now(), 'updated_at' => now(),
@@ -77,7 +113,36 @@ final readonly class CommercialOrderStore
     public function cancel(CanonicalIdentifier $order, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
-        return $this->transition($order, $expectedRevision, CommercialOrderState::Cancelled, $actor, $reason);
+        return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'),
+                'Commercial order state'));
+            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
+            if ($state === CommercialOrderState::Cancelled && $revision === $expectedRevision + 1
+                && DB::table('commercial_order_history')->where('order_id', $id)->where('revision', $revision)
+                    ->where('state', CommercialOrderState::Cancelled->value)->exists()) {
+                $snapshot = ['order_id' => $id, 'state' => CommercialOrderState::Cancelled->value,
+                    'revision' => $revision, 'replay' => true];
+                $this->authority->verify('commercial_orders.transition', $actor,
+                    ['order_id' => $id, 'state' => CommercialOrderState::Cancelled->value, 'revision' => $revision],
+                    $snapshot, $reason);
+
+                return $revision;
+            }
+            if ($revision !== $expectedRevision
+                || ! in_array($state, [CommercialOrderState::Draft, CommercialOrderState::Pending], true)) {
+                throw new InvalidArgumentException('Commercial order transition is unavailable.');
+            }
+
+            return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Cancelled, $actor, $reason);
+        }, 3);
     }
 
     public function expire(CanonicalIdentifier $order, int $expectedRevision,
@@ -86,11 +151,30 @@ final readonly class CommercialOrderStore
         return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
-            $row = $this->lockOrder($order, $expectedRevision);
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'),
+                'Commercial order state'));
+            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
             $expiresAt = $this->rowValue($row, 'expires_at');
-            if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
-                !== CommercialOrderState::Pending->value || ! is_string($expiresAt)
-                || CarbonImmutable::now()->lt(CarbonImmutable::parse($expiresAt))) {
+            if ($state === CommercialOrderState::Expired && $revision === $expectedRevision + 1
+                && is_string($expiresAt)
+                && DB::table('commercial_order_history')->where('order_id', $id)->where('revision', $revision)
+                    ->where('state', CommercialOrderState::Expired->value)->exists()) {
+                $snapshot = ['order_id' => $id, 'state' => CommercialOrderState::Expired->value,
+                    'revision' => $revision, 'replay' => true];
+                $this->authority->verify('commercial_orders.transition', $actor,
+                    ['order_id' => $id, 'state' => CommercialOrderState::Expired->value, 'revision' => $revision],
+                    $snapshot, $reason);
+
+                return $revision;
+            }
+            if ($revision !== $expectedRevision || $state !== CommercialOrderState::Pending
+                || ! is_string($expiresAt) || CarbonImmutable::now()->lt(CarbonImmutable::parse($expiresAt))) {
                 throw new InvalidArgumentException('Commercial order is not eligible for expiry.');
             }
 
@@ -102,10 +186,22 @@ final readonly class CommercialOrderStore
         CommercialOrderFailureEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
         $this->requireReason($reason);
+        $observed = DB::table('commercial_orders')->where('id', $order->value)->first();
+        if ($observed === null || $this->integerValue($this->rowValue($observed, 'revision')) !== $expectedRevision) {
+            throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+        }
+        $binding = $this->failureBinding($observed);
+        if ($binding->state !== CommercialOrderState::Pending->value) {
+            throw new InvalidArgumentException('Commercial order is not eligible to fail.');
+        }
+        $this->failureVerifier->verify($binding, $evidence);
 
-        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): int {
+        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
             $row = $this->lockOrder($order, $expectedRevision);
+            if ($this->failureBinding($row)->toArray() !== $binding->toArray()) {
+                throw new InvalidArgumentException('Commercial order failure evidence is unavailable.');
+            }
             if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
                 !== CommercialOrderState::Pending->value) {
                 throw new InvalidArgumentException('Commercial order is not eligible to fail.');
@@ -119,6 +215,26 @@ final readonly class CommercialOrderStore
         }, 3);
     }
 
+    private function failureBinding(object $row): CommercialOrderFailureBinding
+    {
+        $this->assertAcceptedTermsIntegrity($row);
+        $effectiveAt = $this->rowValue($row, 'effective_at');
+        $expiresAt = $this->rowValue($row, 'expires_at');
+
+        return new CommercialOrderFailureBinding(
+            $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
+            $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial order account'),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial order subject'),
+            $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
+            $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms'),
+            $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'),
+            $this->integerValue($this->rowValue($row, 'revision')),
+            $effectiveAt === null ? null : $this->stringValue($effectiveAt, 'Commercial order schedule'),
+            $expiresAt === null ? null : $this->stringValue($expiresAt, 'Commercial order schedule'),
+        );
+    }
+
     public function complete(CanonicalIdentifier $order, int $expectedRevision,
         CommercialOrderExecutionEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
@@ -126,7 +242,35 @@ final readonly class CommercialOrderStore
 
         return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): int {
             SecurityChangeFence::acquire();
-            $row = $this->lockOrder($order, $expectedRevision);
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state');
+            if ($state === CommercialOrderState::Completed->value) {
+                if ($revision === $expectedRevision + 1
+                    && $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation')
+                        === $evidence->operationReference
+                    && $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms')
+                        === $evidence->termsFingerprint
+                    && $this->rowValue($row, 'terminal_evidence_reference') === $evidence->resultReference) {
+                    $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
+                    $this->authority->verify('commercial_orders.transition', $actor,
+                        ['order_id' => $id, 'state' => CommercialOrderState::Completed->value, 'revision' => $revision],
+                        ['order_id' => $id, 'operation_reference' => $evidence->operationReference,
+                            'result_reference' => $evidence->resultReference,
+                            'state' => CommercialOrderState::Completed->value, 'revision' => $revision],
+                        $reason);
+
+                    return $revision;
+                }
+                throw new InvalidArgumentException('Commercial order completion replay conflicts.');
+            }
+            if ($revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
             if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
                     !== CommercialOrderState::Pending->value
                 || $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation')
@@ -135,9 +279,27 @@ final readonly class CommercialOrderStore
                     !== $evidence->termsFingerprint) {
                 throw new InvalidArgumentException('Commercial order execution evidence is unavailable.');
             }
+            if (! in_array($evidence->operationReference, [
+                'subscription.cancellation',
+                'purchased_addon.cancellation',
+            ], true)) {
+                throw new InvalidArgumentException('Commercial order execution handler is unavailable.');
+            }
+            $now = CarbonImmutable::now();
+            $start = $this->schedule($row, 'effective_at');
+            $expiry = $this->schedule($row, 'expires_at');
+            if (($start !== null && $now < $start) || ($expiry !== null && $now >= $expiry)) {
+                throw new InvalidArgumentException('Commercial order is outside its execution window.');
+            }
             $snapshot = ['order_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
+
+            if ($evidence->operationReference === 'subscription.cancellation') {
+                $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            } else {
+                $snapshot['cancelled_addon_id'] = $this->cancelPurchasedAddon($row, $actor, $reason);
+            }
 
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
@@ -163,7 +325,8 @@ final readonly class CommercialOrderStore
             SecurityChangeFence::acquire();
             $row = $this->lockOrder($order, $expectedRevision);
             $from = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'));
-            if (! (($from === CommercialOrderState::Draft && $target === CommercialOrderState::Pending)
+            if (! (($from === CommercialOrderState::Draft
+                    && in_array($target, [CommercialOrderState::Pending, CommercialOrderState::Cancelled], true))
                 || ($from === CommercialOrderState::Pending && $target === CommercialOrderState::Cancelled))) {
                 throw new InvalidArgumentException('Commercial order transition is unavailable.');
             }
@@ -194,14 +357,151 @@ final readonly class CommercialOrderStore
         return $next;
     }
 
+    /** Group 11.09. Both authority checks and both histories share one transaction. */
+    private function cancelSubscription(object $order, CanonicalIdentifier $actor, string $reason): string
+    {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Cancellation->value
+            || ! is_string($terms['current_subscription_id'] ?? null) || ! is_int($terms['source_revision'] ?? null)
+            || ! is_string($terms['source_terms'] ?? null) || ! is_array($terms['accepted_terms'] ?? null)
+            || $terms['accepted_terms'] === []) {
+            throw new InvalidArgumentException('Commercial cancellation evidence is unavailable.');
+        }
+        $id = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+        $current = DB::table('commercial_subscriptions')->where('id', $id->value)->lockForUpdate()->first();
+        $effective = $this->schedule($order, 'effective_at');
+        if ($current === null || $effective === null || $current->subject_reference !== $this->rowValue($order, 'subject_reference')
+            || $current->commercial_account_reference !== $this->rowValue($order, 'commercial_account_reference')
+            || $current->accepted_terms_fingerprint !== $terms['source_terms']
+            || ($current->effective_until !== null && $effective < $this->schedule($current, 'effective_until'))
+            || ! DB::table('commercial_accounts')->where('stable_reference', $this->rowValue($order, 'commercial_account_reference'))
+                ->where('provider_context_reference', $this->rowValue($order, 'context_reference'))->exists()) {
+            throw new InvalidArgumentException('Commercial cancellation source is unavailable.');
+        }
+        $cancellationBinding = new CommercialSubscriptionCancellationBinding(
+            CanonicalIdentifier::fromString($this->stringValue($this->rowValue($order, 'id'), 'Commercial order identity')),
+            $this->integerValue($this->rowValue($order, 'revision')),
+            $this->stringValue($this->rowValue($order, 'accepted_terms_fingerprint'), 'Commercial order terms'),
+        );
+        (new CommercialSubscriptionStore($this->authority))->transition(
+            $id,
+            $terms['source_revision'],
+            CommercialSubscriptionState::Cancelled,
+            $actor,
+            $reason,
+            cancellationEvidence: $cancellationBinding,
+        );
+
+        return $id->value;
+    }
+
+    /** Group 11.05. Cut over only the exact accepted Add-on at its term boundary. */
+    private function cancelPurchasedAddon(object $order, CanonicalIdentifier $actor, string $reason): string
+    {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || array_is_list($terms)
+            || ($terms['change_type'] ?? null) !== 'purchased_addon_cancellation'
+            || ! is_string($terms['current_addon_id'] ?? null)
+            || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+            || ! is_string($terms['source_terms'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $terms['source_terms']) !== 1) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.');
+        }
+        $termKeys = array_keys($terms);
+        sort($termKeys);
+        if ($termKeys !== ['change_type', 'current_addon_id', 'source_revision', 'source_terms']) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.');
+        }
+        try {
+            $addonId = CanonicalIdentifier::fromString($terms['current_addon_id']);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.',
+                previous: $exception);
+        }
+        $addon = DB::table('commercial_purchased_addons')->where('id', $addonId->value)->lockForUpdate()->first();
+        $effectiveAt = $this->schedule($order, 'effective_at');
+        if ($addon === null || $effectiveAt === null
+            || $this->stringValue($this->rowValue($addon, 'subject_reference'), 'Purchased Add-on subject')
+                !== $this->stringValue($this->rowValue($order, 'subject_reference'), 'Commercial order subject')
+            || $this->stringValue($this->rowValue($addon, 'commercial_account_reference'), 'Purchased Add-on account')
+                !== $this->stringValue($this->rowValue($order, 'commercial_account_reference'), 'Commercial order account')
+            || $this->integerValue($this->rowValue($addon, 'revision')) !== $terms['source_revision']
+            || $this->stringValue($this->rowValue($addon, 'accepted_terms_fingerprint'), 'Purchased Add-on terms')
+                !== $terms['source_terms']) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation source is unavailable.');
+        }
+        $state = CommercialAddonState::tryFrom($this->stringValue($this->rowValue($addon, 'state'),
+            'Purchased Add-on state'));
+        $effectiveUntilValue = $this->rowValue($addon, 'effective_until');
+        if (! in_array($state, [CommercialAddonState::Active, CommercialAddonState::Suspended], true)
+            || ! is_string($effectiveUntilValue) || $effectiveUntilValue === ''
+            || ! $effectiveAt->equalTo(CarbonImmutable::parse($effectiveUntilValue))
+            || ! DB::table('commercial_accounts')->where('stable_reference', $this->rowValue($order,
+                'commercial_account_reference'))->where('provider_context_reference', $this->rowValue($order,
+                    'context_reference'))->exists()) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation source is unavailable.');
+        }
+
+        (new CommercialPurchasedAddonStore($this->authority))->transition($addonId, $terms['source_revision'],
+            CommercialAddonState::Cancelled, $actor, $reason);
+
+        return $addonId->value;
+    }
+
+    private function schedule(object $row, string $field): ?CarbonImmutable
+    {
+        $value = $this->rowValue($row, $field);
+
+        return $value === null ? null : CarbonImmutable::parse($this->stringValue($value, 'Commercial order schedule'));
+    }
+
     private function lockOrder(CanonicalIdentifier $order, int $expectedRevision): object
     {
         $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
         if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
             throw new InvalidArgumentException('Commercial order is unavailable for transition.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
 
         return $row;
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Commercial order accepted terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial order accepted terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms) || $terms === []) {
+            throw new InvalidArgumentException('Commercial order accepted terms are unavailable.');
+        }
+        $acceptedTerms = [];
+        foreach ($terms as $key => $value) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Commercial order accepted terms are unavailable.');
+            }
+            $acceptedTerms[$key] = $value;
+        }
+        $effectiveAt = $this->schedule($row, 'effective_at');
+        $expiresAt = $this->schedule($row, 'expires_at');
+        $definition = new CommercialOrderDefinition(
+            $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial order account'),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial order subject'),
+            $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
+            $acceptedTerms,
+            $effectiveAt?->toDateTimeImmutable(),
+            $expiresAt?->toDateTimeImmutable(),
+            $this->stringValue($this->rowValue($row, 'idempotency_key'), 'Commercial order idempotency key'),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint)) {
+            throw new InvalidArgumentException('Commercial order accepted terms integrity check failed.');
+        }
     }
 
     /** @return array<string,mixed> */
@@ -211,13 +511,15 @@ final readonly class CommercialOrderStore
         return ['order_id' => $id, 'context_reference' => $definition->contextReference,
             'commercial_account_reference' => $definition->commercialAccountReference,
             'subject_reference' => $definition->subjectReference, 'operation_reference' => $definition->operationReference,
-            'accepted_terms_fingerprint' => $definition->termsFingerprint, 'effective_at' => $definition->effectiveAt?->format(DATE_ATOM),
-            'expires_at' => $definition->expiresAt?->format(DATE_ATOM), 'state' => $state->value, 'revision' => $revision];
+            'accepted_terms_fingerprint' => $definition->termsFingerprint, 'effective_at' => $definition->effectiveAt?->format('Y-m-d\TH:i:s.uP'),
+            'expires_at' => $definition->expiresAt?->format('Y-m-d\TH:i:s.uP'), 'state' => $state->value, 'revision' => $revision];
     }
 
     /** @return array<string,mixed> */
     private function snapshotFromRow(object $row): array
     {
+        $this->assertAcceptedTermsIntegrity($row);
+
         return ['order_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
             'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
             'commercial_account_reference' => $this->stringValue($this->rowValue($row, 'commercial_account_reference'),
@@ -226,6 +528,8 @@ final readonly class CommercialOrderStore
                         $this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
             'accepted_terms_fingerprint' => $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
                 'Commercial order terms'), 'state' => $this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'),
+            'effective_at' => $this->schedule($row, 'effective_at')?->format('Y-m-d\\TH:i:s.uP'),
+            'expires_at' => $this->schedule($row, 'expires_at')?->format('Y-m-d\\TH:i:s.uP'),
             'revision' => $this->integerValue($this->rowValue($row, 'revision'))];
     }
 

@@ -10,6 +10,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialModuleDefinition;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -24,12 +25,17 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
     /** @var list<string> */
     private array $operations = [];
 
+    private bool $denyCatalogueRegistration = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
         $this->operations[] = $operation;
+        if ($this->denyCatalogueRegistration && $operation === 'commercial_catalogues.register') {
+            throw new InvalidArgumentException('Commercial catalogue registration denied.');
+        }
     }
 
     public function test_registers_a_non_serving_product_definition_and_keeps_it_in_draft(): void
@@ -294,7 +300,14 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             'Commercial price book identity cannot change.',
         );
         $this->assertStableIdentityRejected(CommercialCatalogueRecordType::AddonType, 'stable.addon',
-            ['addon_type' => 'feature'], ['addon_type' => 'capacity'],
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.product', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
+            ['addon_type' => 'capacity', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.product', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
             'Commercial add-on identity cannot change.');
         $this->assertStableIdentityRejected(CommercialCatalogueRecordType::Entitlement, 'stable.entitlement',
             ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
@@ -381,7 +394,16 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         );
 
         $first = $store->registerDraft($definition, $actor, 'register idempotent module');
-        self::assertSame($first->value, $store->registerDraft($definition, $actor, 'repeat idempotent module')->value);
+        $this->denyCatalogueRegistration = true;
+        try {
+            $store->registerDraft($definition, $actor, 'deny idempotent module replay');
+            self::fail('An unauthorized catalogue registration replay returned its draft identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial catalogue registration denied.', $exception->getMessage());
+        }
+        $this->denyCatalogueRegistration = false;
+        self::assertSame($first->value, $store->registerDraft($definition, $actor,
+            'repeat idempotent module')->value);
 
         try {
             $store->registerDraft(new CommercialCatalogueDefinition(
@@ -682,12 +704,21 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             self::assertStringContainsString('product version', strtolower($exception->getMessage()));
         }
 
-        $store->registerDraft(new CommercialCatalogueDefinition(
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'missing.product', 1,
-            ['family' => 'service_provider', 'module_references' => ['module.core'], 'entitlement_references' => [],
+            ['family' => 'service_provider', 'module_references' => [], 'entitlement_references' => [],
                 'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register referenced product');
+        try {
+            $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unpublished product version');
+            self::fail('A price book referencing a Draft product version was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial price book requires a published product version.', $exception->getMessage());
+        }
+        $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish referenced product');
         self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish bound price book'));
     }
@@ -699,7 +730,8 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         $version = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'referenced.product', 1,
             ['family' => 'service_provider', 'module_references' => ['module.missing'],
-                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'entitlement_references' => ['entitlement.missing'], 'capacity_references' => ['capacity.missing'],
+                'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register product with missing module reference');
 
@@ -711,15 +743,292 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             self::assertStringContainsString('module reference', strtolower($exception->getMessage()));
         }
 
-        $store->registerDraft(new CommercialCatalogueDefinition(
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Module, 'module.missing', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['provider'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register referenced module');
+        $entitlement = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'entitlement.missing', 1,
+            ['value_type' => 'boolean', 'unit' => 'feature', 'context' => 'organization', 'composition' => 'boolean'],
+        ), $actor, 'register referenced entitlement');
+        $capacity = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.missing', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => []],
+        ), $actor, 'register referenced capacity');
+        foreach ([
+            'Commercial product module reference has no published version.',
+            'Commercial product entitlement reference has no published version.',
+            'Commercial product capacity reference has no published version.',
+        ] as $index => $message) {
+            try {
+                $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'reject product with unpublished reference');
+                self::fail('A product with a draft-only dependency was published.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame($message, $exception->getMessage());
+            }
+            match ($index) {
+                0 => $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced module'),
+                1 => $store->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced entitlement'),
+                2 => $store->transitionVersion($capacity, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced capacity'),
+            };
+        }
+        self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish product with published references'));
+    }
+
+    public function test_product_publication_requires_published_compatibility_products(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $target = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.compatible.target', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => ['product.compatible.base'],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register product with unresolved compatibility');
+        $base = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.compatible.base', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register compatibility product');
+
+        try {
+            $store->transitionVersion($target, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unresolved compatibility reference');
+            self::fail('A product with an unpublished compatibility product was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product compatibility reference is unavailable.', $exception->getMessage());
+        }
+
+        $store->transitionVersion($base, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish compatibility product');
+        self::assertSame(2, $store->transitionVersion($target, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish product with published compatibility'));
+    }
+
+    public function test_product_publication_rejects_self_compatibility(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.self-compatible', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => ['product.self-compatible'],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register self-compatible product');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject self compatibility');
+            self::fail('A product published a self-compatibility reference.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product cannot be compatible with itself.', $exception->getMessage());
+        }
+    }
+
+    public function test_product_publication_rejects_a_module_outside_its_subscription_family(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.customer-only', 1, [
                 'module_id' => CanonicalIdentifier::generate()->value,
                 'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
                 'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
             ],
-        ), $actor, 'register referenced module');
-        self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
-            $actor, 'publish product with registered module'));
+        ), $actor, 'register customer-only module');
+        $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer-only module');
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'provider.with.customer.module', 1, [
+                'family' => 'service_provider', 'module_references' => ['module.customer-only'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register provider product with customer-only module');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject module outside provider family');
+            self::fail('A Service Provider product published a Customer-only module.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product module is not applicable to its family.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')->where('id', $product->value)->value('state'));
+    }
+
+    public function test_customer_product_may_reference_a_module_supported_for_covered_business_units(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.customer.unit', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['shop'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register customer unit module');
+        $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer unit module');
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.with.unit.module', 1, [
+                'family' => 'customer', 'module_references' => ['module.customer.unit'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with unit module');
+
+        self::assertSame(2, $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer product with covered unit module'));
+    }
+
+    public function test_customer_product_accepts_a_transitive_module_dependency_for_a_covered_business_unit(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $entityTypes, array $dependencies = []): array => [
+            'module_id' => CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => $entityTypes, 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $unit = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.shop', 1, $module(['shop']),
+        ), $actor, 'register transitive unit module');
+        $store->transitionVersion($unit, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish transitive unit module');
+        $organization = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.organization', 1,
+            $module(['organization'], ['module.transitive.shop']),
+        ), $actor, 'register organization module dependency');
+        $store->transitionVersion($organization, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish organization module dependency');
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.transitive.customer', 1, [
+                'family' => 'customer', 'module_references' => ['module.transitive.organization'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with transitive unit dependency');
+
+        self::assertSame(2, $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer product with transitive unit dependency'));
+    }
+
+    public function test_customer_product_rejects_a_transitive_module_dependency_outside_its_family(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $entityTypes, array $dependencies = []): array => [
+            'module_id' => CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => $entityTypes, 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $provider = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.provider', 1, $module(['provider']),
+        ), $actor, 'register transitive Provider module');
+        $store->transitionVersion($provider, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish transitive Provider module');
+        $organization = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.customer', 1,
+            $module(['organization'], ['module.transitive.provider']),
+        ), $actor, 'register Customer module with Provider dependency');
+        $store->transitionVersion($organization, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Customer module with Provider dependency');
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.transitive.customer.invalid', 1, [
+                'family' => 'customer', 'module_references' => ['module.transitive.customer'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with Provider-only dependency');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject customer product with Provider-only dependency');
+            self::fail('A Customer product published a transitive Provider-only module dependency.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product module is not applicable to its family.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')->where('id', $product->value)->value('state'));
+    }
+
+    public function test_module_publication_requires_registered_dependencies_and_rejects_cycles(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $dependencies = [], ?string $moduleId = null): array => [
+            'module_id' => $moduleId ?? CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $alpha = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.alpha', 1, $module(['module.beta']),
+        ), $actor, 'register module dependency');
+        try {
+            $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject missing module dependency');
+            self::fail('A module with an unregistered dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency reference is unavailable.', $exception->getMessage());
+        }
+
+        $betaDefinition = $module();
+        $beta = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.beta', 1, $betaDefinition,
+        ), $actor, 'register dependency module');
+        try {
+            $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unpublished module dependency');
+            self::fail('A module with an unpublished dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency has no published version.', $exception->getMessage());
+        }
+        $store->transitionVersion($beta, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish dependency module');
+        $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish module with dependency');
+
+        $cycle = $store->registerNextDraftVersion(CommercialCatalogueRecordType::Module, 'module.beta',
+            $module(['module.alpha'], $betaDefinition['module_id']), $actor, 'register cyclic module dependency version');
+        try {
+            $store->transitionVersion($cycle, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject cyclic module dependency');
+            self::fail('A cyclic module dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency cycle is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_commercial_module_definition_rejects_unsupported_business_entity_types(): void
+    {
+        try {
+            CommercialModuleDefinition::fromArray([
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['provider', 'unregistered_entity'],
+                'resources' => ['module.settings'], 'actions' => ['read'],
+                'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ]);
+            self::fail('A commercial Module declared an unsupported business entity type.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module entity type is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_archived_catalogue_cannot_publish_a_remaining_draft_version(): void

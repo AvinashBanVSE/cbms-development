@@ -6,6 +6,7 @@ namespace App\Application\Provisioning;
 
 use App\Application\Authorization\EntityRoles;
 use App\Application\Configuration\ConfigurationInitialization;
+use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\DomainTransactionBoundary;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\TrustedContext;
@@ -14,7 +15,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
-/** Non-registered composition contract; no live prerequisites adapter or provisioning endpoint exists. */
+/** Internal atomic composition contract; no serving provisioning endpoint is registered. */
 final class AtomicCreationContract
 {
     public function __construct(
@@ -22,6 +23,7 @@ final class AtomicCreationContract
         private readonly StructuralRecordValidator $records,
         private readonly CreationPrerequisites $prerequisites,
         private readonly ?EntityRoles $roles = null,
+        private readonly CapacityReservation $reservations = new CapacityReservation,
     ) {}
 
     /**
@@ -63,7 +65,7 @@ final class AtomicCreationContract
                     throw new InvalidArgumentException('Missing exact created identity.');
                 }
                 $this->assertProvider($actor, $plan);
-                $capacity = $this->prerequisites->assertCommercialBeforeAccount($plan, $business, $attempt);
+                $capacity = $this->prerequisites->assertCommercialBeforeAccount($actor, $plan, $business, $attempt);
                 $reserved = $plan->profile === null ? null : $this->allocations($attempt, 'reserved');
                 if ($reserved !== null) {
                     ($capacity ?? throw new InvalidArgumentException('Missing capacity owner.'))->assertReserved($actor, $plan, $reserved);
@@ -83,7 +85,8 @@ final class AtomicCreationContract
                     $roles = $this->roles ?? throw new InvalidArgumentException('Missing initial Role participant.');
                     $facts = $roles->establishInitial($actor, $plan, $account, $attempt);
                 }
-                $this->prerequisites->assertCompleteAuthorityAndCapacity($plan, $business, $account, $attempt);
+                $this->prerequisites->assertCompleteAuthorityAndCapacity($actor, $plan, $business, $account,
+                    $attempt, $capacity);
                 if ($plan->profile !== null && $plan->reuseAccount === null) {
                     $setup = app(ConfigurationInitialization::class);
                     if ($plan->parent === null) {
@@ -93,8 +96,16 @@ final class AtomicCreationContract
                     }
                 }
                 $this->records->assertCurrent($snapshot);
-                if ($reserved !== null && $reserved !== $this->allocations($attempt, 'consumed')) {
-                    throw new InvalidArgumentException('Creation allocations changed.');
+                if ($reserved !== null) {
+                    if ($reserved !== $this->allocations($attempt, 'reserved')) {
+                        throw new InvalidArgumentException('Creation allocations changed.');
+                    }
+                    foreach ($reserved as $allocation) {
+                        $this->reservations->convert($allocation['pool'], $allocation['id'], $attempt);
+                    }
+                    if ($reserved !== $this->allocations($attempt, 'consumed')) {
+                        throw new InvalidArgumentException('Creation allocations changed.');
+                    }
                 }
                 if ($reserved === null && DB::table('capacity_allocations')->where('attempt_id', $attempt)->where('state', '<>', 'consumed')->exists()) {
                     throw new InvalidArgumentException('Creation capacity is not committed.');
@@ -115,14 +126,16 @@ final class AtomicCreationContract
      * The commercial owner selects applicable pools. Authenticated creation must
      * convert that same nonempty set, including for a unit reusing an account.
      *
-     * @return list<array<string,mixed>>
+     * @return list<array{id:string,pool:string,subject:string,expiry:string}>
      */
     private function allocations(string $attempt, string $state): array
     {
         $allocations = [];
         foreach (DB::table('capacity_allocations')->where('attempt_id', $attempt)->orderBy('id')->lockForUpdate()
             ->get(['id', 'pool_key', 'subject_key', 'expires_at', 'state', DB::raw('expires_at > clock_timestamp() as valid')]) as $row) {
-            if ($row->state !== $state || $row->valid !== true) {
+            if ($row->state !== $state || $row->valid !== true
+                || ! is_string($row->id) || ! is_string($row->pool_key)
+                || ! is_string($row->subject_key) || ! is_string($row->expires_at)) {
                 throw new InvalidArgumentException('Creation capacity unavailable.');
             }
             $allocations[] = ['id' => $row->id, 'pool' => $row->pool_key, 'subject' => $row->subject_key, 'expiry' => $row->expires_at];

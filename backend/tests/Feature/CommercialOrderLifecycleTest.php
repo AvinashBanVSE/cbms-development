@@ -18,21 +18,28 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialOrderFailureEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialOrderLifecycleTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial order creation denied.');
+        }
     }
 
     public function test_order_requires_exact_terms_execution_evidence_before_completion(): void
     {
+        $this->travelTo(new DateTimeImmutable('2099-01-01T00:00:00Z'));
         [$actor, $definition] = $this->definition();
         $orders = new CommercialOrderStore($this);
         $order = $orders->createDraft($definition, $actor, 'create commercial order');
@@ -47,12 +54,64 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial order execution evidence is unavailable.', $exception->getMessage());
         }
-        $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
-            'subscription.change', $definition->termsFingerprint, 'result:subscription-change',
-        ), $actor, 'complete executed order');
-        self::assertSame(CommercialOrderState::Completed->value,
-            DB::table('commercial_orders')->where('id', $order->value)->value('state'));
-        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.change', $definition->termsFingerprint, 'result:subscription-change',
+            ), $actor, 'reject order without execution handler');
+            self::fail('An order without an execution handler was marked complete.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order execution handler is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(CommercialOrderState::Pending->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+    }
+
+    public function test_order_completion_rejects_terms_changed_without_matching_fingerprint(): void
+    {
+        [$actor, $definition] = $this->definition();
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create order integrity fixture');
+        $orders->submit($order, 1, $actor, 'submit order integrity fixture');
+        DB::table('commercial_orders')->where('id', $order->value)->update([
+            'accepted_terms' => json_encode(['changed' => 'terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                $definition->operationReference, $definition->termsFingerprint, 'result:altered-terms',
+            ), $actor, 'reject altered order terms');
+            self::fail('Order with altered accepted terms was completed.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial order accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertSame('pending', DB::table('commercial_orders')->where('id', $order->value)->value('state'));
+    }
+
+    public function test_execution_window_and_schedule_are_bound_to_the_original_order(): void
+    {
+        [$actor, $definition] = $this->definition('order:window', new DateTimeImmutable('2000-01-01T00:00:00Z'),
+            'subscription.cancellation');
+        $orders = new CommercialOrderStore($this);
+        $id = $orders->createDraft($definition, $actor, 'capture schedule');
+        $orders->submit($id, 1, $actor, 'submit schedule');
+        $evidence = new CommercialOrderExecutionEvidence($definition->operationReference,
+            $definition->termsFingerprint, 'result:window');
+        foreach (['1998-12-31T23:59:59Z', '2000-01-01T00:00:00Z'] as $time) {
+            $this->travelTo(new DateTimeImmutable($time));
+            try {
+                $orders->complete($id, 2, $evidence, $actor, 'reject out of window');
+                self::fail('Order executed outside its window.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('execution window', $error->getMessage());
+            }
+            self::assertSame(2, $orders->snapshot($id)['revision']);
+        }
+        $this->expectExceptionMessage('idempotency key conflicts');
+        $orders->createDraft(new CommercialOrderDefinition(
+            $definition->contextReference, $definition->commercialAccountReference,
+            $definition->subjectReference, $definition->operationReference, $definition->acceptedTerms,
+            $definition->effectiveAt, null, $definition->idempotencyKey,
+        ), $actor, 'reject removal of expiry');
     }
 
     public function test_pending_order_can_cancel_or_expire_but_terminal_orders_cannot_revive(): void
@@ -66,15 +125,38 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         $orders->submit($cancelled, 3, $actor, 'reject terminal revival');
     }
 
+    public function test_draft_order_can_be_cancelled_before_submission_and_cannot_be_submitted_afterward(): void
+    {
+        [$actor, $definition] = $this->definition('order:draft-cancel');
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create cancellable draft');
+
+        self::assertSame(2, $orders->cancel($order, 1, $actor, 'cancel before submission'));
+        self::assertSame(CommercialOrderState::Cancelled->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->expectExceptionMessage('Commercial order transition is unavailable.');
+        $orders->submit($order, 2, $actor, 'reject cancelled draft submission');
+    }
+
     public function test_pending_order_expires_only_after_its_expiry_cutoff(): void
     {
         [$actor, $definition] = $this->definition('order:expiry', new DateTimeImmutable('2000-01-01T00:00:00+00:00'));
         $orders = new CommercialOrderStore($this);
         $order = $orders->createDraft($definition, $actor, 'create expiring order');
         $orders->submit($order, 1, $actor, 'submit expiring order');
-        $orders->expire($order, 2, $actor, 'expire after cutoff');
+        self::assertSame(3, $orders->expire($order, 2, $actor, 'expire after cutoff'));
         self::assertSame(CommercialOrderState::Expired->value,
             DB::table('commercial_orders')->where('id', $order->value)->value('state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->deniedOperation = 'commercial_orders.transition';
+        try {
+            $orders->expire($order, 2, $actor, 'deny expiry replay');
+            self::fail('An unauthorized expiry replay returned the completed result.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame(3, $orders->expire($order, 2, $actor, 'replay expiry after cutoff'));
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
@@ -84,6 +166,14 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         $orders = new CommercialOrderStore($this);
         $created = $orders->createDraft($definition, $actor, 'create idempotent order');
 
+        $this->deniedOperation = 'commercial_orders.create';
+        try {
+            $orders->createDraft($definition, $actor, 'deny order creation replay');
+            self::fail('An unauthorized order creation replay returned the existing order.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($created->value, $orders->createDraft($definition, $actor, 'replay idempotent order')->value);
 
         $conflicting = new CommercialOrderDefinition(
@@ -161,7 +251,7 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
     public function test_pending_order_can_record_failure_evidence(): void
     {
         [$actor, $definition] = $this->definition('order:failure');
-        $orders = new CommercialOrderStore($this);
+        $orders = new CommercialOrderStore($this, new AcceptingCommercialOrderFailureEvidenceVerifier);
         $order = $orders->createDraft($definition, $actor, 'create failing order');
         $orders->submit($order, 1, $actor, 'submit failing order');
 
@@ -170,6 +260,26 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialOrderState::Failed->value, $orders->snapshot($order)['state']);
         self::assertSame('provider.failure.1', DB::table('commercial_orders')->where('id', $order->value)
             ->value('terminal_evidence_reference'));
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_failure_pending(): void
+    {
+        [$actor, $definition] = $this->definition('order:unverified-failure');
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create unverified failure order');
+        $orders->submit($order, 1, $actor, 'submit unverified failure order');
+
+        try {
+            $orders->fail($order, 2, new CommercialOrderFailureEvidence('provider.failure.unverified'), $actor,
+                'reject unverified failure evidence');
+            self::fail('An unverified order failure was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order failure evidence verification is unavailable.',
+                $exception->getMessage());
+        }
+
+        self::assertSame(CommercialOrderState::Pending->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
     public function test_pending_order_cannot_expire_before_its_cutoff(): void
@@ -223,14 +333,17 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
     }
 
     /** @return array{CanonicalIdentifier,CommercialOrderDefinition} */
-    private function definition(string $key = 'order:one', ?DateTimeImmutable $expiresAt = null): array
-    {
+    private function definition(
+        string $key = 'order:one',
+        ?DateTimeImmutable $expiresAt = null,
+        string $operationReference = 'subscription.change',
+    ): array {
         $actor = CanonicalIdentifier::generate();
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:order-1', 'main-portal:direct',
         ), $actor, 'register order account');
         $definition = new CommercialOrderDefinition(
-            'main-portal:direct', 'commercial-account:order-1', 'customer:one', 'subscription.change',
+            'main-portal:direct', 'commercial-account:order-1', 'customer:one', $operationReference,
             ['product_reference' => 'customer.base', 'product_version' => 1, 'change' => 'upgrade'],
             $expiresAt === null ? new DateTimeImmutable('2099-01-01T00:00:00+00:00')
                 : new DateTimeImmutable('1999-01-01T00:00:00+00:00'), $expiresAt,

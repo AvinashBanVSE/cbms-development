@@ -16,15 +16,21 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialLedgerPostingContractVerifier;
 use Tests\TestCase;
 
 final class CommercialNegativeBalanceRecoveryTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private bool $denyRecovery = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->denyRecovery && $operation === 'commercial_negative_balance_recoveries.record') {
+            throw new InvalidArgumentException('Commercial recovery recording denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -39,6 +45,14 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
         );
 
         $recovery = $store->record($definition, $actor, 'record approved negative balance recovery');
+        $this->denyRecovery = true;
+        try {
+            $store->record($definition, $actor, 'reject unauthorized recovery replay');
+            self::fail('An unauthorized recovery replay returned the existing record.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial recovery recording denied.', $exception->getMessage());
+        }
+        $this->denyRecovery = false;
         self::assertSame($recovery->value, $store->record($definition, $actor, 'replay recovery instruction')->value);
         self::assertEquals([
             'context_reference' => 'commercial-account:recovery-1',
@@ -98,15 +112,16 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
     private function fixtures(): array
     {
         $actor = CanonicalIdentifier::generate();
-        $ledger = new CommercialLedgerStore($this);
-        $ledger->registerAccount('commercial-account:recovery-1', 'account:receivable', $actor,
+        $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
+        $ledger->registerAccount('commercial-account:recovery-1', 'account:receivable', 'INR', $actor,
             'register recovery receivable account');
         $ledger->openPeriod('commercial-account:recovery-1', 'period:2028',
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
             $actor, 'open recovery ledger period');
 
         $journal = $ledger->post(new CommercialLedgerPostingDefinition(
-            'commercial-account:recovery-1', 'period:2028', 'event:negative-balance', 'key:negative-balance', [
+            'commercial-account:recovery-1', 'period:2028', 'INR', 'event:negative-balance', 'key:negative-balance',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:receivable', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],
                 ['line_reference' => 'line:recovery-source', 'account_reference' => 'account:receivable',

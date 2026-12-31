@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialAccountDefinition;
+use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
 use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialOfferResolver;
+use App\Application\Commercial\CommercialOrderStore;
 use App\Application\Commercial\CommercialPolicyModel;
 use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -29,6 +32,36 @@ final class CommercialOfferResolverTest extends TestCase implements AuthorityCha
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+    }
+
+    public function test_offer_draft_is_revalidated_but_exact_replay_survives_price_expiry(): void
+    {
+        $this->publishOfferDefinitions();
+        $actor = CanonicalIdentifier::generate();
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'account:offer', 'main.portal',
+        ), $actor, 'register order account');
+        $at = new DateTimeImmutable('2029-01-01T00:00:00Z');
+        $this->travelTo($at);
+        $quote = (new CommercialOfferResolver)->resolve('provider.main', 'customer.priceable', 1,
+            'main.portal', 'customer.standard', 'terms.provider.v1', $at);
+        $store = new CommercialOrderStore($this);
+        $draft = static fn (string $key) => $store->createOfferDraft($quote, 'account:offer',
+            'organization:one', 'order:purchase', $key, $actor, 'review selected offer');
+        $id = $draft('order:one');
+        $this->travelTo(new DateTimeImmutable('2030-01-01T00:00:00Z'));
+        self::assertSame($id->value, $draft('order:one')->value);
+        self::assertSame(1, DB::table('commercial_orders')->where('commercial_account_reference', 'account:offer')->count());
+        $this->expectException(\InvalidArgumentException::class);
+        $draft('order:two');
+    }
+
+    public function test_policy_term_outside_provider_agreement_is_rejected(): void
+    {
+        $this->publishOfferDefinitions();
+        $this->expectExceptionMessage('conflicts with the provider agreement');
+        (new CommercialOfferResolver)->resolve('provider.main', 'customer.priceable', 1,
+            'main.portal', 'customer.standard', 'terms.policy.only', new DateTimeImmutable('2029-01-01T00:00:00Z'));
     }
 
     public function test_resolves_the_product_price_agreement_and_policy_together(): void
@@ -66,6 +99,8 @@ final class CommercialOfferResolverTest extends TestCase implements AuthorityCha
         self::assertSame('policy.direct.v1', $snapshot['policy_reference']);
         self::assertSame(1, $snapshot['policy_version']);
         self::assertSame('terms.provider.v1', $snapshot['term_reference']);
+        self::assertIsArray($snapshot['policy']);
+        self::assertIsArray($snapshot['provider_agreement']);
         self::assertArrayNotHasKey('rate', $snapshot['policy']);
         self::assertArrayNotHasKey('credentials', $snapshot['provider_agreement']);
     }
@@ -155,7 +190,7 @@ final class CommercialOfferResolverTest extends TestCase implements AuthorityCha
                 'product_references' => ['customer.priceable'],
                 'provider_agreement_references' => ['agreement.default'],
                 'eligibility_references' => ['customer.standard'],
-                'term_references' => ['terms.provider.v1']],
+                'term_references' => ['terms.provider.v1', 'terms.policy.only']],
         ), $actor, 'register offer policy');
         $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish offer policy');

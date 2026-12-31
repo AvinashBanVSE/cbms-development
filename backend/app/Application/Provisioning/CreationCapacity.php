@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Provisioning;
 
+use App\Application\Commercial\CommercialInitialProvisioningReceipt;
 use App\Application\Execution\TrustedContext;
 use App\Domain\BusinessIdentity\BusinessKind;
 use InvalidArgumentException;
@@ -15,6 +16,7 @@ final readonly class CreationCapacity
         public ?string $user,
         public ?string $providerCustomer,
         public ?string $businessUnit,
+        public ?CommercialInitialProvisioningReceipt $initialCommercialReceipt = null,
     ) {}
 
     /** @param  list<array<string,mixed>>  $reservations */

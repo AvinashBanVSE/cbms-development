@@ -49,8 +49,12 @@ final readonly class CommercialNegativeBalanceRecoveryStore
                     throw new InvalidArgumentException('Commercial recovery reference conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $recovery = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial recovery identity'));
+                $this->authority->verify('commercial_negative_balance_recoveries.record', $actor, [],
+                    $this->snapshot($recovery), $reason);
+
+                return $recovery;
             }
 
             $duplicate = DB::table('commercial_negative_balance_recoveries')

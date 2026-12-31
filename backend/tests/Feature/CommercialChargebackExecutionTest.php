@@ -12,12 +12,15 @@ use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialChargebackExecutionState;
 use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
 use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
 use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -25,23 +28,47 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialChargebackExecutionTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial chargeback initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+    }
+
+    public function test_one_provider_outcome_cannot_confirm_two_chargeback_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialChargebackExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $source, 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialChargebackExecutionOutcomeEvidence(
+            CommercialChargebackExecutionState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
     }
 
     public function test_records_a_distinct_chargeback_lifecycle_without_rewriting_the_payment(): void
     {
         [$actor, $payment] = $this->fixtures();
-        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargebacks = new CommercialChargebackExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
             'main-portal:direct', $payment, 500, 'INR', 'chargeback:one',
         ), $actor, 'record chargeback event');
@@ -56,6 +83,30 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame(CommercialPaymentAttemptState::Successful->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         self::assertSame(3, DB::table('commercial_chargeback_execution_history')
+            ->where('chargeback_execution_id', $chargeback->value)->count());
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_chargeback_unresolved(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:unverified-outcome',
+        ), $actor, 'prepare unverified chargeback outcome');
+
+        try {
+            $chargebacks->recordOutcome($chargeback, 1, new CommercialChargebackExecutionOutcomeEvidence(
+                CommercialChargebackExecutionState::Successful, 'provider:unverified-chargeback', 500, 'INR',
+                'evidence:unverified-chargeback',
+            ), $actor, 'reject unauthenticated chargeback outcome');
+            self::fail('An unverified chargeback outcome was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial execution evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(CommercialChargebackExecutionState::Pending->value,
+            $chargebacks->snapshot($chargeback)['state']);
+        self::assertSame(1, DB::table('commercial_chargeback_execution_history')
             ->where('chargeback_execution_id', $chargeback->value)->count());
     }
 
@@ -83,6 +134,62 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame($first->value, $chargebacks->initiate($definition, $actor, 'replay chargeback balance')->value);
     }
 
+    public function test_idempotent_chargeback_replay_survives_a_later_full_payment_reversal(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargebackDefinition = new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:replay-after-refund',
+        );
+        $chargeback = $chargebacks->initiate($chargebackDefinition, $actor, 'initiate chargeback');
+        $chargebacks->cancel($chargeback, 1, $actor, 'cancel chargeback before execution');
+
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 1500, 'INR', 'refund:remaining-after-chargeback',
+        ), $actor, 'initiate remaining refund');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:refund-after-chargeback', 1500, 'INR',
+            'evidence:refund-after-chargeback',
+        ), $actor, 'confirm remaining refund');
+
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $this->deniedOperation = 'commercial_chargeback_executions.initiate';
+        try {
+            $chargebacks->initiate($chargebackDefinition, $actor, 'deny reversed-payment chargeback replay');
+            self::fail('An unauthorized chargeback initiation replay returned the existing execution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial chargeback initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame($chargeback->value, $chargebacks->initiate($chargebackDefinition, $actor,
+            'replay completed chargeback')->value);
+    }
+
+    public function test_refund_respects_chargeback_hold_and_releases_only_after_cancellation(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $id = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 1200, 'INR', 'chargeback:reserved',
+        ), $actor, 'reserve disputed balance');
+        $refunds = new CommercialRefundExecutionStore($this);
+        $request = new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 301, 'INR', 'refund:excess',
+        );
+        try {
+            $refunds->initiate($request, $actor, 'deny shared balance overdraft');
+            self::fail('Refund ignored the chargeback.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('exceeds the refundable balance', $error->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_refund_executions')->where('payment_attempt_id', $payment->value)->count());
+        $chargebacks->cancel($id, 1, $actor, 'release pending reservation');
+        $refund = $refunds->initiate($request, $actor, 'refund after release');
+        self::assertSame($refund->value, $refunds->initiate($request, $actor, 'retry refund')->value);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
@@ -96,10 +203,11 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
                 'line_reference' => 'line:one', 'source_reference' => 'order:chargeback',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create chargeback invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue chargeback invoice');
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $payment = $payments->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:chargeback-1',
         ), $actor, 'initiate chargeback payment');

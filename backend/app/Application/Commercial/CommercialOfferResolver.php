@@ -34,6 +34,12 @@ final readonly class CommercialOfferResolver
         $policy = $this->resolvePolicy($productReference, $agreement->agreementReference, $eligibilityReference,
             $termReference);
 
+        if ($agreement->definition->model !== $policy['definition']->model
+            || $agreement->definition->currency !== $price->currency
+            || ! in_array($termReference, $agreement->definition->termReferences, true)) {
+            throw new InvalidArgumentException('Commercial offer conflicts with the provider agreement.');
+        }
+
         return new CommercialOfferSelection(
             $price, $agreement, $policy['reference'], $policy['version'], $policy['definition'], $termReference,
         );
@@ -53,7 +59,7 @@ final readonly class CommercialOfferResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->select(['catalogues.stable_reference', 'versions.version', 'versions.definition'])
-            ->get();
+            ->sharedLock()->get();
         foreach ($rows as $row) {
             $definition = $this->definition($this->stringValue($this->rowValue($row, 'definition')));
             if (($definition->productReferences !== []

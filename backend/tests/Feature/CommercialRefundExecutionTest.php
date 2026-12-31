@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
@@ -23,23 +24,47 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialRefundExecutionTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial refund initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+    }
+
+    public function test_one_provider_outcome_cannot_confirm_two_refund_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $source, 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
     }
 
     public function test_partial_then_full_refund_preserves_payment_until_confirmed_full_refund(): void
     {
         [$actor, $payment] = $this->fixtures();
-        $refunds = new CommercialRefundExecutionStore($this);
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $partial = $refunds->initiate(new CommercialRefundExecutionDefinition(
             'main-portal:direct', $payment, 500, 'INR', 'refund:partial',
         ), $actor, 'initiate partial refund');
@@ -50,14 +75,25 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(CommercialPaymentAttemptState::Successful->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
 
-        $full = $refunds->initiate(new CommercialRefundExecutionDefinition(
+        $fullDefinition = new CommercialRefundExecutionDefinition(
             'main-portal:direct', $payment, 1000, 'INR', 'refund:remaining',
-        ), $actor, 'initiate remaining refund');
+        );
+        $full = $refunds->initiate($fullDefinition, $actor, 'initiate remaining refund');
         $refunds->recordOutcome($full, 1, new CommercialRefundExecutionOutcomeEvidence(
             CommercialRefundExecutionState::Successful, 'provider:refund-remaining', 1000, 'INR', 'evidence:refund-remaining',
         ), $actor, 'confirm remaining refund');
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $this->deniedOperation = 'commercial_refund_executions.initiate';
+        try {
+            $refunds->initiate($fullDefinition, $actor, 'deny completed refund replay');
+            self::fail('An unauthorized refund initiation replay returned the existing execution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial refund initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame($full->value, $refunds->initiate($fullDefinition, $actor,
+            'replay completed full refund')->value);
         self::assertSame(5, DB::table('commercial_refund_execution_history')
             ->whereIn('refund_execution_id', [$partial->value, $full->value])->count());
     }
@@ -88,6 +124,30 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertNotSame($pending->value, $retry->value);
     }
 
+    public function test_default_fail_closed_verifier_keeps_an_unverified_refund_unresolved(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'refund:unverified-outcome',
+        ), $actor, 'prepare unverified refund outcome');
+
+        try {
+            $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+                CommercialRefundExecutionState::Successful, 'provider:unverified-refund', 500, 'INR',
+                'evidence:unverified-refund',
+            ), $actor, 'reject unauthenticated refund outcome');
+            self::fail('An unverified refund outcome was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial execution evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(CommercialRefundExecutionState::Pending->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
+        self::assertSame(1, DB::table('commercial_refund_execution_history')
+            ->where('refund_execution_id', $refund->value)->count());
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
@@ -101,10 +161,11 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
                 'line_reference' => 'line:one', 'source_reference' => 'order:refund',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create refund invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue refund invoice');
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $payment = $payments->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:refund-1',
         ), $actor, 'initiate refund payment');

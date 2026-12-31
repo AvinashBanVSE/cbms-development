@@ -8,27 +8,36 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentReconciliationDefinition;
+use App\Application\Commercial\CommercialPaymentReconciliationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPaymentAllocationTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payment allocation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -36,22 +45,32 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
     public function test_allocates_successful_payments_atomically_and_closes_the_invoice_only_at_full_total(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $allocation = new CommercialPaymentAllocationStore($this);
         $first = $this->successfulPayment($payments, $actor, $invoice, 1000, 'payment:allocation-1');
         $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
         self::assertSame('partially_paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
 
         $second = $this->successfulPayment($payments, $actor, $invoice, 500, 'payment:allocation-2');
-        $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
+        $finalAllocation = $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        $this->deniedOperation = 'commercial_payment_allocations.create';
+        try {
+            $allocation->allocate($second, $invoice, 500, $actor, 'deny settled allocation replay');
+            self::fail('An unauthorized allocation replay returned the existing allocation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment allocation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame($finalAllocation->value,
+            $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment')->value);
         self::assertSame(2, DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->count());
     }
 
     public function test_rejects_duplicate_and_overallocation(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $allocation = new CommercialPaymentAllocationStore($this);
         $first = $this->successfulPayment($payments, $actor, $invoice, 1000, 'payment:allocation-first');
         $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
@@ -67,6 +86,87 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         $allocation->allocate($attempt, $invoice, 1, $actor, 'reject duplicate allocation');
     }
 
+    public function test_one_payment_splits_only_within_account_and_reconciles_without_double_counting(): void
+    {
+        [$actor, $first] = $this->fixtures();
+        $second = $this->additionalInvoice($actor, 'commercial-account:allocation-1', 'order:two');
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:other', 'main-portal:direct',
+        ), $actor, 'register separate account');
+        $other = $this->additionalInvoice($actor, 'commercial-account:other', 'order:other');
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier), $actor, $first, 1500, 'payment:split');
+        $store = new CommercialPaymentAllocationStore($this);
+        $store->allocate($payment, $first, 900, $actor, 'first share');
+        foreach ([[$other, 600], [$second, 601]] as [$invoice, $amount]) {
+            try {
+                $store->allocate($payment, $invoice, $amount, $actor, 'deny invalid split');
+                self::fail('Invalid payment split accepted.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('allocation is unavailable', $error->getMessage());
+            }
+        }
+        $store->allocate($payment, $second, 600, $actor, 'remaining share');
+        $reports = new CommercialPaymentReconciliationStore($this);
+        foreach ([[$first, 900], [$second, 600]] as [$invoice, $share]) {
+            $report = $reports->report($reports->reconcileInvoice(new CommercialPaymentReconciliationDefinition(
+                'main-portal:direct', $invoice, 'reconcile:'.$share,
+            ), $actor, 'reconcile invoice share'));
+            self::assertSame('matched', $report['outcome']);
+            self::assertSame($share, $report['allocated_total_minor']);
+            self::assertSame($share, $report['successful_payment_total_minor']);
+            self::assertSame([], $report['observations']);
+        }
+    }
+
+    public function test_payment_cannot_be_split_across_incompatible_invoice_responsibility_contexts(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $incompatible = $this->additionalInvoice($actor, 'commercial-account:allocation-1', 'order:incompatible',
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture',
+                'tax:other'));
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier), $actor, $invoice, 1500,
+            'payment:incompatible-invoice');
+
+        try {
+            (new CommercialPaymentAllocationStore($this))->allocate($payment, $incompatible, 1500, $actor,
+                'reject incompatible invoice allocation');
+            self::fail('Payment funds were allocated across incompatible tax contexts.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial payment allocation is unavailable.', $error->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_payment_allocations')->where('invoice_id', $incompatible->value)->count());
+    }
+
+    public function test_partial_allocation_at_due_cutoff_preserves_past_due_until_full_payment(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $this->travelTo(new DateTimeImmutable('2099-01-01T00:00:00Z'));
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $store = new CommercialPaymentAllocationStore($this);
+        foreach ([[500, 'past_due'], [1000, 'paid']] as [$amount, $expected]) {
+            $payment = $this->successfulPayment($payments, $actor, $invoice, $amount, 'payment:'.$expected);
+            $store->allocate($payment, $invoice, $amount, $actor, 'apply overdue payment');
+            self::assertSame($expected, DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        }
+    }
+
+    private function additionalInvoice(CanonicalIdentifier $actor, string $account, string $source,
+        ?CommercialInvoiceResponsibilityContext $responsibility = null): CanonicalIdentifier
+    {
+        $store = new CommercialInvoiceStore($this);
+        $invoice = $store->createDraft(new CommercialInvoiceDefinition(
+            'main-portal:direct', $account, 'INR', new DateTimeImmutable('2099-01-01T00:00:00Z'), [[
+                'line_reference' => 'line:split', 'source_reference' => $source,
+                'product_reference' => 'customer.base', 'product_version' => 1,
+                'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
+            ]], $responsibility ?? new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
+        ), $actor, 'draft second invoice');
+        $store->issue($invoice, 1, $actor, 'issue second invoice');
+
+        return $invoice;
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
@@ -80,7 +180,8 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
                 'line_reference' => 'line:one', 'source_reference' => 'order:one',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create allocation invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue allocation invoice');
 
