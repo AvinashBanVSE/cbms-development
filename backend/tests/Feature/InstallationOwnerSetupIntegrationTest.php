@@ -121,6 +121,56 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertCount(2, $channel->deliveries);
     }
 
+    public function test_expired_owner_setup_session_cannot_be_reused_or_authenticate_proof_requests(): void
+    {
+        $channel = $this->channel();
+        $plan = $this->plan();
+        $setup = $this->ownerSetup($channel);
+        $session = $setup->begin($plan);
+        DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->update(['expires_at' => now()->subSecond()]);
+
+        try {
+            $setup->status($plan, $session);
+            self::fail('An expired setup session returned owner proof status.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected setup unavailable.', $exception->getMessage());
+        }
+
+        try {
+            $setup->begin($plan);
+            self::fail('An expired private setup session was reused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected setup unavailable.', $exception->getMessage());
+        }
+
+        self::assertCount(2, $channel->deliveries);
+    }
+
+    public function test_expired_temporary_credential_is_not_sent_by_delivery_resume(): void
+    {
+        $channel = $this->channel();
+        $plan = $this->plan();
+        $setup = $this->ownerSetup($channel);
+        $setup->begin($plan);
+        $channel->deliveries = array_slice($channel->deliveries, 0, 1);
+        DB::table('installation_owner_setups')->where('target_id', $plan->target->value)->update([
+            'temporary_delivered_at' => null,
+            'temporary_delivery_claimed_at' => null,
+            'temporary_delivery_state' => 'pending',
+            'temporary_expires_at' => now()->subSecond(),
+        ]);
+
+        try {
+            $setup->resumeDelivery($plan, 'installation.temporary');
+            self::fail('An expired temporary credential was sent through delivery resume.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected owner delivery recovery unavailable.', $exception->getMessage());
+        }
+
+        self::assertCount(1, $channel->deliveries);
+    }
+
     public function test_status_and_credential_establishment_reject_wrong_session_and_weak_password(): void
     {
         $channel = $this->channel();

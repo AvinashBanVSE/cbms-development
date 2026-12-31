@@ -111,6 +111,16 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
             if ($purpose === 'installation.totp' && DatabaseRow::value($row, 'totp_enrolled_at') !== null) {
                 return null;
             }
+            if ($purpose === 'installation.temporary'
+                && CredentialSetupMode::requireExplicit(DatabaseRow::string($row, 'mode')) === CredentialSetupMode::Otp) {
+                return null;
+            }
+            $expiresAt = $purpose === 'installation.temporary'
+                ? DatabaseRow::nullableString($row, 'temporary_expires_at')
+                : DatabaseRow::string($row, 'expires_at');
+            if ($expiresAt === null || CarbonImmutable::now()->gte(CarbonImmutable::parse($expiresAt))) {
+                throw new InvalidArgumentException('Protected owner delivery recovery unavailable.');
+            }
             $claimedAt = DatabaseRow::nullableString($row, $claimColumn);
             if ($claimedAt !== null) {
                 try {
@@ -121,10 +131,6 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
                 } catch (Throwable $exception) {
                     throw new InvalidArgumentException('Protected owner delivery recovery unavailable.', previous: $exception);
                 }
-            }
-            if ($purpose === 'installation.temporary'
-                && CredentialSetupMode::requireExplicit(DatabaseRow::string($row, 'mode')) === CredentialSetupMode::Otp) {
-                return null;
             }
             if ($ciphertext === null || $reference === null) {
                 throw new InvalidArgumentException('Protected owner delivery recovery unavailable.');
