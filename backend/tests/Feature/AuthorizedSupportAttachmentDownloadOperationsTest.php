@@ -85,9 +85,12 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
         );
         $authority = new class implements AuthorityChangeGuard
         {
+            public int $transactionLevel = 0;
+
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                $this->transactionLevel = DB::transactionLevel();
                 if ($operation !== 'support_attachments.download'
                     || ($after['ticket_id'] ?? null) === null
                     || ($after['purpose'] ?? null) !== 'support.attachment.download') {
@@ -120,6 +123,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
             $result = $operations->retrieve($attachment, $ticket, $actor, 'download exact attachment');
             self::assertSame('quarantine:attachment-23', $result->reference->key());
         });
+        self::assertSame(3, $authority->transactionLevel);
     }
 
     public function test_unvalidated_attachment_is_not_retrievable(): void
