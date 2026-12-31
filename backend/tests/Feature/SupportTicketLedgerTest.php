@@ -90,4 +90,31 @@ final class SupportTicketLedgerTest extends TestCase
             self::assertSame(4, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
         });
     }
+
+    public function test_ticket_mutations_reject_control_characters_in_reason_before_state_or_history_changes(): void
+    {
+        $ledger = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $ticket, $actor): void {
+            $ledger->materializeSubmitted(
+                $ticket, 'TKT-000005', 'service_request', 'Request', 'Need a service.',
+                'requester-5', 'account-5', 'organization-5', 'unit-5', 'provider-5', 'provider-5',
+                'support-ticket-key-5', $actor, 'materialize control validation ticket',
+            );
+
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $ledger->transition($ticket, 1, SupportTicketState::InProgress, $actor, $reason);
+                    self::fail('A control character was accepted in a support ticket operation reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support ticket operation reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            self::assertSame('submitted', DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+            self::assertSame(1, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+        });
+    }
 }
