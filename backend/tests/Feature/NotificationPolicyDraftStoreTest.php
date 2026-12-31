@@ -140,6 +140,31 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         }
     }
 
+    public function test_delivery_retry_policy_is_resolved_from_its_exact_published_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [$event, $base] = $this->fixture($actor);
+        $configuration = new NotificationPolicyConfiguration(
+            $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
+            $base->recipientCapability, $base->condition, $base->channelCatalogue,
+            $base->messageTemplate, $base->timing, 2,
+        );
+        $store = new NotificationPolicyDraftStore($this);
+        $created = $store->createDraft($configuration, $actor, 'configure controlled delivery retries');
+
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A Draft policy version supplied an executable delivery retry policy.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
+
+        $store->transitionDraftVersion($created['version_id'], 1, NotificationPolicyVersionState::Published,
+            $actor, 'publish controlled delivery retry policy');
+        self::assertTrue($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(2));
+        self::assertFalse($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(3));
+    }
+
     public function test_active_policy_selects_and_replaces_effective_version_generations(): void
     {
         $actor = CanonicalIdentifier::generate();
