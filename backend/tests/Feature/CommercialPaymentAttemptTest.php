@@ -28,9 +28,14 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payment initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -124,6 +129,14 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
             'allocate payment and close invoice');
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
 
+        $this->deniedOperation = 'commercial_payment_attempts.initiate';
+        try {
+            $store->initiate($definition, $actor, 'deny payment initiation replay');
+            self::fail('An unauthorized payment initiation replay returned the existing attempt.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($attempt->value, $store->initiate($definition, $actor,
             'replay original payment initiation')->value);
     }

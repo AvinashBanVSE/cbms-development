@@ -30,9 +30,14 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payment allocation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -49,6 +54,14 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         $second = $this->successfulPayment($payments, $actor, $invoice, 500, 'payment:allocation-2');
         $finalAllocation = $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        $this->deniedOperation = 'commercial_payment_allocations.create';
+        try {
+            $allocation->allocate($second, $invoice, 500, $actor, 'deny settled allocation replay');
+            self::fail('An unauthorized allocation replay returned the existing allocation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment allocation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($finalAllocation->value,
             $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment')->value);
         self::assertSame(2, DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->count());

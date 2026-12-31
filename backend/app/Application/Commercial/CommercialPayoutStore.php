@@ -58,6 +58,7 @@ final readonly class CommercialPayoutStore
                         throw new InvalidArgumentException('Commercial payout idempotency key conflicts.');
                     }
                 }
+                $this->authority->verify('commercial_payouts.initiate', $actor, [], $this->snapshot($id), $reason);
 
                 return $id;
             }

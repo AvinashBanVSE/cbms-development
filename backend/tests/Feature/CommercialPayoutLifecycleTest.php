@@ -23,9 +23,14 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial payout initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -47,6 +52,14 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
             ], 'payout:key:one',
         );
         $payout = $payouts->initiate($definition, $actor, 'reserve approved settlement payout');
+        $this->deniedOperation = 'commercial_payouts.initiate';
+        try {
+            $payouts->initiate($definition, $actor, 'deny payout initiation replay');
+            self::fail('An unauthorized payout initiation replay returned the existing payout.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payout initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($payout->value, $payouts->initiate($definition, $actor, 'replay settlement payout')->value);
         $snapshot = $payouts->snapshot($payout);
         self::assertSame(CommercialPayoutState::Pending->value, $snapshot['state']);

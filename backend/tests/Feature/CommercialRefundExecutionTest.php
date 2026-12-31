@@ -32,9 +32,14 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial refund initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -79,6 +84,14 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         ), $actor, 'confirm remaining refund');
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $this->deniedOperation = 'commercial_refund_executions.initiate';
+        try {
+            $refunds->initiate($fullDefinition, $actor, 'deny completed refund replay');
+            self::fail('An unauthorized refund initiation replay returned the existing execution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial refund initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($full->value, $refunds->initiate($fullDefinition, $actor,
             'replay completed full refund')->value);
         self::assertSame(5, DB::table('commercial_refund_execution_history')

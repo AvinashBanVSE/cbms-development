@@ -41,8 +41,17 @@ final readonly class CommercialPaymentAttemptStore
                     throw new InvalidArgumentException('Commercial payment idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $attempt = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial payment attempt identity'));
+                $current = $this->snapshot($attempt);
+                $this->authority->verify('commercial_payment_attempts.initiate', $actor, [], [
+                    'attempt_id' => $attempt->value,
+                    'state' => $current['state'],
+                    'snapshot' => $this->stringValue($this->rowValue($existing, 'snapshot'),
+                        'Commercial payment attempt snapshot'),
+                ], $reason);
+
+                return $attempt;
             }
             $invoice = DB::table('commercial_invoices')->where('id', $definition->invoice->value)
                 ->lockForUpdate()->first();

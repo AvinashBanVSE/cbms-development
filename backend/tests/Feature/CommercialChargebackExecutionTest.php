@@ -36,9 +36,14 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
 {
     use DatabaseTransactions;
 
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial chargeback initiation denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -150,6 +155,14 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $this->deniedOperation = 'commercial_chargeback_executions.initiate';
+        try {
+            $chargebacks->initiate($chargebackDefinition, $actor, 'deny reversed-payment chargeback replay');
+            self::fail('An unauthorized chargeback initiation replay returned the existing execution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial chargeback initiation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         self::assertSame($chargeback->value, $chargebacks->initiate($chargebackDefinition, $actor,
             'replay completed chargeback')->value);
     }

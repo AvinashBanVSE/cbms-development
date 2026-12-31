@@ -41,8 +41,20 @@ final readonly class CommercialRefundExecutionStore
                     throw new InvalidArgumentException('Commercial refund idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $refund = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial refund execution identity'));
+                $this->authority->verify('commercial_refund_executions.initiate', $actor, [], [
+                    'refund_id' => $refund->value,
+                    'payment_attempt_id' => $definition->paymentAttempt->value,
+                    'context_reference' => $definition->contextReference,
+                    'amount_minor' => $definition->amountMinor,
+                    'currency' => $definition->currency,
+                    'idempotency_key' => $definition->idempotencyKey,
+                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial refund state'),
+                    'revision' => $this->integerValue($this->rowValue($existing, 'revision')),
+                ], $reason);
+
+                return $refund;
             }
             $payment = DB::table('commercial_payment_attempts')->where('id', $definition->paymentAttempt->value)
                 ->lockForUpdate()->first();

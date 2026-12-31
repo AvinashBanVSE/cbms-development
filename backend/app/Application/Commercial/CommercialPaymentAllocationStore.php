@@ -44,8 +44,23 @@ final readonly class CommercialPaymentAllocationStore
                     throw new InvalidArgumentException('Commercial payment attempt is already allocated.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $allocation = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial payment allocation identity'));
+                $this->authority->verify('commercial_payment_allocations.create', $actor, [], [
+                    'context_reference' => $this->stringValue($this->rowValue($invoiceRow, 'context_reference'),
+                        'Commercial invoice context'),
+                    'commercial_account_reference' => $this->stringValue($this->rowValue($invoiceRow,
+                        'commercial_account_reference'), 'Commercial invoice account'),
+                    'payment_invoice_id' => $this->stringValue($this->rowValue($attemptRow, 'invoice_id'),
+                        'Commercial payment invoice'),
+                    'allocation_id' => $allocation->value,
+                    'payment_attempt_id' => $attempt->value,
+                    'invoice_id' => $invoice->value,
+                    'amount_minor' => $amountMinor,
+                    'state' => $this->stringValue($this->rowValue($invoiceRow, 'state'), 'Commercial invoice state'),
+                ], $reason);
+
+                return $allocation;
             }
             $originInvoice = DB::table('commercial_invoices')
                 ->where('id', $attemptRow->invoice_id)->first();

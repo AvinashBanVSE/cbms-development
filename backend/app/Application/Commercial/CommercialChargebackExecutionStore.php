@@ -41,8 +41,20 @@ final readonly class CommercialChargebackExecutionStore
                     throw new InvalidArgumentException('Commercial chargeback idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $chargeback = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial chargeback execution identity'));
+                $this->authority->verify('commercial_chargeback_executions.initiate', $actor, [], [
+                    'chargeback_id' => $chargeback->value,
+                    'payment_attempt_id' => $definition->paymentAttempt->value,
+                    'context_reference' => $definition->contextReference,
+                    'amount_minor' => $definition->amountMinor,
+                    'currency' => $definition->currency,
+                    'idempotency_key' => $definition->idempotencyKey,
+                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial chargeback state'),
+                    'revision' => $this->integerValue($this->rowValue($existing, 'revision')),
+                ], $reason);
+
+                return $chargeback;
             }
             $payment = DB::table('commercial_payment_attempts')->where('id', $definition->paymentAttempt->value)
                 ->lockForUpdate()->first();
