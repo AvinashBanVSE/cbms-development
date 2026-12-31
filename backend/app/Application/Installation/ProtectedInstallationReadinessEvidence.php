@@ -48,13 +48,13 @@ final readonly class ProtectedInstallationReadinessEvidence
         public string $configurationReference,
         public string $providerPurpose,
     ) {
-        if ($generation < 1 || trim($operatorReference) === '' || strlen($operatorReference) > 150
+        if ($generation < 1 || ! self::safeReference($operatorReference, 150)
             || $ownerIds === [] || count(array_unique(array_map(
                 static fn (CanonicalIdentifier $owner): string => $owner->value,
                 $ownerIds,
             ))) !== count($ownerIds)
             || trim($email) === '' || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false
-            || trim($credentialMode) === ''
+            || ! self::safeReference($credentialMode, 100)
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $providerPurpose) !== 1) {
             throw new InvalidArgumentException('Protected installation readiness evidence is unavailable.');
         }
@@ -66,10 +66,16 @@ final readonly class ProtectedInstallationReadinessEvidence
             $senderReference,
             $configurationReference,
         ] as $reference) {
-            if (trim($reference) === '' || strlen($reference) > 255) {
+            if (! self::safeReference($reference, 255)) {
                 throw new InvalidArgumentException('Protected installation readiness evidence is unavailable.');
             }
         }
+    }
+
+    private static function safeReference(string $value, int $maximumBytes): bool
+    {
+        return $value !== '' && trim($value) === $value && strlen($value) <= $maximumBytes
+            && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
     }
 
     /** @return list<InstallationReadinessEvidenceState> */
