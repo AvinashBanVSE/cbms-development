@@ -159,6 +159,11 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
             DB::table('communication_notification_schedule_occurrences')->where('id', $occurrence->value)->value('state'));
         self::assertSame($intent->value, DB::table('communication_notification_deliveries')
             ->where('id', $planned[0]['deliveries'][0]->value)->value('source_intent_id'));
+
+        self::assertSame([], $runner->planDue($worker, CarbonImmutable::now()->addMinute(),
+            'replay completed notification intent plan'));
+        self::assertSame(1, DB::table('communication_notification_deliveries')
+            ->where('source_intent_id', $intent->value)->count());
     }
 
     public function test_unclaimed_intent_cannot_resolve_recipients(): void
