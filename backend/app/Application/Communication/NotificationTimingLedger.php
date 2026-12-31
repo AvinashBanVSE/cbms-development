@@ -349,8 +349,29 @@ final class NotificationTimingLedger
         if ($next === NotificationIntentState::Pending && $current === NotificationIntentState::Processing) {
             throw new InvalidArgumentException('Notification intent requeue requires its guarded release path.');
         }
+        if ($next === NotificationIntentState::Completed) {
+            $this->assertIntentHasDurableDeliveryWork($row);
+        }
 
         return $this->transitionIntentLocked($row, $expectedRevision, $next, $actor, $reason);
+    }
+
+    /** Completion requires durable delivery work bound to this exact processing intent. */
+    private function assertIntentHasDurableDeliveryWork(object $intent): void
+    {
+        $intentId = DatabaseRow::string($intent, 'id');
+        $occurrenceId = DatabaseRow::string($intent, 'occurrence_id');
+        $policyVersionId = DatabaseRow::string($intent, 'policy_version_id');
+        $purpose = DatabaseRow::string($intent, 'purpose');
+        if (DatabaseRow::string($intent, 'state') !== NotificationIntentState::Processing->value
+            || ! DB::table('communication_notification_deliveries')
+                ->where('source_intent_id', $intentId)
+                ->where('source_occurrence_id', $occurrenceId)
+                ->where('policy_version_id', $policyVersionId)
+                ->where('purpose', $purpose)
+                ->exists()) {
+            throw new InvalidArgumentException('Notification intent requires durable delivery work before completion.');
+        }
     }
 
     /** Requeue only an expired processing claim through the guarded recovery path. */
