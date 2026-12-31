@@ -32,6 +32,23 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_one_provider_outcome_cannot_confirm_two_payment_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $source, 'method:manual', 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
+    }
+
     public function test_keeps_attempt_and_invoice_states_separate_until_authoritative_outcome(): void
     {
         [$actor, $invoice] = $this->fixtures();

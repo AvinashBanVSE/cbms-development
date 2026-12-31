@@ -38,6 +38,23 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_one_provider_outcome_cannot_confirm_two_chargeback_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialChargebackExecutionStore($this);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $source, 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialChargebackExecutionOutcomeEvidence(
+            CommercialChargebackExecutionState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
+    }
+
     public function test_records_a_distinct_chargeback_lifecycle_without_rewriting_the_payment(): void
     {
         [$actor, $payment] = $this->fixtures();

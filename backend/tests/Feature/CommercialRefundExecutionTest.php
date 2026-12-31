@@ -36,6 +36,23 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertNotSame('', trim($reason));
     }
 
+    public function test_one_provider_outcome_cannot_confirm_two_refund_records(): void
+    {
+        [$actor, $source] = $this->fixtures();
+        $store = new CommercialRefundExecutionStore($this);
+        $initiate = static fn (string $key) => $store->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $source, 500, 'INR', $key,
+        ), $actor, 'prepare independent instruction');
+        $first = $initiate('request:one');
+        $second = $initiate('request:two');
+        $evidence = new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'external:one', 500, 'INR', 'evidence:one',
+        );
+        $store->recordOutcome($first, 1, $evidence, $actor, 'confirm first instruction');
+        $this->expectExceptionMessage('execution is already recorded');
+        $store->recordOutcome($second, 1, $evidence, $actor, 'deny provider replay');
+    }
+
     public function test_partial_then_full_refund_preserves_payment_until_confirmed_full_refund(): void
     {
         [$actor, $payment] = $this->fixtures();

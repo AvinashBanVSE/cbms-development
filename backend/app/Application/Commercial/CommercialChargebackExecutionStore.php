@@ -111,6 +111,16 @@ final readonly class CommercialChargebackExecutionStore
                     !== $evidence->currency) {
                 throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
             }
+            $method = DB::table('commercial_payment_attempts')
+                ->where('id', $this->rowValue($row, 'payment_attempt_id'))
+                ->where('context_reference', $this->rowValue($row, 'context_reference'))->value('method_reference');
+            if (! is_string($method) || $method === '' || DB::table('commercial_chargeback_executions')
+                ->where('context_reference', $this->rowValue($row, 'context_reference'))
+                ->whereIn('payment_attempt_id', DB::table('commercial_payment_attempts')
+                    ->select('id')->where('method_reference', $method))
+                ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
+                throw new InvalidArgumentException('Commercial chargeback execution is already recorded.');
+            }
             $next = $expectedRevision + 1;
             $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial chargeback execution identity');
             $snapshot = ['chargeback_id' => $id, 'provider_reference' => $evidence->providerReference,
