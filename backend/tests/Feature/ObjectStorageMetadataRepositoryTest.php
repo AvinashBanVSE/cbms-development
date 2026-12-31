@@ -384,6 +384,73 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('provider-evidence:01JTEST', $snapshot->latestVersion->evidenceReference);
     }
 
+    public function test_uncertain_write_is_reserved_before_dispatch_and_blocks_another_version_until_reconciled(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:journaled-recovery');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
+        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:journaled', 'clean');
+
+        self::assertSame(1, $repository->reserveUncertainVersion(
+            $reference, $request, $scan, ObjectStorageFileName::fromString('journaled.pdf'),
+            $context, $actor, 'reserve provider write before dispatch',
+        ));
+        self::assertSame(1, $repository->reserveUncertainVersion(
+            $reference, $request, $scan, ObjectStorageFileName::fromString('journaled.pdf'),
+            $context, $actor, 'retry same provider reservation',
+        ));
+        $snapshot = $repository->inspect($reference, $context, $actor, 'inspect pending write journal');
+        self::assertSame(ObjectStorageOperationState::Uncertain, $snapshot->latestVersion?->operationState);
+        self::assertSame('scan:journaled', $snapshot->latestVersion?->scanEvidenceReference);
+
+        try {
+            $repository->reserveUncertainVersion(
+                $reference, $this->putRequest($reference, ObjectStorageObjectKind::Original),
+                $scan, null, $context, $actor, 'reject concurrent next version',
+            );
+            self::fail('A new object version bypassed an unresolved provider write.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage has an unresolved write requiring reconciliation.', $exception->getMessage());
+        }
+
+        $committed = new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference,
+            $request->operationId, 'provider-version:journaled', 'provider-evidence:journaled');
+        $repository->reconcileVersion($reference, 1, $committed, $context, $actor,
+            'reconcile journaled provider write');
+        self::assertSame(ObjectStorageOperationState::Committed,
+            $repository->inspect($reference, $context, $actor, 'inspect reconciled journal')->latestVersion?->operationState);
+    }
+
+    public function test_unavailable_reconciliation_remains_recoverable_until_a_definite_outcome(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:unavailable-then-committed');
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original', 1);
+        $operation = CanonicalIdentifier::generate();
+        $this->insertVersion($object, $operation, 'uncertain');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $unavailable = new ObjectStorageOperationResult(ObjectStorageOperationState::Unavailable, $reference, $operation);
+        $repository->reconcileVersion($reference, 1, $unavailable, $context, CanonicalIdentifier::generate(),
+            'record unavailable recovery lookup');
+        $committed = new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, $operation,
+            'provider-version:later', 'provider-evidence:later');
+
+        $repository->reconcileVersion($reference, 1, $committed, $context, CanonicalIdentifier::generate(),
+            'record later definite recovery outcome');
+
+        self::assertSame(ObjectStorageOperationState::Committed,
+            $repository->inspect($reference, $context, CanonicalIdentifier::generate(), 'inspect recovered write')->latestVersion?->operationState);
+    }
+
     public function test_reconciliation_cannot_rewrite_a_terminal_outcome(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST');

@@ -14,7 +14,7 @@ use App\Application\Storage\ObjectStorageContentScanResult;
 use App\Application\Storage\ObjectStorageContentScanState;
 use App\Application\Storage\ObjectStorageContentScanner;
 use App\Application\Storage\ObjectStorageFileName;
-use App\Application\Storage\ObjectStorageMetadataRepository;
+use App\Application\Storage\ObjectStorageMetadataVersion;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
@@ -23,6 +23,7 @@ use App\Application\Storage\ObjectStoragePutCoordinator;
 use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageWriteWorkflow;
+use App\Application\Storage\ObjectStorageWriteJournal;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -42,14 +43,14 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         );
         $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean');
         $adapter = new WorkflowStorageAdapter;
-        $metadata = $this->createMock(ObjectStorageMetadataRepository::class);
-        $metadata->expects(self::once())->method('appendVersion')->willReturnCallback(
-            function ($storedReference, $storedRequest, $operation, $storedScan, $fileName, $storedContext, $storedActor, $reason) use (
-                $reference, $request, $scan, $actor, $context,
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::once())->method('reserveUncertainVersion')->willReturnCallback(
+            function ($storedReference, $storedRequest, $storedScan, $fileName, $storedContext, $storedActor, $reason) use (
+                $reference, $request, $scan, $actor, $context, $adapter,
             ): int {
+                self::assertSame(0, $adapter->putCalls, 'The durable write reservation must precede provider dispatch.');
                 self::assertSame($reference->key(), $storedReference->key());
                 self::assertSame($request, $storedRequest);
-                self::assertSame(ObjectStorageOperationState::Committed, $operation->state);
                 self::assertSame($scan, $storedScan);
                 self::assertSame('supporting-document.pdf', $fileName->value);
                 self::assertSame($context, $storedContext);
@@ -57,6 +58,21 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
                 self::assertSame('retain approved upload evidence', $reason);
 
                 return 4;
+            },
+        );
+        $metadata->expects(self::once())->method('inspect')->with(
+            $reference, $context, $actor, 'retain approved upload evidence',
+        )->willReturn($this->snapshot($reference, $context, null, 0));
+        $metadata->expects(self::once())->method('reconcileVersion')->willReturnCallback(
+            function ($storedReference, $version, $operation, $storedContext, $storedActor, $reason) use (
+                $reference, $actor, $context,
+            ): void {
+                self::assertSame($reference->key(), $storedReference->key());
+                self::assertSame(4, $version);
+                self::assertSame(ObjectStorageOperationState::Committed, $operation->state);
+                self::assertSame($context, $storedContext);
+                self::assertSame($actor, $storedActor);
+                self::assertSame('retain approved upload evidence', $reason);
             },
         );
 
@@ -85,8 +101,9 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
             $content->sha256, 'object.v1', false,
         );
         $adapter = new WorkflowStorageAdapter;
-        $metadata = $this->createMock(ObjectStorageMetadataRepository::class);
-        $metadata->expects(self::never())->method('appendVersion');
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::never())->method('reserveUncertainVersion');
+        $metadata->expects(self::never())->method('inspect');
 
         $this->expectExceptionMessage('Object storage write reference mismatch.');
         $this->workflow($adapter, new ObjectStorageContentScanResult(
@@ -113,16 +130,25 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         );
         $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:recovery', 'clean');
         $adapter = new WorkflowStorageAdapter;
-        $metadata = $this->createMock(ObjectStorageMetadataRepository::class);
-        $appendCalls = 0;
-        $metadata->expects(self::exactly(2))->method('appendVersion')->willReturnCallback(
-            function () use (&$appendCalls): int {
-                $appendCalls++;
-                if ($appendCalls === 1) {
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::exactly(2))->method('reserveUncertainVersion')->willReturn(1);
+        $pending = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), $request->operationId, 1,
+            ObjectStorageFileName::fromString('recovery.pdf'), $request->contentLength, $request->sha256,
+            $request->formatVersion, false, null, ObjectStorageOperationState::Uncertain,
+            ObjectStorageContentScanState::Passed, null, null, 'scan:recovery',
+        );
+        $metadata->expects(self::exactly(2))->method('inspect')->willReturnOnConsecutiveCalls(
+            $this->snapshot($reference, $context, null, 0),
+            $this->snapshot($reference, $context, $pending, 1),
+        );
+        $reconcileCalls = 0;
+        $metadata->expects(self::exactly(2))->method('reconcileVersion')->willReturnCallback(
+            function () use (&$reconcileCalls): void {
+                $reconcileCalls++;
+                if ($reconcileCalls === 1) {
                     throw new RuntimeException('metadata commit interrupted');
                 }
-
-                return 1;
             },
         );
         $workflow = $this->workflow($adapter, $scan, $metadata);
@@ -146,10 +172,45 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         self::assertSame([$request->operationId->value, $request->operationId->value], $adapter->operationIds);
     }
 
+    public function test_replaying_a_committed_operation_returns_its_exact_persisted_version_without_dispatch(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:workflow-committed-replay');
+        $actor = CanonicalIdentifier::generate();
+        $context = CanonicalIdentifier::generate();
+        $content = ObjectStoragePutContent::fromBytes('already committed content');
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, $content->contentLength,
+            $content->sha256, 'object.v1', false,
+        );
+        $name = ObjectStorageFileName::fromString('committed.pdf');
+        $stored = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), $request->operationId, 9, $name, $request->contentLength,
+            $request->sha256, $request->formatVersion, false, null, ObjectStorageOperationState::Committed,
+            ObjectStorageContentScanState::Passed, 'provider-version:committed', 'provider-evidence:committed',
+            'scan:committed',
+        );
+        $adapter = new WorkflowStorageAdapter;
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::once())->method('inspect')->willReturn($this->snapshot($reference, $context, $stored, 9));
+        $metadata->expects(self::never())->method('reserveUncertainVersion');
+        $metadata->expects(self::never())->method('reconcileVersion');
+
+        $result = $this->workflow($adapter, new ObjectStorageContentScanResult(
+            ObjectStorageContentScanState::Passed, 'scan:replay', 'clean',
+        ), $metadata)->write(
+            new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
+            $request, $content, $name, 'application/pdf', 'replay committed operation safely',
+        );
+
+        self::assertSame(9, $result->version);
+        self::assertSame('provider-version:committed', $result->operation->versionReference);
+        self::assertSame(0, $adapter->putCalls);
+    }
+
     private function workflow(
         WorkflowStorageAdapter $adapter,
         ObjectStorageContentScanResult $scan,
-        ObjectStorageMetadataRepository $metadata,
+        ObjectStorageWriteJournal $metadata,
     ): ObjectStorageWriteWorkflow {
         $scanner = new class($scan) implements ObjectStorageContentScanner
         {
@@ -174,6 +235,19 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         return new ObjectStorageWriteWorkflow(
             new ObjectStoragePutCoordinator($adapter, $access, $scanner, new ObjectStorageCapabilityGuard),
             $metadata,
+        );
+    }
+
+    private function snapshot(
+        ObjectStorageReference $reference,
+        CanonicalIdentifier $context,
+        ?\App\Application\Storage\ObjectStorageMetadataVersion $version,
+        int $currentVersion,
+    ): \App\Application\Storage\ObjectStorageMetadataSnapshot {
+        return new \App\Application\Storage\ObjectStorageMetadataSnapshot(
+            CanonicalIdentifier::generate(), $reference,
+            \App\Application\Storage\ObjectStorageLogicalReference::fromReference($reference),
+            ObjectStorageObjectKind::Original, 'main', $context, $currentVersion, $version,
         );
     }
 }

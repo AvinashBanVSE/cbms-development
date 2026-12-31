@@ -36,6 +36,7 @@ final readonly class ObjectStoragePutCoordinator
         ObjectStoragePutContent $content,
         ObjectStorageFileName $fileName,
         string $declaredMediaType,
+        ?callable $reserveBeforeDispatch = null,
     ): ObjectStoragePutExecution {
         if ($accessRequest->reference->key() !== $request->reference->key()) {
             throw new InvalidArgumentException('Object storage write reference mismatch.');
@@ -73,6 +74,26 @@ final readonly class ObjectStoragePutCoordinator
         );
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
             throw new InvalidArgumentException('Object storage content validation unavailable.');
+        }
+
+        if ($reserveBeforeDispatch !== null) {
+            $reserved = $reserveBeforeDispatch(
+                new ObjectStorageOperationResult(ObjectStorageOperationState::Uncertain,
+                    $request->reference, $request->operationId),
+                $scan,
+            );
+            if ($reserved instanceof ObjectStorageOperationResult) {
+                if ($reserved->state !== ObjectStorageOperationState::Committed
+                    || $reserved->reference->key() !== $request->reference->key()
+                    || $reserved->operationId->value !== $request->operationId->value) {
+                    throw new InvalidArgumentException('Object storage write reservation result is unavailable.');
+                }
+
+                return new ObjectStoragePutExecution($reserved, $scan);
+            }
+            // Access can be revoked while scanning or reserving durable metadata.
+            $this->access->authorize($accessRequest);
+            $this->capabilities->require($this->adapter->definition(), $required);
         }
 
         $result = $this->adapter->put($request, $content);

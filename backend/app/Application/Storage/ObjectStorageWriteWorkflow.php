@@ -9,7 +9,7 @@ final readonly class ObjectStorageWriteWorkflow
 {
     public function __construct(
         private ObjectStoragePutCoordinator $puts,
-        private ObjectStorageMetadataRepository $metadata,
+        private ObjectStorageWriteJournal $metadata,
     ) {}
 
     public function write(
@@ -23,17 +23,67 @@ final readonly class ObjectStorageWriteWorkflow
         if ($access->reference->key() !== $request->reference->key()) {
             throw new \InvalidArgumentException('Object storage write reference mismatch.');
         }
-        $execution = $this->puts->execute($access, $request, $content, $fileName, $declaredMediaType);
-        $version = $this->metadata->appendVersion(
-            $request->reference,
-            $request,
-            $execution->operation,
-            $execution->scan,
-            $fileName,
-            $access->context,
-            $access->actor,
-            $reason,
+        $version = null;
+        $alreadyCommitted = false;
+        $execution = $this->puts->execute(
+            $access, $request, $content, $fileName, $declaredMediaType,
+            function (ObjectStorageOperationResult $pending, ObjectStorageContentScanResult $scan) use (
+                $request, $fileName, $access, $reason, &$version, &$alreadyCommitted,
+            ): ?ObjectStorageOperationResult {
+                if ($pending->state !== ObjectStorageOperationState::Uncertain
+                    || $pending->reference->key() !== $request->reference->key()
+                    || $pending->operationId->value !== $request->operationId->value) {
+                    throw new \InvalidArgumentException('Object storage write reservation binding unavailable.');
+                }
+                $snapshot = $this->metadata->inspect(
+                    $request->reference, $access->context, $access->actor, $reason,
+                );
+                if ($snapshot->reference->key() !== $request->reference->key()
+                    || $snapshot->context->value !== $access->context->value
+                    || $snapshot->kind !== $request->kind) {
+                    throw new \InvalidArgumentException('Object storage write metadata binding unavailable.');
+                }
+                $existing = $snapshot->latestVersion;
+                if ($existing !== null && $existing->operationId?->value === $request->operationId->value) {
+                    if ($existing->fileName?->value !== $fileName->value
+                        || $existing->contentLength !== $request->contentLength
+                        || $existing->sha256 !== $request->sha256
+                        || $existing->formatVersion !== $request->formatVersion
+                        || $existing->encrypted !== $request->encrypted
+                        || $existing->encryptionKeyReference !== $request->encryptionKeyReference) {
+                        throw new \InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
+                    }
+                    if ($existing->operationState === ObjectStorageOperationState::Committed) {
+                        $version = $existing->number;
+                        $alreadyCommitted = true;
+
+                        return new ObjectStorageOperationResult(
+                            ObjectStorageOperationState::Committed, $request->reference,
+                            $request->operationId, $existing->versionReference, $existing->evidenceReference,
+                        );
+                    }
+                    if (! in_array($existing->operationState, [ObjectStorageOperationState::Uncertain,
+                        ObjectStorageOperationState::Unavailable], true)) {
+                        throw new \InvalidArgumentException('Object storage write operation is already terminal.');
+                    }
+                }
+                $version = $this->metadata->reserveUncertainVersion(
+                    $request->reference, $request, $scan, $fileName,
+                    $access->context, $access->actor, $reason,
+                );
+
+                return null;
+            },
         );
+        if ($version === null) {
+            throw new \InvalidArgumentException('Object storage write reservation unavailable.');
+        }
+        if (! $alreadyCommitted) {
+            $this->metadata->reconcileVersion(
+                $request->reference, $version, $execution->operation,
+                $access->context, $access->actor, $reason,
+            );
+        }
 
         return new ObjectStorageWriteResult($execution->operation, $execution->scan, $version);
     }

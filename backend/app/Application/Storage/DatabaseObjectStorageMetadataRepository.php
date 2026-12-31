@@ -13,7 +13,7 @@ use InvalidArgumentException;
  * Durable provider-neutral metadata persistence. The access authorizer is
  * checked before every write; the default composition remains fail-closed.
  */
-final readonly class DatabaseObjectStorageMetadataRepository implements ObjectStorageMetadataRepository
+final readonly class DatabaseObjectStorageMetadataRepository implements ObjectStorageWriteJournal
 {
     public function __construct(private ObjectStorageAccessAuthorizer $access) {}
 
@@ -62,7 +62,8 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             $currentState = $latest === null
                 ? DatabaseRow::string($storedVersion, 'operation_state')
                 : DatabaseRow::string($latest, 'operation_state');
-            if ($currentState !== ObjectStorageOperationState::Uncertain->value
+            if (! in_array($currentState, [ObjectStorageOperationState::Uncertain->value,
+                ObjectStorageOperationState::Unavailable->value], true)
                 && $currentState !== $result->state->value) {
                 throw new InvalidArgumentException('Object storage terminal outcome cannot be rewritten.');
             }
@@ -307,6 +308,99 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             DB::table('object_storage_objects')->where('id', DatabaseRow::string($object, 'id'))->update([
                 'current_version' => $version,
                 'updated_at' => now(),
+            ]);
+
+            return $version;
+        }, 3);
+    }
+
+    public function reserveUncertainVersion(
+        ObjectStorageReference $reference,
+        ObjectStoragePutRequest $request,
+        ObjectStorageContentScanResult $scan,
+        ?ObjectStorageFileName $fileName,
+        CanonicalIdentifier $context,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        if ($request->reference->key() !== $reference->key()
+            || $scan->state !== ObjectStorageContentScanState::Passed) {
+            throw new InvalidArgumentException('Object storage write reservation binding unavailable.');
+        }
+        $this->assertReason($reason);
+        $this->access->authorize(new ObjectStorageAccessRequest(
+            $reference, $actor, $context, 'storage.metadata.append_version'));
+
+        return DB::transaction(function () use ($reference, $request, $scan, $fileName, $context): int {
+            $object = DB::table('object_storage_objects')->where('scope', $reference->scope)
+                ->where('stable_reference', $reference->stableId)->where('context_id', $context->value)
+                ->lockForUpdate()->first();
+            if ($object === null || DatabaseRow::string($object, 'kind') !== $request->kind->value) {
+                throw new InvalidArgumentException('Object storage metadata is unavailable.');
+            }
+            $objectId = DatabaseRow::string($object, 'id');
+            $currentVersion = DatabaseRow::integer($object, 'current_version');
+            $existing = DB::table('object_storage_versions')->where('operation_id', $request->operationId->value)
+                ->lockForUpdate()->first();
+            if ($existing !== null) {
+                $existingId = DatabaseRow::string($existing, 'id');
+                $existingState = $this->latestReconciliation($existingId);
+                $existingState = $existingState === null ? DatabaseRow::string($existing, 'operation_state')
+                    : DatabaseRow::string($existingState, 'operation_state');
+                if (DatabaseRow::string($existing, 'object_id') !== $objectId
+                    || DatabaseRow::integer($existing, 'version') !== $currentVersion
+                    || DatabaseRow::nullableString($existing, 'file_name') !== $fileName?->value
+                    || DatabaseRow::integer($existing, 'content_length') !== $request->contentLength
+                    || DatabaseRow::string($existing, 'sha256') !== $request->sha256
+                    || DatabaseRow::string($existing, 'format_version') !== $request->formatVersion
+                    || DatabaseRow::boolean($existing, 'encrypted') !== $request->encrypted
+                    || DatabaseRow::nullableString($existing, 'encryption_key_reference') !== $request->encryptionKeyReference
+                    || DatabaseRow::string($existing, 'operation_state') !== ObjectStorageOperationState::Uncertain->value
+                    || ! in_array($existingState, [ObjectStorageOperationState::Uncertain->value,
+                        ObjectStorageOperationState::Unavailable->value], true)
+                    || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
+                }
+
+                return DatabaseRow::integer($existing, 'version');
+            }
+            if ($currentVersion > 0) {
+                $previous = DB::table('object_storage_versions')->where('object_id', $objectId)
+                    ->where('version', $currentVersion)->lockForUpdate()->first(['id', 'operation_state']);
+                if ($previous === null) {
+                    throw new InvalidArgumentException('Object storage current version integrity unavailable.');
+                }
+                $latest = $this->latestReconciliation(DatabaseRow::string($previous, 'id'));
+                $state = $latest === null ? DatabaseRow::string($previous, 'operation_state')
+                    : DatabaseRow::string($latest, 'operation_state');
+                if (in_array($state, [ObjectStorageOperationState::Uncertain->value,
+                    ObjectStorageOperationState::Unavailable->value], true)) {
+                    throw new InvalidArgumentException('Object storage has an unresolved write requiring reconciliation.');
+                }
+            }
+
+            $version = $currentVersion + 1;
+            DB::table('object_storage_versions')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'operation_id' => $request->operationId->value,
+                'object_id' => $objectId,
+                'version' => $version,
+                'file_name' => $fileName?->value,
+                'content_length' => $request->contentLength,
+                'sha256' => $request->sha256,
+                'format_version' => $request->formatVersion,
+                'encrypted' => $request->encrypted,
+                'encryption_key_reference' => $request->encryptionKeyReference,
+                'operation_state' => ObjectStorageOperationState::Uncertain->value,
+                'scan_state' => $scan->state->value,
+                'version_reference' => null,
+                'evidence_reference' => null,
+                'scan_evidence_reference' => $scan->evidenceReference,
+                'created_at' => now(),
+            ]);
+            DB::table('object_storage_objects')->where('id', $objectId)->update([
+                'current_version' => $version, 'updated_at' => now(),
             ]);
 
             return $version;

@@ -8,7 +8,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 
 /** Durable metadata is unavailable until its schema, owner and writer are qualified. */
-final class FailClosedObjectStorageMetadataRepository implements ObjectStorageMetadataRepository
+final class FailClosedObjectStorageMetadataRepository implements ObjectStorageWriteJournal
 {
     public function reconcileVersion(
         ObjectStorageReference $reference,
@@ -63,5 +63,17 @@ final class FailClosedObjectStorageMetadataRepository implements ObjectStorageMe
         string $reason,
     ): int {
         throw new InvalidArgumentException('Object storage version persistence unavailable.');
+    }
+
+    public function reserveUncertainVersion(
+        ObjectStorageReference $reference,
+        ObjectStoragePutRequest $request,
+        ObjectStorageContentScanResult $scan,
+        ?ObjectStorageFileName $fileName,
+        CanonicalIdentifier $context,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        throw new InvalidArgumentException('Object storage write journal unavailable.');
     }
 }
