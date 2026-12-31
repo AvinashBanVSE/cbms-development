@@ -303,7 +303,7 @@ final readonly class CommercialPurchasedAddonStore
         $effectiveUntil = $this->rowValue($row, 'effective_until');
         $independentService = $this->rowValue($row, 'independent_service_reference');
 
-        return new CommercialPurchasedAddonDefinition(
+        $definition = new CommercialPurchasedAddonDefinition(
             CommercialAddonType::from($this->stringValue($this->rowValue($row, 'addon_type'), 'Purchased add-on type')),
             $this->stringValue($this->rowValue($row, 'subject_reference'), 'Purchased add-on subject'),
             $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
@@ -315,6 +315,13 @@ final readonly class CommercialPurchasedAddonStore
             new \DateTimeImmutable($this->stringValue($this->rowValue($row, 'effective_from'), 'Purchased add-on start')),
             $effectiveUntil === null ? null : new \DateTimeImmutable($this->stringValue($effectiveUntil, 'Purchased add-on end')),
         );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Purchased add-on terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Purchased add-on accepted terms integrity check failed.');
+        }
+
+        return $definition;
     }
 
     /** @return array<string,mixed> */
