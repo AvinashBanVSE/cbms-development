@@ -666,6 +666,36 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_history_rejects_control_characters_in_persisted_inspector_media_type(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:stored-media-control');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
+        $repository->appendVersion(
+            $reference,
+            $request,
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed, $reference, $request->operationId,
+                'provider-version:stored-media-control', 'provider-evidence:stored-media-control',
+            ),
+            $this->passedScan($request, ObjectStorageFileName::fromString('report.pdf'), 'scan:stored-media-control'),
+            ObjectStorageFileName::fromString('report.pdf'), 'application/pdf', $context, $actor,
+            'store valid media type before corruption fixture',
+        );
+        DB::table('object_storage_versions')->where('operation_id', $request->operationId->value)
+            ->update(['actual_media_type' => "application/pdf\t"]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage metadata version is unavailable.');
+        $repository->history($reference, $context, $actor, 'reject unsafe persisted media type');
+    }
+
     public function test_history_fails_closed_when_the_current_version_ledger_is_inconsistent(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST');
