@@ -44,8 +44,10 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
         self::assertCount(1, $results);
         self::assertSame('published-key', $results[0]->articleKey);
         self::assertSame('review:evidence', $results[0]->evidenceReference);
-        self::assertSame([[$actor->value, 'provider-a', 'customer', 'brand-a', 'search authorized knowledge']],
-            $access->requests);
+        self::assertSame([
+            [$actor->value, 'provider-a', 'customer', 'brand-a', 'search authorized knowledge'],
+            [$actor->value, 'provider-a', 'customer', 'brand-a', 'search authorized knowledge'],
+        ], $access->requests);
     }
 
     public function test_search_fails_closed_without_read_authority(): void
@@ -54,6 +56,36 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
         (new SupportKnowledgeArticleSearch)->search(
             'guide', 'provider-a', 'customer', null, CanonicalIdentifier::generate(), 'deny unqualified search',
         );
+    }
+
+    public function test_search_discards_results_when_exact_scope_authority_is_withdrawn_during_query(): void
+    {
+        $this->materialize('provider-a', 'customer', 'brand-a', 'withdrawn-access-key', 'Published article', true);
+        $actor = CanonicalIdentifier::generate();
+        $access = new class implements SupportKnowledgeArticleReadAuthorizer
+        {
+            public int $calls = 0;
+
+            public function authorize(CanonicalIdentifier $actor, string $publicationScopeReference,
+                string $audienceReference, ?string $brandReference, string $reason): void
+            {
+                $this->calls++;
+                if ($this->calls === 2) {
+                    throw new InvalidArgumentException('Support knowledge article access was withdrawn.');
+                }
+            }
+        };
+
+        try {
+            (new SupportKnowledgeArticleSearch($access))->search(
+                'Published', 'provider-a', 'customer', 'brand-a', $actor, 'search during authority withdrawal',
+            );
+            self::fail('Search returned content after authority withdrawal.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support knowledge article access was withdrawn.', $exception->getMessage());
+        }
+
+        self::assertSame(2, $access->calls);
     }
 
     public function test_search_rejects_control_characters_in_reason_before_authorization(): void

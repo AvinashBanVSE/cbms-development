@@ -63,7 +63,7 @@ final readonly class SupportKnowledgeArticleSearch
             throw new InvalidArgumentException('Support knowledge article search requires a narrower query.');
         }
 
-        return array_map(static fn (object $row): KnowledgeArticleSearchResult => new KnowledgeArticleSearchResult(
+        $results = array_map(static fn (object $row): KnowledgeArticleSearchResult => new KnowledgeArticleSearchResult(
             CanonicalIdentifier::fromString(DatabaseRow::string($row, 'id')),
             DatabaseRow::string($row, 'article_key'),
             DatabaseRow::string($row, 'article_reference'),
@@ -76,6 +76,11 @@ final readonly class SupportKnowledgeArticleSearch
             DatabaseRow::string($row, 'body'),
             DatabaseRow::string($row, 'evidence_reference'),
         ), $rows->all());
+        // Search can take long enough for scope or audience authority to be withdrawn.
+        // Revalidate the exact projection at the response boundary before exposing content.
+        $this->access->authorize($actor, $publicationScopeReference, $audienceReference, $brandReference, $reason);
+
+        return $results;
     }
 
     private function requireReference(string $reference): void
