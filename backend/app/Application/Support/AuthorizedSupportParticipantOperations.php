@@ -20,7 +20,7 @@ final readonly class AuthorizedSupportParticipantOperations
         private AuthorityChangeGuard $authority,
         ?SupportParticipantMembershipResolver $membership = null,
     ) {
-        $this->membership = $membership ?? new FailClosedSupportParticipantMembershipResolver;
+        $this->membership = $membership ?? new DatabaseSupportParticipantMembershipResolver;
     }
 
     public function add(

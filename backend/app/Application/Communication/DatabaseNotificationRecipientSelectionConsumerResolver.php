@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
-use App\Application\Support\FailClosedSupportParticipantMembershipResolver;
+use App\Application\Support\DatabaseSupportParticipantMembershipResolver;
 use App\Application\Support\SupportNotificationParticipantMembershipReader;
 use InvalidArgumentException;
 
@@ -17,7 +17,7 @@ final readonly class DatabaseNotificationRecipientSelectionConsumerResolver impl
     public function __construct(?SupportParticipantNotificationMembershipReader $supportMembership = null)
     {
         $membership = $supportMembership
-            ?? new SupportNotificationParticipantMembershipReader(new FailClosedSupportParticipantMembershipResolver);
+            ?? new SupportNotificationParticipantMembershipReader(new DatabaseSupportParticipantMembershipResolver);
         $this->consumers = new NotificationRecipientSelectionConsumerComposition(
             new DatabaseNotificationEventOccurrenceReader,
             new DatabaseNotificationPolicyEffectiveVersionReader,

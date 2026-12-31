@@ -91,7 +91,7 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         self::assertSame(['support_participants.add', 'support_participants.read'], $guard->operations);
     }
 
-    public function test_missing_production_membership_authority_fails_closed_before_authorization_or_write(): void
+    public function test_unsupported_customer_membership_source_fails_closed_before_authorization_or_write(): void
     {
         $guard = new class implements AuthorityChangeGuard
         {
@@ -105,7 +105,7 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         };
         $ticket = CanonicalIdentifier::generate();
 
-        $this->expectExceptionMessage('Support participant membership authority is unavailable.');
+        $this->expectExceptionMessage('Support participant membership evidence is unavailable.');
 
         (new AuthorizedSupportParticipantOperations(new SupportParticipantLedger, new SupportTicketLedger, $guard))
             ->add(CanonicalIdentifier::generate(), $ticket, 'participant-1', 'customer', 'account-1',

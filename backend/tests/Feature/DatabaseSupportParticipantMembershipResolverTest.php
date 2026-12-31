@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Support\DatabaseSupportParticipantMembershipResolver;
+use App\Application\Support\SupportResponsibilityLedger;
+use App\Application\Support\SupportTicketLedger;
+use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_current_provider_agent_assignment_and_provider_binding_produce_exact_evidence(): void
+    {
+        [$ticket, $account, $provider] = $this->assignedProviderAgent();
+        $resolver = new DatabaseSupportParticipantMembershipResolver;
+
+        $membership = $resolver->resolve(
+            $ticket, $account->value, 'provider_agent', $provider->value, 'support.ticket',
+        );
+
+        self::assertTrue($membership->matches(
+            $ticket, $account->value, 'provider_agent', $provider->value, 'support.ticket',
+        ));
+        self::assertStringStartsWith('support-membership.sha256:', $membership->membershipEvidenceReference);
+    }
+
+    public function test_unassigned_account_wrong_provider_and_unsupported_role_are_rejected(): void
+    {
+        [$ticket, $account, $provider] = $this->assignedProviderAgent();
+        $resolver = new DatabaseSupportParticipantMembershipResolver;
+
+        foreach ([
+            [$account->value, 'provider_agent', CanonicalIdentifier::generate()->value],
+            [CanonicalIdentifier::generate()->value, 'provider_agent', $provider->value],
+            [$account->value, 'customer', $provider->value],
+        ] as [$participant, $role, $scope]) {
+            try {
+                $resolver->resolve($ticket, $participant, $role, $scope, 'support.ticket');
+                self::fail('Nonmatching Support membership evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support participant membership evidence is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_ended_current_responsibility_no_longer_authorizes_participation(): void
+    {
+        [$ticket, $account, $provider, $assignment] = $this->assignedProviderAgent();
+        DB::table('support_ticket_responsibilities')->where('id', $assignment->value)->update([
+            'ended_at' => CarbonImmutable::now('UTC'),
+        ]);
+
+        $this->expectExceptionMessage('Support participant membership evidence is unavailable.');
+        (new DatabaseSupportParticipantMembershipResolver)->resolve(
+            $ticket, $account->value, 'provider_agent', $provider->value, 'support.ticket',
+        );
+    }
+
+    /** @return array{CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier} */
+    private function assignedProviderAgent(): array
+    {
+        DB::statement('SET CONSTRAINTS ALL DEFERRED');
+        $createdAt = CarbonImmutable::now('UTC')->subMinutes(5);
+        $activatedAt = CarbonImmutable::now('UTC')->subMinutes(3);
+        $provider = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        $providerOperation = CanonicalIdentifier::generate();
+        $accountOperation = CanonicalIdentifier::generate();
+
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Synthetic support provider', 'legal_form' => 'Company',
+            'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Synthetic support provider',
+            'legal_identity_id' => $legal->value, 'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $provider->value, 'kind' => 'provider', 'parent_organization_id' => null,
+            'professional_identity_id' => $professional->value, 'state' => 'Draft', 'version' => 1,
+            'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ]);
+        DB::table('business_entities')->where('id', $provider->value)->update([
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $providerOperation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate support provider fixture',
+            'lifecycle_effective_at' => $activatedAt, 'updated_at' => $activatedAt,
+        ]);
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => $account->value.'@example.test',
+            'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ]);
+        DB::table('provider_account_bindings')->insert([
+            'user_id' => $account->value, 'provider_id' => $provider->value, 'created_at' => $createdAt,
+        ]);
+        DB::table('user_account_history')->insert([
+            'operation_id' => $accountOperation->value, 'user_id' => $account->value,
+            'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
+            'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate support agent fixture',
+            'effective_at' => $activatedAt, 'recorded_at' => $activatedAt,
+        ]);
+        DB::table('user_masters')->where('id', $account->value)->update([
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $accountOperation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate support agent fixture',
+            'lifecycle_at' => $activatedAt, 'updated_at' => $activatedAt,
+        ]);
+
+        $assignment = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($ticket, $account, $provider, $actor, $assignment): void {
+            (new SupportTicketLedger)->materializeSubmitted(
+                $ticket, 'TKT-'.strtoupper(substr(str_replace('-', '', $ticket->value), 0, 16)),
+                'question', 'Synthetic support participant ticket', 'Synthetic test details.',
+                $account->value, 'account-context-fixture', $provider->value, 'affected-entity-fixture',
+                $provider->value, $provider->value, 'support-ticket-'.strtolower(substr($ticket->value, 0, 32)),
+                $actor, 'create synthetic provider agent ticket',
+            );
+            (new SupportResponsibilityLedger)->assign(
+                $assignment, $ticket, 1, 'support-assignment-'.strtolower(substr($assignment->value, 0, 32)),
+                'provider-desk-fixture', 'provider-queue-fixture', $account->value,
+                'support-assignment-key-'.strtolower(substr($assignment->value, 0, 32)), $actor,
+                'assign synthetic provider agent',
+            );
+        });
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        return [$ticket, $account, $provider, $assignment];
+    }
+}
