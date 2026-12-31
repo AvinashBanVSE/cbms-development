@@ -54,6 +54,21 @@ final readonly class CommercialSubscriptionChangeStore
                         $this->rowValue($subscription, 'family'), 'Commercial subscription family',
                     )), ! $replay);
             }
+            if ($definition->type === CommercialSubscriptionChangeType::Downgrade) {
+                $effectiveUntil = $this->rowValue($subscription, 'effective_until');
+                if (! is_string($effectiveUntil) || $effectiveUntil === '') {
+                    throw new InvalidArgumentException('Commercial downgrade billing boundary is unavailable.');
+                }
+                try {
+                    $nextBillingCycle = new \DateTimeImmutable($effectiveUntil);
+                } catch (\Throwable $exception) {
+                    throw new InvalidArgumentException('Commercial downgrade billing boundary is unavailable.',
+                        previous: $exception);
+                }
+                if ($definition->effectiveAt < $nextBillingCycle) {
+                    throw new InvalidArgumentException('Commercial downgrade cannot precede the next billing cycle.');
+                }
+            }
             $effectiveUntil = $this->rowValue($subscription, 'effective_until');
             if ($definition->type === CommercialSubscriptionChangeType::Cancellation
                 && is_string($effectiveUntil)

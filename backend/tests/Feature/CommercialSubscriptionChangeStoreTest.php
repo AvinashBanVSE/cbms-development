@@ -242,6 +242,34 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         }
     }
 
+    public function test_downgrade_cannot_precede_the_next_billing_cycle(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Downgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                new DateTimeImmutable('2028-12-30T23:59:59+00:00'), null,
+                'subscription-change:early-downgrade',
+            ), $actor, 'reject downgrade before next billing cycle');
+            self::fail('A base downgrade took effect before the next billing cycle.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial downgrade cannot precede the next billing cycle.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_orders')->where('operation_reference', 'subscription.downgrade')->count());
+
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00+00:00'), null,
+            'subscription-change:next-cycle-downgrade',
+        ), $actor, 'schedule downgrade at next billing cycle');
+        self::assertSame('subscription.downgrade', DB::table('commercial_orders')->where('id', $order->value)
+            ->value('operation_reference'));
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function activeSubscription(string $accountReference = 'commercial-account:customer-1',
         string $subjectReference = 'organization:customer-1'): array
