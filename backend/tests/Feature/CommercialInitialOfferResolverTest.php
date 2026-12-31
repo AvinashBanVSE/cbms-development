@@ -19,6 +19,7 @@ use App\Application\Commercial\CommercialInitialProvisioning;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
+use App\Application\Provisioning\CreationOfferAcceptance;
 use App\Application\Provisioning\CreationPlan;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -32,6 +33,31 @@ use Tests\TestCase;
 final class CommercialInitialOfferResolverTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function test_initial_offer_acceptance_is_part_of_creation_replay_binding(): void
+    {
+        $account = CanonicalIdentifier::generate();
+        $actor = TrustedContext::fromVerifiedFacts($account, $account, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $profile = new TemplateSelection(CanonicalIdentifier::generate(), 1);
+        $accountBinding = hash('sha256', 'initial-account-binding');
+        $accepted = new CreationPlan($business, BusinessKind::Organization, null, null,
+            $profile, accountBinding: $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:one', 'activation:one'));
+        $differentAcceptance = new CreationPlan($business, BusinessKind::Organization, null, null,
+            $profile, accountBinding: $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:two', 'activation:one'));
+        $differentActivation = new CreationPlan($business, BusinessKind::Organization, null, null,
+            $profile, accountBinding: $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:one', 'activation:two'));
+
+        self::assertNotSame($accepted->binding($actor), $differentAcceptance->binding($actor));
+        self::assertNotSame($accepted->binding($actor), $differentActivation->binding($actor));
+        self::assertSame([
+            'acceptance_reference' => 'acceptance:one',
+            'activation_evidence' => 'activation:one',
+        ], $accepted->commercialAcceptance?->binding());
+    }
 
     /** @var array<string,mixed>|null */
     private ?array $initialActivationEvidence = null;
@@ -145,7 +171,8 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $business = CanonicalIdentifier::generate();
         $accountBinding = hash('sha256', 'initial-account-binding');
         $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
-            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding);
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding,
+            commercialAcceptance: new CreationOfferAcceptance('acceptance:creation:atomic', 'activation:master-14.8'));
         DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
         $legal = CanonicalIdentifier::generate();
         $professional = CanonicalIdentifier::generate();
@@ -173,7 +200,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         ]);
 
         DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation))->establishConfiguredTrial(
-            $trusted, $plan, $attempt, 'acceptance:creation:atomic', 'activation:master-14.8',
+            $trusted, $plan, $attempt,
             'establish configured onboarding Trial',
         ));
 

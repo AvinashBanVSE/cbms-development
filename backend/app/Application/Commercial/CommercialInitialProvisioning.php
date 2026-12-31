@@ -118,12 +118,12 @@ final readonly class CommercialInitialProvisioning
         TrustedContext $actor,
         CreationPlan $plan,
         string $attempt,
-        string $acceptanceReference,
-        string $activationEvidence,
         string $reason,
     ): CreationCapacity {
+        $acceptance = $plan->commercialAcceptance
+            ?? throw new InvalidArgumentException('Initial commercial acceptance evidence is unavailable.');
         $offer = (new CommercialInitialOfferResolver)->configuredTrial(
-            $actor, $plan, $acceptanceReference, $activationEvidence,
+            $actor, $plan, $acceptance->acceptanceReference, $acceptance->activationEvidence,
         );
 
         return $this->establish($actor, $plan, $attempt, null, [$offer], $reason);

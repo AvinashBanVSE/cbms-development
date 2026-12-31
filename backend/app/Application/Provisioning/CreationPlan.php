@@ -36,6 +36,7 @@ final readonly class CreationPlan
         public bool $localManagement = false,
         public ?string $accountBinding = null,
         public ?CanonicalIdentifier $selectedProvider = null,
+        public ?CreationOfferAcceptance $commercialAcceptance = null,
     ) {
         if (($selectedProvider !== null && $kind !== BusinessKind::Organization)
             || ($accountBinding !== null && ($reuseAccount !== null || preg_match('/^[a-f0-9]{64}$/D', $accountBinding) !== 1))
@@ -50,6 +51,7 @@ final readonly class CreationPlan
             $actor->kind, $actor->purpose, $actor->context->value,
             $this->business->value, $this->kind->value, $this->parent?->value, $this->reuseAccount?->value, $this->profile?->id->value, $this->profile?->version,
             ...($this->selectedProvider === null ? [] : ['selected_provider' => $this->selectedProvider->value]),
+            ...($this->commercialAcceptance === null ? [] : ['commercial_acceptance' => $this->commercialAcceptance->binding()]),
             ...($this->accountBinding === null ? [] : [$this->accountBinding]),
             ...($this->kind->isUnit() ? [$this->localManagement] : [])], JSON_THROW_ON_ERROR));
     }
