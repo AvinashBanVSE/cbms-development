@@ -183,6 +183,17 @@ final readonly class CommercialAddonDefinition
         return false;
     }
 
+    public function entitlementVersion(string $reference): ?int
+    {
+        foreach ($this->entitlementBindings as $binding) {
+            if ($binding['entitlement_reference'] === $reference) {
+                return $binding['entitlement_version'];
+            }
+        }
+
+        return null;
+    }
+
     public function includesCapacity(string $reference, int $version): bool
     {
         foreach ($this->capacityBindings as $binding) {

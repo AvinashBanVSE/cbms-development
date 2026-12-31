@@ -225,7 +225,7 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame('Entitlement is not included in the published product.', $resolved->reason);
     }
 
-    public function test_active_compatible_purchased_addon_supplies_its_published_entitlement(): void
+    public function test_active_purchased_addon_keeps_its_exact_entitlement_version_after_catalogue_advancement(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -286,10 +286,20 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame(['catalogue:1', 'product:1', ...$sources], $resolved->sources);
         self::assertTrue($resolved->compose([$sources[0] => true, $sources[1] => true]));
 
-        $purchased->transition($purchasedAddon, 2, CommercialAddonState::Suspended, $actor,
-            'suspend accepted feature add-on');
+        $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.analytics', 2,
+            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+        ), $actor, 'advance feature entitlement catalogue');
+        $catalogue->transitionVersion(CanonicalIdentifier::fromString($entitlement), 2,
+            CommercialCatalogueVersionState::Published, $actor, 'publish advanced feature entitlement');
         self::assertSame(CommercialEntitlementEligibilityState::Effective,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+
+        $purchased->transition($purchasedAddon, 2, CommercialAddonState::Suspended, $actor,
+            'suspend accepted feature add-on');
+        $remainingAddonEligibility = (new CommercialEntitlementEligibilityResolver)
+            ->resolve($subscription, 'feature.analytics');
+        self::assertContains($sources[1], $remainingAddonEligibility->sources);
         $purchased->transition($stackedAddon, 2, CommercialAddonState::Suspended, $actor,
             'suspend remaining feature add-on');
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
