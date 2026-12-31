@@ -96,7 +96,11 @@ final readonly class ReferenceDataImportBatch
                 throw new InvalidArgumentException('Reference-data CSV row is unavailable.');
             }
             $row = array_combine($header, $values);
-            if (! is_array($row)) {
+            if (! is_array($row)
+                || ! is_string($row['code'] ?? null)
+                || ! is_string($row['label'] ?? null)
+                || (array_key_exists('parent_code', $row)
+                    && $row['parent_code'] !== null && ! is_string($row['parent_code']))) {
                 fclose($stream);
                 throw new InvalidArgumentException('Reference-data CSV row is unavailable.');
             }
