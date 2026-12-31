@@ -23,7 +23,7 @@ final readonly class InitializationInventory
 
     /**
      * @param  array<string, EffectiveSetting>  $effectiveValues
-     * @return list<array<string, bool|int|string|null>>
+     * @return list<array<string, bool|int|string|null|list<bool|int|string>>>
      */
     public function settings(string $context, array $effectiveValues = []): array
     {
@@ -44,6 +44,7 @@ final readonly class InitializationInventory
                 'definitionVersion' => $definition->version, 'valueVersion' => $effective->valueVersion,
                 'inheritable' => $definition->inheritable, 'overridable' => $definition->overridable,
                 'minimum' => $definition->minimum, 'maximum' => $definition->maximum,
+                'allowedValues' => $definition->allowedValues,
                 'initialCategory' => $definition->initialCategory,
                 'authority' => $definition->authority, 'acceptance' => $definition->acceptance,
             ];
