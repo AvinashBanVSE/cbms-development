@@ -26,6 +26,8 @@ use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
+use App\Application\Storage\ObjectStorageScannerQualification;
+use App\Application\Storage\ObjectStorageScannerQualificationReader;
 use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Application\Support\AuthorizedSupportAttachmentDownloadOperations;
 use App\Application\Support\SupportAttachmentLedger;
@@ -276,6 +278,13 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
             { public function authorize(ObjectStorageAccessRequest $request): void {} },
             new ObjectStorageCapabilityGuard,
             $metadata,
+            new class implements ObjectStorageScannerQualificationReader
+            {
+                public function current(): ?ObjectStorageScannerQualification
+                {
+                    return new ObjectStorageScannerQualification('scanner-content-1', 'v1');
+                }
+            },
         );
         $authority = new class implements AuthorityChangeGuard
         {

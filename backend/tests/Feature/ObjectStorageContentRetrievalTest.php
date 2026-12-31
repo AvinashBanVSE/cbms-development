@@ -26,6 +26,8 @@ use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
+use App\Application\Storage\ObjectStorageScannerQualification;
+use App\Application\Storage\ObjectStorageScannerQualificationReader;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -53,7 +55,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 }
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version),
+            $this->metadata($reference, $context, $version), $this->qualificationReader(),
         );
 
         $content = $coordinator->retrieveContent($this->request($reference, $context), 'authorized content read');
@@ -96,6 +98,100 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
 
         self::assertSame(0, $adapter->readCalls);
+    }
+
+    public function test_content_with_stale_scanner_qualification_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, 'provider-version:01JCONTENT')),
+            new class implements ObjectStorageScannerQualificationReader
+            {
+                public function current(): ?ObjectStorageScannerQualification
+                {
+                    return new ObjectStorageScannerQualification('scanner:synthetic', 'v2');
+                }
+            },
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject stale scanner qualification');
+            self::fail('Content scanned by an unqualified scanner version was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage scanner qualification is stale.', $exception->getMessage());
+        }
+        self::assertSame(0, $adapter->readCalls);
+    }
+
+    public function test_content_without_a_scanner_qualification_reader_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, 'provider-version:01JCONTENT')),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject missing scanner qualification');
+            self::fail('Content was released without current scanner qualification evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage scanner qualification is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, $adapter->readCalls);
+    }
+
+    public function test_scanner_qualification_change_during_read_prevents_release(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $qualificationCalls = 0;
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, 'provider-version:01JCONTENT')),
+            new class($qualificationCalls) implements ObjectStorageScannerQualificationReader
+            {
+                public function __construct(private int &$calls) {}
+
+                public function current(): ?ObjectStorageScannerQualification
+                {
+                    $this->calls++;
+
+                    return new ObjectStorageScannerQualification('scanner:synthetic', $this->calls === 1 ? 'v1' : 'v2');
+                }
+            },
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject scanner change during read');
+            self::fail('Content was released after scanner qualification changed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage scanner qualification is stale.', $exception->getMessage());
+        }
+        self::assertFalse(is_resource($adapter->lastStream));
     }
 
     public function test_content_with_missing_scan_evidence_reference_is_not_read_or_released(): void
@@ -145,7 +241,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 }
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $this->version($bytes, $versionReference)),
+            $this->metadata($reference, $context, $this->version($bytes, $versionReference)), $this->qualificationReader(),
         );
 
         foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry", "read\x01forged-entry", "read\x7Fforged-entry"] as $reason) {
@@ -174,7 +270,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version),
+            $this->metadata($reference, $context, $version), $this->qualificationReader(),
         );
 
         $this->expectExceptionMessage('Object storage content integrity check failed.');
@@ -196,7 +292,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version),
+            $this->metadata($reference, $context, $version), $this->qualificationReader(),
         );
 
         $this->expectExceptionMessage('Object storage content integrity check failed.');
@@ -222,7 +318,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $this->version($bytes, $versionReference)),
+            $this->metadata($reference, $context, $this->version($bytes, $versionReference)), $this->qualificationReader(),
         );
 
         try {
@@ -251,7 +347,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $storedContext, $version),
+            $this->metadata($reference, $storedContext, $version), $this->qualificationReader(),
         );
 
         $this->expectExceptionMessage('Object storage content version is unavailable.');
@@ -279,7 +375,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version, $nextVersion),
+            $this->metadata($reference, $context, $version, $nextVersion), $this->qualificationReader(),
         );
 
         $this->expectExceptionMessage('Object storage content version changed during retrieval.');
@@ -303,7 +399,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version, $changedEvidence),
+            $this->metadata($reference, $context, $version, $changedEvidence), $this->qualificationReader(),
         );
 
         try {
@@ -334,7 +430,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 public function authorize(ObjectStorageAccessRequest $request): void {}
             },
             new ObjectStorageCapabilityGuard,
-            $this->metadata($reference, $context, $version, $changedEvidence),
+            $this->metadata($reference, $context, $version, $changedEvidence), $this->qualificationReader(),
         );
 
         try {
@@ -370,6 +466,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             },
             new ObjectStorageCapabilityGuard,
             $this->metadata($reference, $context, $this->version($bytes, 'provider-version:01JCONTENT')),
+            $this->qualificationReader(),
         );
 
         try {
@@ -414,6 +511,17 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             $scannerReference,
             $scannerVersion,
         );
+    }
+
+    private function qualificationReader(): ObjectStorageScannerQualificationReader
+    {
+        return new class implements ObjectStorageScannerQualificationReader
+        {
+            public function current(): ?ObjectStorageScannerQualification
+            {
+                return new ObjectStorageScannerQualification('scanner:synthetic', 'v1');
+            }
+        };
     }
 
     private function metadata(

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use App\Application\Authorization\RoleOwner;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
@@ -45,9 +46,18 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
         return DB::transaction(function () use ($policy): NotificationPolicyRuntimeSelection {
             $logical = DB::table('communication_notification_policies')->where('id', $policy->value)
                 ->lockForUpdate()->first(['id', 'event_definition_id', 'event_definition_revision', 'purpose',
-                    'applicability', 'governance_mode', 'state', 'revision']);
+                    'applicability', 'governance_mode', 'owner_kind', 'owner_reference', 'state', 'revision']);
             if ($logical === null || DatabaseRow::string($logical, 'state') !== NotificationPolicyState::Active->value) {
                 throw new InvalidArgumentException('Active notification policy is unavailable.');
+            }
+            if (DatabaseRow::value($logical, 'owner_kind') === null || DatabaseRow::value($logical, 'owner_reference') === null) {
+                throw new InvalidArgumentException('Active notification policy owner binding is unavailable.');
+            }
+            try {
+                $owner = new RoleOwner(DatabaseRow::string($logical, 'owner_kind'),
+                    CanonicalIdentifier::fromString(DatabaseRow::string($logical, 'owner_reference')));
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Active notification policy owner binding is unavailable.', previous: $exception);
             }
 
             $effective = DB::table('communication_notification_policy_effective_versions')->where('policy_id', $policy->value)
@@ -96,6 +106,7 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
                 DatabaseRow::integer($logical, 'revision'),
                 DatabaseRow::integer($version, 'revision'),
                 DatabaseRow::integer($effective, 'generation'),
+                $owner,
             );
         }, 3);
     }

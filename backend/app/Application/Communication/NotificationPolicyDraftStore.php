@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Communication;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\RoleOwner;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -23,7 +24,26 @@ final readonly class NotificationPolicyDraftStore
         CanonicalIdentifier $actor,
         string $reason,
     ): array {
-        return DB::transaction(function () use ($configuration, $actor, $reason): array {
+        return $this->createDraftInternal(null, $configuration, $actor, $reason);
+    }
+
+    /** Create a policy with the explicit scope required for runtime applicability. */
+    public function createDraftForOwner(
+        RoleOwner $owner,
+        NotificationPolicyConfiguration $configuration,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): array {
+        return $this->createDraftInternal($owner, $configuration, $actor, $reason);
+    }
+
+    private function createDraftInternal(
+        ?RoleOwner $owner,
+        NotificationPolicyConfiguration $configuration,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): array {
+        return DB::transaction(function () use ($owner, $configuration, $actor, $reason): array {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
@@ -39,7 +59,9 @@ final readonly class NotificationPolicyDraftStore
             $version = CanonicalIdentifier::generate();
             $after = [
                 'id' => $policy->value, 'version_id' => $version->value, 'version' => 1, 'revision' => 1,
-                'state' => 'draft', 'configuration' => $configuration->toArray(),
+                'state' => 'draft',
+                'owner' => $owner === null ? null : ['type' => $owner->type, 'id' => $owner->id->value],
+                'configuration' => $configuration->toArray(),
             ];
             $this->authority->verify('notification_policies.create_draft', $actor, [], $after, $reason);
             $now = now();
@@ -48,6 +70,7 @@ final readonly class NotificationPolicyDraftStore
                 'event_definition_revision' => $configuration->eventDefinitionRevision,
                 'purpose' => $configuration->purpose, 'applicability' => $this->json($configuration->applicability),
                 'governance_mode' => $configuration->governanceMode, 'state' => 'draft', 'revision' => 1,
+                'owner_kind' => $owner?->type, 'owner_reference' => $owner?->id->value,
                 'actor_reference' => $actor->value, 'reason' => $reason, 'created_at' => $now, 'updated_at' => $now,
             ]);
             DB::table('communication_notification_policy_versions')->insert([
@@ -80,7 +103,7 @@ final readonly class NotificationPolicyDraftStore
                 ->where('v.id', $version->value)->lockForUpdate()->first([
                     'v.id', 'v.policy_id', 'v.version', 'v.revision', 'v.state',
                     'p.event_definition_id', 'p.event_definition_revision', 'p.purpose', 'p.applicability',
-                    'p.governance_mode', 'p.state as policy_state',
+                    'p.governance_mode', 'p.owner_kind', 'p.owner_reference', 'p.state as policy_state',
                 ]);
             if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
                 || DatabaseRow::string($row, 'state') !== NotificationPolicyVersionState::Draft->value
@@ -93,6 +116,7 @@ final readonly class NotificationPolicyDraftStore
             $rowPurpose = DatabaseRow::string($row, 'purpose');
             $rowApplicability = DatabaseRow::string($row, 'applicability');
             $rowGovernanceMode = DatabaseRow::string($row, 'governance_mode');
+            $owner = $this->storedOwner($row);
             $rowVersion = DatabaseRow::integer($row, 'version');
             $rowState = DatabaseRow::string($row, 'state');
             if ($configuration->eventDefinition->value !== $rowEventId
@@ -112,6 +136,7 @@ final readonly class NotificationPolicyDraftStore
             $after = [
                 'policy_id' => $rowPolicyId, 'version_id' => $rowId, 'version' => $rowVersion,
                 'revision' => $revision, 'state' => NotificationPolicyVersionState::Draft->value,
+                'owner' => $owner === null ? null : ['type' => $owner->type, 'id' => $owner->id->value],
                 'configuration' => $configuration->toArray(),
             ];
             $before = ['policy_id' => $rowPolicyId, 'version_id' => $rowId, 'version' => $rowVersion,
@@ -143,7 +168,7 @@ final readonly class NotificationPolicyDraftStore
                 ->join('communication_notification_policies as p', 'p.id', '=', 'v.policy_id')
                 ->where('v.id', $version->value)->lockForUpdate()->first([
                     'v.id', 'v.policy_id', 'v.version', 'v.revision', 'v.state', 'v.configuration',
-                    'p.state as policy_state',
+                    'p.owner_kind', 'p.owner_reference', 'p.state as policy_state',
                 ]);
             if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
                 || DatabaseRow::string($row, 'policy_state') === 'archived') {
@@ -153,6 +178,7 @@ final readonly class NotificationPolicyDraftStore
             $rowPolicyId = DatabaseRow::string($row, 'policy_id');
             $rowState = DatabaseRow::string($row, 'state');
             $rowConfiguration = DatabaseRow::string($row, 'configuration');
+            $owner = $this->storedOwner($row);
             $rowVersion = DatabaseRow::integer($row, 'version');
             $current = NotificationPolicyVersionState::from($rowState);
             if (! $current->allowsTransitionTo($next)) {
@@ -167,12 +193,16 @@ final readonly class NotificationPolicyDraftStore
             $this->assertReferences($configuration, DatabaseRow::string($event, 'definition'));
             $revision = $expectedRevision + 1;
             $after = ['policy_id' => $rowPolicyId, 'version_id' => $rowId, 'version' => $rowVersion,
-                'revision' => $revision, 'state' => $next->value, 'configuration' => $configuration->toArray()];
+                'revision' => $revision, 'state' => $next->value,
+                'owner' => $owner === null ? null : ['type' => $owner->type, 'id' => $owner->id->value],
+                'configuration' => $configuration->toArray()];
             $operation = $next === NotificationPolicyVersionState::Published
                 ? 'notification_policy_versions.publish' : 'notification_policy_versions.discard';
             $this->authority->verify($operation, $actor, [
                 'policy_id' => $rowPolicyId, 'version_id' => $rowId, 'version' => $rowVersion,
-                'revision' => $expectedRevision, 'state' => $current->value, 'configuration' => $configuration->toArray(),
+                'revision' => $expectedRevision, 'state' => $current->value,
+                'owner' => $owner === null ? null : ['type' => $owner->type, 'id' => $owner->id->value],
+                'configuration' => $configuration->toArray(),
             ], $after, $reason);
             $action = $next === NotificationPolicyVersionState::Published ? 'published' : 'discarded';
             $this->history('communication_notification_policy_version_history', $rowId, $revision, $action,
@@ -203,7 +233,7 @@ final readonly class NotificationPolicyDraftStore
             $row = DB::table('communication_notification_policies')->where('id', $policy->value)
                 ->lockForUpdate()->first([
                     'id', 'event_definition_id', 'event_definition_revision', 'purpose', 'applicability',
-                    'governance_mode', 'state', 'revision', 'created_at',
+                    'governance_mode', 'owner_kind', 'owner_reference', 'state', 'revision', 'created_at',
                 ]);
             if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
                 || DatabaseRow::string($row, 'state') === NotificationPolicyState::Archived->value) {
@@ -215,12 +245,16 @@ final readonly class NotificationPolicyDraftStore
             $rowPurpose = DatabaseRow::string($row, 'purpose');
             $rowApplicability = DatabaseRow::string($row, 'applicability');
             $rowGovernanceMode = DatabaseRow::string($row, 'governance_mode');
+            $owner = $this->storedOwner($row);
             $rowState = DatabaseRow::string($row, 'state');
             $current = NotificationPolicyState::from($rowState);
             if (! $current->allowsTransitionTo($next)) {
                 throw new InvalidArgumentException('Notification policy transition is unavailable.');
             }
             if ($next === NotificationPolicyState::Active) {
+                if ($owner === null) {
+                    throw new InvalidArgumentException('Notification policy owner binding is unavailable.');
+                }
                 $this->assertActivationReady($rowId, $rowEventId, $rowEventRevision, $rowPurpose,
                     $rowApplicability, $rowGovernanceMode);
             }
@@ -232,6 +266,7 @@ final readonly class NotificationPolicyDraftStore
                 'purpose' => $rowPurpose,
                 'applicability' => $this->decode($rowApplicability),
                 'governance_mode' => $rowGovernanceMode,
+                'owner' => $owner === null ? null : ['type' => $owner->type, 'id' => $owner->id->value],
                 'revision' => $revision,
                 'state' => $next->value,
                 'impact_review' => $impactReview,
@@ -275,7 +310,8 @@ final readonly class NotificationPolicyDraftStore
             }
             SecurityChangeFence::acquire();
             $policyRow = DB::table('communication_notification_policies')->where('id', $policy->value)
-                ->lockForUpdate()->first(['id', 'event_definition_id', 'event_definition_revision', 'state', 'revision']);
+                ->lockForUpdate()->first(['id', 'event_definition_id', 'event_definition_revision',
+                    'owner_kind', 'owner_reference', 'state', 'revision']);
             $versionRow = DB::table('communication_notification_policy_versions')->where('id', $version->value)
                 ->lockForUpdate()->first(['id', 'policy_id', 'version', 'revision', 'state', 'configuration']);
             if ($policyRow === null || $versionRow === null
@@ -285,6 +321,10 @@ final readonly class NotificationPolicyDraftStore
                 || DatabaseRow::string($policyRow, 'state') === 'archived'
                 || DatabaseRow::string($versionRow, 'state') !== NotificationPolicyVersionState::Published->value) {
                 throw new InvalidArgumentException('Notification policy effective selection is unavailable or stale.');
+            }
+            $owner = $this->storedOwner($policyRow);
+            if ($owner === null) {
+                throw new InvalidArgumentException('Notification policy owner binding is unavailable.');
             }
             $policyRowEventId = DatabaseRow::string($policyRow, 'event_definition_id');
             $policyRowEventRevision = DatabaseRow::integer($policyRow, 'event_definition_revision');
@@ -312,6 +352,7 @@ final readonly class NotificationPolicyDraftStore
             }
             $generation = $currentGeneration + 1;
             $after = ['policy_id' => $policy->value, 'policy_revision' => $expectedPolicyRevision,
+                'owner' => ['type' => $owner->type, 'id' => $owner->id->value],
                 'version_id' => $version->value, 'version_revision' => $expectedVersionRevision,
                 'generation' => $generation, 'configuration' => $configuration->toArray()];
             $this->authority->verify('notification_policies.select_effective', $actor,
@@ -350,10 +391,12 @@ final readonly class NotificationPolicyDraftStore
             ->whereColumn('e.version_revision', 'v.revision')
             ->where('e.generation', '>', 0)->lockForUpdate()->first([
                 'v.state', 'v.configuration', 'p.event_definition_id', 'p.event_definition_revision',
-                'p.purpose', 'p.applicability', 'p.governance_mode', 'p.state as policy_state',
+                'p.purpose', 'p.applicability', 'p.governance_mode', 'p.owner_kind', 'p.owner_reference',
+                'p.state as policy_state',
             ]);
         if ($row === null || DatabaseRow::string($row, 'state') !== NotificationPolicyVersionState::Published->value
-            || DatabaseRow::string($row, 'policy_state') !== NotificationPolicyState::Active->value) {
+            || DatabaseRow::string($row, 'policy_state') !== NotificationPolicyState::Active->value
+            || $this->storedOwner($row) === null) {
             throw new InvalidArgumentException('Notification delivery policy version is unavailable.');
         }
         $configuration = NotificationPolicyConfiguration::fromArray(
@@ -420,6 +463,17 @@ final readonly class NotificationPolicyDraftStore
             || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification policy operation reason is invalid.');
         }
+    }
+
+    private function storedOwner(object $row): ?RoleOwner
+    {
+        if (DatabaseRow::value($row, 'owner_kind') === null && DatabaseRow::value($row, 'owner_reference') === null) {
+            return null;
+        }
+        $kind = DatabaseRow::string($row, 'owner_kind');
+        $reference = DatabaseRow::string($row, 'owner_reference');
+
+        return new RoleOwner($kind, CanonicalIdentifier::fromString($reference));
     }
 
     private function assertActivationReady(
