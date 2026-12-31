@@ -18,7 +18,8 @@ final class DatabaseNotificationPreferenceFactStore implements NotificationPrefe
     public function append(NotificationPreferenceFact $fact, CanonicalIdentifier $actor, string $reason): int
     {
         if (DB::transactionLevel() < 1 || $actor->value !== $fact->recipientAccountReference
-            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification preference change is unavailable.');
         }
         $account = CanonicalIdentifier::fromString($fact->recipientAccountReference);

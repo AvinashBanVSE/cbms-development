@@ -46,6 +46,23 @@ final class DatabaseNotificationPreferenceFactStoreTest extends TestCase
         }
     }
 
+    public function test_preference_writer_rejects_control_characters_in_audit_reason(): void
+    {
+        $account = $this->account();
+        $store = new DatabaseNotificationPreferenceFactStore;
+        $fact = $this->fact($account, NotificationPreferenceValue::Allow, 'preference-reason-validation');
+
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                DB::transaction(fn (): int => $store->append($fact, $account, $reason));
+                self::fail('A control character was accepted in the preference reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification preference change is unavailable.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('communication_notification_preference_facts')->count());
+    }
+
     public function test_assessment_uses_persisted_scope_facts_and_broad_disable_wins(): void
     {
         $account = $this->account();

@@ -59,6 +59,21 @@ final class ChannelCataloguePersistenceTest extends TestCase implements Authorit
         $this->operations[] = $operation;
     }
 
+    public function test_channel_catalogue_rejects_control_characters_in_audit_reason(): void
+    {
+        $store = $this->store();
+        $actor = CanonicalIdentifier::generate();
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $store->register(ProviderChannel::Email, ['label' => 'Transactional email'], $actor, $reason);
+                self::fail('A control character was accepted in the channel catalogue reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Communication operation reason is invalid.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('communication_channel_catalogues')->count());
+    }
+
     public function test_draft_catalogue_and_contract_history_are_persisted_through_the_common_guarded_writer(): void
     {
         $actor = CanonicalIdentifier::generate();
