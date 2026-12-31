@@ -193,6 +193,33 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame(3, $authorizer->calls);
     }
 
+    public function test_authorization_is_rechecked_after_put_reconciliation_before_returning_commit(): void
+    {
+        $reference = $this->reference();
+        $authorizer = new RevocableObjectStorageAccessAuthorizer;
+        $adapter = new PutAdapter(
+            $this->operationResult(ObjectStorageOperationState::Uncertain, $reference),
+            $this->operationResult(ObjectStorageOperationState::Committed, $reference),
+            afterReconcilePut: static fn () => $authorizer->revoke(),
+        );
+        $coordinator = new ObjectStoragePutCoordinator($adapter, $authorizer, new PutScanner($this->passedScan()),
+            new ObjectStorageCapabilityGuard);
+
+        try {
+            $coordinator->put(
+                $this->accessRequest($reference), $this->request($reference), $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+            );
+            self::fail('A reconciled write result was returned after access was revoked during reconciliation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Storage authority was revoked during storage operation.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->putCalls);
+        self::assertSame(1, $adapter->reconcileCalls);
+        self::assertSame(3, $authorizer->calls);
+    }
+
     public function test_put_rejects_passed_scan_evidence_bound_to_another_filename(): void
     {
         $reference = $this->reference();
@@ -533,6 +560,7 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
         ?array $capabilities = null,
         private readonly bool $bindOperationIdentity = true,
         private readonly ?Closure $afterPut = null,
+        private readonly ?Closure $afterReconcilePut = null,
     ) {
         $this->definition = new ObjectStorageAdapterDefinition(
             'test.put',
@@ -597,6 +625,9 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
     {
         $this->reconcileCalls++;
         $this->reconciledRequest = $request;
+        if ($this->afterReconcilePut !== null) {
+            ($this->afterReconcilePut)();
+        }
         if ($this->reconciliation !== null) {
             $version = $this->reconciliation->versionReference
                 ?? ($this->reconciliation->state === ObjectStorageOperationState::Committed
