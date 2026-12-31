@@ -18,7 +18,7 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
         $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
             new NotificationPreferenceFact('account:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:2'),
             new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
-        ]);
+        ], ['event' => ['event:ticket.updated']]);
 
         self::assertSame(NotificationPreferenceDecision::Allowed, $result->decision);
         self::assertSame(['pref:1', 'pref:2'], $result->evidenceReferences);
@@ -30,7 +30,7 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
         $result = (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
             new NotificationPreferenceFact('account:1', 'event', 'event:ticket.updated', NotificationPreferenceValue::Allow, 'pref:event'),
             new NotificationPreferenceFact('account:1', 'global', 'global', NotificationPreferenceValue::Disable, 'pref:global'),
-        ]);
+        ], ['event' => ['event:ticket.updated']]);
 
         self::assertSame(NotificationPreferenceDecision::Disabled, $result->decision);
     }
@@ -71,5 +71,14 @@ final class NotificationPreferenceEvaluatorTest extends TestCase
             new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Allow, 'pref:1'),
             new NotificationPreferenceFact('account:1', 'purpose', 'ticket.update', NotificationPreferenceValue::Disable, 'pref:2'),
         ]);
+    }
+
+    public function test_fact_from_an_unrelated_registered_scope_is_rejected(): void
+    {
+        $this->expectExceptionMessage('Notification preference facts are unavailable.');
+
+        (new NotificationPreferenceEvaluator)->evaluate('account:1', 'ticket.update', 'email', [
+            new NotificationPreferenceFact('account:1', 'event', 'event:unrelated', NotificationPreferenceValue::Allow, 'pref:unrelated'),
+        ], ['event' => ['event:ticket.updated']]);
     }
 }
