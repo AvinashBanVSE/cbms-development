@@ -18901,7 +18901,7 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/CommercialPaymentAllocationTest.php",
             "backend/tests/Feature/CommercialChargebackExecutionTest.php"
           ],
-          "integration": "11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds. Internal only.",
+          "integration": "11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds. Order expiry retries revalidate authority and return the committed terminal revision without duplicating history. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
           "remaining": "Ledger binding, legal adjustments, authenticated payment evidence, disputes, settlement, payout and recovery integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "GF-07C",

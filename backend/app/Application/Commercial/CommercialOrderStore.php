@@ -151,11 +151,30 @@ final readonly class CommercialOrderStore
         return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
-            $row = $this->lockOrder($order, $expectedRevision);
+            $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial order is unavailable for transition.');
+            }
+            $this->assertAcceptedTermsIntegrity($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
+            $state = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'),
+                'Commercial order state'));
+            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
             $expiresAt = $this->rowValue($row, 'expires_at');
-            if ($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state')
-                !== CommercialOrderState::Pending->value || ! is_string($expiresAt)
-                || CarbonImmutable::now()->lt(CarbonImmutable::parse($expiresAt))) {
+            if ($state === CommercialOrderState::Expired && $revision === $expectedRevision + 1
+                && is_string($expiresAt)
+                && DB::table('commercial_order_history')->where('order_id', $id)->where('revision', $revision)
+                    ->where('state', CommercialOrderState::Expired->value)->exists()) {
+                $snapshot = ['order_id' => $id, 'state' => CommercialOrderState::Expired->value,
+                    'revision' => $revision, 'replay' => true];
+                $this->authority->verify('commercial_orders.transition', $actor,
+                    ['order_id' => $id, 'state' => CommercialOrderState::Expired->value, 'revision' => $revision],
+                    $snapshot, $reason);
+
+                return $revision;
+            }
+            if ($revision !== $expectedRevision || $state !== CommercialOrderState::Pending
+                || ! is_string($expiresAt) || CarbonImmutable::now()->lt(CarbonImmutable::parse($expiresAt))) {
                 throw new InvalidArgumentException('Commercial order is not eligible for expiry.');
             }
 

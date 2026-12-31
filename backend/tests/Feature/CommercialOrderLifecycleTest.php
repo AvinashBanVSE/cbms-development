@@ -144,9 +144,19 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         $orders = new CommercialOrderStore($this);
         $order = $orders->createDraft($definition, $actor, 'create expiring order');
         $orders->submit($order, 1, $actor, 'submit expiring order');
-        $orders->expire($order, 2, $actor, 'expire after cutoff');
+        self::assertSame(3, $orders->expire($order, 2, $actor, 'expire after cutoff'));
         self::assertSame(CommercialOrderState::Expired->value,
             DB::table('commercial_orders')->where('id', $order->value)->value('state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->deniedOperation = 'commercial_orders.transition';
+        try {
+            $orders->expire($order, 2, $actor, 'deny expiry replay');
+            self::fail('An unauthorized expiry replay returned the completed result.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial order creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame(3, $orders->expire($order, 2, $actor, 'replay expiry after cutoff'));
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
