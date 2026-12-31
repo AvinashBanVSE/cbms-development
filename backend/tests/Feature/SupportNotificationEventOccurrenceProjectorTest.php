@@ -553,6 +553,10 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
 
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
         self::assertNull($projector->projectConversationMessage($message, $actor, 'project revoked agent reply'));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $recovered = $reconciler->reconcileConversationMessages($actor, 'recover revoked agent reply');
+        self::assertSame([], $recovered->projected);
+        self::assertSame([], $recovered->deferred);
         self::assertSame(0, DB::table('communication_event_occurrences')->count());
     }
 
