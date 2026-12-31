@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -34,6 +35,7 @@ final readonly class AuthorizedSupportAttachmentOperations
             $attachment, $attachmentReference, $ticket, $filename, $declaredContentType,
             $byteSize, $storageReference, $idempotencyKey, $actor, $reason,
         ): void {
+            SecurityChangeFence::acquire();
             $ticketSnapshot = $this->tickets->snapshot($ticket);
             $this->authority->verify('support_attachments.create', $actor, $ticketSnapshot, [
                 'record_family' => 'support', 'record_type' => 'support_attachment',
@@ -59,6 +61,7 @@ final readonly class AuthorizedSupportAttachmentOperations
         return DB::transaction(function () use (
             $attachment, $expectedRevision, $next, $contentDigest, $actor, $reason,
         ): int {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($attachment);
             if (($before['revision'] ?? null) !== $expectedRevision) {
                 throw new InvalidArgumentException('Support attachment is unavailable or stale.');

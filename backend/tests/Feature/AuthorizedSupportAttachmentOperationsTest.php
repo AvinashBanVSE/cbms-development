@@ -13,6 +13,7 @@ use App\Application\Support\SupportAttachmentValidationEvidenceLedger;
 use App\Application\Support\SupportAttachmentValidationOutcome;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,7 @@ final class AuthorizedSupportAttachmentOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 $expectedType = $operation === 'support_attachments.validate'

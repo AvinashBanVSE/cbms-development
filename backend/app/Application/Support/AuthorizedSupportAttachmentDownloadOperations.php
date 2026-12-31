@@ -10,6 +10,7 @@ use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -29,6 +30,7 @@ final readonly class AuthorizedSupportAttachmentDownloadOperations
         string $reason,
     ): ObjectStorageOperationResult {
         $storageReference = DB::transaction(function () use ($attachment, $ticket, $actor, $reason): string {
+            SecurityChangeFence::acquire();
             $before = $this->attachments->snapshot($attachment);
             if (($before['ticket_id'] ?? null) !== $ticket->value
                 || ($before['state'] ?? null) !== SupportAttachmentState::Available->value) {
