@@ -438,6 +438,7 @@ final class NotificationDeliveryLedger
      *     attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,
      *     recipient_reference:string,recipient_endpoint_reference:?string,recipient_eligibility_evidence_reference:string,
      *     recipient_context_kind:string,recipient_context_reference:string,recipient_consumer_reference:?string,
+     *     source_occurrence_id:?string,policy_version_id:?string,
      *     route_reference:string,route_version:int,
      *     route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,
      *     credential_reference:string,credential_generation:int,sender_identity_reference:string
@@ -489,8 +490,11 @@ final class NotificationDeliveryLedger
         $recipientContextReference = DatabaseRow::nullableString($delivery, 'recipient_context_reference');
         $recipientConsumerReference = DatabaseRow::nullableString($delivery, 'recipient_consumer_reference');
         $sourceIntentId = DatabaseRow::nullableString($delivery, 'source_intent_id');
+        $sourceOccurrenceId = DatabaseRow::nullableString($delivery, 'source_occurrence_id');
+        $policyVersionId = DatabaseRow::nullableString($delivery, 'policy_version_id');
         if ($recipientEligibilityEvidenceReference === null || $recipientContextKind === null
-            || $recipientContextReference === null || ($sourceIntentId !== null && $recipientConsumerReference === null)) {
+            || $recipientContextReference === null || ($sourceIntentId !== null
+                && ($recipientConsumerReference === null || $sourceOccurrenceId === null || $policyVersionId === null))) {
             throw new InvalidArgumentException('Notification provider dispatch eligibility binding is unavailable.');
         }
         $routeReference = DatabaseRow::string($row, 'route_reference');
@@ -541,6 +545,8 @@ final class NotificationDeliveryLedger
             'recipient_context_kind' => $recipientContextKind,
             'recipient_context_reference' => $recipientContextReference,
             'recipient_consumer_reference' => $recipientConsumerReference,
+            'source_occurrence_id' => $sourceOccurrenceId,
+            'policy_version_id' => $policyVersionId,
             'route_reference' => $routeReference,
             'route_version' => $routeVersion,
             'route_context_kind' => $routeContextKind,

@@ -15,7 +15,7 @@ use Throwable;
  * Generic provider boundary for the provider-neutral notification ledger.
  *
  * Message and sender resolution remain outside this worker. It revalidates the
- * selected recipient's current endpoint and consent/preferences, then admits
+ * selected recipient's current policy selection, endpoint and consent/preferences, then admits
  * only a fully bound non-secret envelope and an independently resolved
  * connection/credential pair. It never turns missing qualification into success.
  */
@@ -30,6 +30,7 @@ final readonly class NotificationProviderEmailWorker
         private NotificationRecipientEndpointReader $endpoints,
         private NotificationRecipientDeliveryEligibilityService $eligibility,
         ?NotificationProviderRouteDispatchAdmission $routes = null,
+        private ?NotificationRecipientSelectionConsumerResolver $selectionConsumers = null,
     ) {
         $this->routes = $routes ?? new DatabaseNotificationProviderRouteDispatchAdmission($adapters);
     }
@@ -137,7 +138,7 @@ final readonly class NotificationProviderEmailWorker
     }
 
     /**
-     * @param  array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}  $snapshot
+     * @param  array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,recipient_consumer_reference:?string,source_occurrence_id:?string,policy_version_id:?string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}  $snapshot
      */
     private function assertExactBinding(
         array $snapshot,
@@ -170,7 +171,8 @@ final readonly class NotificationProviderEmailWorker
     /**
      * @param array{
      *     purpose:string,route_context_id:string,sender_identity_reference:string,recipient_context_kind:string,
-     *     recipient_context_reference:string,recipient_eligibility_evidence_reference:string
+     *     recipient_context_reference:string,recipient_eligibility_evidence_reference:string,
+     *     recipient_reference:string,recipient_consumer_reference:?string,source_occurrence_id:?string,policy_version_id:?string
      * } $snapshot
      */
     private function assertCurrentEligibility(array $snapshot, NotificationProviderEmailDispatchInput $input): void
@@ -183,6 +185,21 @@ final readonly class NotificationProviderEmailWorker
             || $input->recipientCandidate->contextReference !== $snapshot['recipient_context_reference']
             || $input->recipientCandidate->eligibilityEvidenceReference !== $snapshot['recipient_eligibility_evidence_reference']) {
             throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
+        }
+        if ($snapshot['recipient_consumer_reference'] !== null) {
+            if ($snapshot['source_occurrence_id'] === null || $snapshot['policy_version_id'] === null
+                || $this->selectionConsumers === null) {
+                throw new InvalidArgumentException('Notification recipient selection revalidation is unavailable.');
+            }
+            $this->selectionConsumers->forConsumer($snapshot['recipient_consumer_reference'])
+                ->assertRecipientStillSelected(
+                    CanonicalIdentifier::fromString($snapshot['source_occurrence_id']),
+                    CanonicalIdentifier::fromString($snapshot['policy_version_id']),
+                    $snapshot['recipient_reference'],
+                    $snapshot['recipient_context_kind'],
+                    $snapshot['recipient_context_reference'],
+                    $snapshot['recipient_eligibility_evidence_reference'],
+                );
         }
         $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
         if ($currentEndpoint === null

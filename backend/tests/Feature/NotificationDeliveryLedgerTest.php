@@ -219,6 +219,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
                 'recipient_eligibility_evidence_reference' => 'eligibility.fixture',
                 'recipient_context_kind' => 'main', 'recipient_context_reference' => 'portal.fixture',
                 'recipient_consumer_reference' => null,
+                'source_occurrence_id' => null, 'policy_version_id' => null,
                 'route_reference' => $route->route->value,
                 'route_version' => 3, 'route_context_kind' => 'main', 'route_context_id' => $contextId->value,
                 'connection_reference' => $connectionId->value, 'connection_version' => 4,

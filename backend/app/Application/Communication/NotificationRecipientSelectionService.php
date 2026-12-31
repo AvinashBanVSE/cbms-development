@@ -16,7 +16,41 @@ final readonly class NotificationRecipientSelectionService
         private string $consumerReference,
         private ?NotificationPolicyEffectiveVersionReader $policies = null,
         private NotificationPolicyApplicabilityResolver $applicability = new EvidenceBackedNotificationPolicyApplicabilityResolver,
-    ) {}
+    ) {
+        if (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $consumerReference) !== 1) {
+            throw new InvalidArgumentException('Notification recipient selection consumer is unavailable.');
+        }
+    }
+
+    public function consumerReference(): string
+    {
+        return $this->consumerReference;
+    }
+
+    /** Re-resolve one recipient from the exact occurrence and effective policy version before dispatch. */
+    public function assertRecipientStillSelected(
+        CanonicalIdentifier $occurrence,
+        CanonicalIdentifier $policyVersion,
+        string $recipientReference,
+        string $context,
+        string $contextReference,
+        string $eligibilityEvidenceReference,
+    ): void {
+        $selection = $this->selectForPolicyVersion($occurrence, $policyVersion);
+        if ($selection->context !== $context || $selection->contextReference !== $contextReference) {
+            throw new InvalidArgumentException('Notification recipient selection scope is unavailable or stale.');
+        }
+        foreach ($selection->recipients as $candidate) {
+            if ($candidate->reference === $recipientReference
+                && $candidate->context === $context
+                && $candidate->contextReference === $contextReference
+                && $candidate->eligibilityEvidenceReference === $eligibilityEvidenceReference) {
+                return;
+            }
+        }
+
+        throw new InvalidArgumentException('Notification recipient is no longer selected by its registered consumer.');
+    }
 
     /** @return list<NotificationPolicyRecipientSelection> */
     public function selectForEvent(

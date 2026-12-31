@@ -16,6 +16,7 @@ use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectionService;
+use App\Application\Communication\RegisteredNotificationRecipientSelectionConsumers;
 use App\Application\Communication\NotificationRecipientSelector;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -24,6 +25,27 @@ use PHPUnit\Framework\TestCase;
 
 final class NotificationRecipientSelectionServiceTest extends TestCase
 {
+    public function test_delivery_revalidation_resolver_requires_exact_consumer_registration(): void
+    {
+        $reader = new class implements NotificationEventOccurrenceReader
+        {
+            public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
+            {
+                throw new \InvalidArgumentException('No event should be read during registry construction.');
+            }
+        };
+        $service = new NotificationRecipientSelectionService($reader, new NotificationRecipientSelectorRegistry,
+            'notification.worker');
+        $registered = new RegisteredNotificationRecipientSelectionConsumers([
+            'notification.worker' => $service,
+        ]);
+
+        self::assertSame($service, $registered->forConsumer('notification.worker'));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Notification selection consumer is unavailable.');
+        $registered->forConsumer('unregistered.worker');
+    }
+
     public function test_selection_request_rejects_an_unregistered_consumer_binding(): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -142,6 +164,21 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         ));
         self::assertSame($this->capability()->code, $eventSelections[0]->recipients->capability);
         self::assertSame($this->capability()->code, $eventSelections[1]->recipients->capability);
+        self::assertSame('notification.worker', $service->consumerReference());
+        $service->assertRecipientStillSelected(
+            $occurrence->id, $versionId, 'user:01', 'main', 'portal:01', 'trusted-membership:01',
+        );
+        try {
+            $service->assertRecipientStillSelected(
+                $occurrence->id, $versionId, 'user:changed', 'main', 'portal:01', 'trusted-membership:01',
+            );
+            self::fail('A recipient removed by current selector resolution was accepted at delivery time.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame(
+                'Notification recipient is no longer selected by its registered consumer.',
+                $exception->getMessage(),
+            );
+        }
         $outOfScope = new NotificationRecipientSelectionService(
             $occurrences, $selectors, 'notification.worker', $policies, $this->applicabilityResolver(false),
         );
