@@ -183,10 +183,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
                 ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
     }
 
-    public function test_generic_dispatch_rejects_a_changed_recipient_binding_before_provider_call(): void
+    public function test_generic_dispatch_rejects_a_changed_recipient_context_before_endpoint_lookup(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Notification provider dispatch binding is unavailable or stale.');
         $connectionId = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $delivery = CanonicalIdentifier::generate();
@@ -228,7 +226,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             'Account security notice', 'Account security notice body.',
         );
         $recipient = new NotificationRecipientCandidate(
-            'changed-recipient', 'main', 'portal.fixture', 'eligibility.fixture',
+            'account-recipient', 'main', 'different.portal.fixture', 'eligibility.fixture',
         );
         $endpoint = new NotificationRecipientEndpoint(
             $recipient->reference, 'email', 'email-endpoint.'.str_repeat('b', 64), 'person@example.test',
@@ -239,11 +237,22 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $route->route->value, 3, 'sender.notification',
         );
 
-        (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials,
-            $this->endpointReader($recipient, $endpoint), $this->eligibilityService(), $this->routeAdmission()))->dispatch(
-            $attempt, 2, 2, $actor, $input, $connection, $actor,
-            'reject changed recipient binding',
-        );
+        $endpointReader = $this->endpointReader($recipient, $endpoint);
+        try {
+            (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials,
+                $endpointReader, $this->eligibilityService(), $this->routeAdmission()))->dispatch(
+                $attempt, 2, 2, $actor, $input, $connection, $actor,
+                'reject changed recipient context',
+            );
+            self::fail('Generic dispatch accepted a changed recipient context.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Notification provider recipient eligibility scope is unavailable or stale.',
+                $exception->getMessage(),
+            );
+        }
+
+        self::assertSame(0, $endpointReader->calls);
     }
 
     private function routeAdmission(): TestNotificationProviderRouteDispatchAdmission
