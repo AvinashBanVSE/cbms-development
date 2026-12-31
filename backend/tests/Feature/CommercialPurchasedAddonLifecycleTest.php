@@ -741,8 +741,9 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         [$actor, $subscription, $addons] = $this->fixtures();
         $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
         $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
-        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2, CommercialSubscriptionState::Cancelled,
-            $actor, 'end old base subscription');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 2, $actor,
+            'end old base subscription');
         $unrelatedBase = CommercialSubscriptionTestSupport::store($this)->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
             'customer.base.addon-test', 1,

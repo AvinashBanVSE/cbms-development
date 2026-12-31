@@ -19,7 +19,6 @@ use App\Application\Commercial\CommercialSubscriptionChangeStore;
 use App\Application\Commercial\CommercialSubscriptionChangeType;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
-use App\Application\Commercial\CommercialSubscriptionState;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -143,8 +142,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     public function test_rejects_terminal_subscription_sources(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
-        $subscriptions = CommercialSubscriptionTestSupport::store($this);
-        $subscriptions->transition($subscription, 2, CommercialSubscriptionState::Cancelled, $actor,
+        $this->travelTo(new DateTimeImmutable('2028-12-31T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 2, $actor,
             'cancel source subscription');
         $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
 

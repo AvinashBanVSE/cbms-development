@@ -173,8 +173,8 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
     public function test_cancelled_subscription_has_no_entitlement_eligibility(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
-        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2,
-            CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription');
+        $this->travelTo(new DateTimeImmutable('2030-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 2, $actor, 'cancel subscription');
 
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal')->state);

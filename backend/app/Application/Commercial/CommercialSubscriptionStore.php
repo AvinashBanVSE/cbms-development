@@ -88,6 +88,7 @@ final readonly class CommercialSubscriptionStore
         CanonicalIdentifier $actor,
         string $reason,
         ?CommercialSubscriptionActivationBinding $activationEvidence = null,
+        ?CommercialSubscriptionCancellationBinding $cancellationEvidence = null,
     ): int {
         return DB::transaction(function () use (
             $subscription,
@@ -96,6 +97,7 @@ final readonly class CommercialSubscriptionStore
             $actor,
             $reason,
             $activationEvidence,
+            $cancellationEvidence,
         ): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
@@ -114,12 +116,22 @@ final readonly class CommercialSubscriptionStore
                 && ($from !== CommercialSubscriptionState::PendingActivation || $target !== CommercialSubscriptionState::Active)) {
                 throw new InvalidArgumentException('Commercial subscription activation evidence is not applicable.');
             }
+            if ($cancellationEvidence !== null && $target !== CommercialSubscriptionState::Cancelled) {
+                throw new InvalidArgumentException('Commercial subscription cancellation evidence is not applicable.');
+            }
             if ($from === CommercialSubscriptionState::PendingActivation && $target === CommercialSubscriptionState::Active) {
                 if ($activationEvidence === null) {
                     throw new InvalidArgumentException('Commercial subscription activation evidence is required.');
                 }
                 $this->assertActivationBinding($row, $acceptedTerms, $expectedRevision, $actor, $activationEvidence);
                 $this->activationVerifier->verify($activationEvidence);
+            }
+            $cancellationBinding = null;
+            if ($target === CommercialSubscriptionState::Cancelled) {
+                if ($cancellationEvidence === null) {
+                    throw new InvalidArgumentException('Commercial subscription cancellation evidence is required.');
+                }
+                $cancellationBinding = $this->assertCancellationBinding($row, $expectedRevision, $cancellationEvidence);
             }
             if ($from === CommercialSubscriptionState::Trial && $target === CommercialSubscriptionState::Active) {
                 throw new InvalidArgumentException(
@@ -205,6 +217,9 @@ final readonly class CommercialSubscriptionStore
             if ($activationEvidence !== null) {
                 $after['activation_evidence'] = $activationEvidence->toArray();
             }
+            if ($cancellationBinding !== null) {
+                $after['cancellation_evidence'] = $cancellationBinding;
+            }
             $before = $this->rowSnapshot($row, $from, $expectedRevision);
             $this->authority->verify('commercial_subscriptions.transition', $actor, $before, $after, $reason);
             DB::table('commercial_subscriptions')->where('id', $rowId)->update([
@@ -218,6 +233,108 @@ final readonly class CommercialSubscriptionStore
 
             return $next;
         }, 3);
+    }
+
+    /** @return array<string,mixed> */
+    private function assertCancellationBinding(
+        object $subscription,
+        int $expectedRevision,
+        CommercialSubscriptionCancellationBinding $binding,
+    ): array {
+        $order = DB::table('commercial_orders')->where('id', $binding->order->value)->lockForUpdate()->first();
+        if ($order === null
+            || $this->stringValue($this->rowValue($order, 'state'), 'Commercial order state')
+                !== CommercialOrderState::Pending->value
+            || $this->integerValue($this->rowValue($order, 'revision')) !== $binding->expectedOrderRevision
+            || $this->stringValue($this->rowValue($order, 'operation_reference'), 'Commercial order operation')
+                !== 'subscription.cancellation'
+            || $this->stringValue($this->rowValue($order, 'subject_reference'), 'Commercial order subject')
+                !== $this->stringValue($this->rowValue($subscription, 'subject_reference'), 'Subscription subject')
+            || $this->stringValue($this->rowValue($order, 'commercial_account_reference'), 'Commercial order account')
+                !== $this->stringValue($this->rowValue($subscription, 'commercial_account_reference'), 'Subscription account')) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.');
+        }
+
+        $terms = $this->orderTerms($order);
+        $effectiveAtValue = $this->rowValue($order, 'effective_at');
+        $expiresAtValue = $this->rowValue($order, 'expires_at');
+        if (! is_string($effectiveAtValue) || $effectiveAtValue === ''
+            || ($expiresAtValue !== null && ! is_string($expiresAtValue))) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.');
+        }
+        try {
+            $effectiveAt = new \DateTimeImmutable($effectiveAtValue);
+            $expiresAt = is_string($expiresAtValue) ? new \DateTimeImmutable($expiresAtValue) : null;
+            $orderDefinition = new CommercialOrderDefinition(
+                $this->stringValue($this->rowValue($order, 'context_reference'), 'Commercial order context'),
+                $this->stringValue($this->rowValue($order, 'commercial_account_reference'), 'Commercial order account'),
+                $this->stringValue($this->rowValue($order, 'subject_reference'), 'Commercial order subject'),
+                'subscription.cancellation',
+                $terms,
+                $effectiveAt,
+                $expiresAt,
+                $this->stringValue($this->rowValue($order, 'idempotency_key'), 'Commercial order idempotency key'),
+            );
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.',
+                previous: $exception);
+        }
+        $storedOrderFingerprint = $this->stringValue(
+            $this->rowValue($order, 'accepted_terms_fingerprint'), 'Commercial order terms fingerprint',
+        );
+        $orderId = $this->stringValue($this->rowValue($order, 'id'), 'Commercial order identity');
+        $subscriptionId = $this->stringValue($this->rowValue($subscription, 'id'), 'Commercial subscription identity');
+        $subscriptionTermsFingerprint = $this->stringValue(
+            $this->rowValue($subscription, 'accepted_terms_fingerprint'), 'Commercial subscription terms fingerprint',
+        );
+        $acceptedTerms = $terms['accepted_terms'] ?? null;
+        $effectiveUntilValue = $this->rowValue($subscription, 'effective_until');
+        $termKeys = array_keys($terms);
+        sort($termKeys);
+        if (! hash_equals($storedOrderFingerprint, $orderDefinition->termsFingerprint)
+            || ! hash_equals($binding->acceptedOrderTermsFingerprint, $orderDefinition->termsFingerprint)
+            || $binding->order->value !== $orderId
+            || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Cancellation->value
+            || ($terms['current_subscription_id'] ?? null) !== $subscriptionId
+            || ($terms['source_revision'] ?? null) !== $expectedRevision
+            || ($terms['source_terms'] ?? null) !== $subscriptionTermsFingerprint
+            || ! is_array($acceptedTerms) || $acceptedTerms === []
+            || $termKeys !== ['accepted_terms', 'change_type', 'current_subscription_id', 'source_revision', 'source_terms']
+            || ! DB::table('commercial_accounts')->where('stable_reference', $this->rowValue($order,
+                'commercial_account_reference'))->where('provider_context_reference', $this->rowValue($order,
+                    'context_reference'))->exists()
+            || ! is_string($effectiveUntilValue) || $effectiveAt < new \DateTimeImmutable($effectiveUntilValue)
+            || CarbonImmutable::now()->lt($effectiveAt)
+            || ($expiresAt !== null && CarbonImmutable::now()->gte($expiresAt))) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.');
+        }
+
+        return $binding->toArray();
+    }
+
+    /** @return array<string,mixed> */
+    private function orderTerms(object $order): array
+    {
+        $encoded = $this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial order accepted terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.',
+                previous: $exception);
+        }
+        if (! is_array($terms) || array_is_list($terms)) {
+            throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.');
+        }
+
+        $result = [];
+        foreach ($terms as $key => $value) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Commercial subscription cancellation evidence is unavailable.');
+            }
+            $result[$key] = $value;
+        }
+
+        return $result;
     }
 
     /** @param array<string,mixed> $acceptedTerms */

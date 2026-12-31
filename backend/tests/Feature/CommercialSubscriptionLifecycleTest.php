@@ -371,7 +371,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $this->travelTo(new DateTimeImmutable('2029-01-02T00:00:00Z'));
         self::assertSame(3, $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter approved grace period'));
         self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription'));
-        self::assertSame(5, $store->transition($subscription, 4, CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription at governed boundary'));
+        self::assertSame(5, CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $subscription, 4, $actor,
+            'cancel subscription at governed boundary'));
 
         try {
             $store->transition($subscription, 5, CommercialSubscriptionState::Active, $actor, 'reject terminal revival');
@@ -381,6 +382,26 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         }
         self::assertSame(5, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
         self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+    }
+
+    public function test_subscription_cannot_be_cancelled_without_a_scheduled_end_of_term_order(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create cancellation guard fixture');
+        CommercialSubscriptionTestSupport::activate($store, $subscription, 1, $actor,
+            'activate cancellation guard fixture');
+
+        try {
+            $store->transition($subscription, 2, CommercialSubscriptionState::Cancelled, $actor,
+                'reject immediate cancellation without accepted order');
+            self::fail('A subscription was cancelled without its accepted end-of-term Order.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription cancellation evidence is required.', $exception->getMessage());
+        }
+
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
     }
 
     public function test_grace_transition_requires_an_accepted_effective_window(): void
@@ -641,8 +662,9 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $first = $store->createPending($this->definition(), $actor, 'create first trial candidate');
         self::assertSame(2, $store->transition($first, 1, CommercialSubscriptionState::Trial,
             $actor, 'activate first trial'));
-        self::assertSame(3, $store->transition($first, 2, CommercialSubscriptionState::Cancelled,
-            $actor, 'end first trial arrangement'));
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        self::assertSame(3, CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor,
+            'end first trial arrangement'));
 
         $second = $store->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer,
@@ -668,7 +690,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $store = CommercialSubscriptionTestSupport::store($this, $verifier);
         $first = $store->createPending($this->definition(), $actor, 'create original Trial');
         $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
-        $store->transition($first, 2, CommercialSubscriptionState::Cancelled, $actor, 'end original Trial');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor, 'end original Trial');
 
         $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
         $terms = $this->definition()->acceptedTerms + [
@@ -704,7 +727,8 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         [$actor, $store] = $this->storeWithActiveProduct();
         $first = $store->createPending($this->definition(), $actor, 'create original Trial');
         $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
-        $store->transition($first, 2, CommercialSubscriptionState::Cancelled, $actor, 'end original Trial');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::cancelAtTermEnd($this, $first, 2, $actor, 'end original Trial');
 
         $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
         $definition = new CommercialSubscriptionDefinition(

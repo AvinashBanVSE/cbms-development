@@ -379,8 +379,19 @@ final readonly class CommercialOrderStore
                 ->where('provider_context_reference', $this->rowValue($order, 'context_reference'))->exists()) {
             throw new InvalidArgumentException('Commercial cancellation source is unavailable.');
         }
-        (new CommercialSubscriptionStore($this->authority))->transition($id, $terms['source_revision'],
-            CommercialSubscriptionState::Cancelled, $actor, $reason);
+        $cancellationBinding = new CommercialSubscriptionCancellationBinding(
+            CanonicalIdentifier::fromString($this->stringValue($this->rowValue($order, 'id'), 'Commercial order identity')),
+            $this->integerValue($this->rowValue($order, 'revision')),
+            $this->stringValue($this->rowValue($order, 'accepted_terms_fingerprint'), 'Commercial order terms'),
+        );
+        (new CommercialSubscriptionStore($this->authority))->transition(
+            $id,
+            $terms['source_revision'],
+            CommercialSubscriptionState::Cancelled,
+            $actor,
+            $reason,
+            cancellationEvidence: $cancellationBinding,
+        );
 
         return $id->value;
     }
