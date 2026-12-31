@@ -239,7 +239,8 @@ final readonly class CommercialOrderStore
             SecurityChangeFence::acquire();
             $row = $this->lockOrder($order, $expectedRevision);
             $from = CommercialOrderState::from($this->stringValue($this->rowValue($row, 'state'), 'Commercial order state'));
-            if (! (($from === CommercialOrderState::Draft && $target === CommercialOrderState::Pending)
+            if (! (($from === CommercialOrderState::Draft
+                    && in_array($target, [CommercialOrderState::Pending, CommercialOrderState::Cancelled], true))
                 || ($from === CommercialOrderState::Pending && $target === CommercialOrderState::Cancelled))) {
                 throw new InvalidArgumentException('Commercial order transition is unavailable.');
             }

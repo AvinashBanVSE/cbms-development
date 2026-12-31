@@ -120,6 +120,19 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         $orders->submit($cancelled, 3, $actor, 'reject terminal revival');
     }
 
+    public function test_draft_order_can_be_cancelled_before_submission_and_cannot_be_submitted_afterward(): void
+    {
+        [$actor, $definition] = $this->definition('order:draft-cancel');
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create cancellable draft');
+
+        self::assertSame(2, $orders->cancel($order, 1, $actor, 'cancel before submission'));
+        self::assertSame(CommercialOrderState::Cancelled->value, $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->expectExceptionMessage('Commercial order transition is unavailable.');
+        $orders->submit($order, 2, $actor, 'reject cancelled draft submission');
+    }
+
     public function test_pending_order_expires_only_after_its_expiry_cutoff(): void
     {
         [$actor, $definition] = $this->definition('order:expiry', new DateTimeImmutable('2000-01-01T00:00:00+00:00'));
