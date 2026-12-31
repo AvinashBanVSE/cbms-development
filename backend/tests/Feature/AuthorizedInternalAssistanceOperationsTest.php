@@ -25,11 +25,14 @@ final class AuthorizedInternalAssistanceOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support') {
                     throw new InvalidArgumentException('Support record family unavailable.');
                 }
@@ -54,9 +57,18 @@ final class AuthorizedInternalAssistanceOperationsTest extends TestCase
             $requestOperations->transition(
                 $request, 1, InternalAssistanceRequestState::Accepted, $actor, 'authorized IAR accept',
             );
+            try {
+                $requestOperations->transition(
+                    $request, 1, InternalAssistanceRequestState::Rejected, $actor, 'reject stale IAR revision',
+                );
+                self::fail('Stale IAR revision must be rejected.');
+            } catch (InvalidArgumentException) {
+                // A stale revision is rejected before central authorization.
+            }
         });
 
         self::assertSame(['support_iar.create', 'support_iar.transition'], $guard->operations);
+        self::assertSame([3, 3], $guard->transactionLevels);
     }
 
     public function test_iar_guard_rejection_prevents_creation(): void
