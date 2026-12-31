@@ -32,6 +32,7 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
         private SecretVerifier $secrets,
         private TotpAuthenticator $totp,
         private BreachChecker $breaches,
+        private ?InstallationOwnerDeliveryReconciler $deliveryReconciler = null,
     ) {}
 
     /** The private session is returned only to the owner-facing channel. */
@@ -191,6 +192,65 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
                 ->update([$pending['state'] => InstallationOwnerDeliveryState::Uncertain->value]);
             throw new InvalidArgumentException('Protected owner delivery recovery unavailable.', previous: $exception);
         }
+    }
+
+    /** Resolve one uncertain dispatch only from a qualified source of provider evidence. */
+    public function reconcileDelivery(InstallationStagingPlan $plan, string $purpose): void
+    {
+        $this->independent();
+        $this->channel->assertPrivateSession($plan);
+        [$deliveredColumn, $claimColumn, $stateColumn, $referenceColumn] = match ($purpose) {
+            'installation.session' => ['session_delivered_at', 'session_delivery_claimed_at', 'session_delivery_state', 'session_delivery_reference'],
+            'installation.temporary' => ['temporary_delivered_at', 'temporary_delivery_claimed_at', 'temporary_delivery_state', 'temporary_delivery_reference'],
+            'installation.totp' => ['totp_delivered_at', 'totp_delivery_claimed_at', 'totp_delivery_state', 'totp_delivery_reference'],
+            'installation.email' => ['email_otp_delivered_at', 'email_otp_delivery_claimed_at', 'email_otp_delivery_state', 'email_otp_delivery_reference'],
+            'installation.setup' => ['setup_otp_delivered_at', 'setup_otp_delivery_claimed_at', 'setup_otp_delivery_state', 'setup_otp_delivery_reference'],
+            default => throw new InvalidArgumentException('Protected owner delivery purpose unavailable.'),
+        };
+        $pending = DB::transaction(function () use ($plan, $stateColumn, $referenceColumn): array {
+            $this->lockPlan($plan);
+            $row = InstallationOwnerRecords::current($plan);
+            if (InstallationOwnerDeliveryState::tryFrom(DatabaseRow::nullableString($row, $stateColumn) ?? '')
+                !== InstallationOwnerDeliveryState::Uncertain) {
+                throw new InvalidArgumentException('Protected owner delivery reconciliation unavailable.');
+            }
+            $reference = DatabaseRow::nullableString($row, $referenceColumn);
+            if ($reference === null) {
+                throw new InvalidArgumentException('Protected owner delivery reconciliation unavailable.');
+            }
+            return ['setup' => DatabaseRow::string($row, 'id'), 'reference' => $reference];
+        });
+
+        $result = ($this->deliveryReconciler ?? new FailClosedInstallationOwnerDeliveryReconciler)
+            ->reconcile($plan, $pending['setup'], $purpose, $pending['reference']);
+        DB::transaction(function () use ($plan, $purpose, $pending, $result, $deliveredColumn, $claimColumn, $stateColumn, $referenceColumn): void {
+            $this->lockPlan($plan);
+            $row = DB::table('installation_owner_setups')->where('id', $pending['setup'])->lockForUpdate()->first();
+            if ($row === null || DatabaseRow::nullableString($row, $referenceColumn) !== $pending['reference']
+                || InstallationOwnerDeliveryState::tryFrom(DatabaseRow::nullableString($row, $stateColumn) ?? '')
+                    !== InstallationOwnerDeliveryState::Uncertain) {
+                throw new InvalidArgumentException('Protected owner delivery reconciliation unavailable.');
+            }
+            DB::table('installation_owner_delivery_reconciliations')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'setup_id' => $pending['setup'],
+                'purpose' => $purpose,
+                'delivery_reference' => $pending['reference'],
+                'outcome' => $result->outcome->value,
+                'evidence_reference' => $result->evidenceReference,
+                'reconciled_at' => now(),
+            ]);
+            if ($result->outcome === InstallationOwnerDeliveryReconciliationOutcome::Delivered) {
+                DB::table('installation_owner_setups')->where('id', $pending['setup'])->update([
+                    $deliveredColumn => now(), $claimColumn => null,
+                    $stateColumn => InstallationOwnerDeliveryState::Delivered->value,
+                ]);
+            } elseif ($result->outcome === InstallationOwnerDeliveryReconciliationOutcome::NotDelivered) {
+                DB::table('installation_owner_setups')->where('id', $pending['setup'])->update([
+                    $claimColumn => null, $stateColumn => InstallationOwnerDeliveryState::Pending->value,
+                ]);
+            }
+        });
     }
 
     private function beginRecord(InstallationStagingPlan $plan): string
