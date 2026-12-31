@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
@@ -127,6 +128,7 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
             $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
             $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $before = $this->tickets->snapshot($ticket);
             $this->authority->verify('support_sla_measurements.record', $actor, $before, [
                 ...$before,
