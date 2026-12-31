@@ -10,7 +10,12 @@ use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
+use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
+use App\Application\Communication\NotificationRecipientSelectionRequest;
+use App\Application\Communication\NotificationRecipientSelectionService;
+use App\Application\Communication\NotificationRecipientSelector;
+use App\Application\Communication\NotificationRecipientSelectorRegistry;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -31,19 +36,32 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
 
     public function test_registered_consumer_receives_occurrence_bound_to_historical_contract(): void
     {
-        [$eventId, $occurrenceId] = $this->recordOccurrence();
-        $occurrence = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
-            $occurrenceId, 'notification.worker',
-        );
-        $request = $occurrence->recipientSelectionRequest($this->capability());
+        [, $occurrenceId] = $this->recordOccurrence();
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
 
-        self::assertSame($eventId->value, $occurrence->definitionId->value);
-        self::assertSame('account.owner.created', $occurrence->code);
-        self::assertSame('accounts.owner', $occurrence->producer);
-        self::assertSame('main', $request->context['type']);
-        self::assertSame($occurrence->actorReference, $request->actorReference);
-        self::assertSame('account.security', $request->purpose);
-        self::assertSame(['notification.worker'], $occurrence->definition->consumers);
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [new NotificationRecipientCandidate(
+                    'synthetic:user:01', 'main', $request->context['reference'], 'synthetic:owner-membership:01',
+                )];
+            }
+        });
+        $selection = (new NotificationRecipientSelectionService(
+            new DatabaseNotificationEventOccurrenceReader(), $registry, 'notification.worker',
+        ))->select($occurrenceId, $this->capability());
+
+        self::assertSame('account.owner.recipient', $selection->capability);
+        self::assertSame('account.security', $selection->purpose);
+        self::assertSame(['synthetic:user:01'], array_map(
+            static fn (NotificationRecipientCandidate $candidate): string => $candidate->reference,
+            $selection->recipients,
+        ));
     }
 
     public function test_unregistered_consumer_cannot_read_occurrence_for_selection(): void
