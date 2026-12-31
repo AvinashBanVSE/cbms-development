@@ -6,7 +6,6 @@ namespace Tests\Feature;
 
 use App\Application\Communication\AuthenticatedProviderCallbackEvidence;
 use App\Application\Communication\NotificationDeliveryEvidenceType;
-use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
