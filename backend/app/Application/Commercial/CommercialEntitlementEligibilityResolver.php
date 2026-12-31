@@ -31,6 +31,7 @@ final class CommercialEntitlementEligibilityResolver
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
                 null, $subscription, [], 'Subscription is unavailable.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
         $catalogue = $this->publishedEntitlement($entitlementReference);
         if ($catalogue === null) {
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
@@ -134,6 +135,32 @@ final class CommercialEntitlementEligibilityResolver
 
         return ! $when->lt($from)
             && ($until === null || $when->lt($this->dateValue($until, 'Subscription effective end')));
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Subscription accepted terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Subscription accepted terms are unavailable.', previous: $exception);
+        }
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'), 'Subscription family')),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Subscription account'),
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $this->mapValue($terms, 'Subscription accepted terms'),
+            $this->dateValue($this->rowValue($row, 'effective_from'), 'Subscription effective start'),
+            $this->rowValue($row, 'effective_until') === null ? null
+                : $this->dateValue($this->rowValue($row, 'effective_until'), 'Subscription effective end'),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Subscription accepted terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Subscription accepted terms integrity check failed.');
+        }
     }
 
     /** @param list<string> $sources */

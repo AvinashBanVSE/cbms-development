@@ -82,6 +82,17 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame(['catalogue:1'], $resolved->sources);
     }
 
+    public function test_changed_accepted_terms_without_a_matching_fingerprint_are_rejected(): void
+    {
+        [, $subscription] = $this->subscriptionWithEntitlement();
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.terms.v2'], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->expectExceptionMessage('Subscription accepted terms integrity check failed.');
+        (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+    }
+
     public function test_cancelled_subscription_has_no_entitlement_eligibility(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
