@@ -87,6 +87,16 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $offer = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
             new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
         $commercial = new CommercialInitialProvisioning($this, new CapacityReservation);
+        $unlistedPool = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.unlisted', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$unlistedPool], 'reject unlisted capacity pool');
+            self::fail('An initial offer reserved capacity omitted from its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial commercial capacity is not uniquely included in the published product.',
+                $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
         foreach ([[], [$offer, $offer], [$offer]] as $candidates) {
             try {
                 $commercial->establish($trusted, $plan, $attempt, null, $candidates, 'deny incomplete activation');
@@ -340,10 +350,21 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.users', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => []],
+        ), $actor, 'register initial user capacity');
+        $catalogue->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish initial user capacity');
+        $capacityCatalogue = CanonicalIdentifier::fromString((string) DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.users')->value('id'));
+        $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate initial user capacity');
         $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'customer.base', 1,
             ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'capacity_references' => ['capacity.users'], 'compatibility_references' => [], 'allowed_addon_types' => [],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register subscription product');
         $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor, 'publish subscription product');

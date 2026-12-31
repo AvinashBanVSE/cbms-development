@@ -53,6 +53,7 @@ final readonly class CommercialInitialProvisioning
             || ($offer->capacity->providerCustomer !== null) !== ($provider !== null)) {
             throw new InvalidArgumentException('Initial commercial offering does not match the creation plan.');
         }
+        $this->assertPublishedCapacityBindings($definition, $offer->capacity);
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
@@ -106,5 +107,85 @@ final readonly class CommercialInitialProvisioning
 
             return $offer->capacity;
         });
+    }
+
+    private function assertPublishedCapacityBindings(
+        CommercialSubscriptionDefinition $subscription,
+        CreationCapacity $capacity,
+    ): void {
+        $product = DB::table('commercial_catalogue_versions as versions')
+            ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', $subscription->productReference)
+            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            ->where('versions.version', $subscription->productVersion)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->value('versions.definition');
+        if (! is_string($product)) {
+            throw new InvalidArgumentException('Initial commercial product is unavailable.');
+        }
+        try {
+            $decoded = json_decode($product, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new InvalidArgumentException('Initial commercial product is unavailable.', previous: $exception);
+        }
+        if (! is_array($decoded)) {
+            throw new InvalidArgumentException('Initial commercial product is unavailable.');
+        }
+        $definition = CommercialProductDefinition::fromArray($decoded);
+        if ($definition->family !== $subscription->family) {
+            throw new InvalidArgumentException('Initial commercial product family is unavailable.');
+        }
+
+        foreach ([$capacity->user, $capacity->providerCustomer] as $pool) {
+            if ($pool === null) {
+                continue;
+            }
+            $matches = 0;
+            foreach ($definition->capacityReferences as $reference) {
+                $row = DB::table('commercial_catalogue_versions as versions')
+                    ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                    ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                    ->where('catalogues.stable_reference', $reference)
+                    ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                    ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                    ->orderByDesc('versions.version')
+                    ->value('versions.definition');
+                if (! is_string($row)) {
+                    continue;
+                }
+                try {
+                    $capacityDefinition = CommercialCapacityDefinition::fromArray(
+                        $this->map(json_decode($row, true, 512, JSON_THROW_ON_ERROR)),
+                    );
+                } catch (\JsonException $exception) {
+                    throw new InvalidArgumentException('Initial commercial capacity is unavailable.', previous: $exception);
+                }
+                if ($capacityDefinition->kind === CommercialCapacityKind::Client
+                    && $capacityDefinition->reservationReference === $pool) {
+                    $matches++;
+                }
+            }
+            if ($matches !== 1) {
+                throw new InvalidArgumentException('Initial commercial capacity is not uniquely included in the published product.');
+            }
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function map(mixed $value): array
+    {
+        if (! is_array($value) || array_is_list($value)) {
+            throw new InvalidArgumentException('Initial commercial capacity is unavailable.');
+        }
+        $result = [];
+        foreach ($value as $key => $item) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Initial commercial capacity is unavailable.');
+            }
+            $result[$key] = $item;
+        }
+
+        return $result;
     }
 }
