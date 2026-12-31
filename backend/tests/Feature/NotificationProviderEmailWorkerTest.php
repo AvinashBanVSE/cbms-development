@@ -6,11 +6,24 @@ namespace Tests\Feature;
 
 use App\Application\Communication\NotificationDeliveryAttemptState;
 use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationConsentAssessmentService;
+use App\Application\Communication\NotificationConsentEvaluator;
+use App\Application\Communication\NotificationConsentFact;
+use App\Application\Communication\NotificationConsentFactStore;
+use App\Application\Communication\NotificationConsentPurposeContract;
+use App\Application\Communication\NotificationConsentPurposeRegistry;
 use App\Application\Communication\NotificationProviderEmailDispatchInput;
 use App\Application\Communication\NotificationProviderEmailWorker;
+use App\Application\Communication\NotificationPreferenceAssessmentService;
+use App\Application\Communication\NotificationPreferenceEvaluator;
+use App\Application\Communication\NotificationPreferenceFact;
+use App\Application\Communication\NotificationPreferenceFactStore;
 use App\Application\Communication\NotificationRecipientCandidate;
+use App\Application\Communication\NotificationRecipientDeliveryEligibilityRequest;
+use App\Application\Communication\NotificationRecipientDeliveryEligibilityService;
 use App\Application\Communication\NotificationRecipientEndpoint;
 use App\Application\Communication\NotificationRecipientEndpointReader;
+use App\Application\Communication\NotificationConsentScope;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -51,6 +64,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             new NotificationRecipientEndpoint(
                 $candidate->reference, 'email', 'email-endpoint.'.str_repeat('c', 64), 'resolved-recipient@example.test',
             ),
+            $this->deliveryEligibility($candidate, 'email-endpoint.'.str_repeat('c', 64)),
             'route.notification', 1, 'sender.notification',
         );
     }
@@ -137,11 +151,12 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $recipient->reference, 'email', 'email-endpoint.'.str_repeat('a', 64), 'person@example.test',
         );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, $recipient, $endpoint,
+            $submission, $recipient, $endpoint, $this->deliveryEligibility($recipient, $endpoint->endpointReference),
             $route->route->value, 3, 'sender.notification',
         );
 
-        (new NotificationProviderEmailWorker($ledger, $registry, $credentials, $this->endpointReader($recipient, $endpoint)))->dispatch(
+        (new NotificationProviderEmailWorker($ledger, $registry, $credentials,
+            $this->endpointReader($recipient, $endpoint), $this->eligibilityService()))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'submit generic notification',
         );
@@ -202,11 +217,12 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $recipient->reference, 'email', 'email-endpoint.'.str_repeat('b', 64), 'person@example.test',
         );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, $recipient, $endpoint,
+            $submission, $recipient, $endpoint, $this->deliveryEligibility($recipient, $endpoint->endpointReference),
             $route->route->value, 3, 'sender.notification',
         );
 
-        (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials, $this->endpointReader($recipient, $endpoint)))->dispatch(
+        (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials,
+            $this->endpointReader($recipient, $endpoint), $this->eligibilityService()))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'reject changed recipient binding',
         );
@@ -228,5 +244,56 @@ final class NotificationProviderEmailWorkerTest extends TestCase
                 return $candidate->reference === $this->expectedCandidate->reference ? $this->endpoint : null;
             }
         };
+    }
+
+    private function deliveryEligibility(
+        NotificationRecipientCandidate $candidate,
+        string $endpointReference,
+    ): NotificationRecipientDeliveryEligibilityRequest {
+        return new NotificationRecipientDeliveryEligibilityRequest(
+            $candidate,
+            new NotificationConsentScope(
+                $candidate->reference, $candidate->contextReference, $candidate->contextReference,
+                'sender.notification', 'account.security', 'email', $endpointReference, 'statement.default',
+            ),
+            [],
+            CarbonImmutable::now('UTC')->subDay(),
+        );
+    }
+
+    private function eligibilityService(): NotificationRecipientDeliveryEligibilityService
+    {
+        $consentFacts = new class implements NotificationConsentFactStore
+        {
+            public function append(NotificationConsentFact $fact): void {}
+
+            public function forScope(NotificationConsentScope $scope): array
+            {
+                return [];
+            }
+        };
+        $preferenceFacts = new class implements NotificationPreferenceFactStore
+        {
+            public function append(NotificationPreferenceFact $fact, CanonicalIdentifier $actor, string $reason): int
+            {
+                throw new InvalidArgumentException('Preference writes are outside the dispatch test.');
+            }
+
+            public function currentForAccountContext(string $recipientAccountReference, string $accountContextReference): array
+            {
+                return [];
+            }
+        };
+
+        return new NotificationRecipientDeliveryEligibilityService(
+            new NotificationConsentAssessmentService(
+                new NotificationConsentPurposeRegistry([
+                    new NotificationConsentPurposeContract('account.security', false, 'contract:dispatch-test'),
+                ]),
+                $consentFacts,
+                new NotificationConsentEvaluator,
+            ),
+            new NotificationPreferenceAssessmentService($preferenceFacts, new NotificationPreferenceEvaluator),
+        );
     }
 }

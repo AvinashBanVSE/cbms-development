@@ -25,6 +25,7 @@ final readonly class NotificationProviderEmailWorker
         private ProviderAdapterRegistry $adapters,
         private ProviderEmailCredentialResolver $credentials,
         private NotificationRecipientEndpointReader $endpoints,
+        private NotificationRecipientDeliveryEligibilityService $eligibility,
     ) {}
 
     public function dispatch(
@@ -52,6 +53,18 @@ final readonly class NotificationProviderEmailWorker
             || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
             || $currentEndpoint->destination !== $input->submission->recipientAddress) {
             throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
+        }
+        if ($input->deliveryEligibility->consentScope->purpose !== $snapshot['purpose']) {
+            throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
+        }
+        $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
+            $input->recipientCandidate,
+            $input->deliveryEligibility->consentScope,
+            $input->deliveryEligibility->applicablePreferenceScopeReferences,
+            CarbonImmutable::now('UTC'),
+        ));
+        if (! $eligibility->eligible) {
+            throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
         }
         $credential = $this->credentials->resolve($connection);
         if ($credential->reference !== $snapshot['credential_reference']

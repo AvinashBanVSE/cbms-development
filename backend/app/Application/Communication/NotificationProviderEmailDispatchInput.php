@@ -24,6 +24,7 @@ final readonly class NotificationProviderEmailDispatchInput
         public ProviderEmailSubmission $submission,
         public NotificationRecipientCandidate $recipientCandidate,
         public NotificationRecipientEndpoint $recipientEndpoint,
+        public NotificationRecipientDeliveryEligibilityRequest $deliveryEligibility,
         public string $routeReference,
         public int $routeVersion,
         public string $senderIdentityReference,
@@ -45,6 +46,10 @@ final readonly class NotificationProviderEmailDispatchInput
         }
         if ($recipientEndpoint->channel !== ProviderChannel::Email->value
             || $recipientEndpoint->recipientReference !== $recipientCandidate->reference
+            || $deliveryEligibility->candidate->reference !== $recipientCandidate->reference
+            || $deliveryEligibility->consentScope->recipientAccountReference !== $recipientCandidate->reference
+            || $deliveryEligibility->consentScope->endpointReference !== $recipientEndpoint->endpointReference
+            || $deliveryEligibility->consentScope->channel !== ProviderChannel::Email->value
             || $submission->recipientAddress !== $recipientEndpoint->destination) {
             throw new InvalidArgumentException('Notification provider dispatch endpoint is unavailable or mismatched.');
         }
