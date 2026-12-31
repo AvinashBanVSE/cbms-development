@@ -123,6 +123,37 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame(2, DB::table('commercial_ledger_journals')->count());
     }
 
+    public function test_reversal_requires_exact_inverse_and_allows_only_identical_replay(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $original = $store->post($this->definition(), $actor, 'post original');
+        $reverse = static fn (int $amount, string $key) => new CommercialLedgerCorrectionDefinition(
+            $original, new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
+                'event:'.$key, 'key:'.$key, [
+                    ['line_reference' => 'line:a', 'account_reference' => 'account:revenue',
+                        'side' => 'debit', 'amount_minor' => $amount],
+                    ['line_reference' => 'line:b', 'account_reference' => 'account:receivable',
+                        'side' => 'credit', 'amount_minor' => $amount],
+                ]), 'reversal',
+        );
+        try {
+            $store->postCorrection($reverse(999, 'wrong'), $actor, 'balanced but incomplete');
+            self::fail('Mismatched reversal posted.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('does not offset', $error->getMessage());
+        }
+        $valid = $reverse(1000, 'valid');
+        $id = $store->postCorrection($valid, $actor, 'offset original');
+        self::assertSame($id->value, $store->postCorrection($valid, $actor, 'retry')->value);
+        try {
+            $store->postCorrection($reverse(1000, 'duplicate'), $actor, 'duplicate');
+            self::fail('Second reversal posted.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('already been reversed', $error->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_ledger_journals')->where('linked_journal_id', $original->value)->count());
+    }
+
     /** @return array{CanonicalIdentifier,CommercialLedgerStore} */
     private function fixtures(): array
     {

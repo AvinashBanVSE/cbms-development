@@ -233,6 +233,9 @@ final readonly class CommercialLedgerStore
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger correction identity'));
             }
+            if ($definition->journalKind === 'reversal') {
+                $this->assertReversal($definition);
+            }
             if (DB::table('commercial_ledger_journals')->where('context_reference', $posting->contextReference)
                 ->where('source_event_reference', $posting->sourceEventReference)->exists()) {
                 throw new InvalidArgumentException('Commercial ledger correction source event is already posted.');
@@ -336,6 +339,44 @@ final readonly class CommercialLedgerStore
                 'period_id' => $periodId, 'state' => 'open',
             ]);
         }, 3);
+    }
+
+    /** 11.12. Check after exact replay detection under the original journal lock. */
+    private function assertReversal(CommercialLedgerCorrectionDefinition $definition): void
+    {
+        $original = $definition->originalJournal->value;
+        if (DB::table('commercial_ledger_journals')->where('linked_journal_id', $original)
+            ->where('journal_kind', 'reversal')->where('state', 'posted')->exists()) {
+            throw new InvalidArgumentException('Commercial journal has already been reversed.');
+        }
+
+        // Group by account and side so splitting lines cannot change the financial effect.
+        $remaining = [];
+        foreach ($definition->posting->entries as $line) {
+            $account = $line['account_reference'];
+            $side = $line['side'] === 'credit' ? 'debit' : 'credit';
+            $remaining[$account][$side] = ($remaining[$account][$side] ?? 0) + $line['amount_minor'];
+        }
+        $entries = DB::table('commercial_ledger_entries')->where('journal_id', $original)
+            ->get(['account_reference', 'side', 'amount_minor']);
+        foreach ($entries as $entry) {
+            $account = $this->stringValue($entry->account_reference, 'Commercial reversal account');
+            $side = $this->stringValue($entry->side, 'Commercial reversal side');
+            $amount = filter_var($entry->amount_minor, FILTER_VALIDATE_INT);
+            if ($amount === false || $amount < 1 || ($remaining[$account][$side] ?? 0) < $amount) {
+                throw new InvalidArgumentException('Commercial reversal does not offset the original.');
+            }
+            $remaining[$account][$side] -= $amount;
+            if ($remaining[$account][$side] === 0) {
+                unset($remaining[$account][$side]);
+                if ($remaining[$account] === []) {
+                    unset($remaining[$account]);
+                }
+            }
+        }
+        if ($remaining !== []) {
+            throw new InvalidArgumentException('Commercial reversal does not offset the original.');
+        }
     }
 
     private function lock(string $key): void
