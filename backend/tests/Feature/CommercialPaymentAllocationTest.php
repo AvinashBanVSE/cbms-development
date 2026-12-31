@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
@@ -101,6 +102,25 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         }
     }
 
+    public function test_payment_cannot_be_split_across_incompatible_invoice_responsibility_contexts(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $incompatible = $this->additionalInvoice($actor, 'commercial-account:allocation-1', 'order:incompatible',
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture',
+                'tax:other'));
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this), $actor, $invoice, 1500,
+            'payment:incompatible-invoice');
+
+        try {
+            (new CommercialPaymentAllocationStore($this))->allocate($payment, $incompatible, 1500, $actor,
+                'reject incompatible invoice allocation');
+            self::fail('Payment funds were allocated across incompatible tax contexts.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial payment allocation is unavailable.', $error->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_payment_allocations')->where('invoice_id', $incompatible->value)->count());
+    }
+
     public function test_partial_allocation_at_due_cutoff_preserves_past_due_until_full_payment(): void
     {
         [$actor, $invoice] = $this->fixtures();
@@ -114,7 +134,8 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         }
     }
 
-    private function additionalInvoice(CanonicalIdentifier $actor, string $account, string $source): CanonicalIdentifier
+    private function additionalInvoice(CanonicalIdentifier $actor, string $account, string $source,
+        ?CommercialInvoiceResponsibilityContext $responsibility = null): CanonicalIdentifier
     {
         $store = new CommercialInvoiceStore($this);
         $invoice = $store->createDraft(new CommercialInvoiceDefinition(
@@ -122,7 +143,8 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
                 'line_reference' => 'line:split', 'source_reference' => $source,
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], $responsibility ?? new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'draft second invoice');
         $store->issue($invoice, 1, $actor, 'issue second invoice');
 
@@ -142,7 +164,8 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
                 'line_reference' => 'line:one', 'source_reference' => 'order:one',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create allocation invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue allocation invoice');
 

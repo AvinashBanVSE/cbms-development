@@ -24,6 +24,7 @@ final readonly class CommercialInvoiceDefinition
         public string $currency,
         public DateTimeImmutable $dueAt,
         array $lines,
+        public CommercialInvoiceResponsibilityContext $responsibility,
     ) {
         self::reference($contextReference, 'Commercial invoice context');
         self::reference($commercialAccountReference, 'Commercial invoice account');
@@ -81,6 +82,7 @@ final readonly class CommercialInvoiceDefinition
             return json_encode([
                 'context_reference' => $this->contextReference,
                 'commercial_account_reference' => $this->commercialAccountReference,
+                'responsibility' => $this->responsibility->toArray(),
                 'currency' => $this->currency, 'due_at' => $this->dueAt->format(DATE_ATOM),
                 'lines' => $this->lines, 'total_minor' => $this->totalMinor(),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

@@ -12,6 +12,7 @@ use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialChargebackExecutionState;
 use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
@@ -136,7 +137,8 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
                 'line_reference' => 'line:one', 'source_reference' => 'order:chargeback',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create chargeback invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue chargeback invoice');
         $payments = new CommercialPaymentAttemptStore($this);

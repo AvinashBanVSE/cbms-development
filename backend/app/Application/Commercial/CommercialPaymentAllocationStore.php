@@ -34,15 +34,18 @@ final readonly class CommercialPaymentAllocationStore
             $attemptRow = DB::table('commercial_payment_attempts')->where('id', $attempt->value)
                 ->lockForUpdate()->first();
             $invoiceRow = DB::table('commercial_invoices')->where('id', $invoice->value)->lockForUpdate()->first();
+            $originInvoice = $attemptRow === null ? null : DB::table('commercial_invoices')
+                ->where('id', $attemptRow->invoice_id)->first();
             if ($attemptRow === null || $invoiceRow === null
+                || $originInvoice === null
                 || $this->stringValue($this->rowValue($attemptRow, 'state'), 'Commercial payment state')
                     !== CommercialPaymentAttemptState::Successful->value
                 || $attemptRow->context_reference !== $invoiceRow->context_reference
                 || $attemptRow->currency !== $invoiceRow->currency
-                || ! DB::table('commercial_invoices')->where('id', $attemptRow->invoice_id)
-                    ->where('commercial_account_reference', $invoiceRow->commercial_account_reference)
-                    ->where('context_reference', $invoiceRow->context_reference)
-                    ->where('currency', $invoiceRow->currency)->exists()) {
+                || $originInvoice->commercial_account_reference !== $invoiceRow->commercial_account_reference
+                || $originInvoice->context_reference !== $invoiceRow->context_reference
+                || $originInvoice->currency !== $invoiceRow->currency
+                || ! $this->responsibilityMatches($originInvoice, $invoiceRow)) {
                 throw new InvalidArgumentException('Commercial payment allocation is unavailable.');
             }
             $prior = DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value);
@@ -140,5 +143,18 @@ final readonly class CommercialPaymentAllocationStore
         }
 
         return 0;
+    }
+
+    private function responsibilityMatches(object $origin, object $target): bool
+    {
+        foreach (['seller_reference', 'issuer_reference', 'billing_party_reference', 'tax_context_reference'] as $field) {
+            $left = $this->rowValue($origin, $field);
+            $right = $this->rowValue($target, $field);
+            if (! is_string($left) || ! is_string($right) || $left !== $right) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

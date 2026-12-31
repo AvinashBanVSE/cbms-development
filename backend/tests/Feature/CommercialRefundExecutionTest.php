@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
@@ -118,7 +119,8 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
                 'line_reference' => 'line:one', 'source_reference' => 'order:refund',
                 'product_reference' => 'customer.base', 'product_version' => 1,
                 'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
-            ]],
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
         ), $actor, 'create refund invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue refund invoice');
         $payments = new CommercialPaymentAttemptStore($this);

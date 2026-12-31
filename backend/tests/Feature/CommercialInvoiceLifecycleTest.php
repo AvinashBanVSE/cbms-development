@@ -9,6 +9,7 @@ use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceGovernanceEvidence;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -36,6 +37,7 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         $lines[0]['amount_minor'] = 0;
         $invoice = $store->createDraft(new CommercialInvoiceDefinition(
             'main-portal:direct', 'commercial-account:invoice-1', 'INR', now()->toDateTimeImmutable(), $lines,
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'),
         ), $actor, 'record accepted zero terms');
         self::assertSame(3, $store->issue($invoice, 1, $actor, 'issue zero payable'));
         self::assertSame('paid', $store->snapshot($invoice)['state']);
@@ -52,7 +54,8 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         $lines[0]['amount_minor'] = -1;
         $this->expectException(InvalidArgumentException::class);
         new CommercialInvoiceDefinition('main-portal:direct', 'commercial-account:invoice-1',
-            'INR', now()->toDateTimeImmutable(), $lines);
+            'INR', now()->toDateTimeImmutable(), $lines,
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'));
     }
 
     public function test_creates_an_immutable_draft_snapshot_and_marks_an_issued_invoice_past_due_by_server_time(): void
@@ -62,6 +65,12 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
             $actor, 'create reviewed invoice draft');
         self::assertSame('draft', $store->snapshot($invoice)['state']);
         self::assertSame(1500, $store->snapshot($invoice)['total_minor']);
+        self::assertSame([
+            'seller_reference' => 'seller:fixture',
+            'issuer_reference' => 'issuer:fixture',
+            'billing_party_reference' => 'billing:fixture',
+            'tax_context_reference' => 'tax:fixture',
+        ], $store->snapshot($invoice)['responsibility']);
         self::assertSame(1, DB::table('commercial_invoice_lines')->where('invoice_id', $invoice->value)->count());
         self::assertSame(2, $store->issue($invoice, 1, $actor, 'issue accepted invoice'));
         self::assertSame('open', $store->snapshot($invoice)['state']);
@@ -75,7 +84,8 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         [$actor, $store] = $this->fixtures();
         try {
             $store->createDraft(new CommercialInvoiceDefinition('main-portal:direct', 'commercial-account:missing',
-                'INR', new DateTimeImmutable('2028-01-01T00:00:00+00:00'), $this->lines()), $actor,
+                'INR', new DateTimeImmutable('2028-01-01T00:00:00+00:00'), $this->lines(),
+                new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture')), $actor,
                 'reject unbound invoice account');
             self::fail('An invoice for an unavailable account was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -127,7 +137,8 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
     private function definition(DateTimeImmutable $dueAt): CommercialInvoiceDefinition
     {
         return new CommercialInvoiceDefinition('main-portal:direct', 'commercial-account:invoice-1', 'INR',
-            $dueAt, $this->lines());
+            $dueAt, $this->lines(),
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'));
     }
 
     /** @return list<array{line_reference:string,source_reference:string,product_reference:string,product_version:int,price_reference:string,quantity:int,amount_minor:int}> */

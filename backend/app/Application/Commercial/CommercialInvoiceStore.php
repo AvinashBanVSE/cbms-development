@@ -36,6 +36,10 @@ final readonly class CommercialInvoiceStore
             DB::table('commercial_invoices')->insert([
                 'id' => $id->value, 'context_reference' => $definition->contextReference,
                 'commercial_account_reference' => $definition->commercialAccountReference,
+                'seller_reference' => $definition->responsibility->sellerReference,
+                'issuer_reference' => $definition->responsibility->issuerReference,
+                'billing_party_reference' => $definition->responsibility->billingPartyReference,
+                'tax_context_reference' => $definition->responsibility->taxContextReference,
                 'currency' => $definition->currency, 'due_at' => $definition->dueAt,
                 'total_minor' => $definition->totalMinor(), 'state' => CommercialInvoiceState::Draft->value,
                 'revision' => 1, 'snapshot' => $snapshot, 'actor_reference' => $actor->value,
@@ -134,6 +138,16 @@ final readonly class CommercialInvoiceStore
             'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'),
                 'Commercial invoice context'), 'commercial_account_reference' => $this->stringValue(
                     $this->rowValue($row, 'commercial_account_reference'), 'Commercial invoice account'),
+            'responsibility' => [
+                'seller_reference' => $this->optionalStringValue($this->rowValue($row, 'seller_reference'),
+                    'Commercial invoice seller'),
+                'issuer_reference' => $this->optionalStringValue($this->rowValue($row, 'issuer_reference'),
+                    'Commercial invoice issuer'),
+                'billing_party_reference' => $this->optionalStringValue($this->rowValue($row, 'billing_party_reference'),
+                    'Commercial invoice billing party'),
+                'tax_context_reference' => $this->optionalStringValue($this->rowValue($row, 'tax_context_reference'),
+                    'Commercial invoice tax context'),
+            ],
             'currency' => $this->stringValue($this->rowValue($row, 'currency'), 'Commercial invoice currency'),
             'total_minor' => $this->integerValue($this->rowValue($row, 'total_minor')),
             'state' => $this->stringValue($this->rowValue($row, 'state'), 'Commercial invoice state'),
@@ -284,6 +298,11 @@ final readonly class CommercialInvoiceStore
         }
 
         return $value;
+    }
+
+    private function optionalStringValue(mixed $value, string $label): ?string
+    {
+        return $value === null ? null : $this->stringValue($value, $label);
     }
 
     private function integerValue(mixed $value): int
