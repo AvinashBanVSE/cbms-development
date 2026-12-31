@@ -434,6 +434,31 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $provisioning = new CommercialInitialProvisioning(
             $this, new CapacityReservation, $acceptanceVerifier,
         );
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:initial-customer-alternate', 'main-portal:direct',
+        ), $actor, 'register alternate account for offer binding regression');
+        $substitutedDefinition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, $business->value,
+            'commercial-account:initial-customer-alternate', 'product.initial.customer', 1,
+            $selection->snapshot(), new DateTimeImmutable('2028-05-01T00:00:00Z'),
+            new DateTimeImmutable('2029-05-01T00:00:00Z'),
+        );
+        $substitutedOffer = new CommercialInitialOffer(
+            $substitutedDefinition, CommercialSubscriptionState::Active, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60,
+            $acceptance->acceptanceReference, $acceptance->activationEvidence,
+            regularOfferSelection: $selection,
+        );
+        try {
+            DB::transaction(fn () => $provisioning->establish($trusted, $plan, $attempt,
+                $substitutedOffer, [], 'reject offer substitution to another Commercial Account'));
+            self::fail('Initial provisioning accepted an offer other than the one bound to CreationPlan.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial selected commercial offer binding is unavailable.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $attempt)->exists());
+        self::assertCount(0, $acceptanceVerifier->bindings);
         $capacity = DB::transaction(function () use ($provisioning, $trusted, $plan, $attempt, $offer): CreationCapacity {
             $capacity = $provisioning->establish($trusted, $plan, $attempt, $offer, [],
                 'establish selected regular Plan before first account');

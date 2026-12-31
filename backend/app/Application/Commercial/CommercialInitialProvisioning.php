@@ -40,6 +40,9 @@ final readonly class CommercialInitialProvisioning
             || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)) {
             throw new InvalidArgumentException('Initial commercial creation context is unavailable.');
         }
+        if ($plan->selectedRegularCommercialOffer?->binding() !== $regular?->binding()) {
+            throw new InvalidArgumentException('Initial selected commercial offer binding is unavailable.');
+        }
         if ($regular === null && (! array_is_list($eligibleTrials) || count($eligibleTrials) !== 1)) {
             throw new InvalidArgumentException('Initial Trial selection is missing or ambiguous.');
         }
