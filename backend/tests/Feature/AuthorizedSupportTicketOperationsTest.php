@@ -24,11 +24,14 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         {
             /** @var array<int,array{operation:string,before:array<string,mixed>,after:array<string,mixed>}> */
             public array $calls = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->calls[] = ['operation' => $operation, 'before' => $before, 'after' => $after];
+                $this->transactionLevels[] = DB::transactionLevel();
             }
         };
         $operations = new AuthorizedSupportTicketOperations(new SupportTicketLedger, $guard);
@@ -50,6 +53,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame($ticket->value, $guard->calls[0]['after']['record_id']);
         self::assertSame('support_tickets.transition', $guard->calls[1]['operation']);
         self::assertSame($ticket->value, $guard->calls[1]['before']['record_id']);
+        self::assertSame([3, 3], $guard->transactionLevels);
     }
 
     public function test_guard_rejection_prevents_ticket_materialization(): void

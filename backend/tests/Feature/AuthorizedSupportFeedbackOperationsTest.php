@@ -25,11 +25,14 @@ final class AuthorizedSupportFeedbackOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_feedback'
                     || ($after['ticket_state'] ?? null) !== 'closed') {
@@ -59,5 +62,6 @@ final class AuthorizedSupportFeedbackOperationsTest extends TestCase
         });
 
         self::assertSame(['support_feedback.submit'], $guard->operations);
+        self::assertSame([3], $guard->transactionLevels);
     }
 }

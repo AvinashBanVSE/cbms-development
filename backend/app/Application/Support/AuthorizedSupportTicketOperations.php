@@ -6,6 +6,8 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies central authority and exact Support record binding before durable ticket mutation. */
 final readonly class AuthorizedSupportTicketOperations
@@ -31,20 +33,26 @@ final readonly class AuthorizedSupportTicketOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
-        $this->authority->verify('support_tickets.create', $actor, [], [
-            'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
-            'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
-            'requester_reference' => $requesterReference, 'account_context_reference' => $accountContextReference,
-            'scope_reference' => $scopeReference, 'affected_entity_reference' => $affectedEntityReference,
-            'original_provider_reference' => $originalProviderReference,
-            'current_provider_reference' => $currentProviderReference, 'state' => SupportTicketState::Submitted->value,
-            'revision' => 1,
-        ], $reason);
-        $this->ledger->materializeSubmitted(
+        DB::transaction(function () use (
             $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
             $accountContextReference, $scopeReference, $affectedEntityReference,
             $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
-        );
+        ): void {
+            $this->authority->verify('support_tickets.create', $actor, [], [
+                'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
+                'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
+                'requester_reference' => $requesterReference, 'account_context_reference' => $accountContextReference,
+                'scope_reference' => $scopeReference, 'affected_entity_reference' => $affectedEntityReference,
+                'original_provider_reference' => $originalProviderReference,
+                'current_provider_reference' => $currentProviderReference, 'state' => SupportTicketState::Submitted->value,
+                'revision' => 1,
+            ], $reason);
+            $this->ledger->materializeSubmitted(
+                $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
+                $accountContextReference, $scopeReference, $affectedEntityReference,
+                $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 
     public function transition(
@@ -54,11 +62,16 @@ final readonly class AuthorizedSupportTicketOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        $before = $this->ledger->snapshot($ticket);
-        $this->authority->verify('support_tickets.transition', $actor, $before, [
-            ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
-        ], $reason);
+        return DB::transaction(function () use ($ticket, $expectedRevision, $next, $actor, $reason): int {
+            $before = $this->ledger->snapshot($ticket);
+            if (($before['revision'] ?? null) !== $expectedRevision) {
+                throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+            }
+            $this->authority->verify('support_tickets.transition', $actor, $before, [
+                ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+            ], $reason);
 
-        return $this->ledger->transition($ticket, $expectedRevision, $next, $actor, $reason);
+            return $this->ledger->transition($ticket, $expectedRevision, $next, $actor, $reason);
+        });
     }
 }

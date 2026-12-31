@@ -26,11 +26,14 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_conversation_message'
                     || ($after['ticket_id'] ?? null) === null) {
@@ -60,6 +63,7 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
         });
 
         self::assertSame(['support_conversation.append'], $guard->operations);
+        self::assertSame([3], $guard->transactionLevels);
     }
 
     public function test_reply_binds_authorship_to_the_current_provider_agent_participant(): void
@@ -68,11 +72,14 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['author_participant_role'] ?? null) !== 'provider_agent'
                     || ($after['author_participant_id'] ?? null) !== ($after['author_reference'] ?? null)
                     || ($after['participant_reference'] ?? null) !== 'agent-44'
@@ -112,5 +119,6 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
         self::assertSame($participant->value, DB::table('support_ticket_messages')->value('author_participant_id'));
         self::assertSame('provider_agent', DB::table('support_ticket_messages')->value('author_participant_role'));
         self::assertSame('customer_reply', DB::table('support_ticket_messages')->value('projection'));
+        self::assertSame([3], $guard->transactionLevels);
     }
 }
