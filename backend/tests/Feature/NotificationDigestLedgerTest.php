@@ -62,6 +62,17 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         });
     }
 
+    public function test_default_digest_item_guard_fails_closed_without_authoritative_facts(): void
+    {
+        $this->expectExceptionMessage('Notification digest item eligibility authority is unavailable.');
+        (new \App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard)->admit(
+            new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'recipient-reference',
+                'main', 'portal.fixture', 'account.security',
+            ),
+        );
+    }
+
     public function test_digest_execution_rejects_control_character_reasons_before_creating_delivery_work(): void
     {
         $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
@@ -95,7 +106,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 
     public function test_digest_collection_is_idempotent_deduplicated_and_terminally_closed(): void
     {
-        $ledger = new NotificationDigestLedger;
+        $ledger = new NotificationDigestLedger(new AllowNotificationDigestItemEligibilityGuard);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -129,9 +140,11 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $this->insertEventOccurrence($otherPurposeEvent, $eventDefinition, $start, $actor,
                 'digest.event.other-purpose', 'account.billing');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
-                'digest-key-1', $actor, 'open digest collection');
+                'digest-key-1', $actor, 'open digest collection',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
-                'digest-key-1', $actor, 'replay digest collection');
+                'digest-key-1', $actor, 'replay digest collection',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'add digest item');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
@@ -164,6 +177,10 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                     ->value('state'));
             self::assertSame(1, DB::table('communication_notification_digest_items')
                 ->where('collection_id', $collection->value)->count());
+            $item = DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)->first();
+            self::assertSame('fixture:authorization', $item->authorization_evidence_reference);
+            self::assertSame('fixture:classification', $item->classification_evidence_reference);
+            self::assertSame('fixture:recipient-eligibility', $item->recipient_eligibility_evidence_reference);
         });
     }
 
@@ -196,13 +213,17 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             ]);
             $start = CarbonImmutable::now()->subHour();
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
-                $start, $start->addHour(), 'digest-database-guard', $actor, 'open database guard digest');
+                $start, $start->addHour(), 'digest-database-guard', $actor, 'open database guard digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.database.guard.event');
 
             foreach (['membership-one', 'membership-two'] as $membership) {
                 DB::table('communication_notification_digest_items')->insert([
                     'id' => CanonicalIdentifier::generate()->value, 'collection_id' => $collection->value,
                     'event_occurrence_id' => $event->value, 'item_reference' => 'same-event-item',
+                    'authorization_evidence_reference' => 'fixture:authorization',
+                    'classification_evidence_reference' => 'fixture:classification',
+                    'recipient_eligibility_evidence_reference' => 'fixture:recipient-eligibility',
                     'membership_key' => $membership, 'actor_reference' => $actor->value,
                     'reason' => 'direct duplicate membership regression', 'added_at' => now(),
                 ]);
@@ -278,7 +299,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 
     public function test_closed_digest_materializes_delivery_then_completes_intent_and_occurrence(): void
     {
-        $digest = new NotificationDigestLedger;
+        $digest = new NotificationDigestLedger(new AllowNotificationDigestItemEligibilityGuard);
         $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
@@ -493,5 +514,19 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             'operation_reference' => null, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',
             'recorded_at' => now(),
         ]);
+    }
+}
+
+/** Synthetic admission facts confined to digest ledger tests. */
+final class AllowNotificationDigestItemEligibilityGuard implements \App\Application\Communication\NotificationDigestItemEligibilityGuard
+{
+    public function admit(
+        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
+    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
+            $request->collection->value, $request->eventOccurrence->value, $request->recipientReference,
+            $request->contextKind, $request->contextReference, $request->purpose,
+            'fixture:authorization', 'fixture:classification', 'fixture:recipient-eligibility',
+        );
     }
 }

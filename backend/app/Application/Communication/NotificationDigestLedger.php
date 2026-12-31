@@ -14,6 +14,10 @@ use JsonException;
 /** Persists bounded digest membership; it does not render, dispatch or mutate source records. */
 final class NotificationDigestLedger
 {
+    public function __construct(
+        private readonly NotificationDigestItemEligibilityGuard $itemEligibility = new FailClosedNotificationDigestItemEligibilityGuard,
+    ) {}
+
     public function openCollection(
         CanonicalIdentifier $collection,
         CanonicalIdentifier $occurrence,
@@ -129,12 +133,37 @@ final class NotificationDigestLedger
         if ($occurredAt->lessThan($windowStart) || $occurredAt->greaterThanOrEqualTo($windowEnd)) {
             throw new InvalidArgumentException('Notification digest event is outside its collection window.');
         }
+        $recipientContextKind = DatabaseRow::nullableString($row, 'recipient_context_kind');
+        $recipientContextReference = DatabaseRow::nullableString($row, 'recipient_context_reference');
+        if ($recipientContextKind === null || $recipientContextReference === null) {
+            throw new InvalidArgumentException('Notification digest recipient eligibility binding is unavailable.');
+        }
+        $eligibilityRequest = new NotificationDigestItemEligibilityRequest(
+            $collection,
+            $eventOccurrence,
+            DatabaseRow::string($row, 'recipient_reference'),
+            $recipientContextKind,
+            $recipientContextReference,
+            DatabaseRow::string($sourceIntent, 'purpose'),
+        );
+        $eligibilityEvidence = $this->itemEligibility->admit($eligibilityRequest);
+        if ($eligibilityEvidence->collectionReference !== $collection->value
+            || $eligibilityEvidence->eventOccurrenceReference !== $eventOccurrence->value
+            || $eligibilityEvidence->recipientReference !== $eligibilityRequest->recipientReference
+            || $eligibilityEvidence->contextKind !== $recipientContextKind
+            || $eligibilityEvidence->contextReference !== $recipientContextReference
+            || $eligibilityEvidence->purpose !== $eligibilityRequest->purpose) {
+            throw new InvalidArgumentException('Notification digest item eligibility evidence binding is unavailable.');
+        }
         $existing = DB::table('communication_notification_digest_items')
             ->where('collection_id', $collection->value)->where('membership_key', $membershipKey)
             ->lockForUpdate()->first();
         if ($existing !== null) {
             if (DatabaseRow::string($existing, 'event_occurrence_id') !== $eventOccurrence->value
-                || DatabaseRow::string($existing, 'item_reference') !== $itemReference) {
+                || DatabaseRow::string($existing, 'item_reference') !== $itemReference
+                || DatabaseRow::nullableString($existing, 'authorization_evidence_reference') !== $eligibilityEvidence->authorizationEvidenceReference
+                || DatabaseRow::nullableString($existing, 'classification_evidence_reference') !== $eligibilityEvidence->classificationEvidenceReference
+                || DatabaseRow::nullableString($existing, 'recipient_eligibility_evidence_reference') !== $eligibilityEvidence->recipientEligibilityEvidenceReference) {
                 throw new InvalidArgumentException('Notification digest membership conflicts.');
             }
 
@@ -149,6 +178,9 @@ final class NotificationDigestLedger
         DB::table('communication_notification_digest_items')->insert([
             'id' => CanonicalIdentifier::generate()->value, 'collection_id' => $collection->value,
             'event_occurrence_id' => $eventOccurrence->value, 'item_reference' => $itemReference,
+            'authorization_evidence_reference' => $eligibilityEvidence->authorizationEvidenceReference,
+            'classification_evidence_reference' => $eligibilityEvidence->classificationEvidenceReference,
+            'recipient_eligibility_evidence_reference' => $eligibilityEvidence->recipientEligibilityEvidenceReference,
             'membership_key' => $membershipKey, 'actor_reference' => $actor->value,
             'reason' => $reason, 'added_at' => now(),
         ]);
