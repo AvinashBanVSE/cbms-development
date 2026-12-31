@@ -13,8 +13,9 @@ use JsonException;
 
 /**
  * Persists development-controlled commercial catalogue identities and
- * immutable version history. It does not publish a serving commercial term or
- * create a plan, price, trial or entitlement value by itself.
+ * immutable version history. Configured values are stored only when explicitly
+ * supplied in an authorized version; registration does not infer or grant
+ * permissions, scopes, capacity or usage.
  */
 final class CommercialCatalogueDefinitionStore
 {

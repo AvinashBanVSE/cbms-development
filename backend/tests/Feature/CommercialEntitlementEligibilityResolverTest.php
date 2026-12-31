@@ -16,6 +16,7 @@ use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialEntitlementEligibilityResolver;
 use App\Application\Commercial\CommercialEntitlementEligibilityState;
+use App\Application\Commercial\CommercialEntitlementLimit;
 use App\Application\Commercial\CommercialPurchasedAddonDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
@@ -69,6 +70,25 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
 
         self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
         self::assertSame(['catalogue:1', 'product:1'], $resolved->sources);
+    }
+
+    public function test_product_binding_keeps_the_exact_configured_value_after_a_later_entitlement_version(): void
+    {
+        [$actor, $subscription] = $this->subscriptionWithEntitlement(5);
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $version = $catalogue->registerNextDraftVersion(CommercialCatalogueRecordType::Entitlement,
+            'feature.portal', [
+                'value_type' => 'integer', 'unit' => 'seat', 'context' => 'customer',
+                'composition' => 'maximum', 'configured_value' => ['state' => 'finite', 'value' => 7],
+            ], $actor, 'register later entitlement value version');
+        $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish later entitlement value version');
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
+        self::assertSame(5, $resolved->configuredValue());
+        self::assertNotSame(CommercialEntitlementLimit::Missing, $resolved->configuredValue());
     }
 
     public function test_suspended_subscription_is_restricted_and_unlisted_entitlement_is_not_applicable(): void
@@ -269,13 +289,13 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
         self::assertNotNull($resolved->definition);
         self::assertSame('enabled', $resolved->definition->unit);
-        self::assertSame(1, (int) DB::table('commercial_product_entitlement_bindings')
+        self::assertSame(1, filter_var(DB::table('commercial_product_entitlement_bindings')
             ->join('commercial_catalogue_versions', 'commercial_catalogue_versions.id', '=',
                 'commercial_product_entitlement_bindings.product_version_id')
             ->where('commercial_catalogue_versions.catalogue_id', DB::table('commercial_catalogues')
                 ->where('stable_reference', 'customer.entitled-plan')->value('id'))
             ->where('commercial_product_entitlement_bindings.entitlement_reference', 'feature.portal')
-            ->value('entitlement_version'));
+            ->value('entitlement_version'), FILTER_VALIDATE_INT));
     }
 
     public function test_active_purchased_addon_keeps_its_exact_entitlement_version_after_catalogue_advancement(): void
@@ -427,13 +447,16 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
-    private function subscriptionWithEntitlement(): array
+    private function subscriptionWithEntitlement(?int $configuredValue = null): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
         $entitlement = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Entitlement, 'feature.portal', 1,
-            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+            $configuredValue === null
+                ? ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean']
+                : ['value_type' => 'integer', 'unit' => 'seat', 'context' => 'customer', 'composition' => 'maximum',
+                    'configured_value' => ['state' => 'finite', 'value' => $configuredValue]],
         ), $actor, 'register entitlement');
         $catalogue->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish entitlement');

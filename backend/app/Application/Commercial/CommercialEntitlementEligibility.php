@@ -12,8 +12,8 @@ use InvalidArgumentException;
  * Derived commercial eligibility for one typed entitlement reference.
  *
  * This is not a Permission, Scope, Clearance, Delegation or Approval. It
- * carries catalogue identity only; entitlement values, usage and overrides
- * remain separate governed contracts.
+ * retains the exact typed catalogue value when configured; usage and
+ * overrides remain separate governed contracts.
  */
 final readonly class CommercialEntitlementEligibility
 {
@@ -110,6 +110,22 @@ final readonly class CommercialEntitlementEligibility
         }
 
         return $result->toInt();
+    }
+
+    /** Return only this exact published Entitlement version's configured value. */
+    public function configuredValue(): int|string|bool|CommercialEntitlementLimit
+    {
+        if ($this->state !== CommercialEntitlementEligibilityState::Effective) {
+            return match ($this->state) {
+                CommercialEntitlementEligibilityState::Restricted => CommercialEntitlementLimit::Restricted,
+                CommercialEntitlementEligibilityState::NotApplicable => CommercialEntitlementLimit::NotApplicable,
+                default => CommercialEntitlementLimit::Missing,
+            };
+        }
+
+        return $this->definition === null
+            ? CommercialEntitlementLimit::Missing
+            : ($this->definition->configuredValue ?? CommercialEntitlementLimit::Missing);
     }
 
     private static function scalar(mixed $value): int|string|bool|CommercialEntitlementLimit
