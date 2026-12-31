@@ -243,6 +243,12 @@ final class CommercialCatalogueDefinitionStore
                 && $definition->recordType === CommercialCatalogueRecordType::Product) {
                 $this->assertProductReferencesExist($definition);
             }
+            if ($target === CommercialCatalogueVersionState::Published
+                && $definition->recordType === CommercialCatalogueRecordType::Module) {
+                $this->assertModuleDependencies($definition, $this->stringValue(
+                    $this->rowValue($catalogue, 'stable_reference'), 'Commercial module reference',
+                ));
+            }
             $next = $expectedRevision + 1;
             $catalogueId = $this->stringValue($this->rowValue($catalogue, 'id'), 'Commercial catalogue identity');
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial catalogue version identity');
@@ -369,6 +375,65 @@ final class CommercialCatalogueDefinitionStore
             'Commercial product entitlement reference');
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Capacity, $product->capacityReferences,
             'Commercial product capacity reference');
+    }
+
+    private function assertModuleDependencies(CommercialCatalogueDefinition $definition, string $stableReference): void
+    {
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['commercial-module-dependency-graph']);
+        $module = CommercialModuleDefinition::fromArray($definition->definition);
+        if (in_array($stableReference, $module->dependencyReferences, true)) {
+            throw new InvalidArgumentException('Commercial module cannot depend on itself.');
+        }
+        $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Module, $module->dependencyReferences,
+            'Commercial module dependency reference');
+        foreach ($module->dependencyReferences as $dependency) {
+            $published = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+                ->where('catalogues.stable_reference', $dependency)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->exists();
+            if (! $published) {
+                throw new InvalidArgumentException('Commercial module dependency has no published version.');
+            }
+        }
+
+        $graph = [];
+        $rows = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->orderBy('catalogues.stable_reference')->orderByDesc('versions.version')
+            ->select(['catalogues.stable_reference', 'versions.version', 'versions.definition'])->get();
+        foreach ($rows as $row) {
+            $reference = $this->stringValue($this->rowValue($row, 'stable_reference'), 'Commercial module reference');
+            if (isset($graph[$reference])) {
+                continue;
+            }
+            $graph[$reference] = CommercialModuleDefinition::fromArray($this->decode(
+                $this->stringValue($this->rowValue($row, 'definition'), 'Commercial module definition'),
+            ))->dependencyReferences;
+        }
+        $graph[$stableReference] = $module->dependencyReferences;
+        $visiting = [];
+        $visited = [];
+        $visit = function (string $reference) use (&$visit, &$visiting, &$visited, $graph): void {
+            if (isset($visiting[$reference])) {
+                throw new InvalidArgumentException('Commercial module dependency cycle is unavailable.');
+            }
+            if (isset($visited[$reference])) {
+                return;
+            }
+            $visiting[$reference] = true;
+            foreach ($graph[$reference] ?? [] as $dependency) {
+                $visit($dependency);
+            }
+            unset($visiting[$reference]);
+            $visited[$reference] = true;
+        };
+        foreach (array_keys($graph) as $reference) {
+            $visit($reference);
+        }
     }
 
     /** @param list<string> $references */

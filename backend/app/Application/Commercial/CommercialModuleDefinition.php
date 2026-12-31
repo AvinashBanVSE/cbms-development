@@ -22,10 +22,14 @@ final readonly class CommercialModuleDefinition
     /** @var list<array{resource:string,action:string}> */
     public array $bindings;
 
+    /** @var list<string> */
+    public array $dependencyReferences;
+
     /** @param array<array-key,mixed> $supportedEntityTypes
      * @param  array<array-key,mixed>  $resources
      * @param  array<array-key,mixed>  $actions
      * @param  array<array-key,mixed>  $bindings
+     * @param  array<array-key,mixed>  $dependencyReferences
      */
     public function __construct(
         public CanonicalIdentifier $moduleId,
@@ -33,30 +37,34 @@ final readonly class CommercialModuleDefinition
         array $resources,
         array $actions,
         array $bindings,
+        array $dependencyReferences = [],
     ) {
         $this->supportedEntityTypes = self::identifiers($supportedEntityTypes, true);
         $this->resources = self::identifiers($resources);
         $this->actions = self::identifiers($actions);
         $this->bindings = self::bindings($bindings, $this->resources, $this->actions);
+        $this->dependencyReferences = self::identifiers($dependencyReferences);
     }
 
     /** @param array<array-key,mixed> $value */
     public static function fromArray(array $value): self
     {
-        if (array_is_list($value)
-            || array_diff(array_keys($value), ['module_id', 'supported_entity_types', 'resources', 'actions', 'bindings']) !== []
-            || count($value) !== 5
+        $required = ['module_id', 'supported_entity_types', 'resources', 'actions', 'bindings'];
+        if (array_is_list($value) || array_diff(array_keys($value), [...$required, 'dependency_references']) !== []
+            || array_diff($required, array_keys($value)) !== []
             || ! is_string($value['module_id'] ?? null)
             || ! is_array($value['supported_entity_types'] ?? null)
             || ! is_array($value['resources'] ?? null)
             || ! is_array($value['actions'] ?? null)
-            || ! is_array($value['bindings'] ?? null)) {
+            || ! is_array($value['bindings'] ?? null)
+            || ! is_array($value['dependency_references'] ?? [])) {
             throw new InvalidArgumentException('Commercial module definition is unavailable.');
         }
 
         return new self(
             CanonicalIdentifier::fromString($value['module_id']),
             $value['supported_entity_types'], $value['resources'], $value['actions'], $value['bindings'],
+            $value['dependency_references'] ?? [],
         );
     }
 
@@ -69,6 +77,7 @@ final readonly class CommercialModuleDefinition
             'resources' => $this->resources,
             'actions' => $this->actions,
             'bindings' => $this->bindings,
+            'dependency_references' => $this->dependencyReferences,
         ];
     }
 

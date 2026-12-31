@@ -722,6 +722,54 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'publish product with registered module'));
     }
 
+    public function test_module_publication_requires_registered_dependencies_and_rejects_cycles(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $dependencies = [], ?string $moduleId = null): array => [
+            'module_id' => $moduleId ?? CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $alpha = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.alpha', 1, $module(['module.beta']),
+        ), $actor, 'register module dependency');
+        try {
+            $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject missing module dependency');
+            self::fail('A module with an unregistered dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency reference is unavailable.', $exception->getMessage());
+        }
+
+        $betaDefinition = $module();
+        $beta = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.beta', 1, $betaDefinition,
+        ), $actor, 'register dependency module');
+        try {
+            $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unpublished module dependency');
+            self::fail('A module with an unpublished dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency has no published version.', $exception->getMessage());
+        }
+        $store->transitionVersion($beta, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish dependency module');
+        $store->transitionVersion($alpha, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish module with dependency');
+
+        $cycle = $store->registerNextDraftVersion(CommercialCatalogueRecordType::Module, 'module.beta',
+            $module(['module.alpha'], $betaDefinition['module_id']), $actor, 'register cyclic module dependency version');
+        try {
+            $store->transitionVersion($cycle, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject cyclic module dependency');
+            self::fail('A cyclic module dependency was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module dependency cycle is unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_archived_catalogue_cannot_publish_a_remaining_draft_version(): void
     {
         $actor = CanonicalIdentifier::generate();
