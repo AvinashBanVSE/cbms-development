@@ -228,6 +228,10 @@ final class NotificationWorkerClaimCoordinator
             throw new InvalidArgumentException('Notification delivery route binding is unavailable.');
         }
         $route = $routes->resolve($channel, DatabaseRow::string($row, 'purpose'), $routeContextKind, $routeContextId);
+        if ($route->channel !== $channel || $route->purpose !== DatabaseRow::string($row, 'purpose')
+            || $route->contextKind !== $routeContextKind || $route->contextId->value !== $routeContextId->value) {
+            throw new InvalidArgumentException('Notification delivery route binding is unavailable.');
+        }
 
         return $this->deliveries->prepareAttempt($delivery, $expectedDeliveryRevision, $actor, $reason, $route);
     }
