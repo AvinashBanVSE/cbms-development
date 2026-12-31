@@ -165,6 +165,15 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         self::assertSame($this->capability()->code, $eventSelections[0]->recipients->capability);
         self::assertSame($this->capability()->code, $eventSelections[1]->recipients->capability);
         self::assertSame('notification.worker', $service->consumerReference());
+        try {
+            $service->selectForPolicy($occurrence->id, $policyId, subjectReference: 'subject:caller-supplied');
+            self::fail('A caller-supplied subject absent from the durable occurrence was accepted.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame(
+                'Notification recipient selection facts conflict with the occurrence.',
+                $exception->getMessage(),
+            );
+        }
         $service->assertRecipientStillSelected(
             $occurrence->id, $versionId, 'user:01', 'main', 'portal:01', 'trusted-membership:01',
         );

@@ -153,7 +153,10 @@ final readonly class NotificationRecipientSelectionService
             [$workflowStageReference, $event->workflowStageReference],
             [$workflowStageVersion, $event->workflowStageVersion],
         ] as [$requested, $recorded]) {
-            if ($requested !== null && $recorded !== null && $requested !== $recorded) {
+            // Optional request facts may only narrow selection using facts already
+            // persisted on this occurrence. A missing occurrence fact is not an
+            // invitation for a caller to supply a replacement authority context.
+            if ($requested !== null && $requested !== $recorded) {
                 throw new InvalidArgumentException('Notification recipient selection facts conflict with the occurrence.');
             }
         }
