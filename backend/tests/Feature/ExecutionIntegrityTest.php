@@ -540,6 +540,12 @@ final class ExecutionIntegrityTest extends TestCase
             'id' => CanonicalIdentifier::generate()->value, 'pool_key' => 'uncertain-pool', 'subject_key' => 'subject-1',
             'attempt_id' => $uncertainAttempt, 'state' => 'uncertain', 'expires_at' => now()->addMinute(), 'created_at' => now(),
         ]);
+        $expiredButUncertain = CanonicalIdentifier::generate()->value;
+        DB::table('capacity_allocations')->insert([
+            'id' => $expiredButUncertain, 'pool_key' => 'uncertain-pool', 'subject_key' => 'subject-2',
+            'attempt_id' => $uncertainAttempt, 'state' => 'reserved', 'expires_at' => now()->subSecond(),
+            'created_at' => now()->subMinute(),
+        ]);
         $capacity = new CapacityReservation;
         $envelope = $this->envelope();
         $envelope->execute('Provisioning', 'provisioning.create', 'tenant-1', 'uncertain-reallocate',
@@ -554,7 +560,8 @@ final class ExecutionIntegrityTest extends TestCase
                 return 'uncertain-fence-checked';
             });
         $this->assertDatabaseHas('capacity_allocations', ['pool_key' => 'uncertain-pool', 'subject_key' => 'subject-1', 'attempt_id' => $uncertainAttempt, 'state' => 'uncertain']);
-        $this->assertSame(1, DB::table('capacity_allocations')->where('pool_key', 'uncertain-pool')->count());
+        $this->assertDatabaseHas('capacity_allocations', ['id' => $expiredButUncertain, 'state' => 'reserved']);
+        $this->assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'uncertain-pool')->count());
     }
 
     public function test_unknown_pool_and_unregistered_event_fail_closed(): void
