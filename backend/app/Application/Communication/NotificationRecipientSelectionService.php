@@ -18,29 +18,6 @@ final readonly class NotificationRecipientSelectionService
         private NotificationPolicyApplicabilityResolver $applicability = new FailClosedNotificationPolicyApplicabilityResolver,
     ) {}
 
-    public function select(
-        CanonicalIdentifier $occurrence,
-        NotificationRecipientCapabilityContract $capability,
-        ?string $subjectReference = null,
-        ?string $assignmentReference = null,
-        ?int $assignmentVersion = null,
-        ?string $workflowReference = null,
-        ?string $workflowStageReference = null,
-        ?int $workflowStageVersion = null,
-    ): NotificationRecipientSelection {
-        $event = $this->occurrences->forRegisteredConsumer($occurrence, $this->consumerReference);
-        $request = $event->recipientSelectionRequest(
-            $capability,
-            $subjectReference,
-            $assignmentReference,
-            $assignmentVersion,
-            $workflowReference,
-            $workflowStageReference,
-            $workflowStageVersion,
-        );
-        return $this->selectors->resolve($request);
-    }
-
     /** @return list<NotificationPolicyRecipientSelection> */
     public function selectForEvent(
         CanonicalIdentifier $occurrence,

@@ -24,62 +24,6 @@ use PHPUnit\Framework\TestCase;
 
 final class NotificationRecipientSelectionServiceTest extends TestCase
 {
-    public function test_registered_consumer_occurrence_flows_through_the_matching_selector(): void
-    {
-        $occurrenceId = CanonicalIdentifier::generate();
-        $occurrence = $this->occurrence();
-        $reader = new class($occurrenceId, $occurrence) implements NotificationEventOccurrenceReader
-        {
-            public ?string $consumer = null;
-
-            public function __construct(
-                private CanonicalIdentifier $expected,
-                private NotificationEventOccurrence $occurrence,
-            ) {}
-
-            public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
-            {
-                if ($this->expected->value !== $occurrence->value) {
-                    throw new \InvalidArgumentException('Unexpected occurrence requested.');
-                }
-                $this->consumer = $consumerReference;
-
-                return $this->occurrence;
-            }
-        };
-        $registry = new NotificationRecipientSelectorRegistry;
-        $selector = new class implements NotificationRecipientSelector
-        {
-            public ?NotificationRecipientSelectionRequest $request = null;
-
-            public function family(): string
-            {
-                return 'specific_user';
-            }
-
-            public function resolve(NotificationRecipientSelectionRequest $request): array
-            {
-                $this->request = $request;
-
-                return [new NotificationRecipientCandidate(
-                    'user:01', 'main', $request->context['reference'], 'owner-membership:01',
-                )];
-            }
-        };
-        $registry->register($selector);
-        $service = new NotificationRecipientSelectionService($reader, $registry, 'notification.worker');
-
-        $selection = $service->select($occurrenceId, $this->capability());
-
-        self::assertSame('account.owner.recipient', $selection->capability);
-        self::assertSame('notification.worker', $reader->consumer);
-        self::assertSame('account.owner.recipient', $selector->request?->capability->code);
-        self::assertSame('owner:01', $selector->request?->payload['owner_id']);
-        self::assertSame($occurrence->occurredAt, $selector->request?->occurredAt);
-        self::assertSame(['user:01'], array_map(static fn (NotificationRecipientCandidate $candidate): string =>
-            $candidate->reference, $selection->recipients));
-    }
-
     public function test_active_policy_selects_its_bound_capability_for_matching_occurrence(): void
     {
         $occurrence = $this->occurrence();
@@ -176,6 +120,13 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
             static fn (NotificationPolicyRecipientSelection $selection): array => $selection->recipients->recipients,
             $outOfScopeSelections,
         ));
+
+        $missingSelector = new NotificationRecipientSelectionService(
+            $occurrences, new NotificationRecipientSelectorRegistry, 'notification.worker',
+            $policies, $this->applicabilityResolver(),
+        );
+        $this->expectExceptionMessage('Notification recipient selector is unavailable.');
+        $missingSelector->selectForPolicy($occurrence->id, $policyId);
     }
 
     public function test_active_policy_condition_mismatch_returns_no_recipients_without_selector_dispatch(): void
@@ -274,25 +225,6 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
 
         $this->expectExceptionMessage('Notification occurrence does not match the active policy.');
         $service->selectForPolicy($occurrence->id, CanonicalIdentifier::generate());
-    }
-
-    public function test_missing_selector_fails_closed_after_registered_occurrence_read(): void
-    {
-        $reader = new class($this->occurrence()) implements NotificationEventOccurrenceReader
-        {
-            public function __construct(private NotificationEventOccurrence $occurrence) {}
-
-            public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
-            {
-                return $this->occurrence;
-            }
-        };
-        $service = new NotificationRecipientSelectionService(
-            $reader, new NotificationRecipientSelectorRegistry, 'notification.worker',
-        );
-
-        $this->expectExceptionMessage('Notification recipient selector is unavailable.');
-        $service->select(CanonicalIdentifier::generate(), $this->capability());
     }
 
     public function test_missing_policy_applicability_authority_fails_closed(): void
