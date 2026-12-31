@@ -19094,7 +19094,7 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/Commercial/CommercialSupportIntersectionTest.php",
             "backend/tests/Feature/CommercialSupportEntitlementResolverTest.php"
           ],
-          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Internal only.",
+          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Regression source now exercises all defined Subscription, Account and Business Entity states against every registered support purpose, plus independent authority and restricted-route denial gates; test execution is deferred. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
           "remaining": "Authoritative purpose and support route binding, accepted SLA terms, calendar and representative integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "GF-06E, GF-07E",

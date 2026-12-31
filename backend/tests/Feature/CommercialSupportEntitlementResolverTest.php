@@ -19,6 +19,7 @@ use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
+use App\Application\Commercial\CommercialSupportPurpose;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
 use App\Application\Support\SupportSlaCycleType;
@@ -27,6 +28,8 @@ use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportSlaPolicyVersionLedger;
 use App\Application\Support\SupportTicketLedger;
+use App\Domain\AccountIdentity\AccountState;
+use App\Domain\BusinessIdentity\BusinessState;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -78,6 +81,96 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
 
         self::assertFalse($decision->allowed);
         self::assertSame(CommercialEntitlementEligibilityState::Missing, $decision->eligibility->state);
+    }
+
+    public function test_basic_support_intersects_every_subscription_account_entity_state_and_registered_purpose(): void
+    {
+        $resolver = new CommercialSupportEntitlementResolver;
+        $allPurposes = CommercialSupportPurpose::cases();
+
+        foreach (CommercialSubscriptionState::cases() as $subscription) {
+            $subscriptionPurposes = match ($subscription) {
+                CommercialSubscriptionState::PendingActivation => [
+                    CommercialSupportPurpose::Intake, CommercialSupportPurpose::Activation,
+                    CommercialSupportPurpose::ContractSupport,
+                ],
+                CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod,
+                CommercialSubscriptionState::Active => $allPurposes,
+                CommercialSubscriptionState::Suspended => [
+                    CommercialSupportPurpose::Billing, CommercialSupportPurpose::Renewal,
+                    CommercialSupportPurpose::Security, CommercialSupportPurpose::Restoration,
+                ],
+                CommercialSubscriptionState::Expired => [
+                    CommercialSupportPurpose::Renewal, CommercialSupportPurpose::Billing,
+                    CommercialSupportPurpose::DataGovernance, CommercialSupportPurpose::Closure,
+                ],
+                CommercialSubscriptionState::Cancelled => [
+                    CommercialSupportPurpose::RemainingObligation, CommercialSupportPurpose::Complaint,
+                ],
+            };
+            foreach (AccountState::cases() as $account) {
+                $accountPurposes = match ($account) {
+                    AccountState::Active => $allPurposes,
+                    AccountState::Locked => [CommercialSupportPurpose::Recovery],
+                    AccountState::PendingVerification => [
+                        CommercialSupportPurpose::Setup, CommercialSupportPurpose::Verification,
+                        CommercialSupportPurpose::Intake,
+                    ],
+                    AccountState::Suspended, AccountState::Deactivated => array_values(array_filter(
+                        $allPurposes, static fn (CommercialSupportPurpose $purpose): bool => $purpose !== CommercialSupportPurpose::Ordinary,
+                    )),
+                    AccountState::Terminated => [],
+                };
+                foreach (BusinessState::cases() as $entity) {
+                    $entityPurposes = match ($entity) {
+                        BusinessState::Active => $allPurposes,
+                        BusinessState::Draft, BusinessState::PendingVerification, BusinessState::Deactivated => array_values(array_filter($allPurposes, static fn (CommercialSupportPurpose $purpose): bool => $purpose !== CommercialSupportPurpose::Ordinary,
+                        )),
+                        BusinessState::Suspended => [
+                            CommercialSupportPurpose::Restoration, CommercialSupportPurpose::Complaint,
+                            CommercialSupportPurpose::Security,
+                        ],
+                        BusinessState::Closed => [
+                            CommercialSupportPurpose::Historical, CommercialSupportPurpose::Financial,
+                            CommercialSupportPurpose::DataGovernance,
+                        ],
+                    };
+                    foreach ($allPurposes as $purpose) {
+                        $contractPurposes = in_array($subscription, [
+                            CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod,
+                        ], true) ? [$purpose] : [];
+                        $expected = in_array($purpose, $subscriptionPurposes, true)
+                            && in_array($purpose, $accountPurposes, true)
+                            && in_array($purpose, $entityPurposes, true);
+                        $actual = $resolver->basicApplicable(
+                            $subscription, $account, $entity, $purpose, [$purpose], $contractPurposes,
+                            $purpose !== CommercialSupportPurpose::Ordinary,
+                        );
+
+                        self::assertSame($expected, $actual,
+                            $subscription->value.' / '.$account->value.' / '.$entity->value.' / '
+                            .$purpose->name.' must follow the registered support-purpose intersection.');
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_basic_support_requires_independent_purpose_authority_and_a_qualified_restricted_route(): void
+    {
+        $resolver = new CommercialSupportEntitlementResolver;
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Active, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Ordinary, [], [], false,
+        ));
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Active, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Complaint, [CommercialSupportPurpose::Complaint], [], false,
+        ));
+        self::assertFalse($resolver->basicApplicable(
+            CommercialSubscriptionState::Trial, AccountState::Active, BusinessState::Active,
+            CommercialSupportPurpose::Intake, [CommercialSupportPurpose::Intake], [], true,
+        ));
     }
 
     public function test_premium_catalogue_inclusion_alone_never_selects_a_contractual_target(): void
