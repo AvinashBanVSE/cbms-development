@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Configuration\ConfigurationInitialization;
+use App\Application\Configuration\PlatformSettingDefinitions;
 use App\Application\Execution\InitializationInventory;
 use App\Application\Execution\OperationRegistry;
 use App\Application\Execution\RegisteredOperation;
@@ -104,5 +105,27 @@ final class ConfigurationInitializationTest extends TestCase
             static fn (string $key): EffectiveSetting => throw new InvalidArgumentException('Current fact unavailable.'));
         self::assertSame('unsatisfied', $unavailable['state']);
         self::assertSame(['unavailable', 'unavailable'], array_column($unavailable['prerequisites'], 'state'));
+    }
+
+    public function test_current_inventory_rejects_effective_values_with_invalid_source_semantics(): void
+    {
+        $configuration = new TypedConfiguration;
+        PlatformSettingDefinitions::register($configuration);
+        $inventory = new InitializationInventory($configuration, new OperationRegistry($configuration));
+        $invalid = [
+            new EffectiveSetting('platform.country', 'India', 'override', 1, 1),
+            new EffectiveSetting('platform.country', 'India', 'inherited', 1, 1),
+            new EffectiveSetting('platform.week_start_day', 'Sunday', 'default', 1, 1),
+            new EffectiveSetting('platform.week_start_day', 'Monday', 'default', 1, 2),
+        ];
+
+        foreach ($invalid as $effective) {
+            try {
+                $inventory->validateCurrent($effective->key, $effective);
+                self::fail('Invalid effective setting provenance was accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
     }
 }
