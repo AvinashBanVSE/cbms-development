@@ -708,7 +708,8 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         $version = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'referenced.product', 1,
             ['family' => 'service_provider', 'module_references' => ['module.missing'],
-                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'entitlement_references' => ['entitlement.missing'], 'capacity_references' => ['capacity.missing'],
+                'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register product with missing module reference');
 
@@ -720,15 +721,45 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             self::assertStringContainsString('module reference', strtolower($exception->getMessage()));
         }
 
-        $store->registerDraft(new CommercialCatalogueDefinition(
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Module, 'module.missing', 1, [
                 'module_id' => CanonicalIdentifier::generate()->value,
                 'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
                 'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
             ],
         ), $actor, 'register referenced module');
+        $entitlement = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'entitlement.missing', 1,
+            ['value_type' => 'boolean', 'unit' => 'feature', 'context' => 'organization', 'composition' => 'boolean'],
+        ), $actor, 'register referenced entitlement');
+        $capacity = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.missing', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => []],
+        ), $actor, 'register referenced capacity');
+        foreach ([
+            'Commercial product module reference has no published version.',
+            'Commercial product entitlement reference has no published version.',
+            'Commercial product capacity reference has no published version.',
+        ] as $index => $message) {
+            try {
+                $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'reject product with unpublished reference');
+                self::fail('A product with a draft-only dependency was published.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame($message, $exception->getMessage());
+            }
+            match ($index) {
+                0 => $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced module'),
+                1 => $store->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced entitlement'),
+                2 => $store->transitionVersion($capacity, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'publish referenced capacity'),
+            };
+        }
         self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
-            $actor, 'publish product with registered module'));
+            $actor, 'publish product with published references'));
     }
 
     public function test_module_publication_requires_registered_dependencies_and_rejects_cycles(): void

@@ -372,10 +372,16 @@ final class CommercialCatalogueDefinitionStore
         $product = CommercialProductDefinition::fromArray($definition->definition);
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Module, $product->moduleReferences,
             'Commercial product module reference');
+        $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Module,
+            $product->moduleReferences, 'Commercial product module reference');
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Entitlement, $product->entitlementReferences,
             'Commercial product entitlement reference');
+        $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Entitlement,
+            $product->entitlementReferences, 'Commercial product entitlement reference');
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Capacity, $product->capacityReferences,
             'Commercial product capacity reference');
+        $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Capacity,
+            $product->capacityReferences, 'Commercial product capacity reference');
     }
 
     private function assertModuleDependencies(CommercialCatalogueDefinition $definition, string $stableReference): void
@@ -447,6 +453,25 @@ final class CommercialCatalogueDefinitionStore
             if (! DB::table('commercial_catalogues')->where('record_type', $recordType->value)
                 ->where('stable_reference', $reference)->exists()) {
                 throw new InvalidArgumentException($label.' is unavailable.');
+            }
+        }
+    }
+
+    /** @param list<string> $references */
+    private function assertCatalogueReferencesHavePublishedVersion(
+        CommercialCatalogueRecordType $recordType,
+        array $references,
+        string $label,
+    ): void {
+        foreach ($references as $reference) {
+            $published = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', $recordType->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->exists();
+            if (! $published) {
+                throw new InvalidArgumentException($label.' has no published version.');
             }
         }
     }
