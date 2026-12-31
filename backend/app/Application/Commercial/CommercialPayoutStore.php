@@ -140,6 +140,16 @@ final readonly class CommercialPayoutStore
         return $this->transition($payout, $expectedRevision, CommercialPayoutState::Processing, $actor, $reason);
     }
 
+    public function executionBinding(CanonicalIdentifier $payout): CommercialExecutionOutcomeBinding
+    {
+        $row = DB::table('commercial_payouts')->where('id', $payout->value)->first();
+        if ($row === null) {
+            throw new InvalidArgumentException('Commercial payout execution is unavailable.');
+        }
+
+        return $this->outcomeBinding($row);
+    }
+
     public function cancel(CanonicalIdentifier $payout, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {

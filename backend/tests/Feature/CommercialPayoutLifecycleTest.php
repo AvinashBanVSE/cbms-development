@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialPayoutDefinition;
+use App\Application\Commercial\CommercialPayoutExecutionWorker;
 use App\Application\Commercial\CommercialPayoutOutcomeEvidence;
+use App\Application\Commercial\CommercialPayoutProviderAdapter;
 use App\Application\Commercial\CommercialPayoutState;
 use App\Application\Commercial\CommercialPayoutStore;
 use App\Application\Commercial\CommercialSettlementObligationDefinition;
@@ -139,6 +142,76 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
 
         self::assertSame(CommercialPayoutState::Pending->value, $payouts->snapshot($payout)['state']);
         self::assertSame(1, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+    }
+
+    public function test_provider_worker_commits_exact_processing_binding_before_recording_verified_outcome(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:worker', 'obligation:worker', 'provider:worker', 700, 'INR',
+        ), $actor, 'register worker payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:worker', 'provider:worker', 'bank:worker', 'INR',
+            [['obligation_reference' => 'obligation:worker', 'amount_minor' => 700]], 'payout:worker:success',
+        ), $actor, 'prepare payout worker success');
+        $provider = new class implements CommercialPayoutProviderAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $submitted = null;
+
+            public function methodReference(): string
+            {
+                return 'bank:worker';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): CommercialPayoutOutcomeEvidence
+            {
+                $this->submitted = $binding;
+
+                return new CommercialPayoutOutcomeEvidence(CommercialPayoutState::Successful,
+                    'bank:worker:transfer', 700, 'INR', 'evidence:worker:transfer');
+            }
+        };
+        $worker = new CommercialPayoutExecutionWorker($payouts, $provider);
+
+        self::assertSame(3, $worker->execute($payout, 1, $actor, 'execute exact payout worker binding'));
+        self::assertNotNull($provider->submitted);
+        self::assertSame(CommercialPayoutState::Processing->value, $provider->submitted->state);
+        self::assertSame($payout->value, $provider->submitted->executionReference);
+        self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
+    }
+
+    public function test_provider_worker_leaves_uncertain_payout_processing_without_retry(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:worker-unknown', 'obligation:worker-unknown', 'provider:worker', 500, 'INR',
+        ), $actor, 'register uncertain worker payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:worker-unknown', 'provider:worker', 'bank:worker', 'INR',
+            [['obligation_reference' => 'obligation:worker-unknown', 'amount_minor' => 500]],
+            'payout:worker:uncertain',
+        ), $actor, 'prepare uncertain payout worker');
+        $provider = new class implements CommercialPayoutProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'bank:worker';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $worker = new CommercialPayoutExecutionWorker($payouts, $provider);
+
+        self::assertNull($worker->execute($payout, 1, $actor, 'retain uncertain payout outcome'));
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+        self::assertSame(1, $provider->calls);
     }
 
     public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
