@@ -210,8 +210,29 @@ final readonly class SupportTicketLedger
             && DatabaseRow::string($row, 'affected_entity_reference') === $affectedEntityReference
             && DatabaseRow::string($row, 'original_provider_reference') === $originalProviderReference
             && DatabaseRow::string($row, 'current_provider_reference') === $currentProviderReference
-            && $this->nullableString($row, 'impact') === $reportedImpact?->value
-            && $this->nullableString($row, 'urgency') === $reportedUrgency?->value;
+            && $this->initialReportedTriageMatches(
+                DatabaseRow::string($row, 'id'), $reportedImpact?->value, $reportedUrgency?->value,
+            );
+    }
+
+    private function initialReportedTriageMatches(string $ticket, ?string $impact, ?string $urgency): bool
+    {
+        $snapshot = DB::table('support_ticket_history')->where('ticket_id', $ticket)
+            ->where('revision', 1)->value('snapshot');
+        if (! is_string($snapshot)) {
+            return false;
+        }
+        try {
+            $initial = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return false;
+        }
+        if (! is_array($initial)) {
+            return false;
+        }
+
+        return array_key_exists('impact', $initial) && array_key_exists('urgency', $initial)
+            && $initial['impact'] === $impact && $initial['urgency'] === $urgency;
     }
 
     /** @return array<string,string|int|null> */

@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketState;
+use App\Application\Support\SupportTicketTriageAssessment;
+use App\Application\Support\SupportTicketUrgency;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -62,6 +65,43 @@ final class SupportTicketLedgerTest extends TestCase
                 'requester-2', 'account-2', 'organization-2', 'unit-2', 'provider-2', 'provider-2',
                 'support-ticket-key-2', $actor, 'reject conflicting ticket replay',
             );
+        });
+    }
+
+    public function test_create_replay_uses_original_triage_snapshot_after_ticket_reassessment(): void
+    {
+        $ledger = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $arguments = [
+            $ticket, 'TKT-000006', 'incident', 'Portal outage', 'Portal requests are failing.',
+            'requester-6', 'account-6', 'organization-6', 'unit-6', 'provider-6', 'provider-6',
+            'support-ticket-key-6', $actor, 'materialize initial support ticket',
+            SupportTicketImpact::Low, SupportTicketUrgency::Low,
+        ];
+
+        DB::transaction(function () use ($ledger, $arguments, $ticket, $actor): void {
+            $ledger->materializeSubmitted(...$arguments);
+            $ledger->assessTriage(
+                $ticket, 1,
+                SupportTicketTriageAssessment::fromReported(SupportTicketImpact::High, SupportTicketUrgency::High),
+                $actor, 'reassess support incident',
+            );
+            $ledger->materializeSubmitted(...$arguments);
+
+            $row = DB::table('support_tickets')->where('id', $ticket->value)->first();
+            self::assertNotNull($row);
+            self::assertSame(2, DatabaseRow::integer($row, 'revision'));
+            self::assertSame(2, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+
+            $conflicting = $arguments;
+            $conflicting[14] = SupportTicketUrgency::High;
+            try {
+                $ledger->materializeSubmitted(...$conflicting);
+                self::fail('A replay with different original triage inputs was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support ticket idempotency binding conflicts.', $exception->getMessage());
+            }
         });
     }
 
