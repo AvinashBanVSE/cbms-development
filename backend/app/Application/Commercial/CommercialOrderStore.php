@@ -165,6 +165,10 @@ final readonly class CommercialOrderStore
                     !== $evidence->termsFingerprint) {
                 throw new InvalidArgumentException('Commercial order execution evidence is unavailable.');
             }
+            if (str_starts_with($evidence->operationReference, 'subscription.')
+                && $evidence->operationReference !== 'subscription.cancellation') {
+                throw new InvalidArgumentException('Commercial subscription change execution is unavailable.');
+            }
             $now = CarbonImmutable::now();
             $start = $this->schedule($row, 'effective_at');
             $expiry = $this->schedule($row, 'expires_at');

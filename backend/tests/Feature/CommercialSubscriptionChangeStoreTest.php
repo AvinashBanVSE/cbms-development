@@ -48,7 +48,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     public function test_binds_upgrade_to_the_existing_order_lifecycle_and_replays_idempotently(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
-        $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
         $definition = new CommercialSubscriptionChangeDefinition(
             $subscription, CommercialSubscriptionChangeType::Upgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
@@ -62,6 +63,18 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             ->value('operation_reference'));
         self::assertSame($subscription->value, DB::table('commercial_orders')->where('id', $order->value)
             ->value('accepted_terms->current_subscription_id'));
+        $orders->submit($order, 1, $actor, 'submit pending upgrade');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.upgrade', $fingerprint, 'result:upgrade-unimplemented'), $actor,
+                'reject false upgrade completion');
+            self::fail('An upgrade without an execution handler was marked complete.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription change execution is unavailable.', $exception->getMessage());
+        }
+        self::assertSame('pending', $orders->snapshot($order)['state']);
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
     }
 
