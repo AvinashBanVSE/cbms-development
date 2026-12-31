@@ -24,6 +24,7 @@ use App\Application\Communication\NotificationTimingLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -152,6 +153,49 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                     ->value('state'));
             self::assertSame(1, DB::table('communication_notification_digest_items')
                 ->where('collection_id', $collection->value)->count());
+        });
+    }
+
+    public function test_database_rejects_duplicate_event_membership_even_with_a_different_key(): void
+    {
+        $ledger = new NotificationDigestLedger;
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $definition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->expectException(QueryException::class);
+
+        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event, $definition, $actor): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-database-guard-schedule',
+                'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest database guard occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-database-guard-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest database guard intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, $start->addHour(), 'digest-database-guard', $actor, 'open database guard digest');
+            $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.database.guard.event');
+
+            foreach (['membership-one', 'membership-two'] as $membership) {
+                DB::table('communication_notification_digest_items')->insert([
+                    'id' => CanonicalIdentifier::generate()->value, 'collection_id' => $collection->value,
+                    'event_occurrence_id' => $event->value, 'item_reference' => 'same-event-item',
+                    'membership_key' => $membership, 'actor_reference' => $actor->value,
+                    'reason' => 'direct duplicate membership regression', 'added_at' => now(),
+                ]);
+            }
         });
     }
 
