@@ -62,4 +62,29 @@ final class EffectiveReferenceDataLookupTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         (new EffectiveReferenceDataLookup($activation))->find('india.state', "bad\ncode");
     }
+
+    public function test_lookup_rejects_an_active_snapshot_for_a_different_dataset(): void
+    {
+        $batch = (new IndianReferenceDataImporter)->importCsv(
+            'india.state', 2, 'synthetic-test-source', "code,label,parent_code\nS1,Synthetic State,\n",
+        );
+        $activation = new class($batch) implements ReferenceDataActivationStore {
+            public function __construct(private readonly \App\Application\Configuration\ReferenceData\ReferenceDataImportBatch $batch) {}
+            public function activate(CanonicalIdentifier $batchReference, CanonicalIdentifier $actor, CanonicalIdentifier $requestKey, string $reason): ReferenceDataActiveSnapshot
+            {
+                throw new \LogicException('Lookup must not activate source data.');
+            }
+            public function current(string $dataset): ?ReferenceDataActiveSnapshot
+            {
+                return new ReferenceDataActiveSnapshot(
+                    'activation:mismatched-dataset', $this->batch, null, CanonicalIdentifier::generate(),
+                    CanonicalIdentifier::generate(), 'synthetic activated fixture', CarbonImmutable::parse('2026-01-01T00:00:00Z'),
+                );
+            }
+        };
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Effective reference-data evidence is inconsistent.');
+        (new EffectiveReferenceDataLookup($activation))->find('india.district', 'S1');
+    }
 }

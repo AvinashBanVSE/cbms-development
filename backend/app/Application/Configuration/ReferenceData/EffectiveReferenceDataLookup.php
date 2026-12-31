@@ -24,6 +24,9 @@ final readonly class EffectiveReferenceDataLookup
         if ($active === null) {
             return null;
         }
+        if ($active->batch->dataset !== $dataset) {
+            throw new InvalidArgumentException('Effective reference-data evidence is inconsistent.');
+        }
 
         foreach ($active->batch->records as $record) {
             if ($record->code === $code) {
