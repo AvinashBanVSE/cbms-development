@@ -344,7 +344,11 @@ final readonly class NotificationPolicyDraftStore
     {
         $row = DB::table('communication_notification_policy_versions as v')
             ->join('communication_notification_policies as p', 'p.id', '=', 'v.policy_id')
-            ->where('v.id', $version->value)->lockForUpdate()->first([
+            ->join('communication_notification_policy_effective_versions as e', 'e.policy_id', '=', 'p.id')
+            ->where('v.id', $version->value)
+            ->whereColumn('e.version_id', 'v.id')
+            ->whereColumn('e.version_revision', 'v.revision')
+            ->where('e.generation', '>', 0)->lockForUpdate()->first([
                 'v.state', 'v.configuration', 'p.event_definition_id', 'p.event_definition_revision',
                 'p.purpose', 'p.applicability', 'p.governance_mode', 'p.state as policy_state',
             ]);

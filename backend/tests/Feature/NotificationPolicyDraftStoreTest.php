@@ -173,6 +173,14 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         self::assertSame(2, $store->transitionPolicy($created['policy_id'], 1,
             NotificationPolicyState::Active, ['review' => 'activate retry policy'], $actor,
             'activate controlled delivery retry policy'));
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A retry policy without an effective version was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(1, $store->selectEffectiveVersion($created['policy_id'], 2,
+            $created['version_id'], 2, 0, $actor, 'select retry policy version'));
         self::assertTrue($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(2));
         self::assertFalse($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(3));
         self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2,
@@ -201,6 +209,8 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $actor, 'publish delivery retry policy');
         $policies->transitionPolicy($published['policy_id'], 1, NotificationPolicyState::Active,
             ['review' => 'activate delivery retry policy'], $actor, 'activate delivery retry policy');
+        $policies->selectEffectiveVersion($published['policy_id'], 2, $published['version_id'], 2, 0,
+            $actor, 'select delivery retry policy version');
         $delivery = CanonicalIdentifier::generate();
         $ledger = new NotificationDeliveryLedger;
         DB::transaction(function () use ($actor, $delivery, $ledger, $published): void {
