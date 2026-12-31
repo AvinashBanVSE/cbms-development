@@ -41,8 +41,9 @@ final readonly class SupportKnowledgeArticleSearch
             $this->requireReference($brandReference);
         }
         if ($query === '' || trim($query) !== $query || mb_strlen($query) > 100
-            || str_contains($query, "\0") || $reason === '' || trim($reason) !== $reason
-            || mb_strlen($reason) > 500 || preg_match('/[\r\n\x00]/', $reason) === 1
+            || preg_match('/[\x00-\x1F\x7F]/', $query) === 1
+            || $reason === '' || trim($reason) !== $reason
+            || mb_strlen($reason) > 500 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
             || $maximumResults < 1 || $maximumResults > 50) {
             throw new InvalidArgumentException('Support knowledge article search is unavailable.');
         }
@@ -98,7 +99,7 @@ final readonly class SupportKnowledgeArticleSearch
     private function requireReference(string $reference): void
     {
         if ($reference === '' || trim($reference) !== $reference || mb_strlen($reference) > 150
-            || preg_match('/[\r\n\x00]/', $reference) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reference) === 1) {
             throw new InvalidArgumentException('Support knowledge article reference is unavailable.');
         }
     }
