@@ -245,6 +245,39 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame('Entitlement is not included in the published product.', $resolved->reason);
     }
 
+    public function test_base_product_keeps_its_exact_entitlement_version_after_catalogue_advancement(): void
+    {
+        [$actor, $subscription] = $this->subscriptionWithEntitlement();
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $entitlementId = DB::table('commercial_catalogues')->where('stable_reference', 'feature.portal')
+            ->value('id');
+        self::assertIsString($entitlementId);
+        $entitlementVersionId = DB::table('commercial_catalogue_versions')->where('catalogue_id', $entitlementId)
+            ->where('version', 1)->value('id');
+        self::assertIsString($entitlementVersionId);
+
+        $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.portal', 2,
+            ['value_type' => 'boolean', 'unit' => 'newly-published-unit', 'context' => 'customer',
+                'composition' => 'boolean'],
+        ), $actor, 'register next feature entitlement version');
+        $catalogue->transitionVersion(CanonicalIdentifier::fromString($entitlementVersionId), 1,
+            CommercialCatalogueVersionState::Published, $actor, 'publish next feature entitlement version');
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
+        self::assertNotNull($resolved->definition);
+        self::assertSame('enabled', $resolved->definition->unit);
+        self::assertSame(1, (int) DB::table('commercial_product_entitlement_bindings')
+            ->join('commercial_catalogue_versions', 'commercial_catalogue_versions.id', '=',
+                'commercial_product_entitlement_bindings.product_version_id')
+            ->where('commercial_catalogue_versions.catalogue_id', DB::table('commercial_catalogues')
+                ->where('stable_reference', 'customer.entitled-plan')->value('id'))
+            ->where('commercial_product_entitlement_bindings.entitlement_reference', 'feature.portal')
+            ->value('entitlement_version'));
+    }
+
     public function test_active_purchased_addon_keeps_its_exact_entitlement_version_after_catalogue_advancement(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
@@ -299,8 +332,8 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics');
         self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
         $sources = [
-            'addon:'.$purchasedAddon->value.':addon.feature.analytics:1:1',
-            'addon:'.$stackedAddon->value.':addon.feature.analytics:1:2',
+            'addon:'.$purchasedAddon->value.':addon.feature.analytics:1:1:entitlement:feature.analytics:1',
+            'addon:'.$stackedAddon->value.':addon.feature.analytics:1:2:entitlement:feature.analytics:1',
         ];
         sort($sources);
         self::assertSame(['catalogue:1', 'product:1', ...$sources], $resolved->sources);
@@ -308,12 +341,21 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
 
         $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Entitlement, 'feature.analytics', 2,
-            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+            ['value_type' => 'boolean', 'unit' => 'newly-published-unit', 'context' => 'customer',
+                'composition' => 'boolean'],
         ), $actor, 'advance feature entitlement catalogue');
         $catalogue->transitionVersion(CanonicalIdentifier::fromString($entitlement), 2,
             CommercialCatalogueVersionState::Published, $actor, 'publish advanced feature entitlement');
-        self::assertSame(CommercialEntitlementEligibilityState::Effective,
-            (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+        $advanced = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics');
+        self::assertSame(CommercialEntitlementEligibilityState::Effective, $advanced->state);
+        self::assertNotNull($advanced->definition);
+        self::assertSame('enabled', $advanced->definition->unit);
+        $advancedSources = [
+            'addon:'.$purchasedAddon->value.':addon.feature.analytics:1:1:entitlement:feature.analytics:1',
+            'addon:'.$stackedAddon->value.':addon.feature.analytics:1:2:entitlement:feature.analytics:1',
+        ];
+        sort($advancedSources);
+        self::assertSame($advancedSources, $advanced->sources);
 
         $storedTerms = DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)
             ->first(['accepted_terms', 'accepted_terms_fingerprint']);
