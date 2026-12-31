@@ -14,6 +14,7 @@ final readonly class NotificationDigestItemEligibilityRequest
         public CanonicalIdentifier $collection,
         public CanonicalIdentifier $eventOccurrence,
         public string $itemReference,
+        public CanonicalIdentifier $actor,
         public string $recipientReference,
         public string $contextKind,
         public string $contextReference,

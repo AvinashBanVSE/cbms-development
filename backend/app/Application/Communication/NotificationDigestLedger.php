@@ -142,6 +142,7 @@ final class NotificationDigestLedger
             $collection,
             $eventOccurrence,
             $itemReference,
+            $actor,
             DatabaseRow::string($row, 'recipient_reference'),
             $recipientContextKind,
             $recipientContextReference,
@@ -151,6 +152,7 @@ final class NotificationDigestLedger
         if ($eligibilityEvidence->collectionReference !== $collection->value
             || $eligibilityEvidence->eventOccurrenceReference !== $eventOccurrence->value
             || $eligibilityEvidence->itemReference !== $itemReference
+            || $eligibilityEvidence->actorReference !== $actor->value
             || $eligibilityEvidence->recipientReference !== $eligibilityRequest->recipientReference
             || $eligibilityEvidence->contextKind !== $recipientContextKind
             || $eligibilityEvidence->contextReference !== $recipientContextReference

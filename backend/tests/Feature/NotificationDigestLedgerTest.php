@@ -67,7 +67,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $this->expectExceptionMessage('Notification digest item eligibility authority is unavailable.');
         (new \App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard)->admit(
             new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
-                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item', 'recipient-reference',
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item',
+                CanonicalIdentifier::generate(), 'recipient-reference',
                 'main', 'portal.fixture', 'account.security',
             ),
         );
@@ -150,7 +151,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 
     public function test_digest_collection_is_idempotent_deduplicated_and_terminally_closed(): void
     {
-        $ledger = new NotificationDigestLedger(new AllowNotificationDigestItemEligibilityGuard);
+        $eligibilityGuard = new AllowNotificationDigestItemEligibilityGuard;
+        $ledger = new NotificationDigestLedger($eligibilityGuard);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -158,10 +160,12 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $event = CanonicalIdentifier::generate();
         $outOfWindowEvent = CanonicalIdentifier::generate();
         $otherPurposeEvent = CanonicalIdentifier::generate();
+        $wrongActorEvent = CanonicalIdentifier::generate();
         $eventDefinition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         DB::transaction(function () use (
-            $ledger, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent, $otherPurposeEvent,
+            $ledger, $eligibilityGuard, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent,
+            $otherPurposeEvent, $wrongActorEvent,
             $eventDefinition, $actor,
         ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
@@ -183,6 +187,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $this->insertEventOccurrence($outOfWindowEvent, $eventDefinition, $end, $actor, 'digest.event.outside-window');
             $this->insertEventOccurrence($otherPurposeEvent, $eventDefinition, $start, $actor,
                 'digest.event.other-purpose', 'account.billing');
+            $this->insertEventOccurrence($wrongActorEvent, $eventDefinition, $start, $actor,
+                'digest.event.wrong-actor-evidence');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
                 'digest-key-1', $actor, 'open digest collection',
                 'eligibility.fixture', 'main', 'portal.fixture');
@@ -193,6 +199,15 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 'add digest item');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'replay digest item');
+            $eligibilityGuard->actorOverride = CanonicalIdentifier::generate();
+            try {
+                $ledger->addItem($collection, $wrongActorEvent, 'item-reference-wrong-actor',
+                    'membership-key-wrong-actor', $actor, 'reject item evidence for another actor');
+                self::fail('Digest evidence for another actor was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item eligibility evidence binding is unavailable.',
+                    $exception->getMessage());
+            }
             try {
                 $ledger->addItem($collection, $outOfWindowEvent, 'out-of-window-item', 'out-of-window-membership',
                     $actor, 'reject event at exclusive window end');
@@ -564,11 +579,14 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 /** Synthetic admission facts confined to digest ledger tests. */
 final class AllowNotificationDigestItemEligibilityGuard implements \App\Application\Communication\NotificationDigestItemEligibilityGuard
 {
+    public ?CanonicalIdentifier $actorOverride = null;
+
     public function admit(
         \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
     ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
         return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
             $request->collection->value, $request->eventOccurrence->value, $request->itemReference,
+            ($this->actorOverride ?? $request->actor)->value,
             $request->recipientReference, $request->contextKind, $request->contextReference, $request->purpose,
             'fixture:authorization', 'fixture:classification', 'fixture:recipient-eligibility',
         );
