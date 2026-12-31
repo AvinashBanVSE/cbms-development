@@ -280,14 +280,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         $endedHistory = DB::table('support_ticket_responsibility_history')
             ->where('action', 'ended')->value('id');
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($this->requiredString($history, 'assignment history'),
-            $this->projectedValue($projector->projectResponsibility(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'assignment history')), $actor,
-                'project support assignment event')));
-        self::assertSame($this->requiredString($history, 'assignment history'),
-            $this->projectedValue($projector->projectResponsibility(
-                CanonicalIdentifier::fromString($this->requiredString($history, 'assignment history')), $actor,
-                'replay support assignment event')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $assignmentBatch = $reconciler->reconcileAssignments($actor, 'recover current support assignment event');
+        self::assertSame([$this->requiredString($history, 'assignment history')],
+            array_map(static fn (CanonicalIdentifier $id): string => $id->value, $assignmentBatch->projected));
+        self::assertSame([], $assignmentBatch->deferred);
+        self::assertSame([], $reconciler->reconcileAssignments($actor, 'replay support assignment recovery')->projected);
         self::assertNull($projector->projectResponsibility(
             CanonicalIdentifier::fromString($this->requiredString($endedHistory, 'ended assignment history')),
             $actor, 'ignore ended support assignment event',

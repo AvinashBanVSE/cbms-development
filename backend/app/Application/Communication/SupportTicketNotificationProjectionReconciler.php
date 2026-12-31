@@ -57,4 +57,46 @@ final readonly class SupportTicketNotificationProjectionReconciler
 
         return new SupportTicketNotificationProjectionBatch($projected, $deferred);
     }
+
+    /** Recover only currently active assignments; ended intervals do not create stale notifications. */
+    public function reconcileAssignments(
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $limit = 100,
+    ): SupportTicketNotificationProjectionBatch {
+        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Support ticket notification reconciliation request is unavailable.');
+        }
+
+        $histories = DB::table('support_ticket_responsibility_history as history')
+            ->join('support_ticket_responsibilities as responsibility',
+                'responsibility.id', '=', 'history.responsibility_id')
+            ->where('history.action', 'assigned')->whereNull('responsibility.ended_at')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('communication_event_occurrences as occurrence')
+                    ->whereColumn('occurrence.id', 'history.id');
+            })
+            ->orderBy('history.recorded_at')->orderBy('history.id')->limit($limit)->pluck('history.id');
+
+        $projected = [];
+        $deferred = [];
+        foreach ($histories as $historyId) {
+            if (! is_string($historyId)) {
+                throw new InvalidArgumentException('Support ticket assignment history identity is unavailable.');
+            }
+            $history = CanonicalIdentifier::fromString($historyId);
+            try {
+                DB::transaction(function () use ($history, $actor, $reason): void {
+                    SecurityChangeFence::acquire();
+                    $this->projector->projectResponsibility($history, $actor, $reason);
+                }, 3);
+                $projected[] = $history;
+            } catch (InvalidArgumentException) {
+                $deferred[] = $history;
+            }
+        }
+
+        return new SupportTicketNotificationProjectionBatch($projected, $deferred);
+    }
 }
