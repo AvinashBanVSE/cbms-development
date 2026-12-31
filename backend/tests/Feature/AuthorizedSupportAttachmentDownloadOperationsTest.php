@@ -11,12 +11,22 @@ use App\Application\Storage\ObjectStorageAdapter;
 use App\Application\Storage\ObjectStorageAdapterDefinition;
 use App\Application\Storage\ObjectStorageCapability;
 use App\Application\Storage\ObjectStorageCapabilityGuard;
+use App\Application\Storage\ObjectStorageContentReadResult;
+use App\Application\Storage\ObjectStorageContentReader;
+use App\Application\Storage\ObjectStorageContentScanState;
+use App\Application\Storage\ObjectStorageFileName;
+use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageMetadataRepository;
+use App\Application\Storage\ObjectStorageMetadataSnapshot;
+use App\Application\Storage\ObjectStorageMetadataVersion;
+use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
+use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Application\Support\AuthorizedSupportAttachmentDownloadOperations;
 use App\Application\Support\SupportAttachmentLedger;
 use App\Application\Support\SupportAttachmentState;
@@ -158,5 +168,141 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
             );
             $operations->retrieve($attachment, $ticket, $actor, 'reject unvalidated download');
         });
+    }
+
+    public function test_available_attachment_returns_integrity_checked_content_after_support_authorization(): void
+    {
+        $ticket = CanonicalIdentifier::generate();
+        $attachment = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $reference = ObjectStorageReference::fromStrings('support.ticket', 'attachment:content-1');
+        $bytes = 'verified support attachment';
+        $versionReference = 'provider-version:support-content-1';
+        $version = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1,
+            ObjectStorageFileName::fromString('trace.txt'), strlen($bytes), hash('sha256', $bytes),
+            'attachment.v1', false, null, ObjectStorageOperationState::Committed,
+            ObjectStorageContentScanState::Passed, $versionReference,
+            'write-evidence:support-content-1', 'scan-evidence:support-content-1',
+        );
+        $metadata = new class($reference, $ticket, $version) implements ObjectStorageMetadataRepository
+        {
+            public function __construct(
+                private readonly ObjectStorageReference $reference,
+                private readonly CanonicalIdentifier $ticket,
+                private readonly ObjectStorageMetadataVersion $version,
+            ) {}
+
+            public function reconcileVersion(ObjectStorageReference $reference, int $number,
+                ObjectStorageOperationResult $result, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason): void {}
+
+            public function history(ObjectStorageReference $reference, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason): array { return [$this->version]; }
+
+            public function inspect(ObjectStorageReference $reference, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason): ObjectStorageMetadataSnapshot
+            {
+                return new ObjectStorageMetadataSnapshot(
+                    CanonicalIdentifier::generate(), $this->reference,
+                    ObjectStorageLogicalReference::fromReference($this->reference),
+                    ObjectStorageObjectKind::Original, 'support.ticket', $this->ticket, 1, $this->version,
+                );
+            }
+
+            public function registerObject(ObjectStorageReference $reference, ObjectStorageObjectKind $kind,
+                string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason, ?ObjectStorageLogicalReference $logicalReference = null): CanonicalIdentifier
+            { throw new InvalidArgumentException('unused'); }
+
+            public function appendVersion(ObjectStorageReference $reference, ObjectStoragePutRequest $request,
+                ObjectStorageOperationResult $operation, \App\Application\Storage\ObjectStorageContentScanResult $scan,
+                ?ObjectStorageFileName $fileName, string $declaredMediaType, CanonicalIdentifier $context,
+                CanonicalIdentifier $actor, string $reason): int
+            { throw new InvalidArgumentException('unused'); }
+        };
+        $adapter = new class($reference, $versionReference, $bytes) implements ObjectStorageAdapter, ObjectStorageContentReader
+        {
+            public function __construct(
+                private readonly ObjectStorageReference $reference,
+                private readonly string $versionReference,
+                private readonly string $bytes,
+            ) {}
+
+            public function definition(): ObjectStorageAdapterDefinition
+            {
+                return new ObjectStorageAdapterDefinition('test', 1, [ObjectStorageCapability::Retrieve,
+                    ObjectStorageCapability::Integrity, ObjectStorageCapability::OutcomeReconciliation]);
+            }
+            public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
+            { throw new InvalidArgumentException('unused'); }
+            public function inspect(ObjectStorageReference $reference): ObjectStorageOperationResult
+            { return new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference,
+                CanonicalIdentifier::generate(), $this->versionReference, 'read-evidence:support-content-1'); }
+            public function reconcile(ObjectStorageReference $reference): ObjectStorageOperationResult
+            { return $this->inspect($reference); }
+            public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult
+            { throw new InvalidArgumentException('unused'); }
+            public function readContent(ObjectStorageReference $reference, string $versionReference): ObjectStorageContentReadResult
+            {
+                $stream = fopen('php://temp', 'w+b');
+                fwrite($stream, $this->bytes);
+                rewind($stream);
+                return new ObjectStorageContentReadResult($this->inspect($reference), $stream);
+            }
+        };
+        $retrieval = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            { public function authorize(ObjectStorageAccessRequest $request): void {} },
+            new ObjectStorageCapabilityGuard,
+            $metadata,
+        );
+        $authority = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+                $this->calls++;
+                if ($operation !== 'support_attachments.download'
+                    || ($after['ticket_id'] ?? null) !== ($before['ticket_id'] ?? null)) {
+                    throw new InvalidArgumentException('Support attachment download binding unavailable.');
+                }
+            }
+        };
+        $operations = new AuthorizedSupportAttachmentDownloadOperations(new SupportAttachmentLedger, $authority, $retrieval);
+        DB::transaction(function () use ($ticket, $attachment, $actor, $reference, $bytes, $operations): void {
+            (new SupportTicketLedger)->materializeSubmitted(
+                $ticket, 'TKT-CONTENT-1', 'question', 'Content ticket', 'Details.',
+                'requester-content-1', 'account-content-1', 'organization-content-1', 'unit-content-1',
+                'provider-content-1', 'provider-content-1', 'support-content-ticket-key-1', $actor, 'create content ticket',
+            );
+            $ledger = new SupportAttachmentLedger;
+            $ledger->materializePendingValidation($attachment, 'ATT-CONTENT-1', $ticket, 'trace.txt', 'text/plain',
+                strlen($bytes), $reference->key(), 'support-content-attachment-key-1', $actor, 'stage content attachment');
+            (new SupportAttachmentValidationEvidenceLedger)->record(
+                CanonicalIdentifier::generate(), $attachment, 1, 'trace.txt', 'text/plain', strlen($bytes),
+                'sha256:'.hash('sha256', $bytes), SupportAttachmentValidationOutcome::Clear,
+                'scanner-content-1', 'v1', CarbonImmutable::now(), 'support-content-scan-key-1',
+                $actor, 'record content scan evidence',
+            );
+            $ledger->transition($attachment, 1, SupportAttachmentState::Available,
+                'sha256:'.hash('sha256', $bytes), $actor, 'make content available');
+        });
+
+        $content = $operations->retrieveContent($attachment, $ticket, $actor, 'download verified content');
+        try {
+            self::assertSame($reference->key(), $content->reference->key());
+            self::assertSame($bytes, stream_get_contents($content->stream));
+            self::assertSame(strlen($bytes), $content->contentLength);
+            self::assertSame(2, $authority->calls);
+        } finally {
+            if (is_resource($content->stream)) {
+                fclose($content->stream);
+            }
+        }
     }
 }
