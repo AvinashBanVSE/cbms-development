@@ -20,7 +20,7 @@ final readonly class ObjectStorageContentInspection
     ) {
         ObjectStorageFileName::fromString($actualFileName);
         if ($evidenceReference === '' || trim($evidenceReference) !== $evidenceReference
-            || strlen($evidenceReference) > 150 || preg_match('/[\r\n\x00]/', $evidenceReference) === 1
+            || strlen($evidenceReference) > 150 || preg_match('/[\x00-\x1F\x7F]/', $evidenceReference) === 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $reasonCode) !== 1
             || $actualMediaType === '' || trim($actualMediaType) !== $actualMediaType
             || mb_strlen($actualMediaType) > 255 || preg_match('/[\x00-\x1F\x7F]/', $actualMediaType) === 1

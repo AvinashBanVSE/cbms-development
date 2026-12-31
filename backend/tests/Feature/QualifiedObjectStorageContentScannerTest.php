@@ -222,6 +222,21 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
         );
     }
 
+    public function test_content_inspection_rejects_control_bytes_in_evidence_reference(): void
+    {
+        foreach (["scan:bad\x01reference", "scan:bad\x7Freference"] as $evidenceReference) {
+            try {
+                new ObjectStorageContentInspection(
+                    ObjectStorageInspectionOutcome::Clear, $evidenceReference, 'clean',
+                    'trace.txt', 'text/plain', 7, hash('sha256', 'payload'),
+                );
+                self::fail('A control byte was accepted in scanner evidence reference.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage content inspection is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_non_clear_inspection_outcomes_never_become_passed_scan_evidence(): void
     {
         $content = ObjectStoragePutContent::fromBytes('payload');
