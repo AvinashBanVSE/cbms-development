@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\AccountIdentity\AccountLifecycle;
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\CentralAuthorization;
+use App\Application\Security\MandatoryMfaPolicyResolver;
 use App\Domain\AccountIdentity\AccountContext;
 use App\Domain\AccountIdentity\AccountIdentity;
 use App\Domain\AccountIdentity\AccountState;
@@ -182,6 +186,43 @@ final class AccountIdentityFoundationTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         new AccountIdentity(CanonicalIdentifier::generate(), AccountContext::Main,
             CanonicalIdentifier::generate(), 'invalid', AccountState::Active);
+    }
+
+    public function test_setup_activation_enforces_current_scope_mandatory_mfa(): void
+    {
+        $organization = $this->entity('organization');
+        $account = $this->user('mandatory-mfa@example.test');
+        $this->bind($account, $organization);
+        DB::table('user_masters')->where('id', $account)->update(['email_verified' => true]);
+        DB::table('credential_identities')->insert(['user_id' => $account, 'password_hash' => 'established-credential']);
+
+        $resolver = new class implements MandatoryMfaPolicyResolver
+        {
+            public ?CanonicalIdentifier $resolvedScope = null;
+
+            public function mandatoryMfa(CanonicalIdentifier $scope): bool
+            {
+                $this->resolvedScope = $scope;
+
+                return true;
+            }
+        };
+        app()->instance(MandatoryMfaPolicyResolver::class, $resolver);
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void {}
+        };
+        $lifecycle = new AccountLifecycle(app(CentralAuthorization::class), $guard);
+
+        try {
+            $lifecycle->activateAfterSetup(CanonicalIdentifier::fromString($account), 1, 'Setup requires MFA');
+            $this->fail('Account activated without mandatory scoped MFA.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame($organization, $resolver->resolvedScope?->value);
+        }
+
+        $this->assertDatabaseHas('user_masters', ['id' => $account, 'state' => AccountState::PendingVerification->value, 'version' => 1]);
+        $this->assertDatabaseMissing('user_account_history', ['user_id' => $account]);
     }
 
     public function test_lifecycle_requires_evidence_version_and_terminal_preservation(): void
