@@ -11,20 +11,28 @@ use InvalidArgumentException;
  * recipient and route composition layer.
  *
  * The envelope does not decide who may receive a message or which provider is
- * eligible. It carries the already-resolved references so the worker can bind
- * them to the immutable Attempt snapshot before any provider effect.
+ * eligible. It carries the selected account and resolved endpoint so the
+ * worker can revalidate the current destination before any provider effect.
  */
 final readonly class NotificationProviderEmailDispatchInput
 {
+    public string $recipientReference;
+
+    public string $recipientEndpointReference;
+
     public function __construct(
         public ProviderEmailSubmission $submission,
-        public string $recipientReference,
+        public NotificationRecipientCandidate $recipientCandidate,
+        public NotificationRecipientEndpoint $recipientEndpoint,
         public string $routeReference,
         public int $routeVersion,
         public string $senderIdentityReference,
     ) {
+        $this->recipientReference = $recipientCandidate->reference;
+        $this->recipientEndpointReference = $recipientEndpoint->endpointReference;
         foreach ([
-            $recipientReference,
+            $this->recipientReference,
+            $this->recipientEndpointReference,
             $routeReference,
             $senderIdentityReference,
         ] as $reference) {
@@ -34,6 +42,11 @@ final readonly class NotificationProviderEmailDispatchInput
         }
         if ($routeVersion < 1) {
             throw new InvalidArgumentException('Notification provider dispatch route version is unavailable.');
+        }
+        if ($recipientEndpoint->channel !== ProviderChannel::Email->value
+            || $recipientEndpoint->recipientReference !== $recipientCandidate->reference
+            || $submission->recipientAddress !== $recipientEndpoint->destination) {
+            throw new InvalidArgumentException('Notification provider dispatch endpoint is unavailable or mismatched.');
         }
     }
 }

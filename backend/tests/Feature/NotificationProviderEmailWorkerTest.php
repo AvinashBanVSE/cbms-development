@@ -8,6 +8,9 @@ use App\Application\Communication\NotificationDeliveryAttemptState;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationProviderEmailDispatchInput;
 use App\Application\Communication\NotificationProviderEmailWorker;
+use App\Application\Communication\NotificationRecipientCandidate;
+use App\Application\Communication\NotificationRecipientEndpoint;
+use App\Application\Communication\NotificationRecipientEndpointReader;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -32,6 +35,25 @@ use Tests\TestCase;
 final class NotificationProviderEmailWorkerTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_dispatch_input_rejects_an_email_address_not_bound_to_the_resolved_endpoint(): void
+    {
+        $this->expectExceptionMessage('Notification provider dispatch endpoint is unavailable or mismatched.');
+        $candidate = new NotificationRecipientCandidate(
+            'account-recipient', 'main', 'portal.fixture', 'eligibility.fixture',
+        );
+        new NotificationProviderEmailDispatchInput(
+            new ProviderEmailSubmission(
+                'attempt-reference', 'dispatch-key', 'sender@example.test', 'CBMS',
+                'different-recipient@example.test', 'Account Holder', 'Security notice', 'Security notice body.',
+            ),
+            $candidate,
+            new NotificationRecipientEndpoint(
+                $candidate->reference, 'email', 'email-endpoint.'.str_repeat('c', 64), 'resolved-recipient@example.test',
+            ),
+            'route.notification', 1, 'sender.notification',
+        );
+    }
 
     public function test_generic_dispatch_binds_the_exact_ledger_snapshot_before_submission(): void
     {
@@ -108,11 +130,18 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             'sender@example.test', 'CBMS', 'person@example.test', 'Account Holder',
             'Account security notice', 'Account security notice body.',
         );
+        $recipient = new NotificationRecipientCandidate(
+            'account-recipient', 'main', 'portal.fixture', 'eligibility.fixture',
+        );
+        $endpoint = new NotificationRecipientEndpoint(
+            $recipient->reference, 'email', 'email-endpoint.'.str_repeat('a', 64), 'person@example.test',
+        );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, 'account-recipient', $route->route->value, 3, 'sender.notification',
+            $submission, $recipient, $endpoint,
+            $route->route->value, 3, 'sender.notification',
         );
 
-        (new NotificationProviderEmailWorker($ledger, $registry, $credentials))->dispatch(
+        (new NotificationProviderEmailWorker($ledger, $registry, $credentials, $this->endpointReader($recipient, $endpoint)))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'submit generic notification',
         );
@@ -166,13 +195,38 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             'sender@example.test', 'CBMS', 'person@example.test', 'Account Holder',
             'Account security notice', 'Account security notice body.',
         );
+        $recipient = new NotificationRecipientCandidate(
+            'changed-recipient', 'main', 'portal.fixture', 'eligibility.fixture',
+        );
+        $endpoint = new NotificationRecipientEndpoint(
+            $recipient->reference, 'email', 'email-endpoint.'.str_repeat('b', 64), 'person@example.test',
+        );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, 'changed-recipient', $route->route->value, 3, 'sender.notification',
+            $submission, $recipient, $endpoint,
+            $route->route->value, 3, 'sender.notification',
         );
 
-        (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials))->dispatch(
+        (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials, $this->endpointReader($recipient, $endpoint)))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'reject changed recipient binding',
         );
+    }
+
+    private function endpointReader(
+        NotificationRecipientCandidate $expectedCandidate,
+        NotificationRecipientEndpoint $endpoint,
+    ): NotificationRecipientEndpointReader {
+        return new class($expectedCandidate, $endpoint) implements NotificationRecipientEndpointReader
+        {
+            public function __construct(
+                private NotificationRecipientCandidate $expectedCandidate,
+                private NotificationRecipientEndpoint $endpoint,
+            ) {}
+
+            public function verifiedEmailFor(NotificationRecipientCandidate $candidate): ?NotificationRecipientEndpoint
+            {
+                return $candidate->reference === $this->expectedCandidate->reference ? $this->endpoint : null;
+            }
+        };
     }
 }

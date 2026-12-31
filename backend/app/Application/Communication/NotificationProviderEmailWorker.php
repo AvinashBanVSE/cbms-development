@@ -24,6 +24,7 @@ final readonly class NotificationProviderEmailWorker
         private NotificationDeliveryLedger $deliveries,
         private ProviderAdapterRegistry $adapters,
         private ProviderEmailCredentialResolver $credentials,
+        private NotificationRecipientEndpointReader $endpoints,
     ) {}
 
     public function dispatch(
@@ -46,6 +47,12 @@ final readonly class NotificationProviderEmailWorker
             $worker,
         ));
         $this->assertExactBinding($snapshot, $input, $connection);
+        $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
+        if ($currentEndpoint === null
+            || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
+            || $currentEndpoint->destination !== $input->submission->recipientAddress) {
+            throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
+        }
         $credential = $this->credentials->resolve($connection);
         if ($credential->reference !== $snapshot['credential_reference']
             || $credential->generation !== $snapshot['credential_generation']) {
