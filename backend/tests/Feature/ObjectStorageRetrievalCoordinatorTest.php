@@ -114,6 +114,36 @@ final class ObjectStorageRetrievalCoordinatorTest extends TestCase
         $coordinator->retrieve($this->request($requested));
     }
 
+    public function test_authority_is_rechecked_after_provider_inspection_before_return(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JRETRIEVE');
+        $adapter = new RetrievalAdapter(new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed,
+            $reference,
+            CanonicalIdentifier::generate(),
+        ));
+        $calls = 0;
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class($calls) implements ObjectStorageAccessAuthorizer
+            {
+                public function __construct(private int &$calls) {}
+
+                public function authorize(ObjectStorageAccessRequest $request): void
+                {
+                    $this->calls++;
+                    if ($this->calls > 1) {
+                        throw new InvalidArgumentException('Storage access revoked.');
+                    }
+                }
+            },
+            new ObjectStorageCapabilityGuard,
+        );
+
+        $this->expectExceptionMessage('Storage access revoked.');
+        $coordinator->retrieve($this->request($reference));
+    }
+
     public function test_missing_adapter_capability_blocks_before_inspection(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JRETRIEVE');

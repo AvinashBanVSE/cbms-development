@@ -45,6 +45,11 @@ final readonly class ObjectStorageRetrievalCoordinator
             throw new InvalidArgumentException('Object storage retrieval unavailable.');
         }
 
+        // Provider inspection may take long enough for the caller's authority
+        // to be revoked. Revalidate at the response boundary, matching the
+        // content retrieval path, before returning any committed result.
+        $this->access->authorize($request);
+
         return $result;
     }
 
