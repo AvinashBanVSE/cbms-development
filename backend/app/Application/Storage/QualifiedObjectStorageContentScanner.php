@@ -22,6 +22,10 @@ final readonly class QualifiedObjectStorageContentScanner implements ObjectStora
         string $sha256,
         ObjectStoragePutContent $content,
     ): ObjectStorageContentScanResult {
+        if ($declaredMediaType === '' || trim($declaredMediaType) !== $declaredMediaType
+            || mb_strlen($declaredMediaType) > 255 || preg_match('/[\x00-\x1F\x7F]/', $declaredMediaType) === 1) {
+            throw new InvalidArgumentException('Object storage media type unavailable.');
+        }
         $qualification = $this->qualifications->current();
         if ($qualification === null || $content->contentLength !== $contentLength
             || ! hash_equals($content->sha256, $sha256)) {

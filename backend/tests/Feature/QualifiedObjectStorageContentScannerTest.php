@@ -103,4 +103,31 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
             $content->contentLength, $content->sha256, $content,
         );
     }
+
+    public function test_malformed_declared_media_type_is_rejected_before_qualification_or_inspection(): void
+    {
+        $scanner = new QualifiedObjectStorageContentScanner(
+            new class implements ObjectStorageScannerQualificationReader {
+                public function current(): ?ObjectStorageScannerQualification
+                {
+                    throw new \RuntimeException('Malformed metadata must be rejected first.');
+                }
+            },
+            new class implements ObjectStorageContentInspector {
+                public function inspect(ObjectStorageReference $reference, ObjectStorageFileName $requestedFileName, string $declaredMediaType, ObjectStoragePutContent $content): ObjectStorageContentInspection
+                {
+                    throw new \RuntimeException('Malformed metadata must not reach inspection.');
+                }
+            },
+        );
+        $content = ObjectStoragePutContent::fromBytes('payload');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage media type unavailable.');
+        $scanner->scan(
+            ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST'),
+            ObjectStorageFileName::fromString('trace.txt'), "text/plain\n",
+            $content->contentLength, $content->sha256, $content,
+        );
+    }
 }
