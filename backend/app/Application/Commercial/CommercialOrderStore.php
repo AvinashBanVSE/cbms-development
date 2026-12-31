@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -241,7 +242,45 @@ final readonly class CommercialOrderStore
     {
         $this->requireReason($reason);
 
-        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): int {
+        $execution = app(ExecutionTransaction::class);
+        $revision = $execution->execute(
+            'commercial',
+            'commercial.order.complete',
+            'order:'.$order->value,
+            'revision:'.$expectedRevision,
+            hash('sha256', json_encode([
+                $order->value, $expectedRevision, $evidence->operationReference,
+                $evidence->termsFingerprint, $evidence->resultReference,
+            ], JSON_THROW_ON_ERROR)),
+            $actor->value,
+            function (string $attempt) use ($order, $expectedRevision, $evidence, $actor, $reason, $execution): string {
+                [$revision, $completedNow] = $this->completeOrder($order, $expectedRevision, $evidence, $actor, $reason);
+                if ($completedNow) {
+                    $execution->recordEvent($attempt, CommercialEventContracts::ORDER_COMPLETED, 'commercial', [
+                        'order_id' => $order->value,
+                        'operation_reference' => $evidence->operationReference,
+                        'result_reference' => $evidence->resultReference,
+                    ]);
+                }
+
+                return (string) $revision;
+            },
+            onCommittedReplay: function () use ($order, $expectedRevision, $evidence, $actor, $reason): void {
+                [$revision, $completedNow] = $this->completeOrder($order, $expectedRevision, $evidence, $actor, $reason);
+                if ($completedNow || $revision !== $expectedRevision + 1) {
+                    throw new InvalidArgumentException('Commercial order completion replay is unavailable.');
+                }
+            },
+        );
+
+        return (int) $revision;
+    }
+
+    /** @return array{int,bool} */
+    private function completeOrder(CanonicalIdentifier $order, int $expectedRevision,
+        CommercialOrderExecutionEvidence $evidence, CanonicalIdentifier $actor, string $reason): array
+    {
+        return DB::transaction(function () use ($order, $expectedRevision, $evidence, $actor, $reason): array {
             SecurityChangeFence::acquire();
             $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
             if ($row === null) {
@@ -265,7 +304,7 @@ final readonly class CommercialOrderStore
                             'state' => CommercialOrderState::Completed->value, 'revision' => $revision],
                         $reason);
 
-                    return $revision;
+                    return [$revision, false];
                 }
                 throw new InvalidArgumentException('Commercial order completion replay conflicts.');
             }
@@ -309,8 +348,8 @@ final readonly class CommercialOrderStore
                 $snapshot['cancelled_addon_id'] = $this->cancelPurchasedAddon($row, $actor, $reason);
             }
 
-            return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
-                $evidence->resultReference, $snapshot);
+            return [$this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
+                $evidence->resultReference, $snapshot), true];
         }, 3);
     }
 
