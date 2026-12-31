@@ -135,6 +135,8 @@ final class CommercialEntitlementEligibilityResolver
             'Subscription Product reference');
         $productVersion = $this->integerValue($this->rowValue($subscription, 'product_version'));
         $sources = [];
+        /** @var array<string,array{version:int,quantity:int,maximum:int,stackable:bool}> $stacked */
+        $stacked = [];
 
         foreach (DB::table('commercial_purchased_addons')->where('base_subscription_id', $subscriptionId)
             ->where('subject_reference', $subject)->where('commercial_account_reference', $account)
@@ -168,6 +170,7 @@ final class CommercialEntitlementEligibilityResolver
             }
             $definition = CommercialAddonDefinition::fromArray($this->mapValue($decoded,
                 'Purchased add-on catalogue definition'));
+            $quantity = $addon->quantity();
             $boundEntitlementVersion = $definition->entitlementVersion($entitlementReference);
             if ($boundEntitlementVersion === null) {
                 continue;
@@ -198,8 +201,23 @@ final class CommercialEntitlementEligibilityResolver
                 || $boundDefinition->toArray() !== $entitlement->toArray()) {
                 continue;
             }
+            if (! $definition->permitsQuantity($quantity)) {
+                throw new InvalidArgumentException('Purchased add-on quantity is outside its published bounds.');
+            }
+            $priorStack = $stacked[$addon->addonReference] ?? null;
+            if ($priorStack !== null && ($priorStack['version'] !== $addon->addonVersion
+                || ! $priorStack['stackable'] || ! $definition->stackable
+                || $quantity > $priorStack['maximum'] - $priorStack['quantity'])) {
+                throw new InvalidArgumentException('Purchased add-on stack exceeds its published policy.');
+            }
+            $stacked[$addon->addonReference] = [
+                'version' => $addon->addonVersion,
+                'quantity' => ($priorStack['quantity'] ?? 0) + $quantity,
+                'maximum' => $definition->maximumQuantity,
+                'stackable' => $definition->stackable,
+            ];
             $purchaseId = $this->stringValue($this->rowValue($row, 'id'), 'Purchased add-on identity');
-            $sources[] = 'addon:'.$purchaseId.':'.$addon->addonReference.':'.$addon->addonVersion.':'.$addon->quantity();
+            $sources[] = 'addon:'.$purchaseId.':'.$addon->addonReference.':'.$addon->addonVersion.':'.$quantity;
         }
 
         return $sources;

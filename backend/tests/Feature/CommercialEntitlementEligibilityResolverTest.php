@@ -26,6 +26,7 @@ use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
@@ -294,6 +295,52 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
             CommercialCatalogueVersionState::Published, $actor, 'publish advanced feature entitlement');
         self::assertSame(CommercialEntitlementEligibilityState::Effective,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+
+        $storedTerms = DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)
+            ->first(['accepted_terms', 'accepted_terms_fingerprint']);
+        self::assertNotNull($storedTerms);
+        $outOfBounds = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
+            'addon.feature.analytics', 1, 'addon:entitlement-resolver:stacked', $subscription, null,
+            ['terms_reference' => 'accepted.addon.v1', 'quantity' => 6],
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+        DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)->update([
+            'accepted_terms' => json_encode($outOfBounds->acceptedTerms, JSON_THROW_ON_ERROR),
+            'accepted_terms_fingerprint' => $outOfBounds->termsFingerprint(),
+        ]);
+        try {
+            (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics');
+            self::fail('An out-of-bounds purchased add-on quantity contributed entitlement.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on quantity is outside its published bounds.', $exception->getMessage());
+        }
+        DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)->update([
+            'accepted_terms' => $storedTerms->accepted_terms,
+            'accepted_terms_fingerprint' => $storedTerms->accepted_terms_fingerprint,
+        ]);
+        $overLimitStack = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
+            'addon.feature.analytics', 1, 'addon:entitlement-resolver:stacked', $subscription, null,
+            ['terms_reference' => 'accepted.addon.v1', 'quantity' => 5],
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+        DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)->update([
+            'accepted_terms' => json_encode($overLimitStack->acceptedTerms, JSON_THROW_ON_ERROR),
+            'accepted_terms_fingerprint' => $overLimitStack->termsFingerprint(),
+        ]);
+        try {
+            (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics');
+            self::fail('An over-limit stack contributed entitlement.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on stack exceeds its published policy.', $exception->getMessage());
+        }
+        DB::table('commercial_purchased_addons')->where('id', $stackedAddon->value)->update([
+            'accepted_terms' => $storedTerms->accepted_terms,
+            'accepted_terms_fingerprint' => $storedTerms->accepted_terms_fingerprint,
+        ]);
 
         $purchased->transition($purchasedAddon, 2, CommercialAddonState::Suspended, $actor,
             'suspend accepted feature add-on');
