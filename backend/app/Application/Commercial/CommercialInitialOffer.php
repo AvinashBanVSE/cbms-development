@@ -20,6 +20,8 @@ final readonly class CommercialInitialOffer
         public int $reservationSeconds,
         public string $acceptanceReference,
         public string $activationEvidence,
+        public ?string $configurationReference = null,
+        public ?int $configurationVersion = null,
     ) {
         if (! in_array($activation, [CommercialSubscriptionState::Trial, CommercialSubscriptionState::Active], true)
             || ($activation === CommercialSubscriptionState::Trial && $subscription->effectiveUntil === null)
@@ -34,6 +36,12 @@ final readonly class CommercialInitialOffer
             if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $reference)) {
                 throw new InvalidArgumentException('Initial commercial reference is unavailable.');
             }
+        }
+        if (($configurationReference === null) !== ($configurationVersion === null)
+            || ($configurationReference !== null
+                && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $configurationReference) !== 1)
+            || ($configurationVersion !== null && $configurationVersion < 1)) {
+            throw new InvalidArgumentException('Initial commercial configuration binding is unavailable.');
         }
     }
 }

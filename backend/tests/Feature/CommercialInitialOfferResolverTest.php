@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\TemplateSelection;
+use App\Application\Commercial\CommercialAccountDefinition;
+use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialCatalogueDefinition;
+use App\Application\Commercial\CommercialCatalogueDefinitionStore;
+use App\Application\Commercial\CommercialCatalogueRecordState;
+use App\Application\Commercial\CommercialCatalogueRecordType;
+use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialInitialOfferDefinition;
+use App\Application\Commercial\CommercialInitialOfferResolver;
+use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Execution\CapacityReservation;
+use App\Application\Execution\TrustedContext;
+use App\Application\Provisioning\CreationPlan;
+use App\Domain\BusinessIdentity\BusinessKind;
+use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
+use DateTimeImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class CommercialInitialOfferResolverTest extends TestCase implements AuthorityChangeGuard
+{
+    use DatabaseTransactions;
+
+    /** @var array<string,mixed>|null */
+    private ?array $initialActivationEvidence = null;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+        if ($operation === 'commercial_subscriptions.initial_activation') {
+            $this->initialActivationEvidence = $after;
+        }
+    }
+
+    public function test_resolves_one_active_published_trial_for_the_exact_onboarding_context(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.main', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $plan = new CreationPlan(CanonicalIdentifier::generate(), BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, hash('sha256', 'initial-account'));
+
+        $offer = (new CommercialInitialOfferResolver)->configuredTrial(
+            $trusted, $plan, 'acceptance:creation:one', 'activation:master-14.8',
+        );
+
+        self::assertSame(CommercialSubscriptionFamily::Customer, $offer->subscription->family);
+        self::assertSame($plan->business->value, $offer->subscription->subjectReference);
+        self::assertSame('customer.base', $offer->subscription->productReference);
+        self::assertSame('users.fixture', $offer->capacity->user);
+        self::assertNull($offer->capacity->providerCustomer);
+        self::assertSame('initial.trial.customer.main', $offer->configurationReference);
+        self::assertSame(1, $offer->configurationVersion);
+        self::assertSame('acceptance:creation:one', $offer->acceptanceReference);
+        self::assertSame('activation:master-14.8', $offer->activationEvidence);
+        self::assertNotNull($offer->subscription->effectiveUntil);
+        self::assertSame(2592000, $offer->subscription->effectiveUntil->getTimestamp()
+            - $offer->subscription->effectiveFrom->getTimestamp());
+    }
+
+    public function test_expired_configuration_is_not_selected_and_a_selected_provider_does_not_fall_back_to_direct(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.expired',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'), new DateTimeImmutable('2001-01-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, hash('sha256', 'initial-account'));
+
+        try {
+            (new CommercialInitialOfferResolver)->configuredTrial($trusted, $plan,
+                'acceptance:creation:one', 'activation:master-14.8');
+            self::fail('An expired initial Trial configuration was selected.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Configured initial Trial is missing or ambiguous.', $error->getMessage());
+        }
+
+        $planWithProvider = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, hash('sha256', 'initial-account'),
+            CanonicalIdentifier::generate());
+        try {
+            (new CommercialInitialOfferResolver)->configuredTrial($trusted, $planWithProvider,
+                'acceptance:creation:two', 'activation:master-14.8');
+            self::fail('A direct Main offer was substituted for a selected Provider context.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Configured initial Trial is missing or ambiguous.', $error->getMessage());
+        }
+    }
+
+    public function test_activation_rejects_overlapping_offers_for_one_family_and_provider_context(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.first', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $second = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.second',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'));
+
+        $this->expectExceptionMessage('Active initial Trial offerings cannot overlap in one commercial context.');
+        $catalogue->transitionCatalogue($second, CommercialCatalogueRecordState::Active, $actor,
+            'reject overlapping initial Trial context');
+    }
+
+    public function test_publishing_rejects_a_trial_entitlement_outside_the_exact_product(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $offer = new CommercialInitialOfferDefinition(
+            CommercialSubscriptionFamily::Customer, null, 'commercial-account:initial-customer', 'main-portal:direct',
+            'product.initial.customer', 1,
+            ['terms_reference' => 'approved.initial.trial.v1', 'trial_entitlement_references' => ['entitlement.unlisted']],
+            2592000, 'users.fixture', null, 60, new DateTimeImmutable('2000-01-01T00:00:00Z'), null,
+        );
+        $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::InitialOffer, 'initial.trial.customer.invalid', 1, $offer->toArray(),
+        ), $actor, 'register initial Trial with unsupported entitlement');
+
+        $this->expectExceptionMessage('Commercial Trial entitlement is not included in the published product.');
+        $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'reject Trial entitlement outside product');
+    }
+
+    public function test_configured_trial_is_established_before_the_first_user_reservation(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $this->activateOffer($catalogue, $actor, 'initial.trial.customer.atomic', new DateTimeImmutable('2000-01-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $accountBinding = hash('sha256', 'initial-account-binding');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding);
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+            'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+
+        DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation))->establishConfiguredTrial(
+            $trusted, $plan, $attempt, 'acceptance:creation:atomic', 'activation:master-14.8',
+            'establish configured onboarding Trial',
+        ));
+
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
+            ->value('state'));
+        self::assertSame($accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('state', 'reserved')->value('subject_key'));
+        self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
+        self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
+    }
+
+    private function storeWithActiveProduct(CanonicalIdentifier $actor): CommercialCatalogueDefinitionStore
+    {
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.initial.users', 1,
+            ['kind' => 'client', 'measurement_reference' => 'measurement.initial.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => []],
+        ), $actor, 'register initial user capacity');
+        $catalogue->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish initial user capacity');
+        $capacityCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.initial.users')->value('id');
+        self::assertIsString($capacityCatalogueId);
+        $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueId);
+        $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate initial user capacity');
+        $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.initial.customer', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => ['capacity.initial.users'], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register initial customer product');
+        $catalogue->transitionVersion($productVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish initial customer product');
+        $productCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'product.initial.customer')->value('id');
+        self::assertIsString($productCatalogueId);
+        $productCatalogue = CanonicalIdentifier::fromString($productCatalogueId);
+        $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate initial customer product');
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:initial-customer', 'main-portal:direct',
+        ), $actor, 'register initial Customer commercial account');
+
+        return $catalogue;
+    }
+
+    private function activateOffer(
+        CommercialCatalogueDefinitionStore $catalogue,
+        CanonicalIdentifier $actor,
+        string $reference,
+        DateTimeImmutable $from,
+        ?DateTimeImmutable $until = null,
+    ): CanonicalIdentifier {
+        $id = $this->registerOffer($catalogue, $actor, $reference, $from, $until);
+        $catalogue->transitionCatalogue($id, CommercialCatalogueRecordState::Active, $actor,
+            'activate configured initial Trial offer');
+
+        return $id;
+    }
+
+    private function registerOffer(
+        CommercialCatalogueDefinitionStore $catalogue,
+        CanonicalIdentifier $actor,
+        string $reference,
+        DateTimeImmutable $from,
+        ?DateTimeImmutable $until = null,
+    ): CanonicalIdentifier {
+        $offer = new CommercialInitialOfferDefinition(
+            CommercialSubscriptionFamily::Customer, null, 'commercial-account:initial-customer', 'main-portal:direct',
+            'product.initial.customer', 1,
+            ['terms_reference' => 'approved.initial.trial.v1', 'trial_entitlement_references' => []],
+            2592000, 'users.fixture', null, 60, $from, $until,
+        );
+        $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::InitialOffer, $reference, 1, $offer->toArray(),
+        ), $actor, 'register configured initial Trial offer');
+        $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish configured initial Trial offer');
+
+        $catalogueId = DB::table('commercial_catalogues')
+            ->where('record_type', CommercialCatalogueRecordType::InitialOffer->value)
+            ->where('stable_reference', $reference)->value('id');
+        self::assertIsString($catalogueId);
+
+        return CanonicalIdentifier::fromString($catalogueId);
+    }
+}

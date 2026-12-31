@@ -90,6 +90,7 @@ final readonly class CommercialInitialProvisioning
                 'from' => CommercialInstant::encode($definition->effectiveFrom),
                 'until' => $definition->effectiveUntil === null ? null : CommercialInstant::encode($definition->effectiveUntil),
                 'acceptance' => $offer->acceptanceReference, 'evidence' => $offer->activationEvidence,
+                'configuration' => $offer->configurationReference, 'configuration_version' => $offer->configurationVersion,
                 'user_pool' => $offer->capacity->user, 'provider_pool' => $offer->capacity->providerCustomer,
                 'seconds' => $offer->reservationSeconds,
             ], $reason);
@@ -110,6 +111,22 @@ final readonly class CommercialInitialProvisioning
 
             return $offer->capacity;
         });
+    }
+
+    /** Resolve configured AR-01 Trial terms, then run the same atomic establishment path. */
+    public function establishConfiguredTrial(
+        TrustedContext $actor,
+        CreationPlan $plan,
+        string $attempt,
+        string $acceptanceReference,
+        string $activationEvidence,
+        string $reason,
+    ): CreationCapacity {
+        $offer = (new CommercialInitialOfferResolver)->configuredTrial(
+            $actor, $plan, $acceptanceReference, $activationEvidence,
+        );
+
+        return $this->establish($actor, $plan, $attempt, null, [$offer], $reason);
     }
 
     private function assertPublishedCapacityBindings(

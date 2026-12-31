@@ -48,6 +48,9 @@ final readonly class CommercialCatalogueDefinition
         if ($recordType === CommercialCatalogueRecordType::ProviderAgreement) {
             CommercialProviderAgreementDefinition::fromArray($definition);
         }
+        if ($recordType === CommercialCatalogueRecordType::InitialOffer) {
+            CommercialInitialOfferDefinition::fromArray($definition);
+        }
         if ($recordType === CommercialCatalogueRecordType::Capacity) {
             CommercialCapacityDefinition::fromArray($definition);
         }

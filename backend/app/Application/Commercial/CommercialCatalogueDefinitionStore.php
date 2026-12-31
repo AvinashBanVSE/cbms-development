@@ -249,6 +249,11 @@ final class CommercialCatalogueDefinitionStore
                     $this->rowValue($catalogue, 'stable_reference'), 'Commercial module reference',
                 ));
             }
+            if ($target === CommercialCatalogueVersionState::Published
+                && $definition->recordType === CommercialCatalogueRecordType::InitialOffer) {
+                $this->assertInitialOfferReferences($definition);
+                $this->assertPublishedInitialOfferDoesNotConflict($definition, $versionId->value);
+            }
             $next = $expectedRevision + 1;
             $catalogueId = $this->stringValue($this->rowValue($catalogue, 'id'), 'Commercial catalogue identity');
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial catalogue version identity');
@@ -290,6 +295,13 @@ final class CommercialCatalogueDefinitionStore
                 && ! DB::table('commercial_catalogue_versions')->where('catalogue_id', $row->id)
                     ->where('state', CommercialCatalogueVersionState::Published->value)->exists()) {
                 throw new InvalidArgumentException('An active commercial catalogue requires a published version.');
+            }
+            if ($target === CommercialCatalogueRecordState::Active
+                && $this->stringValue($this->rowValue($row, 'record_type'), 'Commercial catalogue record type')
+                    === CommercialCatalogueRecordType::InitialOffer->value) {
+                $this->assertInitialOfferActivationIsDeterministic(
+                    $this->stringValue($this->rowValue($row, 'id'), 'Commercial catalogue identity'),
+                );
             }
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial catalogue identity');
             $recordType = $this->stringValue($this->rowValue($row, 'record_type'), 'Commercial catalogue record type');
@@ -443,6 +455,120 @@ final class CommercialCatalogueDefinitionStore
         }
     }
 
+    private function assertInitialOfferReferences(CommercialCatalogueDefinition $definition): void
+    {
+        $offer = CommercialInitialOfferDefinition::fromArray($definition->definition);
+        $productRow = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', $offer->productReference)
+            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            ->where('versions.version', $offer->productVersion)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->value('versions.definition');
+        if (! is_string($productRow)) {
+            throw new InvalidArgumentException('Initial offer requires an active published product version.');
+        }
+        $product = CommercialProductDefinition::fromArray($this->decode($productRow));
+        if ($product->family !== $offer->family) {
+            throw new InvalidArgumentException('Initial offer product family does not match its context.');
+        }
+        (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
+
+        foreach (array_filter([$offer->userCapacityReference, $offer->providerCustomerCapacityReference]) as $pool) {
+            $matches = 0;
+            foreach ($product->capacityReferences as $reference) {
+                $encoded = DB::table('commercial_catalogues as catalogues')
+                    ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                    ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                    ->where('catalogues.stable_reference', $reference)
+                    ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                    ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                    ->orderByDesc('versions.version')->value('versions.definition');
+                if (! is_string($encoded)) {
+                    continue;
+                }
+                $capacity = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+                if ($capacity->kind === CommercialCapacityKind::Client
+                    && $capacity->reservationReference === $pool) {
+                    $matches++;
+                }
+            }
+            if ($matches !== 1) {
+                throw new InvalidArgumentException('Initial offer capacity must be uniquely included in its product.');
+            }
+        }
+    }
+
+    private function assertInitialOfferActivationIsDeterministic(string $catalogueId): void
+    {
+        $candidateRows = DB::table('commercial_catalogue_versions')
+            ->where('catalogue_id', $catalogueId)->where('state', CommercialCatalogueVersionState::Published->value)
+            ->orderBy('version')->get(['definition']);
+        $activeRows = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::InitialOffer->value)
+            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            ->where('catalogues.id', '!=', $catalogueId)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->get(['versions.definition']);
+        $candidateOffers = [];
+        foreach ($candidateRows as $row) {
+            $candidateOffers[] = CommercialInitialOfferDefinition::fromArray($this->decode(
+                $this->stringValue($this->rowValue($row, 'definition'), 'Initial offer definition'),
+            ));
+        }
+        $activeOffers = [];
+        foreach ($activeRows as $row) {
+            $activeOffers[] = CommercialInitialOfferDefinition::fromArray($this->decode(
+                $this->stringValue($this->rowValue($row, 'definition'), 'Initial offer definition'),
+            ));
+        }
+        $all = [...$candidateOffers, ...$activeOffers];
+        foreach ($candidateOffers as $candidate) {
+            foreach ($all as $other) {
+                if ($other === $candidate || $candidate->family !== $other->family
+                    || $candidate->providerReference !== $other->providerReference) {
+                    continue;
+                }
+                if ($this->initialOfferPeriodsOverlap($candidate, $other)) {
+                    throw new InvalidArgumentException('Active initial Trial offerings cannot overlap in one commercial context.');
+                }
+            }
+        }
+    }
+
+    private function assertPublishedInitialOfferDoesNotConflict(
+        CommercialCatalogueDefinition $definition,
+        string $versionId,
+    ): void {
+        $candidate = CommercialInitialOfferDefinition::fromArray($definition->definition);
+        $rows = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::InitialOffer->value)
+            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->where('versions.id', '!=', $versionId)
+            ->select(['versions.definition'])->sharedLock()->get();
+        foreach ($rows as $row) {
+            $other = CommercialInitialOfferDefinition::fromArray($this->decode(
+                $this->stringValue($this->rowValue($row, 'definition'), 'Initial offer definition'),
+            ));
+            if ($other->family === $candidate->family && $other->providerReference === $candidate->providerReference
+                && $this->initialOfferPeriodsOverlap($candidate, $other)) {
+                throw new InvalidArgumentException('Active initial Trial offerings cannot overlap in one commercial context.');
+            }
+        }
+    }
+
+    private function initialOfferPeriodsOverlap(
+        CommercialInitialOfferDefinition $left,
+        CommercialInitialOfferDefinition $right,
+    ): bool {
+        return ($left->effectiveUntil === null || $right->effectiveFrom < $left->effectiveUntil)
+            && ($right->effectiveUntil === null || $left->effectiveFrom < $right->effectiveUntil);
+    }
+
     /** @param list<string> $references */
     private function assertCatalogueReferencesExist(
         CommercialCatalogueRecordType $recordType,
@@ -526,6 +652,14 @@ final class CommercialCatalogueDefinitionStore
             $candidateAgreement = CommercialProviderAgreementDefinition::fromArray($candidate);
             if ($currentAgreement->providerReference !== $candidateAgreement->providerReference) {
                 throw new InvalidArgumentException('Commercial provider agreement identity cannot change.');
+            }
+        }
+        if ($recordType === CommercialCatalogueRecordType::InitialOffer) {
+            $currentOffer = CommercialInitialOfferDefinition::fromArray($current);
+            $candidateOffer = CommercialInitialOfferDefinition::fromArray($candidate);
+            if ($currentOffer->family !== $candidateOffer->family
+                || $currentOffer->providerReference !== $candidateOffer->providerReference) {
+                throw new InvalidArgumentException('Commercial initial-offer context identity cannot change.');
             }
         }
         if ($recordType === CommercialCatalogueRecordType::AddonType
