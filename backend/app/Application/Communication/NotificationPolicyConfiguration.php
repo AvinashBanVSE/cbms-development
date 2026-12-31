@@ -25,12 +25,20 @@ final readonly class NotificationPolicyConfiguration
         public CanonicalIdentifier $messageTemplate,
         public string $timing,
         public int $maximumDeliveryRetries = 0,
+        public ?int $deliveryRetryIntervalSeconds = null,
+        public ?int $maximumDeliveryRetryAgeSeconds = null,
     ) {
         if ($eventDefinitionRevision < 1 || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1
             || ! in_array($governanceMode, ['independent', 'inherited_default', 'centrally_managed'], true)
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientCapability) !== 1
             || ! in_array($timing, ['immediate', 'scheduled', 'reminder', 'digest'], true)
-            || $maximumDeliveryRetries < 0) {
+            || $maximumDeliveryRetries < 0
+            || ($maximumDeliveryRetries === 0
+                && ($deliveryRetryIntervalSeconds !== null || $maximumDeliveryRetryAgeSeconds !== null))
+            || ($maximumDeliveryRetries > 0
+                && ($deliveryRetryIntervalSeconds === null || $deliveryRetryIntervalSeconds < 1
+                    || $maximumDeliveryRetryAgeSeconds === null
+                    || $maximumDeliveryRetryAgeSeconds <= $deliveryRetryIntervalSeconds))) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');
         }
         $this->applicability = $this->normalizeApplicability($applicability);
@@ -55,6 +63,8 @@ final readonly class NotificationPolicyConfiguration
             'message_template_id' => $this->messageTemplate->value,
             'timing' => $this->timing,
             'maximum_delivery_retries' => $this->maximumDeliveryRetries,
+            'delivery_retry_interval_seconds' => $this->deliveryRetryIntervalSeconds,
+            'maximum_delivery_retry_age_seconds' => $this->maximumDeliveryRetryAgeSeconds,
         ];
     }
 
@@ -64,7 +74,7 @@ final readonly class NotificationPolicyConfiguration
         if (array_diff(array_keys($value), [
             'event_definition_id', 'event_definition_revision', 'purpose', 'applicability', 'governance_mode',
             'recipient_capability', 'condition', 'channel_catalogue_id', 'message_template_id', 'timing',
-            'maximum_delivery_retries',
+            'maximum_delivery_retries', 'delivery_retry_interval_seconds', 'maximum_delivery_retry_age_seconds',
         ]) !== []
             || ! is_string($value['event_definition_id'] ?? null)
             || ! is_string($value['channel_catalogue_id'] ?? null)
@@ -85,12 +95,18 @@ final readonly class NotificationPolicyConfiguration
             self::string($value['timing'] ?? null),
             array_key_exists('maximum_delivery_retries', $value)
                 ? self::integer($value['maximum_delivery_retries']) : 0,
+            self::nullableInteger($value['delivery_retry_interval_seconds'] ?? null),
+            self::nullableInteger($value['maximum_delivery_retry_age_seconds'] ?? null),
         );
     }
 
     public function deliveryRetryPolicy(): NotificationDeliveryRetryPolicy
     {
-        return new NotificationDeliveryRetryPolicy($this->maximumDeliveryRetries);
+        return new NotificationDeliveryRetryPolicy(
+            $this->maximumDeliveryRetries,
+            $this->deliveryRetryIntervalSeconds,
+            $this->maximumDeliveryRetryAgeSeconds,
+        );
     }
 
     /**
@@ -224,5 +240,10 @@ final readonly class NotificationPolicyConfiguration
         }
 
         return (int) $normalized;
+    }
+
+    private static function nullableInteger(mixed $value): ?int
+    {
+        return $value === null ? null : self::integer($value);
     }
 }

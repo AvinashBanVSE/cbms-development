@@ -30,6 +30,10 @@ final readonly class AuthorizedSupportFeedbackOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
+        if ($actor->value !== $respondent->value) {
+            throw new InvalidArgumentException('Support feedback operation is unavailable.');
+        }
+
         return DB::transaction(function () use (
             $feedback, $ticket, $ticketRevision, $respondent, $rating, $comment, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {

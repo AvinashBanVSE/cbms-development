@@ -156,7 +156,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $configuration = new NotificationPolicyConfiguration(
             $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
             $base->recipientCapability, $base->condition, $base->channelCatalogue,
-            $base->messageTemplate, $base->timing, 2,
+            $base->messageTemplate, $base->timing, 2, 60, 3600,
         );
         $store = new NotificationPolicyDraftStore($this);
         $created = $store->createDraft($configuration, $actor, 'configure controlled delivery retries');
@@ -201,7 +201,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $configuration = new NotificationPolicyConfiguration(
             $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
             $base->recipientCapability, $base->condition, $base->channelCatalogue,
-            $base->messageTemplate, $base->timing, 1,
+            $base->messageTemplate, $base->timing, 1, 60, 3600,
         );
         $policies = new NotificationPolicyDraftStore($this);
         $published = $policies->createDraft($configuration, $actor, 'create delivery retry policy');
@@ -231,6 +231,8 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             ->requeueAfterDefiniteOutcome($delivery, 2, $actor, 'requeue under persisted policy'));
         self::assertSame(NotificationDeliveryState::Pending->value,
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+        self::assertNotNull(DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('next_retry_at'));
     }
 
     public function test_delivery_retry_execution_rejects_delivery_without_policy_binding(): void

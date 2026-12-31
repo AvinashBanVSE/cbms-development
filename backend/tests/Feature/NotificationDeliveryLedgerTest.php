@@ -850,14 +850,23 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
             $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
                 NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor, 'close rejected attempt');
             self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2,
-                new NotificationDeliveryRetryPolicy(1), $actor,
+                new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor,
                 'requeue after confirmed rejection'));
             self::assertSame(NotificationDeliveryState::Pending->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+            self::assertNotNull(DB::table('communication_notification_deliveries')
+                ->where('id', $delivery->value)->value('next_retry_at'));
+            try {
+                $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                    'attempt before persisted retry time');
+                self::fail('A scheduled retry was claimable before its due time.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Pending notification delivery is unavailable.', $exception->getMessage());
+            }
         });
     }
 
-    public function test_controlled_retry_requeues_a_provider_rejection_from_failed_delivery_state(): void
+    public function test_controlled_retry_does_not_reopen_a_terminal_failed_delivery(): void
     {
         $ledger = new NotificationDeliveryLedger;
         $delivery = CanonicalIdentifier::generate();
@@ -879,11 +888,50 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
 
             self::assertSame(NotificationDeliveryState::Failed->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
-            self::assertSame(4, $ledger->requeueAfterDefiniteOutcome($delivery, 3,
-                new NotificationDeliveryRetryPolicy(1), $actor, 'requeue confirmed provider rejection'));
-            self::assertSame(NotificationDeliveryState::Pending->value,
+            try {
+                $ledger->requeueAfterDefiniteOutcome($delivery, 3,
+                    new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor, 'reject terminal retry');
+                self::fail('A terminal failed delivery was reopened by retry.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification delivery is unavailable or stale for controlled retry.',
+                    $exception->getMessage());
+            }
+            self::assertSame(NotificationDeliveryState::Failed->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+            self::assertNull(DB::table('communication_notification_deliveries')
+                ->where('id', $delivery->value)->value('next_retry_at'));
         });
+    }
+
+    public function test_controlled_retry_fails_closed_after_the_policy_age_bound(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'retry-age-bound-key', CarbonImmutable::now()->addDay(), $actor,
+                'materialize age-bounded retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare delivery attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin delivery attempt');
+            $ledger->recordEvidence($attempt, NotificationDeliveryEvidenceType::ProviderRejected,
+                'retry-age-bound-rejection', 'provider-message-age-bound', CarbonImmutable::now(), $actor,
+                'record definite provider rejection');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor, 'close rejected attempt');
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)
+                ->update(['created_at' => CarbonImmutable::now()->subHours(2)]);
+
+            self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2,
+                new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor, 'enforce retry age bound'));
+        });
+
+        self::assertSame(NotificationDeliveryState::Failed->value,
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+        self::assertNull(DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('next_retry_at'));
     }
 
     public function test_controlled_retry_expires_delivery_instead_of_requeueing_past_its_validity_boundary(): void
@@ -910,7 +958,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
                 ->update(['valid_until' => CarbonImmutable::now()->subMinute()]);
 
             self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2,
-                new NotificationDeliveryRetryPolicy(1), $actor,
+                new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor,
                 'expire controlled retry after validity boundary'));
             self::assertSame(NotificationDeliveryState::Expired->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
@@ -940,7 +988,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
             $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
                 NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor,
                 'close conflicting retry attempt');
-            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1), $actor,
+            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor,
                 'reject conflicting retry evidence');
         });
     }
@@ -964,7 +1012,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
             $ledger->recordEvidence($attempt, NotificationDeliveryEvidenceType::DispatchSubmitted,
                 'unexpected-dispatch', 'provider-message-unexpected', CarbonImmutable::now(), $actor,
                 'record unexpected dispatch evidence');
-            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1), $actor,
+            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1, 60, 3600), $actor,
                 'reject not dispatched evidence');
         });
     }
@@ -972,8 +1020,8 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
     public function test_retry_is_disabled_by_default_and_a_configured_limit_is_enforced(): void
     {
         self::assertFalse((new NotificationDeliveryRetryPolicy)->allowsRetryAfterAttempt(1));
-        self::assertTrue((new NotificationDeliveryRetryPolicy(1))->allowsRetryAfterAttempt(1));
-        self::assertFalse((new NotificationDeliveryRetryPolicy(1))->allowsRetryAfterAttempt(2));
+        self::assertTrue((new NotificationDeliveryRetryPolicy(1, 60, 3600))->allowsRetryAfterAttempt(1));
+        self::assertFalse((new NotificationDeliveryRetryPolicy(1, 60, 3600))->allowsRetryAfterAttempt(2));
         $this->expectExceptionMessage('Notification delivery retry policy does not admit another attempt.');
 
         $ledger = new NotificationDeliveryLedger;

@@ -30,6 +30,56 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_metadata_authorization_runs_inside_shared_security_fence_for_reads_and_writes(): void
+    {
+        $authorizationOperations = [];
+        $access = new class($authorizationOperations) implements ObjectStorageAccessAuthorizer
+        {
+            /** @param list<string> $operations */
+            public function __construct(private array &$operations) {}
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                if (DB::transactionLevel() < 1) {
+                    throw new InvalidArgumentException('Metadata authorization requires its transaction.');
+                }
+                SecurityChangeFence::assertHeld();
+                $this->operations[] = $request->purpose;
+            }
+        };
+        $repository = new DatabaseObjectStorageMetadataRepository($access);
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JFENCED');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, 16, str_repeat('c', 64),
+            'object.v1', false,
+        );
+
+        $repository->registerObject(
+            $reference, ObjectStorageObjectKind::Original, 'main', $context, $actor,
+            'register fenced metadata',
+        );
+        $repository->appendVersion(
+            $reference,
+            $request,
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed, $reference, $request->operationId,
+                'version:01JFENCED', 'evidence:01JFENCED',
+            ),
+            $this->passedScan($request, ObjectStorageFileName::fromString('fenced.pdf'), 'scan:01JFENCED'),
+            ObjectStorageFileName::fromString('fenced.pdf'), 'application/pdf', $context, $actor,
+            'append fenced metadata version',
+        );
+        $repository->inspect($reference, $context, $actor, 'inspect fenced metadata');
+        $repository->history($reference, $context, $actor, 'read fenced metadata history');
+
+        self::assertSame([
+            'storage.metadata.register', 'storage.metadata.append_version',
+            'storage.metadata.inspect', 'storage.metadata.history',
+        ], $authorizationOperations);
+    }
+
     public function test_object_metadata_register_append_inspect_and_history_preserve_logical_bindings(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JSTORAGE');

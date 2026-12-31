@@ -66,6 +66,12 @@ final readonly class InitializationInventory
         if ($effective->key !== $key || $effective->definitionVersion !== $definition->version || $effective->valueVersion < 1) {
             throw new InvalidArgumentException('Stale inventory setting.');
         }
+        if (($effective->source === 'default'
+                && ($effective->value !== $definition->default || $effective->valueVersion !== $definition->version))
+            || ($effective->source === 'inherited' && ! $definition->inheritable)
+            || ($effective->source === 'override' && ! $definition->overridable)) {
+            throw new InvalidArgumentException('Stale inventory setting.');
+        }
         $definition->validate($effective->value);
     }
 
