@@ -18,9 +18,14 @@ use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
+use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
+use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
+use App\Application\Support\SupportSlaMeasurementLedger;
+use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportSlaPolicyVersionLedger;
+use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -106,6 +111,51 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
         $this->expectExceptionMessage('calendar is unavailable');
         $sla->seconds('test.calendar', 'v3', 'Asia/Kolkata', $start, $start->addMinute(), [], []);
+    }
+
+    public function test_records_premium_measurement_against_accepted_terms_and_exact_ticket_subject(): void
+    {
+        $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.bound-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.bound-calendar', 'calendar_version' => 'v2',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.bound-policy', 'v1',
+            $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted support contract policy');
+        $tickets = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        DB::transaction(fn () => $tickets->materializeSubmitted(
+            $ticket, 'TKT-bound-premium-1', 'question', 'Premium support question', 'Support details.',
+            'requester:premium-1', 'account-context:premium-1', 'scope:premium-1', 'organization:support-1',
+            'provider:premium-1', 'provider:premium-1', 'support-ticket-key:premium-1', $actor,
+            'submit ticket for accepted premium SLA',
+        ));
+        $operations = new AuthorizedSupportSlaMeasurementOperations(new SupportSlaMeasurementLedger, $tickets, $this);
+        $adapter = new CommercialSupportSlaMeasurementAdapter(new CommercialSupportEntitlementResolver, $operations);
+        $measurement = CanonicalIdentifier::generate();
+        self::assertSame($measurement->value, $adapter->recordPremium(
+            $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1', 'cycle:premium-1',
+            $cycle, $start, $start->addMinute(), [new SupportSlaInterval($start, $start->addMinute())], [],
+            SupportSlaMeasurementOutcome::Met, $measurement, 'support-sla-key:premium-1', $actor,
+            'record measurement under accepted premium terms',
+        )->value);
+        self::assertDatabaseHas('support_ticket_sla_measurements', [
+            'id' => $measurement->value, 'ticket_id' => $ticket->value,
+            'policy_reference' => 'test.bound-policy', 'policy_version' => 'v1',
+            'calendar_reference' => 'test.bound-calendar', 'calendar_version' => 'v2',
+            'elapsed_seconds' => 60,
+        ]);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Premium SLA ticket binding is unavailable.');
+        $adapter->recordPremium(
+            $subscription, $ticket, 1, 'organization:other', 'commercial-account:support-1', 'cycle:premium-1',
+            $cycle, $start, $start->addMinute(), [new SupportSlaInterval($start, $start->addMinute())], [],
+            SupportSlaMeasurementOutcome::Met, CanonicalIdentifier::generate(), 'support-sla-key:premium-2', $actor,
+            'reject a different support subject',
+        );
     }
 
     /**
