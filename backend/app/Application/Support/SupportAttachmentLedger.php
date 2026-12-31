@@ -32,6 +32,7 @@ final readonly class SupportAttachmentLedger
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $contentDigest = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($attachmentReference, 80, 'Support attachment reference is unavailable.');
@@ -42,6 +43,9 @@ final readonly class SupportAttachmentLedger
             throw new InvalidArgumentException('Support attachment metadata is unavailable.');
         }
         ObjectStorageFileName::fromString($filename);
+        if ($contentDigest !== null && preg_match('/^sha256:[a-f0-9]{64}$/D', $contentDigest) !== 1) {
+            throw new InvalidArgumentException('Support attachment content binding is unavailable.');
+        }
         $ticketRow = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first();
         if ($ticketRow === null) {
             throw new InvalidArgumentException('Support attachment requires an eligible support ticket.');
@@ -58,7 +62,8 @@ final readonly class SupportAttachmentLedger
             if ($existing->id !== $attachment->value || $existing->ticket_id !== $ticket->value
                 || $existing->attachment_reference !== $attachmentReference || $existing->filename !== $filename
                 || $existing->declared_content_type !== $declaredContentType || DatabaseRow::integer($existing, 'byte_size') !== $byteSize
-                || DatabaseRow::nullableString($existing, 'storage_reference') !== $storageReference) {
+                || DatabaseRow::nullableString($existing, 'storage_reference') !== $storageReference
+                || DatabaseRow::nullableString($existing, 'content_digest') !== $contentDigest) {
                 throw new InvalidArgumentException('Support attachment idempotency binding conflicts.');
             }
 
@@ -86,7 +91,7 @@ final readonly class SupportAttachmentLedger
             'id' => $attachment->value, 'ticket_id' => $ticket->value,
             'attachment_reference' => $attachmentReference, 'filename' => $filename,
             'declared_content_type' => $declaredContentType, 'byte_size' => $byteSize,
-            'storage_reference' => $storageReference, 'content_digest' => null,
+            'storage_reference' => $storageReference, 'content_digest' => $contentDigest,
             'state' => SupportAttachmentState::PendingValidation->value, 'revision' => 1,
             'idempotency_key' => $idempotencyKey, 'actor_reference' => $actor->value,
             'reason' => $reason, 'created_at' => $now, 'updated_at' => $now,
@@ -94,7 +99,7 @@ final readonly class SupportAttachmentLedger
         $this->history($attachment->value, 1, null, SupportAttachmentState::PendingValidation->value,
             $actor, $reason, $this->historySnapshot($attachment->value, $ticket->value,
                 $attachmentReference, $filename, $declaredContentType, $byteSize,
-                SupportAttachmentState::PendingValidation->value, 1));
+                SupportAttachmentState::PendingValidation->value, 1, $contentDigest));
     }
 
     public function transition(
@@ -149,7 +154,7 @@ final readonly class SupportAttachmentLedger
         $this->history($rowId, $revision, $current->value, $next->value, $actor, $reason,
             $this->historySnapshot($rowId, $rowTicket, $rowReference,
                 $rowFilename, $rowContentType, $rowSize,
-                $next->value, $revision));
+                $next->value, $revision, $contentDigest ?? $rowDigest));
         DB::table('support_ticket_attachments')->where('id', $rowId)->update([
             'state' => $next->value, 'revision' => $revision,
             'content_digest' => $contentDigest ?? $rowDigest,
@@ -183,11 +188,12 @@ final readonly class SupportAttachmentLedger
 
     /** @return array<string,string|int> */
     private function historySnapshot(string $id, string $ticket, string $reference, string $filename,
-        string $contentType, int $size, string $state, int $revision): array
+        string $contentType, int $size, string $state, int $revision, ?string $contentDigest = null): array
     {
         return ['id' => $id, 'ticket_id' => $ticket, 'attachment_reference' => $reference,
             'filename' => $filename, 'declared_content_type' => $contentType,
-            'byte_size' => $size, 'state' => $state, 'revision' => $revision];
+            'byte_size' => $size, 'content_digest' => $contentDigest,
+            'state' => $state, 'revision' => $revision];
     }
 
     /** @param array<string,string|int> $snapshot */

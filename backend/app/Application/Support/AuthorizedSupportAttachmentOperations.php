@@ -30,10 +30,11 @@ final readonly class AuthorizedSupportAttachmentOperations
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $contentDigest = null,
     ): void {
         DB::transaction(function () use (
             $attachment, $attachmentReference, $ticket, $filename, $declaredContentType,
-            $byteSize, $storageReference, $idempotencyKey, $actor, $reason,
+            $byteSize, $storageReference, $idempotencyKey, $actor, $reason, $contentDigest,
         ): void {
             SecurityChangeFence::acquire();
             $ticketSnapshot = $this->tickets->snapshot($ticket);
@@ -45,7 +46,7 @@ final readonly class AuthorizedSupportAttachmentOperations
             ], $reason);
             $this->ledger->materializePendingValidation(
                 $attachment, $attachmentReference, $ticket, $filename, $declaredContentType,
-                $byteSize, $storageReference, $idempotencyKey, $actor, $reason,
+                $byteSize, $storageReference, $idempotencyKey, $actor, $reason, $contentDigest,
             );
         }, 3);
     }

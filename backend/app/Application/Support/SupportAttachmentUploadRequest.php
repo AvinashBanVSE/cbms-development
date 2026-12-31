@@ -38,6 +38,7 @@ final readonly class SupportAttachmentUploadRequest
             || $storageAccess->actor->value !== $actor->value
             || $storageAccess->context->value !== $ticket->value
             || $storageAccess->reference->key() !== $storagePut->reference->key()
+            || $storagePut->operationId->value !== $evidence->value
             || $storagePut->contentLength !== $content->contentLength
             || ! hash_equals($storagePut->sha256, $content->sha256)
             || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500

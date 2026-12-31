@@ -25,6 +25,7 @@ final readonly class SupportAttachmentUploadCoordinator
             $request->attachment, $request->attachmentReference, $request->ticket,
             $request->fileName->value, $request->declaredMediaType, $request->content->contentLength,
             $storageReference, $request->attachmentIdempotencyKey, $request->actor, $request->reason,
+            'sha256:'.$request->content->sha256,
         );
 
         $existing = DB::transaction(fn (): array => $this->attachments->snapshot($request->attachment), 3);
@@ -123,6 +124,7 @@ final readonly class SupportAttachmentUploadCoordinator
             || ($snapshot['filename'] ?? null) !== $request->fileName->value
             || ($snapshot['declared_content_type'] ?? null) !== $request->declaredMediaType
             || ($snapshot['byte_size'] ?? null) !== $request->content->contentLength
+            || ($snapshot['content_digest'] ?? null) !== 'sha256:'.$request->content->sha256
             || ! is_int($snapshot['revision'] ?? null)) {
             throw new InvalidArgumentException('Support attachment upload binding is unavailable.');
         }

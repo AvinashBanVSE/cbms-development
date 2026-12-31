@@ -42,6 +42,20 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
     /** @var list<string> */
     private array $operations = [];
 
+    public function test_upload_request_binds_storage_operation_identity_to_scan_evidence(): void
+    {
+        [, , , , , $request] = $this->fixture(ObjectStorageContentScanState::Passed);
+
+        $this->expectExceptionMessage('Support attachment upload request is unavailable.');
+        new SupportAttachmentUploadRequest(
+            $request->attachment, $request->attachmentReference, $request->ticket,
+            $request->storageAccess, $request->storagePut, $request->content,
+            $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+            $request->attachmentIdempotencyKey, $request->evidenceIdempotencyKey,
+            $request->checkedAt, $request->actor, $request->reason,
+        );
+    }
+
     public function test_clear_scan_records_evidence_and_makes_the_exact_attachment_available(): void
     {
         [$ticket, $actor, $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Passed);
@@ -100,13 +114,15 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame(SupportAttachmentState::Quarantined, $coordinator->upload($request)->state);
 
         $replacement = ObjectStoragePutContent::fromBytes(str_repeat('x', $content->contentLength));
+        $replacementEvidence = CanonicalIdentifier::generate();
         $replacementRequest = new SupportAttachmentUploadRequest(
             $request->attachment, $request->attachmentReference, $request->ticket,
             $request->storageAccess,
             new ObjectStoragePutRequest($reference, $request->storagePut->kind,
                 $replacement->contentLength, $replacement->sha256, $request->storagePut->formatVersion,
-                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference),
-            $replacement, $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference,
+                $replacementEvidence),
+            $replacement, $request->fileName, $request->declaredMediaType, $replacementEvidence,
             $request->attachmentIdempotencyKey, 'attachment-recheck-replacement-key-1',
             $request->checkedAt, $request->actor, 'attempt replacement after quarantine',
         );
@@ -127,13 +143,15 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
     {
         [, , $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Rejected);
         $this->coordinator(new SupportUploadWriter($request, ObjectStorageContentScanState::Rejected))->upload($request);
+        $recheckEvidence = CanonicalIdentifier::generate();
         $recheck = new SupportAttachmentUploadRequest(
             $request->attachment, $request->attachmentReference, $request->ticket,
             $request->storageAccess,
             new ObjectStoragePutRequest($reference, $request->storagePut->kind,
                 $content->contentLength, $content->sha256, $request->storagePut->formatVersion,
-                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference),
-            $content, $request->fileName, $request->declaredMediaType, CanonicalIdentifier::generate(),
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference,
+                $recheckEvidence),
+            $content, $request->fileName, $request->declaredMediaType, $recheckEvidence,
             $request->attachmentIdempotencyKey, 'attachment-recheck-passing-key-1',
             $request->checkedAt, $request->actor, 'recheck same support attachment content',
         );
@@ -169,6 +187,45 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame(1, $delegate->calls);
     }
 
+    public function test_pending_attachment_idempotency_rejects_replacement_content_after_storage_failure(): void
+    {
+        [, , $attachment, $content, $reference, $request] = $this->fixture(ObjectStorageContentScanState::Passed);
+        $writer = new FailOnceSupportUploadWriter(new SupportUploadWriter($request, ObjectStorageContentScanState::Passed));
+        $coordinator = $this->coordinator($writer);
+        try {
+            $coordinator->upload($request);
+            self::fail('The synthetic transient failure was ignored.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('temporary provider outage', $exception->getMessage());
+        }
+
+        $replacement = ObjectStoragePutContent::fromBytes(str_repeat('r', $content->contentLength));
+        $replacementEvidence = CanonicalIdentifier::generate();
+        $replacementRequest = new SupportAttachmentUploadRequest(
+            $request->attachment, $request->attachmentReference, $request->ticket,
+            $request->storageAccess,
+            new ObjectStoragePutRequest($reference, $request->storagePut->kind,
+                $replacement->contentLength, $replacement->sha256, $request->storagePut->formatVersion,
+                $request->storagePut->encrypted, $request->storagePut->encryptionKeyReference,
+                $replacementEvidence),
+            $replacement, $request->fileName, $request->declaredMediaType, $replacementEvidence,
+            $request->attachmentIdempotencyKey, 'attachment-pending-replacement-key-1',
+            $request->checkedAt, $request->actor, 'reject changed pending upload content',
+        );
+
+        try {
+            $coordinator->upload($replacementRequest);
+            self::fail('Pending attachment accepted replacement content under the original idempotency key.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support attachment idempotency binding conflicts.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $writer->calls);
+        self::assertSame('pending_validation', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
+        self::assertSame('sha256:'.$content->sha256,
+            DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('content_digest'));
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
@@ -190,14 +247,15 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         ));
         $content = ObjectStoragePutContent::fromBytes('private attachment');
         $reference = ObjectStorageReference::fromStrings('support.ticket', 'attachment:upload-1');
+        $evidence = CanonicalIdentifier::generate();
         $request = new SupportAttachmentUploadRequest(
             $attachment, 'ATT-UPLOAD-1', $ticket,
             new ObjectStorageAccessRequest($reference, $actor, $ticket, 'support.attachment.upload'),
             new ObjectStoragePutRequest($reference, ObjectStorageObjectKind::Original,
                 $content->contentLength, $content->sha256, 'attachment.v1', false,
-                operationId: CanonicalIdentifier::generate()),
+                operationId: $evidence),
             $content, ObjectStorageFileName::fromString('trace.txt'), 'text/plain',
-            CanonicalIdentifier::generate(), 'attachment-upload-key-1', 'attachment-scan-key-1',
+            $evidence, 'attachment-upload-key-1', 'attachment-scan-key-1',
             CarbonImmutable::now('UTC'), $actor, 'validate support attachment upload',
         );
 
