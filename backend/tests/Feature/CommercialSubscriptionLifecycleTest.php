@@ -31,7 +31,6 @@ use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifi
 use App\Application\Commercial\CommercialTrialConversionDefinition;
 use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
 use App\Application\Commercial\FailClosedCommercialSubscriptionActivationEvidenceVerifier;
-use App\Application\Commercial\FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -47,6 +46,7 @@ use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\Support\AcceptingCommercialSubscriptionActivationEvidenceVerifier;
 use Tests\Support\AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier;
+use Tests\Support\AcceptingCommercialTrialConversionCapacityEvidenceVerifier;
 use Tests\Support\AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
 use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
@@ -903,10 +903,12 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             }
         };
         $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $capacityVerifier = new AcceptingCommercialTrialConversionCapacityEvidenceVerifier;
         $conversionStore = CommercialSubscriptionTestSupport::store(
             $this,
             trialConversionVerifier: $acceptanceVerifier,
             activationVerifier: $activationVerifier,
+            trialConversionCapacityVerifier: $capacityVerifier,
         );
         $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection,
             'acceptance:immediate-paid-v1');
@@ -915,6 +917,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             $conversion,
             $actor,
             'convert accepted Trial immediately',
+            'capacity.evidence.paid-v1',
             'activation.condition.paid-v1',
             'activation.evidence.paid-v1',
         );
@@ -935,12 +938,16 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame('immediate_paid_conversion', $trialConversionEvidence['event'] ?? null);
         self::assertSame('2029-01-01T00:00:00+00:00', $trialConversionEvidence['previous_effective_until'] ?? null);
         self::assertSame('2028-06-01T00:00:00+00:00', $trialConversionEvidence['effective_until'] ?? null);
+        self::assertSame('capacity.evidence.paid-v1', $trialConversionEvidence['capacity_evidence_reference'] ?? null);
+        self::assertSame(1, count($capacityVerifier->bindings));
+        self::assertSame('capacity.evidence.paid-v1', $capacityVerifier->bindings[0]->capacityEvidenceReference);
         self::assertSame(1, count($activationVerifier->bindings));
         self::assertSame('activation.evidence.paid-v1', $activationVerifier->bindings[0]->evidenceReference);
         self::assertSame($paid->value, $conversionStore->convertTrialImmediately(
             $conversion,
             $actor,
             'replay immediate Trial conversion',
+            'capacity.evidence.paid-v1',
             'activation.condition.paid-v1',
             'activation.evidence.paid-v1',
         )->value);
@@ -974,19 +981,37 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         {
             public function verify(CommercialTrialConversionAcceptanceBinding $binding): void {}
         };
-        $conversionStore = new CommercialSubscriptionStore(
-            $this,
-            new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
-            $acceptanceVerifier,
-            new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
-        );
-
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection,
+            'acceptance:immediate-paid-fail-closed');
         try {
-            $conversionStore->convertTrialImmediately(
-                new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection,
-                    'acceptance:immediate-paid-fail-closed'),
+            CommercialSubscriptionTestSupport::store(
+                $this,
+                trialConversionVerifier: $acceptanceVerifier,
+                activationVerifier: new AcceptingCommercialSubscriptionActivationEvidenceVerifier,
+            )->convertTrialImmediately(
+                $conversion,
+                $actor,
+                'deny immediate conversion without capacity evidence',
+                'capacity.evidence.unavailable',
+                'activation.condition.paid-v1',
+                'activation.evidence.paid-v1',
+            );
+            self::fail('Immediate conversion proceeded without verified capacity evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion capacity verification is unavailable.', $exception->getMessage());
+        }
+        $capacityVerifier = new AcceptingCommercialTrialConversionCapacityEvidenceVerifier;
+        try {
+            CommercialSubscriptionTestSupport::store(
+                $this,
+                trialConversionVerifier: $acceptanceVerifier,
+                activationVerifier: new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
+                trialConversionCapacityVerifier: $capacityVerifier,
+            )->convertTrialImmediately(
+                $conversion,
                 $actor,
                 'deny immediate conversion without activation evidence',
+                'capacity.evidence.paid-v1',
                 'activation.condition.paid-v1',
                 'activation.evidence.unavailable',
             );

@@ -27,6 +27,7 @@ final readonly class CommercialSubscriptionStore
         private CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
         private CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
         private CommercialSubscriptionRestorationEligibilityEvidenceVerifier $restorationVerifier = new FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier,
+        private CommercialTrialConversionCapacityEvidenceVerifier $trialConversionCapacityVerifier = new FailClosedCommercialTrialConversionCapacityEvidenceVerifier,
     ) {}
 
     public function createPending(
@@ -676,6 +677,7 @@ final readonly class CommercialSubscriptionStore
         CommercialTrialConversionDefinition $definition,
         CanonicalIdentifier $actor,
         string $reason,
+        string $capacityEvidenceReference,
         string $activationConditionReference,
         string $activationEvidenceReference,
     ): CanonicalIdentifier {
@@ -683,6 +685,7 @@ final readonly class CommercialSubscriptionStore
             $definition,
             $actor,
             $reason,
+            $capacityEvidenceReference,
             $activationConditionReference,
             $activationEvidenceReference,
         ): CanonicalIdentifier {
@@ -744,7 +747,7 @@ final readonly class CommercialSubscriptionStore
                         !== CommercialSubscriptionState::Expired->value
                     || ! $this->renewalMatches($existing, $replacement)
                     || ! $this->hasImmediateConversionHistory($current, $existing, $definition, $actor,
-                        $activationConditionReference, $activationEvidenceReference)) {
+                        $capacityEvidenceReference, $activationConditionReference, $activationEvidenceReference)) {
                     throw new InvalidArgumentException('Commercial Trial conversion idempotency key conflicts.');
                 }
                 $state = CommercialSubscriptionState::from($this->stringValue(
@@ -760,6 +763,7 @@ final readonly class CommercialSubscriptionStore
                     'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
                     'replacement_offer' => $selection->snapshot(),
                     'acceptance_reference' => $definition->acceptanceReference,
+                    'capacity_evidence_reference' => $capacityEvidenceReference,
                 ], $reason);
 
                 return $child;
@@ -787,6 +791,17 @@ final readonly class CommercialSubscriptionStore
 
             $this->assertActivePublishedProduct($replacement);
             $this->assertRenewalAddonCompatibility($replacement, $definition->currentTrial->value);
+            $capacityBinding = new CommercialTrialConversionCapacityBinding(
+                $definition->currentTrial,
+                $definition->expectedRevision,
+                $fingerprint,
+                $replacement,
+                $selection,
+                $actor,
+                $definition->acceptanceReference,
+                $capacityEvidenceReference,
+            );
+            $this->trialConversionCapacityVerifier->verify($capacityBinding);
             $paidSubscription = CanonicalIdentifier::generate();
             $after = [
                 'replacement_subscription_id' => $paidSubscription->value,
@@ -796,6 +811,7 @@ final readonly class CommercialSubscriptionStore
                 'acceptance_reference' => $definition->acceptanceReference,
                 'activation_condition_reference' => $activationConditionReference,
                 'activation_evidence_reference' => $activationEvidenceReference,
+                'capacity_evidence_reference' => $capacityEvidenceReference,
                 'effective_from' => CommercialInstant::encode($replacement->effectiveFrom),
             ];
             $before = [
@@ -812,6 +828,7 @@ final readonly class CommercialSubscriptionStore
                 'effective_until' => CommercialInstant::encode($replacement->effectiveFrom),
                 'paid_subscription_id' => $paidSubscription->value,
                 'acceptance_reference' => $definition->acceptanceReference,
+                'capacity_evidence_reference' => $capacityEvidenceReference,
                 'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
             ];
             DB::table('commercial_subscriptions')->where('id', $definition->currentTrial->value)->update([
@@ -829,6 +846,7 @@ final readonly class CommercialSubscriptionStore
                 CommercialSubscriptionState::PendingActivation, 1, $definition->currentTrial->value) + [
                     'event' => 'immediate_paid_conversion',
                     'acceptance_reference' => $definition->acceptanceReference,
+                    'capacity_evidence_reference' => $capacityEvidenceReference,
                 ];
             DB::table('commercial_subscriptions')->insert([
                 'id' => $paidSubscription->value,
@@ -909,6 +927,7 @@ final readonly class CommercialSubscriptionStore
         object $paidSubscription,
         CommercialTrialConversionDefinition $definition,
         CanonicalIdentifier $actor,
+        string $capacityEvidenceReference,
         string $activationConditionReference,
         string $activationEvidenceReference,
     ): bool {
@@ -944,8 +963,10 @@ final readonly class CommercialSubscriptionStore
         return ($trialSnapshot['event'] ?? null) === 'immediate_paid_conversion'
             && ($trialSnapshot['paid_subscription_id'] ?? null) === $paidId
             && ($trialSnapshot['acceptance_reference'] ?? null) === $definition->acceptanceReference
+            && ($trialSnapshot['capacity_evidence_reference'] ?? null) === $capacityEvidenceReference
             && ($pendingSnapshot['event'] ?? null) === 'immediate_paid_conversion'
             && ($pendingSnapshot['acceptance_reference'] ?? null) === $definition->acceptanceReference
+            && ($pendingSnapshot['capacity_evidence_reference'] ?? null) === $capacityEvidenceReference
             && is_array($activation)
             && ($activation['actor_reference'] ?? null) === $actor->value
             && ($activation['activation_condition_reference'] ?? null) === $activationConditionReference
