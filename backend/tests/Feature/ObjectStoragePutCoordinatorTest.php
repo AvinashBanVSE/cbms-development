@@ -108,6 +108,24 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame($this->request($reference)->sha256, $adapter->reconciledRequest?->sha256);
     }
 
+    public function test_provider_result_must_preserve_the_request_operation_identity(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter(
+            $this->operationResult(ObjectStorageOperationState::Committed, $reference),
+            bindOperationIdentity: false,
+        );
+
+        $this->expectExceptionMessage('Object storage write operation identity mismatch.');
+        $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
+            $this->accessRequest($reference),
+            $this->request($reference),
+            $this->content(),
+            ObjectStorageFileName::fromString('invoice.pdf'),
+            'application/pdf',
+        );
+    }
+
     public function test_uncertain_put_cannot_be_confirmed_by_another_versions_evidence(): void
     {
         $reference = $this->reference();
@@ -287,6 +305,7 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
         private readonly ObjectStorageOperationResult $putResult,
         private readonly ?ObjectStorageOperationResult $reconciliation = null,
         ?array $capabilities = null,
+        private readonly bool $bindOperationIdentity = true,
     ) {
         $this->definition = new ObjectStorageAdapterDefinition(
             'test.put',
@@ -319,7 +338,17 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
             fclose($stream);
         }
 
-        return $this->putResult;
+        if (! $this->bindOperationIdentity) {
+            return $this->putResult;
+        }
+
+        return new ObjectStorageOperationResult(
+            $this->putResult->state,
+            $this->putResult->reference,
+            $request->operationId,
+            $this->putResult->versionReference,
+            $this->putResult->evidenceReference,
+        );
     }
 
     public function inspect(ObjectStorageReference $reference): ObjectStorageOperationResult
@@ -339,15 +368,28 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
         $this->reconcileCalls++;
         $this->reconciledRequest = $request;
         if ($this->reconciliation !== null) {
-            return $this->reconciliation;
+            $version = $this->reconciliation->versionReference
+                ?? ($this->reconciliation->state === ObjectStorageOperationState::Committed
+                    ? 'sha256:'.$request->sha256 : null);
+            $evidence = $this->reconciliation->evidenceReference
+                ?? ($this->reconciliation->state === ObjectStorageOperationState::Committed
+                    ? 'sha256:'.$request->sha256 : null);
+
+            return new ObjectStorageOperationResult(
+                $this->reconciliation->state,
+                $this->reconciliation->reference,
+                $request->operationId,
+                $version,
+                $evidence,
+            );
         }
 
         return new ObjectStorageOperationResult(
-            ObjectStorageOperationState::Committed,
-            $request->reference,
-            CanonicalIdentifier::generate(),
-            'sha256:'.$request->sha256,
-            'sha256:'.$request->sha256,
+            $this->putResult->state,
+            $this->putResult->reference,
+            $request->operationId,
+            $this->putResult->versionReference,
+            $this->putResult->evidenceReference,
         );
     }
 

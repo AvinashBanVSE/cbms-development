@@ -245,6 +245,9 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
             throw new InvalidArgumentException('Object storage version requires passed content validation.');
         }
+        if ($operation->operationId->value !== $request->operationId->value) {
+            throw new InvalidArgumentException('Object storage operation identity mismatch.');
+        }
 
         return DB::transaction(function () use ($reference, $request, $operation, $scan, $fileName, $context): int {
             $object = DB::table('object_storage_objects')->where('scope', $reference->scope)
@@ -256,6 +259,30 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             }
             if (DatabaseRow::string($object, 'kind') !== $request->kind->value) {
                 throw new InvalidArgumentException('Object storage object kind mismatch.');
+            }
+            $objectId = DatabaseRow::string($object, 'id');
+            $existing = DB::table('object_storage_versions')
+                ->where('operation_id', $operation->operationId->value)
+                ->lockForUpdate()
+                ->first();
+            if ($existing !== null) {
+                $expectedEvidence = $operation->evidenceReference ?? $scan->evidenceReference;
+                if (DatabaseRow::string($existing, 'object_id') !== $objectId
+                    || DatabaseRow::nullableString($existing, 'file_name') !== $fileName?->value
+                    || DatabaseRow::integer($existing, 'content_length') !== $request->contentLength
+                    || DatabaseRow::string($existing, 'sha256') !== $request->sha256
+                    || DatabaseRow::string($existing, 'format_version') !== $request->formatVersion
+                    || DatabaseRow::boolean($existing, 'encrypted') !== $request->encrypted
+                    || DatabaseRow::nullableString($existing, 'encryption_key_reference') !== $request->encryptionKeyReference
+                    || DatabaseRow::string($existing, 'operation_state') !== $operation->state->value
+                    || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
+                    || DatabaseRow::nullableString($existing, 'version_reference') !== $operation->versionReference
+                    || DatabaseRow::nullableString($existing, 'evidence_reference') !== $expectedEvidence
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
+                }
+
+                return DatabaseRow::integer($existing, 'version');
             }
             $version = DatabaseRow::integer($object, 'current_version') + 1;
             $id = CanonicalIdentifier::generate();

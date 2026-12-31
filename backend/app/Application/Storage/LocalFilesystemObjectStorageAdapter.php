@@ -49,6 +49,29 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
         $lock = $this->lock($directory, LOCK_EX);
         $temporary = null;
         try {
+            $fingerprint = $this->requestFingerprint($request);
+            $operationPath = $this->operationPath($directory, $request->operationId->value);
+            $record = $this->readOperationRecord($operationPath);
+            if ($record !== null) {
+                if (! hash_equals($record['fingerprint'], $fingerprint)) {
+                    throw new InvalidArgumentException('Object storage operation identity conflicts with request.');
+                }
+                if ($record['state'] === 'committed') {
+                    $recordedVersion = $record['version'];
+                    $recordedPath = $this->versionPath($directory, $recordedVersion);
+                    $this->assertFileIntegrity($recordedPath, $request->contentLength, $request->sha256);
+
+                    return new ObjectStorageOperationResult(
+                        ObjectStorageOperationState::Committed,
+                        $request->reference,
+                        $request->operationId,
+                        $recordedVersion,
+                        'sha256:'.$request->sha256,
+                    );
+                }
+            } else {
+                $this->writeOperationRecord($directory, $request->operationId->value, $fingerprint, 'pending');
+            }
             $version = 'sha256:'.$request->sha256;
             $contentPath = $this->versionPath($directory, $version);
             if (is_link($contentPath)) {
@@ -71,11 +94,12 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
                 $temporary = null;
             }
             $this->writeCurrentVersion($directory, $version);
+            $this->writeOperationRecord($directory, $request->operationId->value, $fingerprint, 'committed', $version);
 
             return new ObjectStorageOperationResult(
                 ObjectStorageOperationState::Committed,
                 $request->reference,
-                CanonicalIdentifier::generate(),
+                $request->operationId,
                 $version,
                 'sha256:'.$request->sha256,
             );
@@ -127,18 +151,54 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
     {
         $directory = $this->objectDirectory($request->reference);
         if (! is_dir($directory)) {
-            return $this->notFound($request->reference);
+            return new ObjectStorageOperationResult(
+                ObjectStorageOperationState::NotFound,
+                $request->reference,
+                $request->operationId,
+            );
         }
         $this->assertObjectDirectory($request->reference);
         $lock = $this->lock($directory, LOCK_SH);
         try {
             $version = 'sha256:'.$request->sha256;
+            $operationPath = $this->operationPath($directory, $request->operationId->value);
+            $record = $this->readOperationRecord($operationPath);
+            if ($record !== null) {
+                if (! hash_equals($record['fingerprint'], $this->requestFingerprint($request))) {
+                    throw new InvalidArgumentException('Object storage operation identity conflicts with request.');
+                }
+                if ($record['state'] === 'committed') {
+                    if ($record['version'] !== $version) {
+                        throw new InvalidArgumentException('Object storage operation identity conflicts with request.');
+                    }
+                    $this->assertFileIntegrity($this->versionPath($directory, $record['version']), $request->contentLength, $request->sha256);
+
+                    return new ObjectStorageOperationResult(
+                        ObjectStorageOperationState::Committed,
+                        $request->reference,
+                        $request->operationId,
+                        $version,
+                        $version,
+                    );
+                }
+                if ($this->currentVersion($directory) === $version) {
+                    $this->assertFileIntegrity($this->versionPath($directory, $version), $request->contentLength, $request->sha256);
+
+                    return new ObjectStorageOperationResult(
+                        ObjectStorageOperationState::Committed,
+                        $request->reference,
+                        $request->operationId,
+                        $version,
+                        $version,
+                    );
+                }
+            }
             $path = $this->versionPath($directory, $version);
             if (! is_file($path) || is_link($path)) {
                 return new ObjectStorageOperationResult(
                     ObjectStorageOperationState::Uncertain,
                     $request->reference,
-                    CanonicalIdentifier::generate(),
+                    $request->operationId,
                     $version,
                 );
             }
@@ -147,7 +207,7 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
                 return new ObjectStorageOperationResult(
                     ObjectStorageOperationState::Uncertain,
                     $request->reference,
-                    CanonicalIdentifier::generate(),
+                    $request->operationId,
                     $version,
                 );
             }
@@ -155,7 +215,7 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
             return new ObjectStorageOperationResult(
                 ObjectStorageOperationState::Committed,
                 $request->reference,
-                CanonicalIdentifier::generate(),
+                $request->operationId,
                 $version,
                 $version,
             );
@@ -234,6 +294,93 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
         }
 
         return $directory.DIRECTORY_SEPARATOR.$digest.'.blob';
+    }
+
+    private function operationPath(string $directory, string $operationId): string
+    {
+        return $directory.DIRECTORY_SEPARATOR.'.operation-'.$operationId;
+    }
+
+    private function requestFingerprint(ObjectStoragePutRequest $request): string
+    {
+        return hash('sha256', implode("\0", [
+            $request->reference->scope,
+            $request->reference->stableId,
+            $request->kind->value,
+            (string) $request->contentLength,
+            $request->sha256,
+            $request->formatVersion,
+            $request->encrypted ? '1' : '0',
+            $request->encryptionKeyReference ?? '',
+        ]));
+    }
+
+    /** @return array{fingerprint:string,state:string,version:string}|null */
+    private function readOperationRecord(string $path): ?array
+    {
+        if (is_link($path)) {
+            throw new RuntimeException('Local object storage operation record is unavailable.');
+        }
+        if (! is_file($path)) {
+            return null;
+        }
+        $record = file_get_contents($path);
+        if (! is_string($record)) {
+            throw new RuntimeException('Local object storage operation record is unavailable.');
+        }
+        if (preg_match('/^([a-f0-9]{64})\npending\n$/D', $record, $matches) === 1) {
+            return ['fingerprint' => $matches[1], 'state' => 'pending', 'version' => ''];
+        }
+        if (preg_match('/^([a-f0-9]{64})\ncommitted\n(sha256:[a-f0-9]{64})\n$/D', $record, $matches) === 1) {
+            return ['fingerprint' => $matches[1], 'state' => 'committed', 'version' => $matches[2]];
+        }
+
+        throw new RuntimeException('Local object storage operation record is unavailable.');
+    }
+
+    private function writeOperationRecord(
+        string $directory,
+        string $operationId,
+        string $fingerprint,
+        string $state,
+        ?string $version = null,
+    ): void {
+        $path = $this->operationPath($directory, $operationId);
+        if (is_link($path) || ! in_array($state, ['pending', 'committed'], true)
+            || ($state === 'committed' && $version === null)
+            || ($state === 'pending' && $version !== null)) {
+            throw new RuntimeException('Local object storage operation record is unavailable.');
+        }
+        $temporary = tempnam($directory, '.operation-');
+        if ($temporary === false || realpath(dirname($temporary)) !== realpath($directory)) {
+            if (is_string($temporary) && is_file($temporary)) {
+                unlink($temporary);
+            }
+            throw new RuntimeException('Local object storage operation record is unavailable.');
+        }
+        try {
+            $stream = fopen($temporary, 'wb');
+            if (! is_resource($stream)) {
+                throw new RuntimeException('Local object storage operation record is unavailable.');
+            }
+            try {
+                $record = $state === 'pending'
+                    ? $fingerprint."\npending\n"
+                    : $fingerprint."\ncommitted\n".$version."\n";
+                if (fwrite($stream, $record) !== strlen($record) || ! fflush($stream) || ! fsync($stream)) {
+                    throw new RuntimeException('Local object storage operation record is unavailable.');
+                }
+            } finally {
+                fclose($stream);
+            }
+            if (! chmod($temporary, 0600) || ! rename($temporary, $path)) {
+                throw new RuntimeException('Local object storage operation record is unavailable.');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+        }
     }
 
     private function ensureDirectory(ObjectStorageReference $reference): string

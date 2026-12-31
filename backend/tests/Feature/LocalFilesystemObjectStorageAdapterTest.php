@@ -59,6 +59,7 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
 
         self::assertSame(ObjectStorageOperationState::Committed, $first->state);
         self::assertSame($first->versionReference, $replay->versionReference);
+        self::assertSame($first->operationId->value, $replay->operationId->value);
         self::assertSame($first->versionReference, $adapter->inspect($reference)->versionReference);
 
         $secondContent = ObjectStoragePutContent::fromBytes('second approved bytes');
@@ -69,7 +70,7 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
         self::assertSame('second approved bytes', $this->read($adapter, $reference, $second->versionReference));
     }
 
-    public function test_put_reconciliation_requires_the_exact_request_to_be_current(): void
+    public function test_put_reconciliation_uses_the_exact_operation_record_after_later_writes(): void
     {
         $adapter = new LocalFilesystemObjectStorageAdapter($this->root);
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:reconcile');
@@ -80,9 +81,37 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
 
         $secondContent = ObjectStoragePutContent::fromBytes('second version');
         $adapter->put($this->request($reference, $secondContent), $secondContent);
-        $stale = $adapter->reconcilePut($firstRequest);
-        self::assertSame(ObjectStorageOperationState::Uncertain, $stale->state);
-        self::assertSame($firstRequest->sha256, substr((string) $stale->versionReference, strlen('sha256:')));
+        $reconciled = $adapter->reconcilePut($firstRequest);
+        self::assertSame(ObjectStorageOperationState::Committed, $reconciled->state);
+        self::assertSame($first->versionReference, $reconciled->versionReference);
+        self::assertSame($firstRequest->operationId->value, $reconciled->operationId->value);
+    }
+
+    public function test_operation_identity_cannot_be_reused_for_changed_content(): void
+    {
+        $adapter = new LocalFilesystemObjectStorageAdapter($this->root);
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-reuse');
+        $firstContent = ObjectStoragePutContent::fromBytes('first approved bytes');
+        $firstRequest = $this->request($reference, $firstContent);
+        $first = $adapter->put($firstRequest, $firstContent);
+        $changedContent = ObjectStoragePutContent::fromBytes('changed content bytes');
+        $changedRequest = new ObjectStoragePutRequest(
+            $reference,
+            ObjectStorageObjectKind::Original,
+            $changedContent->contentLength,
+            $changedContent->sha256,
+            'object.v1',
+            false,
+            operationId: $firstRequest->operationId,
+        );
+
+        try {
+            $adapter->put($changedRequest, $changedContent);
+            self::fail('Changed content reused an existing operation identity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage operation identity conflicts with request.', $exception->getMessage());
+        }
+        self::assertSame($first->versionReference, $adapter->inspect($reference)->versionReference);
     }
 
     public function test_metadata_mismatch_and_encrypted_write_fail_closed(): void

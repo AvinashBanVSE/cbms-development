@@ -152,7 +152,7 @@ final class WorkflowStorageAdapter implements ObjectStorageAdapter
         return new ObjectStorageOperationResult(
             ObjectStorageOperationState::Committed,
             $request->reference,
-            CanonicalIdentifier::generate(),
+            $request->operationId,
             'sha256:'.$request->sha256,
             'sha256:'.$request->sha256,
         );

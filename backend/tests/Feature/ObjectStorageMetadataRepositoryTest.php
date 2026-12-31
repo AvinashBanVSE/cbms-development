@@ -37,7 +37,11 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         {
             public function authorize(ObjectStorageAccessRequest $request): void {}
         });
-        $operation = CanonicalIdentifier::generate();
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, 128, str_repeat('b', 64),
+            'object.v1', true, 'key:object-01',
+        );
+        $operation = $request->operationId;
 
         $object = $repository->registerObject(
             $reference, ObjectStorageObjectKind::Original, 'main', $context, $actor,
@@ -45,10 +49,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
         $version = $repository->appendVersion(
             $reference,
-            new ObjectStoragePutRequest(
-                $reference, ObjectStorageObjectKind::Original, 128, str_repeat('b', 64),
-                'object.v1', true, 'key:object-01',
-            ),
+            $request,
             new ObjectStorageOperationResult(
                 ObjectStorageOperationState::Committed, $reference, $operation,
                 'version:01JSTORAGE', 'evidence:01JSTORAGE',
@@ -73,6 +74,17 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('version:01JSTORAGE', $snapshot->latestVersion->versionReference);
         self::assertSame('evidence:01JSTORAGE', $snapshot->latestVersion->evidenceReference);
         self::assertSame('scan:01JSTORAGE', $snapshot->latestVersion->scanEvidenceReference);
+        self::assertSame(1, $repository->appendVersion(
+            $reference,
+            $request,
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed, $reference, $operation,
+                'version:01JSTORAGE', 'evidence:01JSTORAGE',
+            ),
+            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JSTORAGE', 'clean'),
+            ObjectStorageFileName::fromString('invoice.pdf'),
+            $context, $actor, 'replay same operation',
+        ));
         self::assertCount(1, $history);
         self::assertSame(128, $history[0]->contentLength);
         self::assertSame('evidence:01JSTORAGE', $history[0]->evidenceReference);
@@ -96,6 +108,46 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             CanonicalIdentifier::generate(),
             CanonicalIdentifier::generate(),
             'inspect protected metadata',
+        );
+    }
+
+    public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $repository->registerObject(
+            $reference, ObjectStorageObjectKind::Original, 'main', $context, $actor,
+            'register operation conflict test',
+        );
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, 12, str_repeat('a', 64), 'object.v1', false,
+        );
+        $operation = new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed, $reference, $request->operationId,
+            'version:operation-conflict', 'evidence:operation-conflict',
+        );
+        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:operation-conflict', 'clean');
+        $repository->appendVersion(
+            $reference, $request, $operation, $scan, null, $context, $actor, 'persist first operation',
+        );
+        $changedRequest = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, 13, str_repeat('b', 64), 'object.v1', false,
+            operationId: $request->operationId,
+        );
+        $changedOperation = new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed, $reference, $request->operationId,
+            'version:operation-conflict', 'evidence:operation-conflict',
+        );
+
+        $this->expectExceptionMessage('operation identity conflicts with persisted evidence');
+        $repository->appendVersion(
+            $reference, $changedRequest, $changedOperation, $scan, null,
+            $context, $actor, 'reject changed operation replay',
         );
     }
 

@@ -103,5 +103,8 @@ final readonly class ObjectStoragePutCoordinator
         if ($result->reference->key() !== $request->reference->key()) {
             throw new InvalidArgumentException('Object storage write reference mismatch.');
         }
+        if ($result->operationId->value !== $request->operationId->value) {
+            throw new InvalidArgumentException('Object storage write operation identity mismatch.');
+        }
     }
 }

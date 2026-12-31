@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Storage;
 
+use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 
 /**
@@ -13,6 +14,8 @@ use InvalidArgumentException;
  */
 final readonly class ObjectStoragePutRequest
 {
+    public CanonicalIdentifier $operationId;
+
     public function __construct(
         public ObjectStorageReference $reference,
         public ObjectStorageObjectKind $kind,
@@ -21,7 +24,9 @@ final readonly class ObjectStoragePutRequest
         public string $formatVersion,
         public bool $encrypted,
         public ?string $encryptionKeyReference = null,
+        ?CanonicalIdentifier $operationId = null,
     ) {
+        $this->operationId = $operationId ?? CanonicalIdentifier::generate();
         if ($contentLength < 0 || preg_match('/^[a-f0-9]{64}$/D', $sha256) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $formatVersion) !== 1) {
             throw new InvalidArgumentException('Object storage metadata unavailable.');
