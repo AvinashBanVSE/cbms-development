@@ -67,12 +67,14 @@ This incremental matrix selects work; normative requirements and the Roadmap rem
 | GF-06C | Not started as a package | Not applicable | GF-05A plus GF-06A/B communication prerequisites |
 | GF-06D | Not started as a package | Not applicable | Roadmap prerequisites and eligible support/operational work |
 | GF-06E | Not started as a package | Not applicable | Roadmap prerequisites and eligible Support implementation |
-| GF-07A | Not started | Not applicable | GF-04D and GF-06A prerequisites |
-| GF-07B | Not started | Not applicable | Roadmap commercial/catalogue prerequisites |
-| GF-07C | Not started | Not applicable | Roadmap subscription/entitlement prerequisites |
-| GF-07D | Not started | Not applicable | Roadmap module/capacity prerequisites |
-| GF-07E | Not started | Not applicable | GF-07A–D, GF-06D and eligible integration evidence |
-| GF-07F | Not started | Not applicable | Roadmap support/operational prerequisites |
+| GF-07A | PARTIALLY IMPLEMENTED — 11.03 strict price validity and precision | Verification pending, independent acceptance pending | Catalogue authority, module dependencies, entitlement composition and unified storage integration |
+| GF-07B | PARTIALLY IMPLEMENTED — 11.07–08 finite Trial activation and restoration, 11.11 agreement dates | Verification pending, independent acceptance pending | Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks |
+| GF-07C | PARTIALLY IMPLEMENTED — 11.12 linked reversal offsets, replay and duplicate protection | Verification pending, independent acceptance pending | Source event registration, posting templates, period governance and downstream financial integration |
+| GF-07D | PARTIALLY IMPLEMENTED — 11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds | Verification pending, independent acceptance pending | Ledger binding, legal adjustments, authenticated payment evidence, disputes, settlement, payout and recovery integration |
+| GF-07E | PARTIALLY IMPLEMENTED — 11.03/11.11 current agreement and price checks on governed offer drafts | Verification pending, independent acceptance pending | Authorization and approval composition, initial plan selection, usage, storage, communication and atomic onboarding |
+| GF-07F | PARTIALLY IMPLEMENTED — SUP.R039–040 purpose intersection and premium eligibility filter | Verification pending, independent acceptance pending | Authoritative purpose and support route binding, accepted SLA terms, calendar and representative integration |
+
+A-14 through `f1f79f7` on `development/codex-a` covers the partial behaviors above. Focused standalone PHPUnit checks passed for price validity and support purpose filtering. PostgreSQL migrations, feature execution, concurrency, full regression, coverage, formal qualification and acceptance are deferred. Use Roadmap §4 package ownership when inherited aggregate rows span packages. No operational exposure is authorized.
 
 ### Requirement-level completion matrix — machine-validated, provisional inventory
 
@@ -18579,17 +18581,21 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Foundation Requirement Map row 56: [11](../../Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md) 11.01–11.06; Master 14",
           "package": "GF-07A",
           "outcome": "Catalogue, price/policy, base plans/add-ons, entitlement/capacity",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Expand the exact normative clauses and applicable scenarios, then reconcile implementation, verification and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18605,17 +18611,21 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.01–11.06 — catalogue, price/policy, base plans, add-ons, entitlements and capacity",
           "package": "GF-07A",
           "outcome": "GF-07A commercial catalogue and capacity obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18627,20 +18637,24 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07A",
           "source": "Greenfield Development Roadmap §4, GF-07A",
           "package": "GF-07A",
-          "outcome": "Earliest eligible commercial/platform capability after prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Catalogue, price and policy versions, typed entitlements and capacity.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07A"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07A",
+            "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
+            "backend/app/Application/Commercial/CommercialInstant.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Establish exact normative package inventory after GF-04D/GF-06A prerequisites.",
-          "dependency": "GF-04D and GF-06A.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.03 strict price validity and precision. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-04D, GF-06A",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable GF-07A obligations are atomically implemented, verified and reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07A obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07A"
           ]
@@ -18656,17 +18670,23 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Foundation Requirement Map row 57: [11](../../Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md) 11.07–11.09; §16; Master 14",
           "package": "GF-07B",
           "outcome": "Trial, activate/renew, upgrade/downgrade/amend/cancel/expire",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Expand the exact normative clauses and applicable scenarios, then reconcile implementation, verification and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18681,17 +18701,23 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.07–11.09 — trial, activation, renewal, upgrade, downgrade, amendment and cancellation",
           "package": "GF-07B",
           "outcome": "GF-07B subscription lifecycle obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18703,20 +18729,26 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07B",
           "source": "Greenfield Development Roadmap §4, GF-07B",
           "package": "GF-07B",
-          "outcome": "Commercial/catalogue capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Commercial accounts, agreements, subscriptions, trials, add-ons and capacity.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07B"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07B",
+            "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact commercial/catalogue requirements.",
-          "dependency": "GF-07A and roadmap commercial prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+          ],
+          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07A",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable catalogue/commercial obligations are source-bound and reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07B obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07B"
           ]
@@ -18758,17 +18790,22 @@ The following structured block is part of this sole Status Register; it is not a
           "source": "Group 11 Decisions 11.10–11.12 — order, invoice, payment, allocation, reconciliation and double-entry ledger",
           "package": "GF-07C",
           "outcome": "GF-07C financial ledger and commercial reconciliation obligations.",
-          "implementation": "NOT STARTED",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
-            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md"
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
+            "backend/app/Application/Commercial/CommercialLedgerStore.php",
+            "backend/app/Application/Commercial/CommercialLedgerCorrectionDefinition.php",
+            "backend/app/Application/Commercial/CommercialLedgerPostingDefinition.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "No requirement-specific qualification or exact-head CI evidence is recorded.",
-          "remaining": "Reconcile the exact implementation, negative/boundary/lifecycle scenarios, verification evidence and independent acceptance.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialLedgerPostingTest.php"
+          ],
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Source event registration, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18780,20 +18817,25 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07C",
           "source": "Greenfield Development Roadmap §4, GF-07C",
           "package": "GF-07C",
-          "outcome": "Subscription and entitlement capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Commercial ledger, periods and posting integrity.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07C"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07C",
+            "backend/app/Application/Commercial/CommercialLedgerStore.php",
+            "backend/app/Application/Commercial/CommercialLedgerCorrectionDefinition.php",
+            "backend/app/Application/Commercial/CommercialLedgerPostingDefinition.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact subscription/entitlement requirements.",
-          "dependency": "GF-07A/B and roadmap subscription prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialLedgerPostingTest.php"
+          ],
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Source event registration, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07B",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable subscription/entitlement obligations are implemented and independently reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07C obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07C"
           ]
@@ -18831,20 +18873,34 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07D",
           "source": "Greenfield Development Roadmap §4, GF-07D",
           "package": "GF-07D",
-          "outcome": "Module and capacity capability under approved prerequisites.",
-          "implementation": "NOT STARTED",
+          "outcome": "Orders, invoicing, payments, allocations, reconciliation and settlement.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07D"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07D",
+            "backend/app/Application/Commercial/CommercialOrderStore.php",
+            "backend/app/Application/Commercial/CommercialInvoiceStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentAllocationStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentReconciliationStore.php",
+            "backend/app/Application/Commercial/CommercialPaymentReservations.php",
+            "backend/app/Application/Commercial/CommercialChargebackExecutionStore.php",
+            "backend/app/Application/Commercial/CommercialRefundExecutionStore.php",
+            "backend/database/migrations/2026_12_31_070401_enable_commercial_split_allocations.php",
+            "backend/database/migrations/2026_12_31_070402_preserve_commercial_invoice_issue_terms.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact module/capacity requirements.",
-          "dependency": "GF-07A–GF-07C and capacity contracts.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialOrderLifecycleTest.php",
+            "backend/tests/Feature/CommercialInvoiceLifecycleTest.php",
+            "backend/tests/Feature/CommercialPaymentAllocationTest.php",
+            "backend/tests/Feature/CommercialChargebackExecutionTest.php"
+          ],
+          "integration": "11.10 scheduled orders, zero payable issue, compatible split allocations, overdue precedence, combined refund and chargeback holds. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Ledger binding, legal adjustments, authenticated payment evidence, disputes, settlement, payout and recovery integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07C",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable module/capacity obligations are implemented and independently reviewed.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07D obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07D"
           ]
@@ -18906,20 +18962,25 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07E",
           "source": "Greenfield Development Roadmap §4, GF-07E",
           "package": "GF-07E",
-          "outcome": "Eligible integrated platform/commercial operations.",
-          "implementation": "NOT STARTED",
+          "outcome": "Commercial composition and provisioning readiness.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07E"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07E",
+            "backend/app/Application/Commercial/CommercialOfferResolver.php",
+            "backend/app/Application/Commercial/CommercialOfferSelection.php",
+            "backend/app/Application/Commercial/CommercialOrderStore.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact integration requirements after GF-07A–D.",
-          "dependency": "GF-07A–GF-07D, GF-06D and integration evidence.",
+          "test_refs": [
+            "backend/tests/Feature/CommercialOfferResolverTest.php"
+          ],
+          "integration": "11.03/11.11 current agreement and price checks on governed offer drafts. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Authorization and approval composition, initial plan selection, usage, storage, communication and atomic onboarding. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-07A, GF-07B, GF-07C, GF-07D, GF-06D",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "Integrated operations and cross-package evidence pass all applicable gates.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07E obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07E"
           ]
@@ -18934,20 +18995,25 @@ The following structured block is part of this sole Status Register; it is not a
           "id": "ROADMAP.GF-07F",
           "source": "Greenfield Development Roadmap §4, GF-07F",
           "package": "GF-07F",
-          "outcome": "Support/operational readiness and final eligible GF-07 Backend obligations.",
-          "implementation": "NOT STARTED",
+          "outcome": "Basic and premium support applicability and accepted SLA terms.",
+          "implementation": "PARTIAL",
           "verification": "NOT VERIFIED",
           "acceptance": "PENDING",
           "source_refs": [
-            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07F"
+            "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07F",
+            "backend/app/Application/Commercial/CommercialSupportEntitlementResolver.php",
+            "backend/app/Application/Commercial/CommercialSupportPurpose.php"
           ],
-          "test_refs": [],
-          "integration": "NOT STARTED",
-          "publication_ci": "Not applicable.",
-          "remaining": "Reconcile exact Support/operations requirements after preceding packages.",
-          "dependency": "GF-07E, GF-06E and support/operational prerequisites.",
+          "test_refs": [
+            "backend/tests/Feature/Commercial/CommercialSupportIntersectionTest.php",
+            "backend/tests/Feature/CommercialSupportEntitlementResolverTest.php"
+          ],
+          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Internal only.",
+          "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
+          "remaining": "Authoritative purpose and support route binding, accepted SLA terms, calendar and representative integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "dependency": "GF-06E, GF-07E",
           "independent_acceptance": "PENDING",
-          "closure_criteria": "All applicable GF-07F obligations, integration, verification and independent review are recorded.",
+          "closure_criteria": "Map all applicable Roadmap §4 GF-07F obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
           "related_packages": [
             "GF-07F"
           ]

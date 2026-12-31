@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Commercial;
+namespace Tests\Feature\Commercial;
 
 use App\Application\Commercial\CommercialPriceBookDefinition;
 use InvalidArgumentException;
