@@ -239,12 +239,12 @@ final class ProviderEmailAdapterTest extends TestCase
         self::assertStringNotContainsString('person@example.test', print_r($result, true));
     }
 
-    public function test_delivery_requires_returned_attempt_and_nonblank_event_time(): void
+    public function test_delivery_requires_returned_attempt_and_valid_event_time(): void
     {
         Http::preventStrayRequests();
         $sequence = Http::fakeSequence('https://api.zeptomail.eu/v1.1/email*');
         $info = ['email_reference' => 'zoho-email-701', 'to' => [['address' => 'person@example.test']]];
-        foreach (['2026-12-20T07:00:00Z', ' '] as $time) {
+        foreach (['2026-12-20T07:00:00Z', ' ', 'not-a-timestamp'] as $time) {
             $sequence->push(['status' => 'success', 'data' => ['logs' => [[
                 'email_info' => $info,
                 'email_delivery_details' => ['delivered' => [[
@@ -257,11 +257,11 @@ final class ProviderEmailAdapterTest extends TestCase
         $adapter = new ZohoCpaasEmailEvidenceAdapter(app(Factory::class));
         $inquiry = new ProviderEmailEvidenceInquiry('attempt-04d-1', 'person@example.test');
         $credential = new ProviderEmailEvidenceCredential('credential.zoho.logs', 5, 'synthetic-oauth-token');
-        for ($i = 0; $i < 2; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $result = $adapter->inquire($inquiry, $this->zohoEvidenceConnection(), $credential);
             self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown, $result->state);
         }
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_zoho_email_logs_keep_missing_mismatched_and_ambiguous_evidence_unresolved(): void

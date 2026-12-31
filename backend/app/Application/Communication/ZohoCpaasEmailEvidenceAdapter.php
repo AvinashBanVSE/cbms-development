@@ -112,11 +112,28 @@ final readonly class ZohoCpaasEmailEvidenceAdapter implements ProviderEmailEvide
     {
         foreach ($events as $event) {
             if (is_array($event) && ($event['recipient'] ?? null) === $expected
-                && is_string($event['time'] ?? null) && trim($event['time']) !== '') {
+                && is_string($event['time'] ?? null) && $this->isTimestamp($event['time'])) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private function isTimestamp(string $value): bool
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/D', $value) !== 1) {
+            return false;
+        }
+
+        try {
+            new \DateTimeImmutable($value);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        $errors = \DateTimeImmutable::getLastErrors();
+
+        return $errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0);
     }
 }
