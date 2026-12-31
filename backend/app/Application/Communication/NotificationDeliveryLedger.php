@@ -319,12 +319,78 @@ final class NotificationDeliveryLedger
         return $revision;
     }
 
+    /** Bind the current verified endpoint to this exact Attempt before provider submission. */
+    public function bindRecipientEndpoint(
+        CanonicalIdentifier $attempt,
+        int $expectedAttemptRevision,
+        int $expectedDeliveryRevision,
+        CanonicalIdentifier $worker,
+        string $recipientReference,
+        string $endpointReference,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): void {
+        $this->requireTransaction();
+        $this->requireReference($recipientReference, 150, 'Notification attempt recipient binding is unavailable.');
+        $this->requireReference($endpointReference, 150, 'Notification attempt endpoint binding is unavailable.');
+        $this->requireReason($reason);
+        if (preg_match('/^email-endpoint\.[a-f0-9]{64}$/D', $endpointReference) !== 1) {
+            throw new InvalidArgumentException('Notification attempt endpoint binding is unavailable.');
+        }
+
+        $attemptReference = DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)
+            ->first(['delivery_id']);
+        if ($attemptReference === null) {
+            throw new InvalidArgumentException('Notification provider dispatch Attempt is unavailable.');
+        }
+        $attemptDeliveryId = DatabaseRow::string($attemptReference, 'delivery_id');
+        $delivery = DB::table('communication_notification_deliveries')->where('id', $attemptDeliveryId)
+            ->lockForUpdate()->first();
+        $row = DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)
+            ->lockForUpdate()->first();
+        if ($delivery === null || $row === null
+            || DatabaseRow::string($row, 'delivery_id') !== DatabaseRow::string($delivery, 'id')
+            || DatabaseRow::string($delivery, 'state') !== NotificationDeliveryState::Processing->value
+            || DatabaseRow::integer($delivery, 'revision') !== $expectedDeliveryRevision
+            || DatabaseRow::nullableString($delivery, 'claimed_by') !== $worker->value
+            || DatabaseRow::nullableString($delivery, 'claimed_until') === null
+            || CarbonImmutable::parse(DatabaseRow::string($delivery, 'claimed_until'))->lessThanOrEqualTo(CarbonImmutable::now())
+            || DatabaseRow::string($delivery, 'channel') !== ProviderChannel::Email->value
+            || DatabaseRow::string($delivery, 'recipient_reference') !== $recipientReference
+            || DatabaseRow::string($row, 'state') !== NotificationDeliveryAttemptState::Dispatching->value
+            || DatabaseRow::integer($row, 'revision') !== $expectedAttemptRevision) {
+            throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');
+        }
+
+        $existing = DB::table('communication_notification_attempt_endpoint_bindings')
+            ->where('attempt_id', $attempt->value)->lockForUpdate()->first();
+        if ($existing !== null) {
+            if (DatabaseRow::string($existing, 'delivery_id') !== $attemptDeliveryId
+                || DatabaseRow::string($existing, 'recipient_reference') !== $recipientReference
+                || DatabaseRow::string($existing, 'endpoint_reference') !== $endpointReference) {
+                throw new InvalidArgumentException('Notification provider endpoint binding conflicts.');
+            }
+
+            return;
+        }
+
+        DB::table('communication_notification_attempt_endpoint_bindings')->insert([
+            'attempt_id' => $attempt->value,
+            'delivery_id' => $attemptDeliveryId,
+            'recipient_reference' => $recipientReference,
+            'endpoint_reference' => $endpointReference,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'recorded_at' => now('UTC'),
+        ]);
+    }
+
     /**
      * Return the exact non-secret Attempt binding immediately before an
      * external provider boundary. The caller must keep the owning transaction
      * open; credentials and recipient addresses are intentionally excluded.
      *
-     * @return array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}
+     * @return array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,recipient_endpoint_reference:?string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}
      */
     public function providerDispatchSnapshot(
         CanonicalIdentifier $attempt,
@@ -394,6 +460,13 @@ final class NotificationDeliveryLedger
         if (! in_array($routeContextKind, ['main', 'provider', 'customer'], true)) {
             throw new InvalidArgumentException('Notification provider dispatch context is unavailable.');
         }
+        $endpointBinding = DB::table('communication_notification_attempt_endpoint_bindings')
+            ->where('attempt_id', $attempt->value)->first(['delivery_id', 'recipient_reference', 'endpoint_reference']);
+        if ($endpointBinding !== null
+            && (DatabaseRow::string($endpointBinding, 'delivery_id') !== $deliveryId
+                || DatabaseRow::string($endpointBinding, 'recipient_reference') !== $recipientReference)) {
+            throw new InvalidArgumentException('Notification provider endpoint binding is inconsistent.');
+        }
 
         return [
             'attempt_reference' => $attemptReferenceValue,
@@ -402,6 +475,8 @@ final class NotificationDeliveryLedger
             'channel' => $channel,
             'purpose' => $purpose,
             'recipient_reference' => $recipientReference,
+            'recipient_endpoint_reference' => $endpointBinding === null
+                ? null : DatabaseRow::string($endpointBinding, 'endpoint_reference'),
             'route_reference' => $routeReference,
             'route_version' => $routeVersion,
             'route_context_kind' => $routeContextKind,

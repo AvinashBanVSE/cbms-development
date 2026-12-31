@@ -164,6 +164,9 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         self::assertSame(1, $adapter->calls);
         self::assertSame(NotificationDeliveryAttemptState::AwaitingEvidence->value,
             DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
+        self::assertSame($endpoint->endpointReference,
+            DB::table('communication_notification_attempt_endpoint_bindings')
+                ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
     }
 
     public function test_generic_dispatch_rejects_a_changed_recipient_binding_before_provider_call(): void

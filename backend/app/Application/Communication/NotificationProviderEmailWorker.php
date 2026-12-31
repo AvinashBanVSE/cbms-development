@@ -66,6 +66,28 @@ final readonly class NotificationProviderEmailWorker
         if (! $eligibility->eligible) {
             throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
         }
+        DB::transaction(function () use ($attempt, $expectedAttemptRevision, $expectedDeliveryRevision,
+            $worker, $input, $actor, $reason): void {
+            $this->deliveries->bindRecipientEndpoint(
+                $attempt,
+                $expectedAttemptRevision,
+                $expectedDeliveryRevision,
+                $worker,
+                $input->recipientReference,
+                $input->recipientEndpointReference,
+                $actor,
+                $reason,
+            );
+        }, 3);
+        $snapshot = DB::transaction(fn (): array => $this->deliveries->providerDispatchSnapshot(
+            $attempt,
+            $expectedAttemptRevision,
+            $expectedDeliveryRevision,
+            $worker,
+        ));
+        if ($snapshot['recipient_endpoint_reference'] !== $input->recipientEndpointReference) {
+            throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');
+        }
         $credential = $this->credentials->resolve($connection);
         if ($credential->reference !== $snapshot['credential_reference']
             || $credential->generation !== $snapshot['credential_generation']) {
