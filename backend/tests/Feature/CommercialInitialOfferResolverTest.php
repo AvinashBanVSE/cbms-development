@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Authorization\TemplateSelection;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialCapacityKind;
 use App\Application\Commercial\CommercialCatalogueDefinition;
 use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
@@ -296,6 +297,130 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
         self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
+    }
+
+    public function test_unit_creation_reserves_the_parent_subscription_business_unit_pool_without_a_unit_subscription(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $userCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.initial.users', 2,
+            ['kind' => CommercialCapacityKind::Client->value,
+                'measurement_reference' => 'measurement.initial.users',
+                'reservation_reference' => 'users.fixture', 'restriction_references' => [], 'reservation_seconds' => 60],
+        ), $actor, 'configure finite initial User reservation validity');
+        $catalogue->transitionVersion($userCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish finite initial User reservation validity');
+        $businessUnitCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.initial.business-units', 1,
+            ['kind' => CommercialCapacityKind::BusinessUnit->value,
+                'measurement_reference' => 'measurement.initial.business-units',
+                'reservation_reference' => 'units.fixture', 'restriction_references' => []],
+        ), $actor, 'register combined Business Unit capacity');
+        $catalogue->transitionVersion($businessUnitCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish combined Business Unit capacity');
+        $businessUnitCapacityId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.initial.business-units')->value('id');
+        self::assertIsString($businessUnitCapacityId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($businessUnitCapacityId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate combined Business Unit capacity');
+        $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.initial.customer', 2,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => ['capacity.initial.users', 'capacity.initial.business-units'],
+                'compatibility_references' => [], 'allowed_addon_types' => [], 'restriction_references' => [],
+                'override_references' => []],
+        ), $actor, 'register Customer Product with combined Business Unit capacity');
+        $catalogue->transitionVersion($productVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish Customer Product with combined Business Unit capacity');
+        DB::table('capacity_pools')->insert([
+            ['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1],
+            ['pool_key' => 'units.fixture', 'limit_value' => 1, 'version' => 1],
+        ]);
+
+        $parent = CanonicalIdentifier::generate();
+        $parentLegal = CanonicalIdentifier::generate();
+        $parentProfessional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $parentLegal->value, 'legal_name' => 'Parent Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $parentProfessional->value, 'trading_name' => 'Parent Fixture',
+            'legal_identity_id' => $parentLegal->value, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $parent->value, 'kind' => 'organization', 'professional_identity_id' => $parentProfessional->value,
+            'state' => 'Active', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        (new CommercialSubscriptionStore($this))->transition(
+            (new CommercialSubscriptionStore($this))->createPending(
+                new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $parent->value,
+                    'commercial-account:initial-customer', 'product.initial.customer', 2,
+                    ['terms_reference' => 'terms:parent-customer'],
+                    new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2029-05-01T00:00:00Z')),
+                $actor, 'create parent Customer subscription'),
+            1, CommercialSubscriptionState::Active, $actor, 'activate parent Customer subscription');
+
+        $unit = CanonicalIdentifier::generate();
+        $unitLegal = CanonicalIdentifier::generate();
+        $unitProfessional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $unitLegal->value, 'legal_name' => 'Unit Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $unitProfessional->value, 'trading_name' => 'Unit Fixture',
+            'legal_identity_id' => $unitLegal->value, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $unit->value, 'kind' => 'distributor', 'parent_organization_id' => $parent->value,
+            'professional_identity_id' => $unitProfessional->value, 'state' => 'Draft', 'version' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $accountBinding = hash('sha256', 'initial-unit-account-binding');
+        $profile = new TemplateSelection(CanonicalIdentifier::generate(), 1);
+        $plan = new CreationPlan($unit, BusinessKind::Distributor, $parent, null, $profile,
+            accountBinding: $accountBinding);
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'organization', $parent, 'provisioning');
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $parent->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+
+        $provisioning = new CommercialInitialProvisioning($this, new CapacityReservation);
+        try {
+            DB::transaction(fn () => $provisioning->reserveExistingBusinessUnitCapacity(
+                $trusted, $plan, $attempt, 'reject Business Unit reservation without configured validity',
+            ));
+            self::fail('Business Unit capacity reservation accepted without finite validity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business Unit capacity reservation validity is unavailable.', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $attempt)->exists());
+
+        $validBusinessUnitCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity, 'capacity.initial.business-units', 2,
+            ['kind' => CommercialCapacityKind::BusinessUnit->value,
+                'measurement_reference' => 'measurement.initial.business-units',
+                'reservation_reference' => 'units.fixture', 'restriction_references' => [], 'reservation_seconds' => 60],
+        ), $actor, 'configure finite Business Unit reservation validity');
+        $catalogue->transitionVersion($validBusinessUnitCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish finite Business Unit reservation validity');
+        $capacity = DB::transaction(fn () => $provisioning->reserveExistingBusinessUnitCapacity(
+            $trusted, $plan, $attempt, 'reserve existing Customer Business Unit capacity',
+        ));
+
+        self::assertSame('users.fixture', $capacity->user);
+        self::assertSame('units.fixture', $capacity->businessUnit);
+        self::assertSame($unit->value, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('pool_key', 'units.fixture')->where('state', 'reserved')->value('subject_key'));
+        self::assertSame($accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('pool_key', 'users.fixture')->where('state', 'reserved')->value('subject_key'));
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $unit->value)->exists());
     }
 
     public function test_indirect_customer_capacity_uses_provider_subscription_product_and_rolls_back_atomically(): void

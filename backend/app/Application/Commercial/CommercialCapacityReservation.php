@@ -75,6 +75,26 @@ final readonly class CommercialCapacityReservation
         return $matches[0];
     }
 
+    public function definitionForKind(
+        CanonicalIdentifier $subscription,
+        string $subjectReference,
+        CommercialCapacityKind $kind,
+    ): CommercialCapacityDefinition {
+        [, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        $matches = [];
+        foreach ($product->capacityReferences as $reference) {
+            $capacity = $this->capacityDefinition($reference);
+            if ($capacity->kind === $kind) {
+                $matches[] = $capacity;
+            }
+        }
+        if (count($matches) !== 1) {
+            throw new InvalidArgumentException('Commercial capacity kind is missing or ambiguous in the current Product.');
+        }
+
+        return $matches[0];
+    }
+
     public function reserve(
         CanonicalIdentifier $subscription,
         string $capacityReference,

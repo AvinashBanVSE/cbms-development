@@ -140,6 +140,93 @@ final readonly class CommercialInitialProvisioning
         return $this->establish($actor, $plan, $attempt, null, [$offer], $reason);
     }
 
+    /** Reserve the Organization's existing combined Business Unit capacity for one new unit. */
+    public function reserveExistingBusinessUnitCapacity(
+        TrustedContext $actor,
+        CreationPlan $plan,
+        string $attempt,
+        string $reason,
+    ): CreationCapacity {
+        if (DB::transactionLevel() < 1 || ! $plan->kind->isUnit() || $plan->parent === null
+            || $plan->profile === null || $actor->purpose !== 'provisioning'
+            || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)
+            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Business Unit commercial capacity context is unavailable.');
+        }
+        SecurityChangeFence::acquire();
+        $parent = DB::table('business_entities')->where('id', $plan->parent->value)
+            ->where('kind', BusinessKind::Organization->value)->where('state', 'Active')->sharedLock()->first(['id']);
+        $unit = DB::table('business_entities')->where('id', $plan->business->value)
+            ->where('kind', $plan->kind->value)->where('parent_organization_id', $plan->parent->value)
+            ->where('state', 'Draft')->where('version', 1)->lockForUpdate()->first(['id']);
+        $operation = DB::table('execution_attempts')->where('id', $attempt)
+            ->where('owner', 'business-identity')->where('operation', $plan->operation())
+            ->where('context_key', $actor->context->value)->where('request_binding', $plan->binding($actor))
+            ->where('status', 'pending')->lockForUpdate()->first(['id']);
+        if ($parent === null || $unit === null || $operation === null) {
+            throw new InvalidArgumentException('Exact Business Unit creation context is unavailable.');
+        }
+
+        $capacityOwner = new CommercialCapacityReservation($this->reservations);
+        $subscription = $capacityOwner->currentSubscription(
+            CommercialSubscriptionFamily::Customer, $plan->parent->value,
+        );
+        $businessUnit = $capacityOwner->definitionForKind(
+            $subscription, $plan->parent->value, CommercialCapacityKind::BusinessUnit,
+        );
+        if ($businessUnit->reservationSeconds === null) {
+            throw new InvalidArgumentException('Business Unit capacity reservation validity is unavailable.');
+        }
+
+        $user = null;
+        if ($plan->reuseAccount === null) {
+            $user = $capacityOwner->definitionForKind(
+                $subscription, $plan->parent->value, CommercialCapacityKind::Client,
+            );
+            if ($user->reservationSeconds === null) {
+                throw new InvalidArgumentException('User capacity reservation validity is unavailable.');
+            }
+        }
+        $capacity = new CreationCapacity($user?->reservationReference, null, $businessUnit->reservationReference);
+        $required = [['pool' => $businessUnit->reservationReference, 'subject' => $plan->business->value]];
+        if ($user !== null) {
+            $required[] = ['pool' => $user->reservationReference,
+                'subject' => $plan->accountBinding ?? throw new InvalidArgumentException('User capacity binding is unavailable.')];
+        }
+        $capacity->assertReserved($actor, $plan, $required);
+        $snapshot = [
+            'attempt' => $attempt,
+            'parent_organization' => $plan->parent->value,
+            'business_unit' => $plan->business->value,
+            'business_unit_kind' => $plan->kind->value,
+            'subscription_id' => $subscription->value,
+            'business_unit_capacity' => $businessUnit->reservationReference,
+            'business_unit_reservation_seconds' => $businessUnit->reservationSeconds,
+            'user_capacity' => $user?->reservationReference,
+            'user_reservation_seconds' => $user?->reservationSeconds,
+            'reused_account' => $plan->reuseAccount?->value,
+        ];
+        $this->authority->verify('commercial_subscriptions.reserve_business_unit_capacity',
+            $actor->account, [], $snapshot, $reason);
+        foreach ($required as $reservation) {
+            $seconds = $reservation['pool'] === $businessUnit->reservationReference
+                ? $businessUnit->reservationSeconds : $user?->reservationSeconds;
+            if ($seconds === null) {
+                throw new InvalidArgumentException('Commercial capacity reservation validity is unavailable.');
+            }
+            $allocation = $this->reservations->reserve($reservation['pool'], $reservation['subject'], $attempt, $seconds);
+            if (! DB::table('capacity_allocations')->where('id', $allocation)
+                ->where('pool_key', $reservation['pool'])->where('subject_key', $reservation['subject'])
+                ->where('attempt_id', $attempt)->where('state', 'reserved')
+                ->whereRaw('expires_at > clock_timestamp()')->exists()) {
+                throw new InvalidArgumentException('Business Unit capacity reservation is unavailable.');
+            }
+        }
+
+        return $capacity;
+    }
+
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,

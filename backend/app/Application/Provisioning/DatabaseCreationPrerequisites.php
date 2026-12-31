@@ -36,13 +36,20 @@ final readonly class DatabaseCreationPrerequisites implements CreationPrerequisi
     public function assertCommercialBeforeAccount(TrustedContext $actor, CreationPlan $plan,
         CanonicalIdentifier $business, string $attempt): CreationCapacity
     {
-        if ($business->value !== $plan->business->value || $plan->profile === null
-            || $plan->accountBinding === null || $plan->commercialAcceptance === null
-            || ! in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
+        if ($business->value !== $plan->business->value || $plan->profile === null) {
             throw new InvalidArgumentException('Initial commercial creation is unavailable.');
         }
         $this->assertCurrentCreator($actor, $plan);
         $this->assertPendingAttempt($actor, $plan, $attempt);
+
+        if ($plan->kind->isUnit()) {
+            return $this->commercial->reserveExistingBusinessUnitCapacity($actor, $plan, $attempt,
+                'reserve combined Organization Business Unit capacity before account establishment');
+        }
+        if ($plan->accountBinding === null || $plan->commercialAcceptance === null
+            || ! in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
+            throw new InvalidArgumentException('Initial commercial creation is unavailable.');
+        }
 
         if ($plan->selectedRegularCommercialOffer !== null) {
             return $this->commercial->establish($actor, $plan, $attempt,

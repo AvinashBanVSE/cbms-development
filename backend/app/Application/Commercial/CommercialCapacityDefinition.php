@@ -21,9 +21,13 @@ final readonly class CommercialCapacityDefinition
         public string $measurementReference,
         public string $reservationReference,
         array $restrictionReferences,
+        public ?int $reservationSeconds = null,
     ) {
         self::identifier($measurementReference, 'Commercial capacity measurement reference');
         self::identifier($reservationReference, 'Commercial capacity reservation reference');
+        if ($reservationSeconds !== null && $reservationSeconds < 1) {
+            throw new InvalidArgumentException('Commercial capacity reservation validity is unavailable.');
+        }
         $this->restrictionReferences = self::references($restrictionReferences);
     }
 
@@ -31,10 +35,19 @@ final readonly class CommercialCapacityDefinition
     public static function fromArray(array $value): self
     {
         $keys = ['kind', 'measurement_reference', 'reservation_reference', 'restriction_references'];
-        if (array_diff(array_keys($value), $keys) !== [] || count($value) !== count($keys)
+        if (array_diff(array_keys($value), [...$keys, 'reservation_seconds']) !== []
+            || array_diff($keys, array_keys($value)) !== [] || count($value) > count($keys) + 1
             || ! is_string($value['kind'] ?? null) || ! is_string($value['measurement_reference'] ?? null)
             || ! is_string($value['reservation_reference'] ?? null) || ! is_array($value['restriction_references'] ?? null)) {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
+        }
+        $reservationSeconds = null;
+        if (array_key_exists('reservation_seconds', $value)) {
+            $configuredSeconds = $value['reservation_seconds'];
+            if (! is_int($configuredSeconds) || $configuredSeconds < 1) {
+                throw new InvalidArgumentException('Commercial capacity reservation validity is unavailable.');
+            }
+            $reservationSeconds = $configuredSeconds;
         }
         $kind = CommercialCapacityKind::tryFrom($value['kind']);
         if ($kind === null) {
@@ -42,18 +55,23 @@ final readonly class CommercialCapacityDefinition
         }
 
         return new self($kind, $value['measurement_reference'], $value['reservation_reference'],
-            $value['restriction_references']);
+            $value['restriction_references'], $reservationSeconds);
     }
 
     /** @return array<string,mixed> */
     public function toArray(): array
     {
-        return [
+        $value = [
             'kind' => $this->kind->value,
             'measurement_reference' => $this->measurementReference,
             'reservation_reference' => $this->reservationReference,
             'restriction_references' => $this->restrictionReferences,
         ];
+        if ($this->reservationSeconds !== null) {
+            $value['reservation_seconds'] = $this->reservationSeconds;
+        }
+
+        return $value;
     }
 
     private static function identifier(string $value, string $label): void
