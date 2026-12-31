@@ -242,6 +242,69 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         (new FailClosedNotificationPolicyApplicabilityResolver)->isApplicable($runtime, $occurrence);
     }
 
+    public function test_recipient_selection_fails_closed_without_policy_applicability_authority(): void
+    {
+        $occurrence = $this->occurrence();
+        $policyId = CanonicalIdentifier::generate();
+        $runtime = new NotificationPolicyRuntimeSelection(
+            $policyId,
+            CanonicalIdentifier::generate(),
+            new NotificationPolicyConfiguration(
+                $occurrence->definitionId,
+                $occurrence->definitionRevision,
+                $occurrence->purpose,
+                ['mode' => 'self'],
+                'independent',
+                $this->capability()->code,
+                ['mode' => 'unconditional'],
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                'immediate',
+            ),
+            $occurrence->definition,
+            1,
+            1,
+            1,
+        );
+        $occurrences = new class($occurrence) implements NotificationEventOccurrenceReader
+        {
+            public function __construct(private NotificationEventOccurrence $occurrence) {}
+
+            public function forRegisteredConsumer(
+                CanonicalIdentifier $occurrence,
+                string $consumerReference,
+            ): NotificationEventOccurrence {
+                return $this->occurrence;
+            }
+        };
+        $policies = new class($runtime) implements NotificationPolicyEffectiveVersionReader
+        {
+            public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
+
+            public function activeForEvent(
+                CanonicalIdentifier $eventDefinition,
+                int $eventDefinitionRevision,
+                string $purpose,
+            ): array {
+                return [$this->runtime];
+            }
+
+            public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
+            {
+                return $this->runtime;
+            }
+        };
+        $service = new NotificationRecipientSelectionService(
+            $occurrences,
+            new NotificationRecipientSelectorRegistry,
+            'notification.worker',
+            $policies,
+        );
+
+        $this->expectExceptionMessage('Notification policy applicability authority is unavailable.');
+        $service->selectForPolicy($occurrence->id, $policyId);
+    }
+
     private function applicabilityResolver(bool $applicable = true): NotificationPolicyApplicabilityResolver
     {
         return new class($applicable) implements NotificationPolicyApplicabilityResolver
