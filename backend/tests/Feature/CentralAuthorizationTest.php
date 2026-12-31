@@ -4855,6 +4855,15 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
         $wrongTargetRecovery = new ProtectedOwnerRecovery($wrongTarget, $proofs, $effects);
         $this->deny(fn () => $wrongTargetRecovery->begin($account, AdministrativeRecoveryPurpose::Combined, 'Wrong target fixture'));
         $console->authorized = true;
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $invalidReason) {
+            try {
+                $recovery->begin($account, AdministrativeRecoveryPurpose::Combined, $invalidReason);
+                self::fail('A control character was accepted in a protected recovery reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected recovery unavailable.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, $effects->confirmations);
         $this->deny(fn () => $recovery->begin(CanonicalIdentifier::generate(), AdministrativeRecoveryPurpose::Combined, 'Foreign fixture'));
         self::assertSame(0, $effects->confirmations);
         $flow = $start();

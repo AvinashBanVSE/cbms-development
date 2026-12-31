@@ -62,6 +62,9 @@ final readonly class ProtectedOwnerRecovery
 
     private function reason(string $reason): string
     {
+        if (preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Protected recovery unavailable.');
+        }
         $reason = trim($reason);
         if ($reason === '' || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Protected recovery unavailable.');
