@@ -40,6 +40,7 @@ final readonly class SpecificUserNotificationRecipientSelector implements Notifi
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if ($candidate === null || $candidate->reference !== $accountReference
             || $candidate->context !== $request->capability->context
