@@ -151,6 +151,16 @@ final class BusinessMappingPersistenceTest extends TestCase
         [$distributor, $shop] = $this->activePair();
         $mapping = $this->insertMapping($distributor, $shop, $distributor, $shop);
         self::assertSame(1, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+        $mappingRow = DB::table('business_mappings')->where('id', $mapping)->first();
+        $initialHistory = DB::table('business_mapping_history')->where('mapping_id', $mapping)->first();
+        self::assertNotNull($mappingRow);
+        self::assertNotNull($initialHistory);
+        self::assertSame($mappingRow->lifecycle_operation_id, $initialHistory->operation_id);
+        self::assertSame($mapping, $initialHistory->mapping_id);
+        self::assertSame(1, $initialHistory->version);
+        self::assertNull($initialHistory->prior_state);
+        self::assertSame('Pending', $initialHistory->next_state);
 
         DB::table('business_mappings')->where('id', $mapping)->update([
             'state' => 'Active',
@@ -219,6 +229,41 @@ final class BusinessMappingPersistenceTest extends TestCase
             ->orderByDesc('version')->value('parent_causation_operation_id'));
     }
 
+    public function test_mapping_creation_and_initial_history_roll_back_together(): void
+    {
+        [$distributor, $shop] = $this->activePair();
+        $mapping = $this->id();
+
+        try {
+            DB::transaction(function () use ($distributor, $shop, $mapping): void {
+                DB::table('business_mappings')->insert([
+                    'id' => $mapping,
+                    'distributor_id' => $distributor,
+                    'shop_id' => $shop,
+                    'initiator_id' => $distributor,
+                    'recipient_id' => $shop,
+                    'state' => 'Pending',
+                    'expires_at' => now()->addDays(7),
+                    'version' => 1,
+                    'lifecycle_operation_id' => $this->id(),
+                    'lifecycle_actor' => 'test:authorized-initiator',
+                    'lifecycle_reason' => 'Authorized mapping request',
+                    'lifecycle_effective_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                throw new RuntimeException('Simulated failure after mapping history trigger.');
+            });
+            self::fail('The simulated transaction failure was swallowed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after mapping history trigger.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('business_mappings')->where('id', $mapping)->count());
+        self::assertSame(0, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
+    }
+
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
     {
         [$distributor, $shop] = $this->activePair();
@@ -262,6 +307,16 @@ final class BusinessMappingPersistenceTest extends TestCase
             self::fail('Mapping history was mutable.');
         } catch (QueryException) {
             self::assertSame(1, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
+        }
+
+        try {
+            DB::transaction(fn () => DB::table('business_mapping_history')->where('mapping_id', $mapping)
+                ->update(['reason' => 'Attempt to rewrite immutable history']));
+            self::fail('Mapping history was updated.');
+        } catch (QueryException) {
+            self::assertSame(1, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
+            self::assertSame('Authorized mapping request', DB::table('business_mapping_history')
+                ->where('mapping_id', $mapping)->value('reason'));
         }
 
         try {
