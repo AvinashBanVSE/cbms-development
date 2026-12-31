@@ -430,7 +430,19 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor] = $this->fixtures();
         self::assertNotNull($this->postingContracts);
         $store = new CommercialLedgerStore($this, $this->postingContracts);
-        $store->post($this->definition(), $actor, 'post before database-validated period close');
+        $original = $store->post($this->definition(), $actor, 'post before database-validated period close');
+        $correctionPosting = new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-1', 'period:2028', 'INR', 'event:period-close-adjustment',
+            'key:period-close-adjustment', new DateTimeImmutable('2028-01-02T00:00:00Z'),
+            new DateTimeImmutable('2028-01-02T00:00:00Z'), [
+                ['line_reference' => 'line:adjustment-debit', 'account_reference' => 'account:revenue',
+                    'side' => 'debit', 'amount_minor' => 250],
+                ['line_reference' => 'line:adjustment-credit', 'account_reference' => 'account:receivable',
+                    'side' => 'credit', 'amount_minor' => 250],
+            ],
+        );
+        $store->postCorrection(new CommercialLedgerCorrectionDefinition($original, $correctionPosting, 'adjustment'),
+            $actor, 'post correction before database-validated close');
 
         $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'close with database financial validation');
@@ -439,8 +451,10 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertIsString($history);
         $snapshot = json_decode($history, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($snapshot);
+        $evidenceReference = $snapshot['financial_validation_evidence_reference'] ?? null;
+        self::assertIsString($evidenceReference);
         self::assertMatchesRegularExpression('/^financial-validation:sha256:[a-f0-9]{64}$/D',
-            $snapshot['financial_validation_evidence_reference'] ?? '');
+            $evidenceReference);
         try {
             $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
                 'reject reopening without configured approval');
