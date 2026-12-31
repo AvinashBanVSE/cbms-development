@@ -81,12 +81,26 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             '{"minimum_context":"service-impact"}', 'support-escalation-key-65', $actor,
             'create authorized escalation',
         );
+        self::assertSame(
+            2,
+            $operations->transition($escalation, 1, SupportEscalationState::Accepted, $actor, 'accept authorized escalation'),
+        );
 
         self::assertSame(['support_escalations.create', 'support_escalations.transition'], $guard->operations);
         self::assertSame([3, 3], $guard->transactionLevels);
-        self::assertSame(1, DB::table('durable_outbox')
+        self::assertSame(2, DB::table('durable_outbox')
             ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)->count());
         $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)
+            ->where('payload->state', SupportEscalationState::Accepted->value)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'ticket_reference' => 'TKT-000065',
+            'escalation_reference' => 'ESC-000003',
+            'state' => SupportEscalationState::Accepted->value,
+            'support_scope_reference' => 'organization-65',
+        ], $payload);
+        $creationPayload = json_decode((string) DB::table('durable_outbox')
             ->where('event', SupportNotificationExecutionContracts::TICKET_ESCALATION)->value('payload'), true,
             flags: JSON_THROW_ON_ERROR);
         self::assertSame([
@@ -94,6 +108,6 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
             'escalation_reference' => 'ESC-000003',
             'state' => SupportEscalationState::Pending->value,
             'support_scope_reference' => 'organization-65',
-        ], $payload);
+        ], $creationPayload);
     }
 }

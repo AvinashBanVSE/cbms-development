@@ -8,7 +8,6 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /** Applies central authority before an escalation is created or transitions state. */
@@ -87,16 +86,48 @@ final readonly class AuthorizedSupportEscalationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        return DB::transaction(function () use ($escalation, $expectedRevision, $next, $actor, $reason): int {
-            $before = $this->ledger->snapshot($escalation);
-            if (($before['revision'] ?? null) !== $expectedRevision) {
-                throw new InvalidArgumentException('Support escalation is unavailable or stale.');
-            }
-            $this->authority->verify('support_escalations.transition', $actor, $before, [
-                ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
-            ], $reason);
+        $idempotencyKey = 'support-escalation-transition:'.$escalation->value.':'.$expectedRevision;
+        $fingerprint = hash('sha256', json_encode([
+            'escalation' => $escalation->value,
+            'revision' => $expectedRevision,
+            'next' => $next->value,
+            'actor' => $actor->value,
+            'reason' => $reason,
+        ], JSON_THROW_ON_ERROR));
 
-            return $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
-        });
+        $outcome = $this->execution->execute(
+            'support', 'support.escalation.transition', $escalation->value, $idempotencyKey,
+            $fingerprint, $actor->value,
+            function (string $attempt) use ($escalation, $expectedRevision, $next, $actor, $reason): ExecutionOutcome {
+                $before = $this->ledger->snapshot($escalation);
+                if (($before['revision'] ?? null) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Support escalation is unavailable or stale.');
+                }
+                $ticketSnapshot = $this->tickets->snapshot(CanonicalIdentifier::fromString($before['source_ticket_id']));
+                $this->authority->verify('support_escalations.transition', $actor, $before, [
+                    ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                ], $reason);
+                $revision = $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
+                $this->execution->recordEvent(
+                    $attempt,
+                    SupportNotificationExecutionContracts::TICKET_ESCALATION,
+                    'support',
+                    [
+                        'ticket_reference' => $ticketSnapshot['ticket_reference'],
+                        'escalation_reference' => $before['escalation_reference'],
+                        'state' => $next->value,
+                        'support_scope_reference' => $ticketSnapshot['scope_reference'],
+                    ],
+                );
+
+                return new ExecutionOutcome('revision:'.$revision, ['outcome' => 'transitioned', 'revision' => $revision]);
+            },
+        );
+
+        if (preg_match('/^revision:([1-9][0-9]*)$/D', $outcome, $matches) !== 1) {
+            throw new InvalidArgumentException('Support escalation outcome is unavailable.');
+        }
+
+        return (int) $matches[1];
     }
 }
