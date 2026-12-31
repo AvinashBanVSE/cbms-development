@@ -592,6 +592,19 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         self::assertInstanceOf(ProtectedInstallationCommitResult::class, $result);
         self::assertSame('installed', DB::table('installation_controls')->where('target_id', $plan->target->value)->value('state'));
         self::assertSame('consumed', DB::table('deployment_secrets')->where('id', $plan->secretId)->value('state'));
+        $consumedSetup = DB::table('installation_owner_setups')->where('target_id', $plan->target->value)->firstOrFail();
+        self::assertNotNull($consumedSetup->closed_at);
+        self::assertNotNull($consumedSetup->consumed_at);
+        foreach ([
+            'session_verifier', 'session_ciphertext', 'session_delivery_claimed_at', 'session_delivery_state',
+            'temporary_verifier', 'temporary_ciphertext', 'temporary_delivery_claimed_at', 'temporary_delivery_state',
+            'email_otp_ciphertext', 'email_otp_delivery_claimed_at', 'email_otp_delivery_state',
+            'setup_otp_ciphertext', 'setup_otp_delivery_claimed_at', 'setup_otp_delivery_state',
+            'seed_verifier', 'seed_ciphertext', 'totp_delivery_claimed_at', 'totp_delivery_state',
+            'password_ciphertext',
+        ] as $sensitiveColumn) {
+            self::assertNull($consumedSetup->{$sensitiveColumn}, 'Consumed owner setup retained '.$sensitiveColumn.'.');
+        }
         self::assertSame($result->portal->value, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->value('id'));
         self::assertSame($result->account->value, DB::table('protected_root_identity')->where('portal_id', $result->portal->value)->value('account_id'));
         $root = ProtectedRoleIdentity::current($result->portal, $result->account);
@@ -1031,8 +1044,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
     private function insertCompleteCredentialSetup(
         InstallationStagingPlan $plan,
         ProtectedInstallationCredentialMaterial $material,
-    ): void
-    {
+    ): void {
         $this->insertCredentialSetup($plan, [
             'password_ciphertext' => Crypt::encryptString($material->passwordHash),
             'password_established_at' => $material->passwordEstablishedAt,
