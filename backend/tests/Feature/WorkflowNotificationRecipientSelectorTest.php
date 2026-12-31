@@ -76,6 +76,29 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
         ]))->resolve($this->request());
     }
 
+    public function test_candidate_evidence_must_match_its_workflow_participant_evidence(): void
+    {
+        $reader = new class implements NotificationWorkflowRecipientEligibilityReader
+        {
+            public function eligibleParticipants(string $participantKind, string $workflowReference,
+                string $stageReference, int $stageVersion, string $context, string $contextReference,
+                string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
+            {
+                return [new NotificationWorkflowRecipientEligibilityEvidence(
+                    new NotificationRecipientCandidate(
+                        '018f2b1a-9c10-7abc-8def-0123456789ab', $context, $contextReference, 'candidate:evidence',
+                    ), $participantKind, $workflowReference, $stageReference, $stageVersion,
+                    $context, $contextReference, 'workflow:evidence',
+                )];
+            }
+        };
+
+        $this->expectExceptionMessage('Notification workflow recipient eligibility is unavailable.');
+        (new WorkflowNotificationRecipientSelector($reader, [
+            'support.workflow_reviewer' => 'eligible_reviewer',
+        ]))->resolve($this->request());
+    }
+
     public function test_missing_stage_binding_fails_closed_before_reader(): void
     {
         $reader = new class implements NotificationWorkflowRecipientEligibilityReader
