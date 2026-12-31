@@ -13,6 +13,7 @@ use App\Application\Commercial\CommercialSettlementObligationDefinition;
 use App\Application\Commercial\CommercialSettlementObligationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -138,6 +139,23 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
 
         self::assertSame(CommercialPayoutState::Pending->value, $payouts->snapshot($payout)['state']);
         self::assertSame(1, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+    }
+
+    public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:history-guard', 'provider:one', 500, 'INR',
+        ), $actor, 'register payout history guard obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:history-guard', 'amount_minor' => 500]], 'payout:key:history-guard',
+        ), $actor, 'create payout for history guard');
+
+        DB::table('commercial_payouts')->where('id', $payout->value)->update(['revision' => 2]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_payout_parent_history_alignment IMMEDIATE');
     }
 
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
