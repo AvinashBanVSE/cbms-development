@@ -61,7 +61,7 @@ Before adding, upgrading or removing dependencies, establish actual need, reuse 
 
 ### A-13 Backend development phases
 
-For the fifteen packages in §9, this Owner amendment governs timing and Git process wherever inherited instructions differ. Preserve all business, architecture, security, tenant isolation, financial integrity, data protection, audit, evidence and final quality requirements. Apply the task loop below within each phase. Record deferred verification and its impact in the sole Status Register. Source and test authorship establish no execution result.
+For all 44 Backend packages (GF-01A through GF-10D), this Owner amendment governs timing and Git process wherever inherited instructions differ. Preserve all business, architecture, security, tenant isolation, financial integrity, data protection, audit, evidence and final quality requirements. Apply the task loop below within each phase. Record deferred verification and its impact in the sole Status Register. Source and test authorship establish no execution result.
 
 1. **Source development.** Map each requirement to application and mandatory corresponding test source, including positive, denial, failure and recovery cases. Implement migrations, persistence, transactions, validation, authorization, audit, security, integration interfaces and adapters, error handling and recovery. Use syntax and diff checks, focused analysis, formatting, unit or feature tests and isolated diagnostics when useful. Avoid routine reprovisioning, comprehensive audits, full suites, PCOV and migration, restricted-runtime or formal qualification after small batches.
 2. **Revision and verification.** Review gaps, run focused and full regression and database checks, complete formatting and static analysis, resolve defects and integration issues and meet all existing coverage thresholds.
@@ -100,16 +100,18 @@ Agent Contracts are a concise source-linked navigation aid for costly, non-obvio
 
 Keep valid work preserved in controlled version control; stage only authorized files, inspect full changes including hooks/generated output, and commit only with applicable authority. Protect `main`; use authorized development/milestone branches, independent review and controlled integration. Verify full outgoing history and cumulative diff before any authorized push/merge; no accidental source publication or history transfer. Preserve source, docs, tests, migration/config/lockfiles and applicable verification evidence as authorized; never commit real secrets. A merge is not release/deployment authority. Follow Group 14 §14.11 and Group 13 for recovery and release governance.
 
-### A-13 development ownership and synchronization
+### A-13 / A-18 development ownership and synchronization
 
 Use `AvinashBanVSE/cbms-development` in `cbms-development`. Keep integrated application and test source together on `main`. Leave `AvinashBanVSE/cbms` untouched. Do not use the previous checkout or import its external qualification helper or hooks.
 
-- Codex A owns GF-07A through GF-07F on temporary `development/codex-a`, including commercial functionality, tests, migrations and integration boundaries. A coordinates governance and final integration.
-- Codex C works only under separate authorization on temporary `development/codex-c` for GF-04D, GF-05A through GF-05C and GF-06A through GF-06E, including remaining functionality, tests, migrations, operational adapters, interfaces and missing integrations.
-- Codex B provides independent read-only requirement mapping, gap, duplication and conflict reports unless explicitly authorized otherwise.
-- A designates one writer at a time for shared contracts, infrastructure, routes, central configuration, governance and cross-package changes.
+- Codex D owns GF-01A through GF-05C on `development/codex-d`.
+- Codex C owns GF-06A through GF-06E on `development/codex-c`.
+- Codex A owns GF-07A through GF-07F on `development/codex-a` and coordinates shared governance and integration.
+- Codex E owns GF-08A through GF-10D on `development/codex-e`.
+- Codex B remains reserved for independent read-only requirement mapping, gap, duplication and conflict reports unless explicitly authorized otherwise.
+- Each developer works only in its assigned package scope and branch. A is the designated shared-file writer; shared contracts, infrastructure, routes, central configuration, governance and cross-package changes have one coordinated writer at a time. Developers preserve source and test traceability in the existing Status Register under its established writer rules.
 
-At coherent functional checkpoints inspect files and diffs for unintended changes and sensitive content. Commit related source and tests together, synchronize each completed batch promptly by normal Git to its authorized branch and verify the remote commit. Before integrating approved work into main, fetch, verify ancestry, review overlaps, migration identifiers, database objects and semantic conflicts and preserve both developers’ work. Use the permitted mechanism and verify remote main. Development synchronization and integration grant no qualification, acceptance, publication or deployment.
+At coherent functional checkpoints inspect files and diffs for unintended changes and sensitive content. Commit related source and tests together, synchronize each completed batch by normal Git to its authorized branch, and verify the exact remote commit. A-17/A-18 integration uses the existing `integration/a16-backend-consolidation` branch, never `main`: fetch current refs, freeze exact developer commit SHAs, verify ancestry and worktree safety, then inspect overlapping files, shared contracts, migration identifiers and objects, authorization, bindings, constructors and test compatibility. Integrate only available synchronized checkpoints with non-destructive Git operations; preserve subsequent branch work and resolve semantic conflicts only from authoritative requirements. Include Codex D and E when their checkpoints are available. Do not modify another developer branch, blindly merge active work, force-push, rewrite history, bypass safeguards or promote to `main`. Development synchronization and integration grant no qualification, acceptance, publication or deployment; `main` requires its separately authorized process.
 
 Never force push, destructively reset, rewrite history or delete branches without authority, bypass hooks, evade checks via commit messages, fabricate receipts or change protections without authorization. Report exact enforced blockers, preserve work and continue eligible source development.
 
