@@ -169,6 +169,42 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
             ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
     }
 
+    public function test_provider_organization_and_unit_resolve_time_and_week_settings_without_cross_scope_leakage(): void
+    {
+        $portal = $this->installedPortal();
+        $typed = app(\App\Shared\Configuration\TypedConfiguration::class);
+        $writer = new BusinessPresentationSettings($typed, $this, new ExecutionTransaction(new EventRegistry));
+        $provider = $this->activeBusiness('provider');
+        $organization = $this->activeBusiness('organization');
+        $unit = $this->activeBusiness('shop', $organization);
+
+        self::assertSame($portal->value, DB::table('main_portal_identity')->value('id'));
+        self::assertSame(1, $writer->set($provider, 'platform.time_display_format', '24-hour', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set provider time format'));
+        self::assertSame(1, $writer->set($organization, 'platform.week_start_day', 'Sunday', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set organization week start'));
+
+        $reader = new DatabaseMainPortalPresentationSettingReader($typed);
+        $providerSettings = $reader->forOwner($provider);
+        $organizationSettings = $reader->forOwner($organization);
+        $unitSettings = $reader->forOwner($unit);
+        self::assertSame('24-hour', $providerSettings['settings']['platform.time_display_format']->value);
+        self::assertSame($provider->id->value, $providerSettings['sources']['platform.time_display_format']);
+        self::assertSame('12-hour AM/PM', $organizationSettings['settings']['platform.time_display_format']->value);
+        self::assertSame('12-hour AM/PM', $unitSettings['settings']['platform.time_display_format']->value);
+        self::assertSame('Sunday', $organizationSettings['settings']['platform.week_start_day']->value);
+        self::assertSame($organization->id->value, $unitSettings['sources']['platform.week_start_day']);
+        self::assertSame(1, $unitSettings['revisions']['platform.week_start_day'][$organization->id->value]);
+
+        self::assertSame(1, $writer->set($unit, 'platform.week_start_day', 'Saturday', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set unit week start'));
+        $unitSettings = $reader->forOwner($unit);
+        self::assertSame('Saturday', $unitSettings['settings']['platform.week_start_day']->value);
+        self::assertSame($unit->id->value, $unitSettings['sources']['platform.week_start_day']);
+        self::assertSame('Sunday', $reader->forOwner($organization)['settings']['platform.week_start_day']->value);
+        self::assertSame('Monday', $reader->forOwner($provider)['settings']['platform.week_start_day']->value);
+    }
+
     public function test_main_portal_presentation_setting_rejects_invalid_and_stale_changes(): void
     {
         $portal = $this->installedPortal();
