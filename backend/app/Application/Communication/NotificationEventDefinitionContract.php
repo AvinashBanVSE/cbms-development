@@ -71,6 +71,9 @@ final readonly class NotificationEventDefinitionContract
             $recipientCapabilityInventory, $this->recipientCapabilities, $this->contexts, $this->purposes,
         );
         $this->templateFields = self::identifiers($templateFields, 'Event template fields');
+        if (array_diff($this->templateFields, array_keys($this->fields)) !== []) {
+            throw new InvalidArgumentException('Event template fields must be declared event fields.');
+        }
         $this->consumers = self::identifiers($consumers, 'Event consumers');
         if (! in_array($classification, ['normal', 'sensitive'], true)) {
             throw new InvalidArgumentException('Event classification is unavailable.');
@@ -182,6 +185,19 @@ final readonly class NotificationEventDefinitionContract
             || ! in_array($definition['purpose'], $this->purposes, true)) {
             throw new InvalidArgumentException('Notification policy recipient capability is not applicable.');
         }
+    }
+
+    /** @return list<string> Event fields explicitly allowed for template use under this purpose. */
+    public function templateFieldsForPurpose(string $purpose): array
+    {
+        if (! in_array($purpose, $this->purposes, true)) {
+            throw new InvalidArgumentException('Event template purpose is unavailable.');
+        }
+
+        return array_values(array_filter(
+            $this->templateFields,
+            fn (string $field): bool => in_array($purpose, $this->fields[$field]['allowed_purposes'], true),
+        ));
     }
 
     /** Validate only registered condition facts; missing keys remain distinguishable to the evaluator. */
