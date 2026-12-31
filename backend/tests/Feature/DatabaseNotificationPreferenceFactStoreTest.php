@@ -59,6 +59,27 @@ final class DatabaseNotificationPreferenceFactStoreTest extends TestCase
         self::assertSame(NotificationPreferenceDecision::Disabled, $result->decision);
     }
 
+    public function test_assessment_applies_only_explicit_registered_scope_references(): void
+    {
+        $account = $this->account();
+        $store = new DatabaseNotificationPreferenceFactStore;
+        DB::transaction(fn (): int => $store->append(
+            $this->fact($account, NotificationPreferenceValue::Disable,
+                'preference-event-disable', 'event', 'event:security.changed'),
+            $account,
+            'disable security event notifications',
+        ));
+        $service = new NotificationPreferenceAssessmentService($store, new NotificationPreferenceEvaluator);
+
+        $unrelated = $service->assess($account->value, 'context-1', 'account.security', 'email');
+        $applicable = $service->assess($account->value, 'context-1', 'account.security', 'email', [
+            'event' => ['event:security.changed'],
+        ]);
+
+        self::assertSame(NotificationPreferenceDecision::NotConfigured, $unrelated->decision);
+        self::assertSame(NotificationPreferenceDecision::Disabled, $applicable->decision);
+    }
+
     public function test_owner_operation_requires_the_exact_recipient_account(): void
     {
         $account = $this->account();
