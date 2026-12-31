@@ -205,6 +205,34 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertSame('Monday', $reader->forOwner($provider)['settings']['platform.week_start_day']->value);
     }
 
+    public function test_business_presentation_scope_kind_must_match_the_authoritative_entity(): void
+    {
+        $this->installedPortal();
+        $typed = app(\App\Shared\Configuration\TypedConfiguration::class);
+        $provider = $this->activeBusiness('provider');
+        $writer = new BusinessPresentationSettings($typed, $this, new ExecutionTransaction(new EventRegistry));
+        $reader = new DatabaseMainPortalPresentationSettingReader($typed);
+
+        try {
+            $writer->set(new RoleOwner('organization', $provider->id), 'platform.date_display_format',
+                'YYYY-MM-DD', 0, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+                'reject mismatched configuration owner');
+            self::fail('A provider identifier was accepted as an Organization setting scope.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active business presentation scope is unavailable.', $exception->getMessage());
+        }
+
+        try {
+            $reader->forOwner(new RoleOwner('organization', $provider->id));
+            self::fail('A provider identifier was accepted as an Organization presentation owner.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active platform presentation owner is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')->count());
+        self::assertSame([], $this->verified);
+    }
+
     public function test_main_portal_presentation_setting_rejects_invalid_and_stale_changes(): void
     {
         $portal = $this->installedPortal();
