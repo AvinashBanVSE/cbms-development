@@ -241,7 +241,9 @@ final class CommercialCatalogueDefinitionStore
             }
             if ($target === CommercialCatalogueVersionState::Published
                 && $definition->recordType === CommercialCatalogueRecordType::Product) {
-                $this->assertProductReferencesExist($definition);
+                $this->assertProductReferencesExist($definition, $this->stringValue(
+                    $this->rowValue($catalogue, 'stable_reference'), 'Commercial product reference',
+                ));
             }
             if ($target === CommercialCatalogueVersionState::Published
                 && $definition->recordType === CommercialCatalogueRecordType::Module) {
@@ -379,9 +381,16 @@ final class CommercialCatalogueDefinitionStore
         }
     }
 
-    private function assertProductReferencesExist(CommercialCatalogueDefinition $definition): void
+    private function assertProductReferencesExist(CommercialCatalogueDefinition $definition, string $stableReference): void
     {
         $product = CommercialProductDefinition::fromArray($definition->definition);
+        if (in_array($stableReference, $product->compatibilityReferences, true)) {
+            throw new InvalidArgumentException('Commercial product cannot be compatible with itself.');
+        }
+        $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Product, $product->compatibilityReferences,
+            'Commercial product compatibility reference');
+        $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Product,
+            $product->compatibilityReferences, 'Commercial product compatibility reference');
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Module, $product->moduleReferences,
             'Commercial product module reference');
         $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Module,

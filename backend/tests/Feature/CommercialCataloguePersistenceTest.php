@@ -763,6 +763,60 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'publish product with published references'));
     }
 
+    public function test_product_publication_requires_published_compatibility_products(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $target = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.compatible.target', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => ['product.compatible.base'],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register product with unresolved compatibility');
+        $base = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.compatible.base', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register compatibility product');
+
+        try {
+            $store->transitionVersion($target, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unresolved compatibility reference');
+            self::fail('A product with an unpublished compatibility product was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product compatibility reference is unavailable.', $exception->getMessage());
+        }
+
+        $store->transitionVersion($base, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish compatibility product');
+        self::assertSame(2, $store->transitionVersion($target, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish product with published compatibility'));
+    }
+
+    public function test_product_publication_rejects_self_compatibility(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.self-compatible', 1, [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => ['product.self-compatible'],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register self-compatible product');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject self compatibility');
+            self::fail('A product published a self-compatibility reference.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product cannot be compatible with itself.', $exception->getMessage());
+        }
+    }
+
     public function test_product_publication_rejects_a_module_outside_its_subscription_family(): void
     {
         $actor = CanonicalIdentifier::generate();
