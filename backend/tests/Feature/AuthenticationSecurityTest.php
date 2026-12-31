@@ -824,6 +824,36 @@ final class AuthenticationSecurityTest extends TestCase
         $this->denied(fn () => $this->totp->prepareEnrollment($account, $flow['id'], $flow['secret']), 'Restricted proof rejected.');
     }
 
+    public function test_restarted_enrollment_invalidates_an_interrupted_seed_flow(): void
+    {
+        $this->freezeTime();
+        [$account] = $this->account();
+        $this->establish($account);
+
+        $interrupted = $this->proofs->beginEnrollment($account, self::PASSWORD);
+        $interruptedSeed = $this->totp->prepareEnrollment($account, $interrupted['id'], $interrupted['secret']);
+
+        // A user who lost the issued seed can start over; the previous flow must no longer enroll it.
+        $restarted = $this->proofs->beginEnrollment($account, self::PASSWORD);
+        $this->denied(
+            fn () => $this->totp->enroll(
+                $account,
+                $interrupted['id'],
+                $interrupted['secret'],
+                $interruptedSeed,
+                $this->totpCode($interruptedSeed),
+            ),
+            'Restricted proof rejected.',
+        );
+
+        $newSeed = $this->totp->prepareEnrollment($account, $restarted['id'], $restarted['secret']);
+        $this->totp->enroll($account, $restarted['id'], $restarted['secret'], $newSeed, $this->totpCode($newSeed));
+
+        $this->assertDatabaseHas('totp_authenticators', ['user_id' => $account->value]);
+        $this->assertDatabaseHas('authenticator_history', ['flow_id' => $restarted['id']->value, 'event' => 'Authenticator enrolled']);
+        $this->assertDatabaseMissing('authenticator_history', ['flow_id' => $interrupted['id']->value]);
+    }
+
     private function totpCode(string $secret): string
     {
         $counter = pack('J', intdiv(now()->getTimestamp(), 30));
