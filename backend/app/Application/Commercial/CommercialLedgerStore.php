@@ -183,7 +183,8 @@ final readonly class CommercialLedgerStore
             $this->lock('commercial-ledger-source-event:'.$definition->contextReference.':'.$definition->sourceEventReference);
             $existing = DB::table('commercial_ledger_journals')
                 ->where('context_reference', $definition->contextReference)
-                ->where('idempotency_key', $definition->idempotencyKey)->first();
+                ->where('idempotency_key', $definition->idempotencyKey)->lockForUpdate()->first();
+            $journal = null;
             if ($existing !== null) {
                 $existingSnapshot = $this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
                     'Commercial ledger snapshot'));
@@ -193,66 +194,143 @@ final readonly class CommercialLedgerStore
 
                 $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger journal identity'));
-                $this->authority->verify('commercial_ledger_journals.post', $actor, [], [
-                    'journal_id' => $journal->value,
-                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state'),
-                    'snapshot' => $definition->toArray(),
+                $state = $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state');
+                if ($state === 'posted') {
+                    $this->authority->verify('commercial_ledger_journals.post', $actor, [], [
+                        'journal_id' => $journal->value, 'state' => 'posted',
+                        'snapshot' => $definition->toArray(), 'replay' => true,
+                    ], $reason);
+
+                    return $journal;
+                }
+                if ($state !== 'draft') {
+                    throw new InvalidArgumentException('Commercial ledger journal is terminal and cannot be posted.');
+                }
+            }
+            $this->postingContracts->verifyOriginal($definition);
+            $this->assertLedgerContext($definition, true);
+            $sourceEvent = DB::table('commercial_ledger_journals')->where('context_reference', $definition->contextReference)
+                ->where('source_event_reference', $definition->sourceEventReference);
+            if ($journal !== null) {
+                $sourceEvent->where('id', '<>', $journal->value);
+            }
+            if ($sourceEvent->exists()) {
+                throw new InvalidArgumentException('Commercial ledger source event is already posted.');
+            }
+            $id = $journal ?? CanonicalIdentifier::generate();
+            $after = ['journal_id' => $id->value, 'state' => 'posted', 'snapshot' => $definition->toArray()];
+            $this->authority->verify('commercial_ledger_journals.post', $actor, [], $after, $reason);
+            if ($existing === null) {
+                $this->insertDraft($id, $definition, 'original', null, $definition->toArray(), $actor, $reason);
+            }
+            $this->finishDraft($id, $definition->toArray(), $actor, $reason);
+
+            return $id;
+        }, 3);
+    }
+
+    /** Stores a source-linked, balanced unposted journal for later posting or discard. */
+    public function createDraft(
+        CommercialLedgerPostingDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        $this->requireReason($reason);
+
+        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
+            $this->lock('commercial-ledger-posting:'.$definition->contextReference.':'.$definition->idempotencyKey);
+            $this->lock('commercial-ledger-source-event:'.$definition->contextReference.':'.$definition->sourceEventReference);
+            $existing = DB::table('commercial_ledger_journals')
+                ->where('context_reference', $definition->contextReference)
+                ->where('idempotency_key', $definition->idempotencyKey)->lockForUpdate()->first();
+            if ($existing !== null) {
+                if ($this->canonical($this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
+                    'Commercial ledger snapshot'))) !== $this->canonical($definition->toArray())) {
+                    throw new InvalidArgumentException('Commercial ledger idempotency key conflicts.');
+                }
+                if ($this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state') !== 'draft') {
+                    throw new InvalidArgumentException('Commercial ledger journal is no longer a draft.');
+                }
+                $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial ledger journal identity'));
+                $this->authority->verify('commercial_ledger_journals.create_draft', $actor, [], [
+                    'journal_id' => $journal->value, 'context_reference' => $definition->contextReference,
+                    'source_event_reference' => $definition->sourceEventReference,
+                    'idempotency_key' => $definition->idempotencyKey,
+                    'state' => 'draft', 'snapshot' => $definition->toArray(),
+                    'replay' => true,
                 ], $reason);
 
                 return $journal;
             }
-            $this->postingContracts->verifyOriginal($definition);
-            $period = DB::table('commercial_ledger_periods')->where('context_reference', $definition->contextReference)
-                ->where('stable_reference', $definition->periodReference)->lockForUpdate()->first();
-            if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
-                !== 'open') {
-                throw new InvalidArgumentException('Commercial ledger period is unavailable for posting.');
-            }
-            $this->assertPostingDate($period, $definition->effectiveAt);
-            foreach ($definition->entries as $entry) {
-                $account = DB::table('commercial_ledger_accounts')
-                    ->where('context_reference', $definition->contextReference)
-                    ->where('stable_reference', $entry['account_reference'])->first(['currency_code']);
-                if ($account === null) {
-                    throw new InvalidArgumentException('Commercial ledger account is unavailable for posting.');
-                }
-                if ($this->stringValue($this->rowValue($account, 'currency_code'), 'Commercial ledger currency')
-                    !== $definition->currencyCode) {
-                    throw new InvalidArgumentException('Commercial ledger account currency does not match posting.');
-                }
-            }
 
-            $snapshot = $this->encode($definition->toArray());
+            $this->postingContracts->verifyOriginal($definition);
+            $this->assertLedgerContext($definition, false);
             if (DB::table('commercial_ledger_journals')->where('context_reference', $definition->contextReference)
                 ->where('source_event_reference', $definition->sourceEventReference)->exists()) {
-                throw new InvalidArgumentException('Commercial ledger source event is already posted.');
+                throw new InvalidArgumentException('Commercial ledger source event already has a journal.');
             }
-            $id = CanonicalIdentifier::generate();
-            $after = ['journal_id' => $id->value, 'state' => 'posted', 'snapshot' => $definition->toArray()];
-            $this->authority->verify('commercial_ledger_journals.post', $actor, [], $after, $reason);
-            DB::table('commercial_ledger_journals')->insert([
-                'id' => $id->value, 'context_reference' => $definition->contextReference,
-                'period_reference' => $definition->periodReference, 'currency_code' => $definition->currencyCode,
+            $journal = CanonicalIdentifier::generate();
+            $this->authority->verify('commercial_ledger_journals.create_draft', $actor, [], [
+                'journal_id' => $journal->value, 'context_reference' => $definition->contextReference,
                 'source_event_reference' => $definition->sourceEventReference,
-                'idempotency_key' => $definition->idempotencyKey, 'state' => 'posted',
-                'journal_kind' => 'original', 'linked_journal_id' => null,
-                'snapshot' => $snapshot, 'actor_reference' => $actor->value,
-                'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
-            ]);
-            foreach ($definition->entries as $entry) {
-                DB::table('commercial_ledger_entries')->insert([
-                    'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $id->value,
-                    'line_reference' => $entry['line_reference'], 'account_reference' => $entry['account_reference'],
-                    'side' => $entry['side'], 'amount_minor' => $entry['amount_minor'], 'created_at' => now(),
-                ]);
-            }
-            DB::table('commercial_ledger_history')->insert([
-                'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $id->value,
-                'action' => 'posted', 'actor_reference' => $actor->value, 'reason' => $reason,
-                'snapshot' => $snapshot, 'recorded_at' => now(),
-            ]);
+                'idempotency_key' => $definition->idempotencyKey,
+                'state' => 'draft', 'snapshot' => $definition->toArray(),
+            ], $reason);
+            $this->insertDraft($journal, $definition, 'original', null, $definition->toArray(), $actor, $reason);
 
-            return $id;
+            return $journal;
+        }, 3);
+    }
+
+    /** Performs the only permitted Draft → Discarded transition. */
+    public function discardDraft(CanonicalIdentifier $journal, CanonicalIdentifier $actor, string $reason): void
+    {
+        $this->requireReason($reason);
+        DB::transaction(function () use ($journal, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $record = DB::table('commercial_ledger_journals')->where('id', $journal->value)->lockForUpdate()->first();
+            if ($record === null) {
+                throw new InvalidArgumentException('Commercial ledger journal is unavailable for discard.');
+            }
+            $state = $this->stringValue($this->rowValue($record, 'state'), 'Commercial ledger journal state');
+            $snapshot = $this->decode($this->stringValue($this->rowValue($record, 'snapshot'),
+                'Commercial ledger snapshot'));
+            if ($state === 'discarded') {
+                $history = DB::table('commercial_ledger_history')->where('journal_id', $journal->value)
+                    ->where('action', 'discarded')->where('actor_reference', $actor->value)
+                    ->where('reason', $reason)->first();
+                if ($history === null) {
+                    throw new InvalidArgumentException('Commercial ledger journal is terminal and cannot be discarded again.');
+                }
+                $this->authority->verify('commercial_ledger_journals.discard_draft', $actor, [
+                    'journal_id' => $journal->value, 'context_reference' => $this->stringValue(
+                        $this->rowValue($record, 'context_reference'), 'Commercial ledger context'), 'state' => 'draft',
+                ], ['journal_id' => $journal->value,
+                    'context_reference' => $this->stringValue($this->rowValue($record, 'context_reference'),
+                        'Commercial ledger context'),
+                    'state' => 'discarded', 'snapshot' => $snapshot,
+                    'replay' => true], $reason);
+
+                return;
+            }
+            if ($state !== 'draft') {
+                throw new InvalidArgumentException('Only a draft commercial journal can be discarded.');
+            }
+            $this->authority->verify('commercial_ledger_journals.discard_draft', $actor, [
+                'journal_id' => $journal->value, 'context_reference' => $this->stringValue(
+                    $this->rowValue($record, 'context_reference'), 'Commercial ledger context'), 'state' => 'draft',
+            ], ['journal_id' => $journal->value,
+                'context_reference' => $this->stringValue($this->rowValue($record, 'context_reference'),
+                    'Commercial ledger context'),
+                'state' => 'discarded', 'snapshot' => $snapshot], $reason);
+            DB::table('commercial_ledger_history')->insert([
+                'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $journal->value,
+                'action' => 'discarded', 'actor_reference' => $actor->value, 'reason' => $reason,
+                'snapshot' => $this->encode($snapshot), 'recorded_at' => now(),
+            ]);
+            $this->transitionDraft($journal, 'discarded');
         }, 3);
     }
 
@@ -270,7 +348,8 @@ final readonly class CommercialLedgerStore
             $this->lock('commercial-ledger-source-event:'.$posting->contextReference.':'.$posting->sourceEventReference);
             $existing = DB::table('commercial_ledger_journals')
                 ->where('context_reference', $posting->contextReference)
-                ->where('idempotency_key', $posting->idempotencyKey)->first();
+                ->where('idempotency_key', $posting->idempotencyKey)->lockForUpdate()->first();
+            $journal = null;
             if ($existing !== null) {
                 if ($this->canonical($this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
                     'Commercial ledger correction snapshot'))) !== $this->canonical($definition->toArray())) {
@@ -279,15 +358,19 @@ final readonly class CommercialLedgerStore
 
                 $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial ledger correction identity'));
-                $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], [
-                    'journal_id' => $journal->value,
-                    'journal_kind' => $definition->journalKind,
-                    'linked_journal_id' => $definition->originalJournal->value,
-                    'state' => $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state'),
-                    'snapshot' => $definition->toArray(),
-                ], $reason);
+                $state = $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state');
+                if ($state === 'posted') {
+                    $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], [
+                        'journal_id' => $journal->value, 'journal_kind' => $definition->journalKind,
+                        'linked_journal_id' => $definition->originalJournal->value, 'state' => 'posted',
+                        'snapshot' => $definition->toArray(), 'replay' => true,
+                    ], $reason);
 
-                return $journal;
+                    return $journal;
+                }
+                if ($state !== 'draft') {
+                    throw new InvalidArgumentException('Commercial ledger correction is terminal and cannot be posted.');
+                }
             }
             $this->postingContracts->verifyCorrection($definition);
             $original = DB::table('commercial_ledger_journals')->where('id', $definition->originalJournal->value)
@@ -303,58 +386,28 @@ final readonly class CommercialLedgerStore
                 !== $posting->currencyCode) {
                 throw new InvalidArgumentException('Commercial ledger correction currency does not match original journal.');
             }
-            $period = DB::table('commercial_ledger_periods')->where('context_reference', $posting->contextReference)
-                ->where('stable_reference', $posting->periodReference)->lockForUpdate()->first();
-            if ($period === null || $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state')
-                !== 'open') {
-                throw new InvalidArgumentException('Commercial ledger period is unavailable for correction.');
-            }
-            $this->assertPostingDate($period, $posting->effectiveAt);
-            foreach ($posting->entries as $entry) {
-                $account = DB::table('commercial_ledger_accounts')->where('context_reference', $posting->contextReference)
-                    ->where('stable_reference', $entry['account_reference'])->first(['currency_code']);
-                if ($account === null) {
-                    throw new InvalidArgumentException('Commercial ledger account is unavailable for correction.');
-                }
-                if ($this->stringValue($this->rowValue($account, 'currency_code'), 'Commercial ledger currency')
-                    !== $posting->currencyCode) {
-                    throw new InvalidArgumentException('Commercial ledger account currency does not match correction.');
-                }
-            }
-            $snapshot = $this->encode($definition->toArray());
+            $this->assertLedgerContext($posting, true, true);
             if ($definition->journalKind === 'reversal') {
                 $this->assertReversal($definition);
             }
-            if (DB::table('commercial_ledger_journals')->where('context_reference', $posting->contextReference)
-                ->where('source_event_reference', $posting->sourceEventReference)->exists()) {
+            $sourceEvent = DB::table('commercial_ledger_journals')->where('context_reference', $posting->contextReference)
+                ->where('source_event_reference', $posting->sourceEventReference);
+            if ($journal !== null) {
+                $sourceEvent->where('id', '<>', $journal->value);
+            }
+            if ($sourceEvent->exists()) {
                 throw new InvalidArgumentException('Commercial ledger correction source event is already posted.');
             }
-            $id = CanonicalIdentifier::generate();
+            $id = $journal ?? CanonicalIdentifier::generate();
             $after = ['journal_id' => $id->value, 'journal_kind' => $definition->journalKind,
                 'linked_journal_id' => $definition->originalJournal->value, 'state' => 'posted',
                 'snapshot' => $definition->toArray()];
             $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], $after, $reason);
-            DB::table('commercial_ledger_journals')->insert([
-                'id' => $id->value, 'context_reference' => $posting->contextReference,
-                'period_reference' => $posting->periodReference, 'currency_code' => $posting->currencyCode,
-                'source_event_reference' => $posting->sourceEventReference,
-                'idempotency_key' => $posting->idempotencyKey, 'state' => 'posted',
-                'journal_kind' => $definition->journalKind, 'linked_journal_id' => $definition->originalJournal->value,
-                'snapshot' => $snapshot, 'actor_reference' => $actor->value, 'reason' => $reason,
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
-            foreach ($posting->entries as $entry) {
-                DB::table('commercial_ledger_entries')->insert([
-                    'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $id->value,
-                    'line_reference' => $entry['line_reference'], 'account_reference' => $entry['account_reference'],
-                    'side' => $entry['side'], 'amount_minor' => $entry['amount_minor'], 'created_at' => now(),
-                ]);
+            if ($existing === null) {
+                $this->insertDraft($id, $posting, $definition->journalKind, $definition->originalJournal,
+                    $definition->toArray(), $actor, $reason);
             }
-            DB::table('commercial_ledger_history')->insert([
-                'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $id->value,
-                'action' => 'posted', 'actor_reference' => $actor->value, 'reason' => $reason,
-                'snapshot' => $snapshot, 'recorded_at' => now(),
-            ]);
+            $this->finishDraft($id, $definition->toArray(), $actor, $reason);
 
             return $id;
         }, 3);
@@ -483,6 +536,115 @@ final readonly class CommercialLedgerStore
                 'approval_evidence_reference' => $approval,
             ]);
         }, 3);
+    }
+
+    private function assertLedgerContext(
+        CommercialLedgerPostingDefinition $posting,
+        bool $requireOpenPeriod,
+        bool $correction = false,
+    ): void {
+        $operation = $correction ? 'correction' : 'posting';
+        $period = DB::table('commercial_ledger_periods')->where('context_reference', $posting->contextReference)
+            ->where('stable_reference', $posting->periodReference)->lockForUpdate()->first();
+        if ($period === null || ($requireOpenPeriod
+            && $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state') !== 'open')) {
+            throw new InvalidArgumentException('Commercial ledger period is unavailable for '.$operation.'.');
+        }
+        if ($requireOpenPeriod) {
+            $this->assertPostingDate($period, $posting->effectiveAt);
+        }
+        foreach ($posting->entries as $entry) {
+            $account = DB::table('commercial_ledger_accounts')
+                ->where('context_reference', $posting->contextReference)
+                ->where('stable_reference', $entry['account_reference'])->lockForUpdate()->first(['currency_code']);
+            if ($account === null) {
+                throw new InvalidArgumentException('Commercial ledger account is unavailable for '.$operation.'.');
+            }
+            if ($this->stringValue($this->rowValue($account, 'currency_code'), 'Commercial ledger currency')
+                !== $posting->currencyCode) {
+                throw new InvalidArgumentException('Commercial ledger account currency does not match '.$operation.'.');
+            }
+        }
+    }
+
+    /** @param array<string,mixed> $snapshot */
+    private function insertDraft(
+        CanonicalIdentifier $journal,
+        CommercialLedgerPostingDefinition $posting,
+        string $journalKind,
+        ?CanonicalIdentifier $linkedJournal,
+        array $snapshot,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): void {
+        $encoded = $this->encode($snapshot);
+        DB::table('commercial_ledger_journals')->insert([
+            'id' => $journal->value,
+            'context_reference' => $posting->contextReference,
+            'period_reference' => $posting->periodReference,
+            'currency_code' => $posting->currencyCode,
+            'source_event_reference' => $posting->sourceEventReference,
+            'idempotency_key' => $posting->idempotencyKey,
+            'state' => 'draft',
+            'journal_kind' => $journalKind,
+            'linked_journal_id' => $linkedJournal?->value,
+            'snapshot' => $encoded,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        foreach ($posting->entries as $entry) {
+            DB::table('commercial_ledger_entries')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'journal_id' => $journal->value,
+                'line_reference' => $entry['line_reference'],
+                'account_reference' => $entry['account_reference'],
+                'side' => $entry['side'],
+                'amount_minor' => $entry['amount_minor'],
+                'created_at' => now(),
+            ]);
+        }
+        DB::table('commercial_ledger_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'journal_id' => $journal->value,
+            'action' => 'drafted',
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'snapshot' => $encoded,
+            'recorded_at' => now(),
+        ]);
+    }
+
+    /** @param array<string,mixed> $snapshot */
+    private function finishDraft(
+        CanonicalIdentifier $journal,
+        array $snapshot,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): void {
+        DB::table('commercial_ledger_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'journal_id' => $journal->value,
+            'action' => 'posted',
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'snapshot' => $this->encode($snapshot),
+            'recorded_at' => now(),
+        ]);
+        $this->transitionDraft($journal, 'posted');
+    }
+
+    private function transitionDraft(CanonicalIdentifier $journal, string $state): void
+    {
+        if (! in_array($state, ['posted', 'discarded'], true)) {
+            throw new InvalidArgumentException('Commercial ledger journal transition is unavailable.');
+        }
+        $changed = DB::table('commercial_ledger_journals')->where('id', $journal->value)->where('state', 'draft')
+            ->update(['state' => $state, 'updated_at' => now()]);
+        if ($changed !== 1) {
+            throw new InvalidArgumentException('Commercial ledger journal is no longer a draft.');
+        }
     }
 
     /** 11.14-A. The source event can predate the authorized accounting period. */

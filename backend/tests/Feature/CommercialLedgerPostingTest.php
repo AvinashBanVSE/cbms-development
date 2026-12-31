@@ -50,7 +50,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertNotNull($this->postingContracts);
         self::assertContains('original:'.$definition->sourceEventReference, $this->postingContracts->verified);
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
-        self::assertSame(1, DB::table('commercial_ledger_history')->where('journal_id', $journal->value)->count());
+        self::assertEqualsCanonicalizing(['drafted', 'posted'],
+            DB::table('commercial_ledger_history')->where('journal_id', $journal->value)->pluck('action')->all());
         self::assertSame($definition->currencyCode, DB::table('commercial_ledger_journals')
             ->where('id', $journal->value)->value('currency_code'));
         $snapshot = DB::table('commercial_ledger_journals')->where('id', $journal->value)->value('snapshot');
@@ -72,6 +73,94 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $this->deniedOperation = null;
         $replayed = $store->post($definition, $actor, 'replay approved source event');
         self::assertSame($journal->value, $replayed->value);
+    }
+
+    public function test_journal_draft_is_unposted_and_can_be_posted_only_after_revalidation(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition();
+        $draft = $store->createDraft($definition, $actor, 'prepare approved commercial journal');
+        self::assertSame($draft->value,
+            $store->createDraft($definition, $actor, 'replay prepared commercial journal')->value);
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history IMMEDIATE');
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history DEFERRED');
+
+        self::assertSame('draft', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
+        self::assertSame(['drafted'], DB::table('commercial_ledger_history')->where('journal_id', $draft->value)
+            ->pluck('action')->all());
+
+        $posted = $store->post($definition, $actor, 'post prepared commercial journal');
+        self::assertSame($draft->value, $posted->value);
+        self::assertSame('posted', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
+        self::assertEqualsCanonicalizing(['drafted', 'posted'],
+            DB::table('commercial_ledger_history')->where('journal_id', $draft->value)->pluck('action')->all());
+    }
+
+    public function test_only_an_authorized_draft_can_be_discarded_and_terminal_journals_cannot_be_reused(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition();
+        $draft = $store->createDraft($definition, $actor, 'prepare a journal for review');
+        $this->deniedOperation = 'commercial_ledger_journals.discard_draft';
+
+        try {
+            $store->discardDraft($draft, $actor, 'discard rejected journal');
+            self::fail('An unauthorized journal discard was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
+
+        $this->deniedOperation = null;
+        $store->discardDraft($draft, $actor, 'discard reviewed journal');
+        $store->discardDraft($draft, $actor, 'discard reviewed journal');
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history IMMEDIATE');
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history DEFERRED');
+        self::assertSame('discarded', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
+        self::assertEqualsCanonicalizing(['drafted', 'discarded'],
+            DB::table('commercial_ledger_history')->where('journal_id', $draft->value)->pluck('action')->all());
+
+        try {
+            $store->post($definition, $actor, 'reject posting after discard');
+            self::fail('A discarded journal was posted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger journal is terminal and cannot be posted.', $exception->getMessage());
+        }
+    }
+
+    public function test_draft_posting_revalidates_the_financial_period_before_transition(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition();
+        $draft = $store->createDraft($definition, $actor, 'prepare pending period journal');
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close period before pending journal posting');
+
+        try {
+            $store->post($definition, $actor, 'reject posting into closed period');
+            self::fail('A draft posted after its financial period closed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger period is unavailable for posting.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_ledger_journals')->where('id', $draft->value)->value('state'));
+        self::assertSame(1, DB::table('commercial_ledger_history')->where('journal_id', $draft->value)
+            ->where('action', 'drafted')->count());
+        self::assertSame(0, DB::table('commercial_ledger_history')->where('journal_id', $draft->value)
+            ->where('action', 'posted')->count());
+    }
+
+    public function test_posted_journal_state_cannot_be_reopened_or_discarded(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $journal = $store->post($this->definition(), $actor, 'post immutable journal');
+
+        try {
+            DB::table('commercial_ledger_journals')->where('id', $journal->value)->update(['state' => 'draft']);
+            self::fail('A posted journal was reopened.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('history-backed Draft terminal transition', $exception->getMessage());
+        }
+        self::assertSame('posted', DB::table('commercial_ledger_journals')->where('id', $journal->value)->value('state'));
     }
 
     public function test_posting_fails_closed_without_a_verified_source_event_and_template(): void
