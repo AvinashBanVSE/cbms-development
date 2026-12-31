@@ -109,6 +109,23 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
         $adapter->put($request, $content);
     }
 
+    public function test_tampered_version_is_never_reported_as_committed(): void
+    {
+        $adapter = new LocalFilesystemObjectStorageAdapter($this->root);
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:05');
+        $content = ObjectStoragePutContent::fromBytes('verified bytes');
+        $operation = $adapter->put($this->request($reference, $content), $content);
+        $versionDigest = hash('sha256', 'verified bytes');
+        $path = $this->root.DIRECTORY_SEPARATOR.hash('sha256', 'main.portal')
+            .DIRECTORY_SEPARATOR.hash('sha256', 'object:05').DIRECTORY_SEPARATOR.$versionDigest.'.blob';
+        self::assertNotNull($operation->versionReference);
+        self::assertSame($versionDigest, substr($operation->versionReference, strlen('sha256:')));
+        self::assertNotFalse(file_put_contents($path, 'tampered bytes'));
+
+        $this->expectExceptionMessage('Local object storage content integrity check failed.');
+        $adapter->inspect($reference);
+    }
+
     private function request(ObjectStorageReference $reference, ObjectStoragePutContent $content): ObjectStoragePutRequest
     {
         return new ObjectStoragePutRequest($reference, ObjectStorageObjectKind::Original,

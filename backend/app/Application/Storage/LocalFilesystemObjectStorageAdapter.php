@@ -45,8 +45,7 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
             || ! hash_equals($request->sha256, $content->sha256)) {
             throw new InvalidArgumentException('Object storage content metadata mismatch.');
         }
-        $directory = $this->objectDirectory($request->reference);
-        $this->ensureDirectory($directory);
+        $directory = $this->ensureDirectory($request->reference);
         $lock = $this->lock($directory, LOCK_EX);
         $temporary = null;
         try {
@@ -94,7 +93,7 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
         if (! is_dir($directory)) {
             return $this->notFound($reference);
         }
-        $this->assertDirectory($directory);
+        $this->assertObjectDirectory($reference);
         $lock = $this->lock($directory, LOCK_SH);
         try {
             $version = $this->currentVersion($directory);
@@ -143,7 +142,7 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
                 ObjectStorageOperationState::NotFound, $reference, CanonicalIdentifier::generate(), $versionReference,
             ), null);
         }
-        $this->assertDirectory($directory);
+        $this->assertObjectDirectory($reference);
         $path = $this->versionPath($directory, $versionReference);
         if (is_link($path)) {
             return new ObjectStorageContentReadResult(new ObjectStorageOperationResult(
@@ -178,8 +177,12 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
 
     private function objectDirectory(ObjectStorageReference $reference): string
     {
-        return $this->root.DIRECTORY_SEPARATOR.hash('sha256', $reference->scope)
-            .DIRECTORY_SEPARATOR.hash('sha256', $reference->stableId);
+        return $this->scopeDirectory($reference).DIRECTORY_SEPARATOR.hash('sha256', $reference->stableId);
+    }
+
+    private function scopeDirectory(ObjectStorageReference $reference): string
+    {
+        return $this->root.DIRECTORY_SEPARATOR.hash('sha256', $reference->scope);
     }
 
     private function versionPath(string $directory, string $version): string
@@ -192,12 +195,30 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
         return $directory.DIRECTORY_SEPARATOR.$digest.'.blob';
     }
 
-    private function ensureDirectory(string $directory): void
+    private function ensureDirectory(ObjectStorageReference $reference): string
     {
-        if (! is_dir($directory) && ! mkdir($directory, 0700, true) && ! is_dir($directory)) {
+        $scopeDirectory = $this->scopeDirectory($reference);
+        if (! is_dir($scopeDirectory) && ! mkdir($scopeDirectory, 0700) && ! is_dir($scopeDirectory)) {
+            throw new RuntimeException('Local object storage directory is unavailable.');
+        }
+        $this->assertDirectory($scopeDirectory);
+        $directory = $this->objectDirectory($reference);
+        if (! is_dir($directory) && ! mkdir($directory, 0700) && ! is_dir($directory)) {
             throw new RuntimeException('Local object storage directory is unavailable.');
         }
         $this->assertDirectory($directory);
+
+        return $directory;
+    }
+
+    private function assertObjectDirectory(ObjectStorageReference $reference): void
+    {
+        $scopeDirectory = $this->scopeDirectory($reference);
+        if (! is_dir($scopeDirectory)) {
+            throw new RuntimeException('Local object storage directory is unavailable.');
+        }
+        $this->assertDirectory($scopeDirectory);
+        $this->assertDirectory($this->objectDirectory($reference));
     }
 
     private function assertDirectory(string $directory): void
