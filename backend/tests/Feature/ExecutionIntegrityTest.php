@@ -279,6 +279,37 @@ final class ExecutionIntegrityTest extends TestCase
         $this->assertNotSame('', $attempt);
     }
 
+    public function test_expired_reservation_is_released_before_subject_reallocation(): void
+    {
+        DB::table('capacity_pools')->insert(['pool_key' => 'expired-reallocation-pool', 'limit_value' => 1, 'version' => 1]);
+        $expiredAttempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $expiredAttempt, 'owner' => 'Provisioning', 'operation' => 'provisioning.create',
+            'context_key' => 'tenant-expired', 'request_key' => 'expired-reservation',
+            'fingerprint' => hash('sha256', 'expired-reservation'), 'request_binding' => null,
+            'retry_count' => 0, 'status' => 'aborted', 'outcome_key' => null,
+            'created_at' => now(), 'completed_at' => null,
+        ]);
+        $expiredAllocation = CanonicalIdentifier::generate()->value;
+        DB::table('capacity_allocations')->insert([
+            'id' => $expiredAllocation, 'pool_key' => 'expired-reallocation-pool', 'subject_key' => 'same-subject',
+            'attempt_id' => $expiredAttempt, 'state' => 'reserved', 'expires_at' => now()->subSecond(), 'created_at' => now()->subMinute(),
+        ]);
+
+        $capacity = new CapacityReservation;
+        $allocation = $this->envelope()->execute('Provisioning', 'provisioning.create', 'tenant-expired', 'reallocate-expired',
+            hash('sha256', 'reallocate-expired'), 'actor-1', function (string $pending) use ($capacity): string {
+                $id = $capacity->reserve('expired-reallocation-pool', 'same-subject', $pending, 60);
+                $capacity->convert('expired-reallocation-pool', $id, $pending);
+
+                return $id;
+            });
+
+        self::assertNotSame($expiredAllocation, $allocation);
+        self::assertSame('released', DB::table('capacity_allocations')->where('id', $expiredAllocation)->value('state'));
+        self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+    }
+
     public function test_independent_processes_cannot_oversubscribe_a_capacity_pool(): void
     {
         $database = config('database.connections.pgsql');

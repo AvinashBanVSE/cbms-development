@@ -23,6 +23,11 @@ final class CapacityReservation
             if ($record === null) {
                 throw new InvalidArgumentException('Unknown capacity pool.');
             }
+            // Expired holds are no longer capacity consumption. The pool lock
+            // serializes reclamation with reservation and conversion so an
+            // expired subject cannot stay fenced behind cleanup scheduling.
+            DB::table('capacity_allocations')->where('pool_key', $pool)->where('state', 'reserved')
+                ->whereRaw('expires_at <= clock_timestamp()')->update(['state' => 'released']);
             $existing = DB::table('capacity_allocations')->where('pool_key', $pool)->where('subject_key', $subject)
                 ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->first();
             if ($existing !== null) {
