@@ -18,7 +18,6 @@ use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
@@ -34,6 +33,7 @@ use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialSupportEntitlementResolverTest extends TestCase implements AuthorityChangeGuard
@@ -61,7 +61,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
     public function test_restricts_premium_support_when_the_subscription_is_suspended(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
-        (new CommercialSubscriptionStore($this))->transition($subscription, 2,
+        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2,
             CommercialSubscriptionState::Suspended, $actor, 'suspend premium support subscription');
 
         $decision = (new CommercialSupportEntitlementResolver)->resolve($subscription, 'support.premium');
@@ -241,13 +241,14 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:support-1', 'provider.main',
         ), $actor, 'register support commercial account');
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:support-1', 'commercial-account:support-1',
             'customer.support-plan', 1, ['terms_reference' => 'terms.support.v1'] + ($sla === [] ? [] : ['support_sla' => $sla]),
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
         ), $actor, 'create support subscription');
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate support subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate support subscription');
 
         return [$actor, $subscription];
     }

@@ -25,6 +25,7 @@ final readonly class CommercialSubscriptionStore
         private AuthorityChangeGuard $authority,
         private CommercialTrialRepeatEligibilityEvidenceVerifier $trialRepeatVerifier = new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
         private CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
+        private CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
     ) {}
 
     public function createPending(
@@ -86,8 +87,16 @@ final readonly class CommercialSubscriptionStore
         CommercialSubscriptionState $target,
         CanonicalIdentifier $actor,
         string $reason,
+        ?CommercialSubscriptionActivationBinding $activationEvidence = null,
     ): int {
-        return DB::transaction(function () use ($subscription, $expectedRevision, $target, $actor, $reason): int {
+        return DB::transaction(function () use (
+            $subscription,
+            $expectedRevision,
+            $target,
+            $actor,
+            $reason,
+            $activationEvidence,
+        ): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->lockForUpdate()->first();
@@ -100,6 +109,17 @@ final readonly class CommercialSubscriptionStore
             );
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Commercial subscription transition is unavailable.');
+            }
+            if ($activationEvidence !== null
+                && ($from !== CommercialSubscriptionState::PendingActivation || $target !== CommercialSubscriptionState::Active)) {
+                throw new InvalidArgumentException('Commercial subscription activation evidence is not applicable.');
+            }
+            if ($from === CommercialSubscriptionState::PendingActivation && $target === CommercialSubscriptionState::Active) {
+                if ($activationEvidence === null) {
+                    throw new InvalidArgumentException('Commercial subscription activation evidence is required.');
+                }
+                $this->assertActivationBinding($row, $acceptedTerms, $expectedRevision, $actor, $activationEvidence);
+                $this->activationVerifier->verify($activationEvidence);
             }
             if ($from === CommercialSubscriptionState::Trial && $target === CommercialSubscriptionState::Active) {
                 throw new InvalidArgumentException(
@@ -182,6 +202,9 @@ final readonly class CommercialSubscriptionStore
             }
             $next = $expectedRevision + 1;
             $after = $this->rowSnapshot($row, $target, $next);
+            if ($activationEvidence !== null) {
+                $after['activation_evidence'] = $activationEvidence->toArray();
+            }
             $before = $this->rowSnapshot($row, $from, $expectedRevision);
             $this->authority->verify('commercial_subscriptions.transition', $actor, $before, $after, $reason);
             DB::table('commercial_subscriptions')->where('id', $rowId)->update([
@@ -195,6 +218,47 @@ final readonly class CommercialSubscriptionStore
 
             return $next;
         }, 3);
+    }
+
+    /** @param array<string,mixed> $acceptedTerms */
+    private function assertActivationBinding(
+        object $row,
+        array $acceptedTerms,
+        int $expectedRevision,
+        CanonicalIdentifier $actor,
+        CommercialSubscriptionActivationBinding $binding,
+    ): void {
+        $effectiveUntilValue = $this->rowValue($row, 'effective_until');
+        $stored = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($this->stringValue(
+                $this->rowValue($row, 'family'), 'Commercial subscription family',
+            )),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial subscription subject'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Commercial subscription Product'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $acceptedTerms,
+            new \DateTimeImmutable($this->stringValue($this->rowValue($row, 'effective_from'),
+                'Commercial subscription effective start')),
+            $effectiveUntilValue === null ? null : new \DateTimeImmutable($this->stringValue(
+                $effectiveUntilValue, 'Commercial subscription effective end',
+            )),
+        );
+        $accepted = $binding->acceptedSubscription;
+        if ($binding->subscription->value !== $this->stringValue($this->rowValue($row, 'id'),
+            'Commercial subscription identity')
+            || $binding->expectedRevision !== $expectedRevision
+            || $binding->actor->value !== $actor->value
+            || $accepted->family !== $stored->family
+            || $accepted->subjectReference !== $stored->subjectReference
+            || $accepted->commercialAccountReference !== $stored->commercialAccountReference
+            || $accepted->productReference !== $stored->productReference
+            || $accepted->productVersion !== $stored->productVersion
+            || ! hash_equals($stored->termsFingerprint(), $accepted->termsFingerprint())
+            || $accepted->effectiveFrom != $stored->effectiveFrom
+            || $accepted->effectiveUntil != $stored->effectiveUntil) {
+            throw new InvalidArgumentException('Commercial subscription activation binding is unavailable.');
+        }
     }
 
     /** Apply one accepted finite Trial extension without rewriting original accepted terms. */

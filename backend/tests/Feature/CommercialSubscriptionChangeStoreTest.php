@@ -20,13 +20,13 @@ use App\Application\Commercial\CommercialSubscriptionChangeType;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialSubscriptionChangeStoreTest extends TestCase implements AuthorityChangeGuard
@@ -143,7 +143,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     public function test_rejects_terminal_subscription_sources(): void
     {
         [$actor, $subscription] = $this->activeSubscription();
-        $subscriptions = new CommercialSubscriptionStore($this);
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
         $subscriptions->transition($subscription, 2, CommercialSubscriptionState::Cancelled, $actor,
             'cancel source subscription');
         $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
@@ -405,13 +405,14 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             $accountReference, 'main-portal:direct',
         ), $actor, 'register change test account');
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, $subjectReference, $accountReference, 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1'],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2028-12-31T00:00:00+00:00'),
         ), $actor, 'create change test subscription');
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate change test subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate change test subscription');
 
         return [$actor, $subscription];
     }

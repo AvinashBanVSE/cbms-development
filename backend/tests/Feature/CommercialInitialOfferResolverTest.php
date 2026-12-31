@@ -24,7 +24,6 @@ use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -39,6 +38,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialInitialOfferResolverTest extends TestCase implements AuthorityChangeGuard
@@ -437,6 +437,13 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
         self::assertSame($selection->snapshot(), $acceptanceVerifier->bindings[0]['regular_offer']);
+        self::assertCount(1, $acceptanceVerifier->activationBindings);
+        self::assertSame($business->value, $acceptanceVerifier->activationBindings[0]['subject_reference']);
+        self::assertSame($selection->snapshot()['accepted_terms_fingerprint'],
+            $acceptanceVerifier->activationBindings[0]['accepted_terms_fingerprint']);
+        self::assertSame('acceptance:regular-initial',
+            $acceptanceVerifier->activationBindings[0]['activation_condition_reference']);
+        self::assertSame('activation:regular-initial', $acceptanceVerifier->activationBindings[0]['evidence_reference']);
         self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
         self::assertNotNull($capacity->initialCommercialReceipt);
     }
@@ -496,14 +503,15 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'id' => $parent->value, 'kind' => 'organization', 'professional_identity_id' => $parentProfessional->value,
             'state' => 'Active', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
         ]);
-        (new CommercialSubscriptionStore($this))->transition(
-            (new CommercialSubscriptionStore($this))->createPending(
-                new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $parent->value,
-                    'commercial-account:initial-customer', 'product.initial.customer', 2,
-                    ['terms_reference' => 'terms:parent-customer'],
-                    new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2029-05-01T00:00:00Z')),
-                $actor, 'create parent Customer subscription'),
-            1, CommercialSubscriptionState::Active, $actor, 'activate parent Customer subscription');
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $parentSubscription = $subscriptions->createPending(
+            new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $parent->value,
+                'commercial-account:initial-customer', 'product.initial.customer', 2,
+                ['terms_reference' => 'terms:parent-customer'],
+                new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2029-05-01T00:00:00Z')),
+            $actor, 'create parent Customer subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $parentSubscription, 1, $actor,
+            'activate parent Customer subscription');
 
         $unit = CanonicalIdentifier::generate();
         $unitLegal = CanonicalIdentifier::generate();
@@ -598,13 +606,13 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:provider-capacity', 'main-portal:direct',
         ), $actor, 'register Provider commercial account');
-        $subscriptions = new CommercialSubscriptionStore($this);
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
         $providerSubscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::ServiceProvider, $provider->value, 'commercial-account:provider-capacity',
             'product.initial.provider', 1, ['terms_reference' => 'provider.capacity.fixture'],
             new DateTimeImmutable('2020-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
         ), $actor, 'create Provider capacity Subscription');
-        $subscriptions->transition($providerSubscription, 1, CommercialSubscriptionState::Active, $actor,
+        CommercialSubscriptionTestSupport::activate($subscriptions, $providerSubscription, 1, $actor,
             'activate Provider capacity Subscription');
         $agreement = new CommercialProviderAgreementDefinition(
             $provider->value, CommercialPolicyModel::DirectSales, ['product.initial.customer'],

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
-/** Verifies already-persisted acceptance and activation evidence inside creation's transaction. */
-interface CommercialInitialOfferAcceptanceEvidenceVerifier
+/** Verifies initial offer acceptance and its exact activation within creation's transaction. */
+interface CommercialInitialOfferAcceptanceEvidenceVerifier extends CommercialSubscriptionActivationEvidenceVerifier
 {
-    public function verify(CommercialInitialOfferAcceptanceBinding $binding): void;
+    public function verifyAcceptance(CommercialInitialOfferAcceptanceBinding $binding): void;
 }

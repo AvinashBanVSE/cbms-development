@@ -21,12 +21,12 @@ use App\Application\Commercial\CommercialPurchasedAddonStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialEntitlementEligibilityResolverTest extends TestCase implements AuthorityChangeGuard
@@ -73,7 +73,7 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
     public function test_suspended_subscription_is_restricted_and_unlisted_entitlement_is_not_applicable(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
-        $store = new CommercialSubscriptionStore($this);
+        $store = CommercialSubscriptionTestSupport::store($this);
         $store->transition($subscription, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription');
 
         self::assertSame(CommercialEntitlementEligibilityState::Restricted,
@@ -173,7 +173,7 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
     public function test_cancelled_subscription_has_no_entitlement_eligibility(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
-        (new CommercialSubscriptionStore($this))->transition($subscription, 2,
+        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2,
             CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription');
 
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
@@ -345,14 +345,15 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
             'commercial-account:entitled-1', 'main-portal:direct',
         ), $actor, 'register entitlement commercial account');
 
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(
             new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer, 'organization:entitled-1', 'commercial-account:entitled-1',
                 'customer.entitled-plan', 1, ['terms_reference' => 'approved.terms.v1'],
                 new DateTimeImmutable('2020-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
             ), $actor, 'create entitled subscription');
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate entitled subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate entitled subscription');
 
         return [$actor, $subscription];
     }

@@ -94,7 +94,7 @@ final readonly class CommercialInitialProvisioning
             $acceptanceBinding = new CommercialInitialOfferAcceptanceBinding(
                 $attempt, $actor, $plan, $offer, $capacityBindings,
             );
-            $this->acceptanceVerifier->verify($acceptanceBinding);
+            $this->acceptanceVerifier->verifyAcceptance($acceptanceBinding);
             $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
                 'attempt' => $attempt, 'subject' => $definition->subjectReference,
                 'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,
@@ -115,9 +115,15 @@ final readonly class CommercialInitialProvisioning
                 ),
                 'seconds' => $offer->reservationSeconds,
             ], $reason);
-            $subscriptions = new CommercialSubscriptionStore($this->authority);
+            $subscriptions = new CommercialSubscriptionStore($this->authority,
+                activationVerifier: $this->acceptanceVerifier);
             $id = $subscriptions->createPending($definition, $actor->account, $reason);
-            $subscriptions->transition($id, 1, $target, $actor->account, $reason);
+            $activationBinding = $target === CommercialSubscriptionState::Active
+                ? new CommercialSubscriptionActivationBinding(
+                    $id, 1, $definition, $actor->account,
+                    $offer->acceptanceReference, $offer->activationEvidence,
+                ) : null;
+            $subscriptions->transition($id, 1, $target, $actor->account, $reason, $activationBinding);
             $required = [['pool' => $offer->capacity->user, 'subject' => $plan->accountBinding]];
             if ($offer->capacity->providerCustomer !== null) {
                 $required[] = ['pool' => $offer->capacity->providerCustomer, 'subject' => $plan->business->value];

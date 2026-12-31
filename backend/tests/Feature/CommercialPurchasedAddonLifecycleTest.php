@@ -25,13 +25,13 @@ use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialPurchasedAddonLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -619,7 +619,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
         $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
 
-        $baseRenewal = (new CommercialSubscriptionStore($this))->scheduleRenewal(
+        $baseRenewal = CommercialSubscriptionTestSupport::store($this)->scheduleRenewal(
             new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
                 'customer.base.addon-test', 1,
@@ -663,7 +663,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $addons->transition($currentAddon, 1, CommercialAddonState::Active, $actor,
             'activate Add-on spanning compatible base terms');
 
-        $renewal = (new CommercialSubscriptionStore($this))->scheduleRenewal(
+        $renewal = CommercialSubscriptionTestSupport::store($this)->scheduleRenewal(
             new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
                 'customer.base.addon-test', 1,
@@ -714,7 +714,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             CommercialCatalogueRecordState::Active, $actor, 'activate replacement Product without Add-on support');
 
         try {
-            (new CommercialSubscriptionStore($this))->scheduleRenewal(
+            CommercialSubscriptionTestSupport::store($this)->scheduleRenewal(
                 new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
                     CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
                     'customer.base.no-addons', 1,
@@ -741,9 +741,9 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         [$actor, $subscription, $addons] = $this->fixtures();
         $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
         $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
-        (new CommercialSubscriptionStore($this))->transition($subscription, 2, CommercialSubscriptionState::Cancelled,
+        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2, CommercialSubscriptionState::Cancelled,
             $actor, 'end old base subscription');
-        $unrelatedBase = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+        $unrelatedBase = CommercialSubscriptionTestSupport::store($this)->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
             'customer.base.addon-test', 1,
             ['price_reference' => 'approved.price.new', 'policy_reference' => 'approved.policy.addon'],
@@ -1005,14 +1005,14 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $catalogue->transitionCatalogue($addonId, CommercialCatalogueRecordState::Active, $actor,
             'activate feature add-on');
 
-        $subscriptions = new CommercialSubscriptionStore($this);
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
         $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
             'customer.base.addon-test', 1,
             ['price_reference' => 'approved.price.addon', 'policy_reference' => 'approved.policy.addon'],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         ), $actor, 'create add-on base subscription');
-        $subscriptions->transition($subscription, 1, CommercialSubscriptionState::Active, $actor,
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
             'activate add-on base subscription');
 
         return [$actor, $subscription, new CommercialPurchasedAddonStore($this)];

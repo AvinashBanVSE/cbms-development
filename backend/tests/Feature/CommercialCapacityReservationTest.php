@@ -16,7 +16,6 @@ use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
-use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -24,6 +23,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
 final class CommercialCapacityReservationTest extends TestCase implements AuthorityChangeGuard
@@ -84,7 +84,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'commercial-account:capacity-1', 'main-portal:direct',
         ), $actor, 'register capacity commercial account');
 
-        $subscription = (new CommercialSubscriptionStore($this))->createPending(
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $subscription = $subscriptions->createPending(
             new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer,
                 'organization:capacity-1',
@@ -98,8 +99,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             $actor,
             'create capacity subscription',
         );
-        (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
-            $actor, 'activate capacity subscription');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
+            'activate capacity subscription');
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
