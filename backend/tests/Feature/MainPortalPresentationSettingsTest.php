@@ -275,6 +275,68 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertSame([], $this->verified);
     }
 
+    public function test_business_presentation_operation_binds_organization_and_unit_targets(): void
+    {
+        $this->installedPortal();
+        $organization = $this->activeBusiness('organization');
+        $unit = $this->activeBusiness('shop', $organization);
+        $organizationActor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            $organization->id, 'configuration',
+        );
+        $unitActor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'unit', $unit->id, 'configuration',
+        );
+        $organizationSession = CanonicalIdentifier::generate();
+        $unitSession = CanonicalIdentifier::generate();
+        $seen = [];
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::exactly(2))->method('businessGrant')->willReturnCallback(
+            function (
+                TrustedContext $actor,
+                CanonicalIdentifier $session,
+                string $secret,
+                string $operation,
+                CanonicalIdentifier $target,
+            ) use (&$seen): EffectiveGrant {
+                $seen[] = [$actor->kind, $session->value, $target->value];
+                self::assertSame('synthetic-session-secret', $secret);
+                self::assertSame('configuration.update', $operation);
+
+                return new EffectiveGrant('role_assignment', 'synthetic-current-grant');
+            },
+        );
+        $operation = new AuthorizedBusinessPresentationSettingsOperations($authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )));
+
+        self::assertSame(1, $operation->set(
+            $organizationActor, $organizationSession, 'synthetic-session-secret', $organization,
+            'platform.week_start_day', 'Sunday', 0, CanonicalIdentifier::generate(),
+            'set authenticated organization week start',
+        ));
+        self::assertSame(1, $operation->set(
+            $unitActor, $unitSession, 'synthetic-session-secret', $unit,
+            'platform.date_display_format', 'YYYY-MM-DD', 0, CanonicalIdentifier::generate(),
+            'set authenticated unit date format',
+        ));
+
+        self::assertSame([
+            ['organization', $organizationSession->value, $organization->id->value],
+            ['unit', $unitSession->value, $unit->id->value],
+        ], $seen);
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $organization->id->value, 'scope_kind' => 'organization',
+            'setting_key' => 'platform.week_start_day', 'revision' => 1,
+        ]);
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $unit->id->value, 'scope_kind' => 'shop',
+            'setting_key' => 'platform.date_display_format', 'revision' => 1,
+        ]);
+    }
+
     public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void
     {
         $portal = $this->installedPortal();
