@@ -23,11 +23,12 @@ final readonly class InitializationInventory
 
     /**
      * @param  array<string, EffectiveSetting>  $effectiveValues
-     * @return list<array<string, bool|int|string|null|list<bool|int|string>>>
+     * @return list<array<string, bool|int|string|null|list<bool|int|string>|list<string>>>
      */
     public function settings(string $context, array $effectiveValues = []): array
     {
         $entries = [];
+        $operations = $this->operations->forContext($context);
         foreach ($this->configuration->definitions() as $definition) {
             if (in_array($context, $definition->contexts, true) === false) {
                 continue;
@@ -46,6 +47,11 @@ final readonly class InitializationInventory
                 'inheritable' => $definition->inheritable, 'overridable' => $definition->overridable,
                 'minimum' => $definition->minimum, 'maximum' => $definition->maximum,
                 'allowedValues' => $definition->allowedValues,
+                'requiredBeforeOperations' => array_values(array_map(
+                    static fn (RegisteredOperation $operation): string => $operation->key,
+                    array_filter($operations, static fn (RegisteredOperation $operation): bool =>
+                        in_array($definition->key, $operation->requiredSettings, true)),
+                )),
                 'initialCategory' => $definition->initialCategory,
                 'authority' => $definition->authority, 'acceptance' => $definition->acceptance,
             ];
