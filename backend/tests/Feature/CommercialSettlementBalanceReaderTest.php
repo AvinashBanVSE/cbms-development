@@ -232,6 +232,27 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
             'reject stale settlement reconciliation after payout state changes');
     }
 
+    public function test_settlement_reconciliation_does_not_accept_a_payout_state_without_matching_history(): void
+    {
+        [$actor, , $payouts] = $this->fixture();
+        DB::table('commercial_payouts')->where('id', $payouts[0]->value)->update(['revision' => 2]);
+
+        $reconciliations = new CommercialSettlementReconciliationStore($this);
+        $report = $reconciliations->report($reconciliations->reconcileObligation(
+            new CommercialSettlementReconciliationDefinition('provider.main', 'obligation.1',
+                'reconciliation:missing-payout-history'),
+            $actor,
+            'flag payout state without immutable history',
+        ));
+
+        self::assertSame('exception', $report['outcome']);
+        self::assertSame(0, $report['reserved_minor']);
+        self::assertSame(0, $report['settled_minor']);
+        self::assertSame(1000, $report['outstanding_minor']);
+        self::assertSame([['kind' => 'payout_history_mismatch', 'payout_id' => $payouts[0]->value]],
+            $report['exceptions']);
+    }
+
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void
     {
         $actor = CanonicalIdentifier::generate();

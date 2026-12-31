@@ -47,8 +47,16 @@ final readonly class CommercialSettlementReconciliationStore
                 ->get(['allocations.id as allocation_id', 'allocations.payout_id', 'allocations.amount_minor as allocated_minor',
                     'allocations.currency as allocation_currency', 'payouts.context_reference',
                     'payouts.beneficiary_reference', 'payouts.amount_minor as payout_minor', 'payouts.currency as payout_currency',
-                    'payouts.state', 'payouts.revision']);
+                    'payouts.state', 'payouts.revision', 'payouts.outcome_provider_reference',
+                    'payouts.outcome_evidence_reference']);
             $payoutIds = $allocations->pluck('payout_id')->unique()->values()->all();
+            $payoutHistory = $payoutIds === [] ? [] : DB::table('commercial_payout_history')
+                ->whereIn('payout_id', $payoutIds)->orderBy('payout_id')->orderBy('revision')
+                ->get(['payout_id', 'revision', 'state', 'snapshot'])->all();
+            $historyByPayout = [];
+            foreach ($payoutHistory as $history) {
+                $historyByPayout[$this->stringValue($this->rowValue($history, 'payout_id'), 'Payout history identity')][] = $history;
+            }
             $payoutAllocations = $payoutIds === [] ? [] : DB::table('commercial_payout_allocations as allocations')
                 ->join('commercial_settlement_obligations as obligations', 'obligations.id', '=', 'allocations.obligation_id')
                 ->whereIn('allocations.payout_id', $payoutIds)->orderBy('allocations.payout_id')
@@ -91,6 +99,13 @@ final readonly class CommercialSettlementReconciliationStore
                 if (($payoutTotals[$payoutId] ?? null) !== $this->integerValue(
                     $this->rowValue($allocation, 'payout_minor'), 'Payout amount')) {
                     $exceptions[] = ['kind' => 'payout_allocation_total_mismatch', 'payout_id' => $payoutId];
+                }
+                if (! $this->payoutHistoryMatches($allocation, $historyByPayout[$payoutId] ?? [])) {
+                    $exceptions[] = ['kind' => 'payout_history_mismatch', 'payout_id' => $payoutId];
+                    $unresolved[] = ['kind' => 'payout_history_unavailable', 'payout_id' => $payoutId,
+                        'state' => $state, 'amount_minor' => $amount];
+
+                    continue;
                 }
                 if ($state === CommercialPayoutState::Pending->value || $state === CommercialPayoutState::Processing->value) {
                     $reserved = $this->safeAdd($reserved, $amount);
@@ -136,6 +151,8 @@ final readonly class CommercialSettlementReconciliationStore
                     'beneficiary_reference' => $this->rowValue($allocation, 'beneficiary_reference'),
                     'state' => $this->rowValue($allocation, 'state'),
                     'revision' => $this->rowValue($allocation, 'revision'),
+                    'outcome_provider_reference' => $this->rowValue($allocation, 'outcome_provider_reference'),
+                    'outcome_evidence_reference' => $this->rowValue($allocation, 'outcome_evidence_reference'),
                     'payout_minor' => $this->rowValue($allocation, 'payout_minor'),
                     'payout_currency' => $this->rowValue($allocation, 'payout_currency'),
                     'allocated_minor' => $this->rowValue($allocation, 'allocated_minor'),
@@ -282,5 +299,70 @@ final readonly class CommercialSettlementReconciliationStore
         }
 
         return $left + $right;
+    }
+
+    /** @param list<object> $history */
+    private function payoutHistoryMatches(object $payout, array $history): bool
+    {
+        $payoutId = $this->stringValue($this->rowValue($payout, 'payout_id'), 'Payout identity');
+        $currentRevision = $this->integerValue($this->rowValue($payout, 'revision'), 'Payout revision');
+        $currentState = $this->stringValue($this->rowValue($payout, 'state'), 'Payout state');
+        if ($currentRevision < 1 || count($history) !== $currentRevision) {
+            return false;
+        }
+
+        $previousState = null;
+        foreach ($history as $index => $entry) {
+            $revision = $this->integerValue($this->rowValue($entry, 'revision'), 'Payout history revision');
+            $state = $this->stringValue($this->rowValue($entry, 'state'), 'Payout history state');
+            $encoded = $this->rowValue($entry, 'snapshot');
+            if ($revision !== $index + 1 || ! is_string($encoded)) {
+                return false;
+            }
+            try {
+                $snapshot = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                return false;
+            }
+            if (! is_array($snapshot) || array_is_list($snapshot) || ($snapshot['payout_id'] ?? null) !== $payoutId) {
+                return false;
+            }
+            if ($revision === 1) {
+                if ($state !== CommercialPayoutState::Pending->value
+                    || ($snapshot['state'] ?? null) !== CommercialPayoutState::Pending->value) {
+                    return false;
+                }
+            } else {
+                if (($snapshot['revision'] ?? null) !== $revision) {
+                    return false;
+                }
+                if ($previousState === CommercialPayoutState::Pending->value) {
+                    $validTransition = in_array($state, [CommercialPayoutState::Processing->value,
+                        CommercialPayoutState::Successful->value, CommercialPayoutState::Failed->value,
+                        CommercialPayoutState::Cancelled->value], true);
+                } else {
+                    $validTransition = $previousState === CommercialPayoutState::Processing->value
+                        && in_array($state, [CommercialPayoutState::Successful->value,
+                            CommercialPayoutState::Failed->value], true);
+                }
+                if (! $validTransition) {
+                    return false;
+                }
+                if (in_array($state, [CommercialPayoutState::Successful->value, CommercialPayoutState::Failed->value], true)) {
+                    if (($snapshot['outcome'] ?? null) !== $state
+                        || ($snapshot['provider_reference'] ?? null)
+                            !== $this->rowValue($payout, 'outcome_provider_reference')
+                        || ($snapshot['evidence_reference'] ?? null)
+                            !== $this->rowValue($payout, 'outcome_evidence_reference')) {
+                        return false;
+                    }
+                } elseif (($snapshot['to_state'] ?? null) !== $state) {
+                    return false;
+                }
+            }
+            $previousState = $state;
+        }
+
+        return $previousState === $currentState;
     }
 }
