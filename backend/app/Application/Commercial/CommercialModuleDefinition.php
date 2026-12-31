@@ -40,6 +40,11 @@ final readonly class CommercialModuleDefinition
         array $dependencyReferences = [],
     ) {
         $this->supportedEntityTypes = self::identifiers($supportedEntityTypes, true);
+        foreach ($this->supportedEntityTypes as $entityType) {
+            if (! in_array($entityType, ['main', 'provider', 'organization', 'distributor', 'shop'], true)) {
+                throw new InvalidArgumentException('Commercial module entity type is unavailable.');
+            }
+        }
         $this->resources = self::identifiers($resources);
         $this->actions = self::identifiers($actions);
         $this->bindings = self::bindings($bindings, $this->resources, $this->actions);

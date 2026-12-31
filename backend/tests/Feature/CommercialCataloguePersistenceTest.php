@@ -10,6 +10,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialModuleDefinition;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -865,6 +866,21 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             self::fail('A cyclic module dependency was published.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial module dependency cycle is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_commercial_module_definition_rejects_unsupported_business_entity_types(): void
+    {
+        try {
+            CommercialModuleDefinition::fromArray([
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['provider', 'unregistered_entity'],
+                'resources' => ['module.settings'], 'actions' => ['read'],
+                'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ]);
+            self::fail('A commercial Module declared an unsupported business entity type.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial module entity type is unavailable.', $exception->getMessage());
         }
     }
 
