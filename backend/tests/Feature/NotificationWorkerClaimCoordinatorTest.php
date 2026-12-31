@@ -45,6 +45,19 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
                 'actor_reference' => $worker->value, 'reason' => 'coordinator intent',
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $coordinator->claimOccurrenceAndIntent($occurrence, $intent, $worker,
+                        CarbonImmutable::now()->addMinute(), CarbonImmutable::now()->addMinute(), $reason);
+                    self::fail('A control character was accepted in a worker claim reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Notification worker claim reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame('pending', DB::table('communication_notification_schedule_occurrences')
+                ->where('id', $occurrence->value)->value('state'));
+            self::assertSame('pending', DB::table('communication_notification_intents')
+                ->where('id', $intent->value)->value('state'));
             self::assertSame(['occurrence_revision' => 2, 'intent_revision' => 2],
                 $coordinator->claimOccurrenceAndIntent($occurrence, $intent, $worker,
                     CarbonImmutable::now()->addMinute(), CarbonImmutable::now()->addMinute(),

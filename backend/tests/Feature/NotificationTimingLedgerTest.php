@@ -638,14 +638,16 @@ final class NotificationTimingLedgerTest extends TestCase
             self::assertSame('Notification intent purpose is unavailable.', $exception->getMessage());
         }
 
-        try {
-            DB::transaction(function () use ($ledger, $occurrence, $policy, $actor): void {
-                $ledger->materializeOccurrence($occurrence, $policy, 'valid-reason-key',
-                    CarbonImmutable::now()->subMinute(), null, $actor, ' leading whitespace');
-            });
-            self::fail('An invalid timing reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Notification timing operation reason is invalid.', $exception->getMessage());
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+            try {
+                DB::transaction(function () use ($ledger, $occurrence, $policy, $actor, $index, $reason): void {
+                    $ledger->materializeOccurrence($occurrence, $policy, 'valid-reason-key-'.$index,
+                        CarbonImmutable::now()->subMinute(), null, $actor, $reason);
+                });
+                self::fail('A control character was accepted in a timing operation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification timing operation reason is invalid.', $exception->getMessage());
+            }
         }
     }
 

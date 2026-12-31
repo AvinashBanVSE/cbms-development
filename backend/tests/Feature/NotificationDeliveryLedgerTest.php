@@ -63,6 +63,12 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
                 'Notification delivery idempotency key is unavailable.'],
             ['recipient-reference', 'account.security', 'email', 'valid-key-3', ' invalid reason',
                 'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-4', "line\nbreak",
+                'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-5', "line\rbreak",
+                'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-6', "nul\0byte",
+                'Notification delivery operation reason is invalid.'],
         ];
 
         foreach ($cases as [$recipient, $purpose, $channel, $key, $reason, $message]) {
