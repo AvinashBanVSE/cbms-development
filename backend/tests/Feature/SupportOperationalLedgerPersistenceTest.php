@@ -12,6 +12,7 @@ use App\Application\Support\SupportProblemLedger;
 use App\Application\Support\SupportProblemState;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -179,5 +180,46 @@ final class SupportOperationalLedgerPersistenceTest extends TestCase
             self::assertSame([1, 2], DB::table('support_knowledge_articles')->where('article_key', 'password-recovery-versions')
                 ->orderBy('version')->pluck('version')->map(static fn ($version): int => (int) $version)->all());
         });
+    }
+
+    public function test_knowledge_article_version_series_serializes_an_independent_writer(): void
+    {
+        $articles = new KnowledgeArticleLedger;
+        $author = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($articles, $author): void {
+            $articles->materializeDraft(
+                CanonicalIdentifier::generate(), 'support-concurrent-version-series', 'ART-VERSION-RACE-0001', 1,
+                'guide', 'global', 'authenticated-users', null, 'Versioned guide', 'Initial guide.',
+                'knowledge-version-race-key-1', $author, 'create first version for concurrency test',
+            );
+        });
+
+        $default = DB::getDefaultConnection();
+        config(['database.connections.support_knowledge_second' => config('database.connections.'.$default)]);
+        $second = DB::connection('support_knowledge_second');
+        $second->beginTransaction();
+        try {
+            self::assertNotSame(DB::connection($default)->scalar('SELECT pg_backend_pid()'),
+                $second->scalar('SELECT pg_backend_pid()'));
+            $second->statement("SET LOCAL lock_timeout TO '100ms'");
+            DB::setDefaultConnection('support_knowledge_second');
+            try {
+                (new KnowledgeArticleLedger)->materializeDraft(
+                    CanonicalIdentifier::generate(), 'support-concurrent-version-series', 'ART-VERSION-RACE-0002', 2,
+                    'guide', 'global', 'authenticated-users', null, 'Versioned guide', 'Concurrent next guide.',
+                    'knowledge-version-race-key-2', $author, 'attempt concurrent second version',
+                );
+                self::fail('Concurrent knowledge version writer bypassed the article-key lock.');
+            } catch (QueryException $exception) {
+                self::assertSame('55P03', $exception->getCode());
+            }
+        } finally {
+            DB::setDefaultConnection($default);
+            $second->rollBack();
+            DB::purge('support_knowledge_second');
+        }
+
+        self::assertSame(1, DB::table('support_knowledge_articles')
+            ->where('article_key', 'support-concurrent-version-series')->count());
     }
 }
