@@ -27,6 +27,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use App\Http\Controllers\ProtectedConsoleInstallationController;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class ProtectedConsoleInstallationControllerTest extends TestCase
@@ -647,6 +648,55 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             'serving' => false,
         ], $response->getData(true));
         self::assertArrayNotHasKey('user_code', $response->getData(true));
+    }
+
+    public function test_failed_finalization_admission_never_reaches_the_atomic_writer(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $owner = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $verification = new InstallationSecretVerification($target, CanonicalIdentifier::generate()->value, 2, 'qualified-operator');
+        $plan = new InstallationStagingPlan(
+            $target, $verification->secretId, 2, 'qualified-operator',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4),
+            'console-authorization', 'Example Legal', 'Private Limited', 'Trading name', 'verified-association',
+            [$owner], $account, 'owner@example.test', 'both_required', hash('sha256', 'installation-rejected-input'),
+        );
+        $reconciliation = new InstallationStagingReconciliation(
+            $target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
+        );
+        $attempt = $this->createMock(ProtectedInstallationAttemptContract::class);
+        $attempt->method('verify')->willReturn($verification);
+        $staging = $this->createMock(ProtectedInstallationStagingContract::class);
+        $staging->method('prepare')->willReturn($plan);
+        $staging->method('reconcile')->with($plan, $verification)->willReturn($reconciliation);
+        $admissions = $this->createMock(ProtectedInstallationFinalizationAdmissionContract::class);
+        $admissions->expects(self::once())->method('admit')
+            ->willThrowException(new InvalidArgumentException('Installation finalization admission unavailable.'));
+        $writer = $this->createMock(ProtectedInstallationFinalizationWriter::class);
+        $writer->expects(self::never())->method('commit');
+        $context = $this->createMock(ProtectedInstallationContext::class);
+        $context->method('operatorReference')->willReturn('qualified-operator');
+        $context->method('verifierKey')->willReturn('protected-verifier-key');
+        $ingress = $this->createMock(TrustedIngressProvider::class);
+        $ingress->method('resolve')->willReturn($plan->ingress);
+        $this->app->instance(ProtectedInstallationAttemptContract::class, $attempt);
+        $this->app->instance(ProtectedInstallationStagingContract::class, $staging);
+        $this->app->instance(ProtectedInstallationFinalizationAdmissionContract::class, $admissions);
+        $this->app->instance(ProtectedInstallationFinalizationWriter::class, $writer);
+        $this->app->instance(ProtectedInstallationContext::class, $context);
+        $this->app->instance(TrustedIngressProvider::class, $ingress);
+        $request = Request::create('/api/v1/protected-console/'.$target->value.'/installation/finalize', 'POST', [
+            'secret' => 'synthetic-installation-secret', 'request_key' => 'rejected-finalize-request-01',
+            'confirmation' => 'Confirm exact protected installation target',
+            'operator_authorization' => 'console-authorization', 'legal_name' => 'Example Legal',
+            'legal_form' => 'Private Limited', 'professional_name' => 'Trading name',
+            'professional_association_reference' => 'verified-association', 'owners' => [$owner->value],
+            'account_subject' => $account->value, 'email' => 'owner@example.test', 'credential_mode' => 'both_required',
+        ]);
+
+        $this->expectExceptionMessage('Installation finalization admission unavailable.');
+        app(ProtectedConsoleInstallationController::class)->finalize($request, $target->value);
     }
 
     public function test_finalize_admission_route_fails_closed_without_trusted_platform_ingress(): void
