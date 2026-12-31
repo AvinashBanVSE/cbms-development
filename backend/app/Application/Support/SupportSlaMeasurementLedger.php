@@ -14,6 +14,27 @@ use InvalidArgumentException;
 /** Records immutable SLA/OLA observations without calculating or granting a service promise. */
 final readonly class SupportSlaMeasurementLedger
 {
+    public function recordIntervalEvidence(
+        CanonicalIdentifier $measurement,
+        SupportSlaIntervalEvidence $evidence,
+    ): void {
+        $this->requireTransaction();
+        $values = [
+            'measurement_id' => $measurement->value,
+            'interval_snapshot' => $evidence->canonicalJson(),
+            'interval_digest' => $evidence->digest(),
+        ];
+        DB::table('support_ticket_sla_measurement_interval_evidence')->insertOrIgnore([
+            ...$values,
+            'recorded_at' => now('UTC'),
+        ]);
+        $existing = DB::table('support_ticket_sla_measurement_interval_evidence')
+            ->where('measurement_id', $measurement->value)->first();
+        if ($existing === null || $existing->interval_digest !== $values['interval_digest']) {
+            throw new InvalidArgumentException('Support SLA interval evidence identity is conflicting.');
+        }
+    }
+
     public function record(
         CanonicalIdentifier $measurement,
         CanonicalIdentifier $ticket,

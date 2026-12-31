@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
+use App\Application\Support\SupportSlaIntervalEvidence;
 use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportSlaThresholdPolicy;
@@ -106,6 +107,21 @@ final class AuthorizedSupportSlaMeasurementOperationsTest extends TestCase
             );
         });
 
+        $evidence = DB::table('support_ticket_sla_measurement_interval_evidence')
+            ->where('measurement_id', $measurement->value)->first();
+        self::assertNotNull($evidence);
+        $snapshot = json_decode($evidence->interval_snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('2027-01-04T03:30:00.000000Z', $snapshot['countable'][0]['start_at']);
+        self::assertSame('2027-01-04T04:30:00.000000Z', $snapshot['countable'][0]['end_at']);
+        self::assertSame([], $snapshot['customer_wait']);
+        (new SupportSlaMeasurementLedger)->recordIntervalEvidence($measurement, new SupportSlaIntervalEvidence([
+            new SupportSlaInterval(
+                CarbonImmutable::parse('2027-01-04 09:00:00 Asia/Kolkata'),
+                CarbonImmutable::parse('2027-01-04 10:00:00 Asia/Kolkata'),
+            ),
+        ], []));
+        self::assertSame(1, DB::table('support_ticket_sla_measurement_interval_evidence')
+            ->where('measurement_id', $measurement->value)->count());
         self::assertSame(['support_sla_measurements.record'], $guard->operations);
     }
 }

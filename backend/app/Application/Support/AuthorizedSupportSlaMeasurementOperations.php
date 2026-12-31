@@ -47,19 +47,22 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         string $reason,
     ): CanonicalIdentifier {
         $end = CarbonImmutable::instance($eventAt);
-        $elapsedSeconds = ($this->intervalCalculator ?? new SupportSlaCountableIntervalCalculator)->secondsForPolicy(
-            $policy, $start, $end, $countableIntervals, $customerWaitIntervals,
-        );
+        $calculator = $this->intervalCalculator ?? new SupportSlaCountableIntervalCalculator;
+        $intervalEvidence = $calculator->intervalEvidence($start, $end, $countableIntervals, $customerWaitIntervals);
+        $elapsedSeconds = $calculator->secondsForEvidence($intervalEvidence, $policy->customerWaitPauses);
         if (($outcome === SupportSlaMeasurementOutcome::Breached && ! $policy->isBreached($elapsedSeconds))
             || ($outcome === SupportSlaMeasurementOutcome::Met && $policy->isBreached($elapsedSeconds))) {
             throw new InvalidArgumentException('Support SLA measurement outcome conflicts with policy target.');
         }
 
-        return $this->record(
+        $recorded = $this->record(
             $measurement, $ticket, $ticketRevision, $cycleReference, $policy->cycleType, $outcome,
             $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
             $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
         );
+        $this->ledger->recordIntervalEvidence($recorded, $intervalEvidence);
+
+        return $recorded;
     }
 
     public function record(
