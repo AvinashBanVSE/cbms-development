@@ -22,9 +22,14 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
 {
     use DatabaseTransactions;
 
+    private bool $denyRecovery = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->denyRecovery && $operation === 'commercial_negative_balance_recoveries.record') {
+            throw new InvalidArgumentException('Commercial recovery recording denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -39,6 +44,14 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
         );
 
         $recovery = $store->record($definition, $actor, 'record approved negative balance recovery');
+        $this->denyRecovery = true;
+        try {
+            $store->record($definition, $actor, 'reject unauthorized recovery replay');
+            self::fail('An unauthorized recovery replay returned the existing record.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial recovery recording denied.', $exception->getMessage());
+        }
+        $this->denyRecovery = false;
         self::assertSame($recovery->value, $store->record($definition, $actor, 'replay recovery instruction')->value);
         self::assertEquals([
             'context_reference' => 'commercial-account:recovery-1',
