@@ -103,19 +103,31 @@ final readonly class ReferenceDataImportBatch
         foreach ($records as $record) {
             $parents[$record->code] = $record->parentCode;
         }
+        /** @var array<string,true> $completed */
+        $completed = [];
+        /** @var array<string,true> $active */
+        $active = [];
         foreach ($parents as $code => $_parent) {
-            $visited = [];
+            if (isset($completed[$code])) {
+                continue;
+            }
+
+            /** @var list<string> $path */
+            $path = [];
             $current = $code;
-            while (array_key_exists($current, $parents)) {
-                if (isset($visited[$current])) {
+            while ($current !== null && array_key_exists($current, $parents)
+                && ! isset($completed[$current])) {
+                if (isset($active[$current])) {
                     throw new InvalidArgumentException('Reference-data import contains a parent cycle.');
                 }
-                $visited[$current] = true;
-                $parent = $parents[$current];
-                if ($parent === null) {
-                    break;
-                }
-                $current = $parent;
+                $active[$current] = true;
+                $path[] = $current;
+                $current = $parents[$current];
+            }
+
+            foreach ($path as $visitedCode) {
+                unset($active[$visitedCode]);
+                $completed[$visitedCode] = true;
             }
         }
     }

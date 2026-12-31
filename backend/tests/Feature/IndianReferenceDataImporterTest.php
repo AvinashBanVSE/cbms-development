@@ -86,6 +86,27 @@ final class IndianReferenceDataImporterTest extends TestCase
         }
     }
 
+    public function test_import_accepts_a_long_valid_parent_chain(): void
+    {
+        $rows = [];
+        for ($index = 0; $index < 1200; $index++) {
+            $rows[] = [
+                'code' => 'node-'.str_pad((string) $index, 4, '0', STR_PAD_LEFT),
+                'label' => 'Node '.$index,
+                'parent_code' => $index === 0
+                    ? null
+                    : 'node-'.str_pad((string) ($index - 1), 4, '0', STR_PAD_LEFT),
+            ];
+        }
+
+        $batch = (new IndianReferenceDataImporter)->import(
+            'india.reference', 1, 'synthetic-long-chain', str_repeat('c', 64), $rows,
+        );
+
+        self::assertCount(1200, $batch->records);
+        self::assertSame('node-1199', $batch->records[1199]->code);
+    }
+
     public function test_import_rejects_numeric_codes_and_untrusted_source_digest(): void
     {
         $this->expectException(InvalidArgumentException::class);
