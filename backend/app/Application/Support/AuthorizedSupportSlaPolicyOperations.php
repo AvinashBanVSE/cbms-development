@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,7 @@ final readonly class AuthorizedSupportSlaPolicyOperations
             $policy, $policyReference, $policyVersion, $cycleType, $targetSeconds, $warningThresholds,
             $customerWaitPauses, $effectiveFrom, $effectiveUntil, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_sla_policy_versions.define', $actor, [], [
                 'record_family' => 'support', 'record_type' => 'support_sla_policy_version',
                 'record_id' => $policy->value, 'policy_reference' => $policyReference,

@@ -9,6 +9,7 @@ use App\Application\Support\AuthorizedSupportSlaPolicyOperations;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaPolicyVersionLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ final class AuthorizedSupportSlaPolicyOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 if ($operation !== 'support_sla_policy_versions.define'
                     || ($after['record_type'] ?? null) !== 'support_sla_policy_version'
                     || ($after['policy_reference'] ?? null) !== 'support-sla-policy-test') {
@@ -61,6 +63,7 @@ final class AuthorizedSupportSlaPolicyOperationsTest extends TestCase
                 public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                     array $after, string $reason): void
                 {
+                    SecurityChangeFence::assertHeld();
                     throw new InvalidArgumentException('Support SLA policy access denied.');
                 }
             },

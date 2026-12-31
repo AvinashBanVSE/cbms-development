@@ -9,6 +9,7 @@ use App\Application\Support\AuthorizedSupportSlaCalendarOperations;
 use App\Application\Support\SupportSlaCalendarDefinition;
 use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,7 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_type'] ?? null) !== 'support_sla_calendar_version'
@@ -73,7 +75,10 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
         $guard = new class implements AuthorityChangeGuard
         {
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
-                array $after, string $reason): void {}
+                array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+            }
         };
         $operations = new AuthorizedSupportSlaCalendarOperations(new SupportSlaCalendarVersionLedger, $guard);
         $actor = CanonicalIdentifier::generate();
