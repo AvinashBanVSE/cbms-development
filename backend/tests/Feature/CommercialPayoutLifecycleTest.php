@@ -283,6 +283,46 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
     }
 
+    public function test_reconciliation_requires_current_authority_before_provider_inquiry(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:reconcile-denied', 'obligation:reconcile-denied', 'provider:reconcile', 400, 'INR',
+        ), $actor, 'register denied reconciliation obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:reconcile-denied', 'provider:reconcile', 'bank:reconcile', 'INR',
+            [['obligation_reference' => 'obligation:reconcile-denied', 'amount_minor' => 400]], 'payout:reconcile-denied',
+        ), $actor, 'prepare unauthorized payout inquiry');
+        $payouts->process($payout, 1, $actor, 'persist payout Processing before unauthorized inquiry');
+        $provider = new class implements CommercialPayoutOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'bank:reconcile';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $this->deniedOperation = 'commercial_payouts.outcome';
+
+        try {
+            (new CommercialPayoutExecutionReconciliationWorker($payouts, $provider))
+                ->reconcile($payout, 2, $actor, 'deny unauthorized payout inquiry');
+            self::fail('Unauthorized actor reached the payout provider inquiry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payout initiation denied.', $exception->getMessage());
+        }
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+    }
+
     public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();

@@ -29,6 +29,7 @@ final readonly class CommercialPayoutExecutionReconciliationWorker
             || $binding->methodReference !== $this->provider->methodReference()) {
             throw new InvalidArgumentException('Commercial payout reconciliation binding is unavailable.');
         }
+        $this->payouts->authorizeOutcomeInquiry($payout, $expectedRevision, $actor, $reason);
 
         try {
             $evidence = $this->provider->inquire($binding);

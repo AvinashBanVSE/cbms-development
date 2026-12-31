@@ -32,6 +32,7 @@ final readonly class CommercialRefundExecutionReconciliationWorker
             || $binding->methodReference !== $this->provider->methodReference()) {
             throw new InvalidArgumentException('Commercial refund reconciliation binding is unavailable.');
         }
+        $this->refunds->authorizeOutcomeInquiry($refund, $expectedRevision, $actor, $reason);
 
         try {
             $evidence = $this->provider->inquire($binding);

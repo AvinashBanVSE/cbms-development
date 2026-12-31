@@ -268,6 +268,43 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialPaymentAttemptState::Processing->value, $attempts->snapshot($attempt)['state']);
     }
 
+    public function test_reconciliation_requires_current_authority_before_provider_inquiry(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 200, 'INR', 'payment:reconcile-unauthorized',
+        ), $actor, 'prepare unauthorized payment inquiry');
+        $attempts->markProcessing($attempt, 1, $actor, 'persist payment Processing before unauthorized inquiry');
+        $provider = new class implements CommercialPaymentOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $this->deniedOperation = 'commercial_payment_attempts.outcome';
+
+        try {
+            (new CommercialPaymentExecutionReconciliationWorker($attempts, $provider))
+                ->reconcile($attempt, 2, $actor, 'deny unauthorized payment inquiry');
+            self::fail('Unauthorized actor reached the payment provider inquiry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment outcome denied.', $exception->getMessage());
+        }
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialPaymentAttemptState::Processing->value, $attempts->snapshot($attempt)['state']);
+    }
+
     public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
     {
         [$actor, $invoice] = $this->fixtures();

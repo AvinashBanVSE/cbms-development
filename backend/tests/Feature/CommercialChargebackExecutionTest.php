@@ -344,6 +344,45 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
             $chargebacks->snapshot($chargeback)['state']);
     }
 
+    public function test_reconciliation_requires_current_authority_before_provider_inquiry(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'chargeback:reconcile-unauthorized',
+        ), $actor, 'prepare unauthorized chargeback inquiry');
+        $chargebacks->process($chargeback, 1, $actor, 'persist chargeback Processing before unauthorized inquiry');
+        $provider = new class implements CommercialChargebackOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $this->deniedOperation = 'commercial_chargeback_executions.outcome';
+
+        try {
+            (new CommercialChargebackExecutionReconciliationWorker($chargebacks, $provider))
+                ->reconcile($chargeback, 2, $actor, 'deny unauthorized chargeback inquiry');
+            self::fail('Unauthorized actor reached the chargeback provider inquiry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial chargeback initiation denied.', $exception->getMessage());
+        }
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialChargebackExecutionState::Processing->value,
+            $chargebacks->snapshot($chargeback)['state']);
+    }
+
     public function test_chargeback_reservation_counts_existing_refunds_and_replays_safely(): void
     {
         [$actor, $payment] = $this->fixtures();

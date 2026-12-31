@@ -150,6 +150,28 @@ final readonly class CommercialPayoutStore
         return $this->outcomeBinding($row);
     }
 
+    /** Recheck current authority before a read-only provider inquiry on an uncertain disbursement. */
+    public function authorizeOutcomeInquiry(CanonicalIdentifier $payout, int $expectedRevision,
+        CanonicalIdentifier $actor, string $reason): void
+    {
+        $this->requireReason($reason);
+        DB::transaction(function () use ($payout, $expectedRevision, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_payouts')->where('id', $payout->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial payout reconciliation is unavailable.');
+            }
+            $binding = $this->outcomeBinding($row);
+            if ($binding->state !== CommercialPayoutState::Processing->value
+                || $binding->revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial payout reconciliation binding is unavailable.');
+            }
+            $snapshot = $binding->toArray();
+            $this->authority->verify('commercial_payouts.outcome', $actor,
+                $snapshot, $snapshot, $reason);
+        }, 3);
+    }
+
     public function cancel(CanonicalIdentifier $payout, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {

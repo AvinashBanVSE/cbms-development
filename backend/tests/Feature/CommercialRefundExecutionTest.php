@@ -331,6 +331,44 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             ->where('refund_execution_id', $refund->value)->count());
     }
 
+    public function test_reconciliation_requires_current_authority_before_provider_inquiry(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'refund:reconcile-unauthorized',
+        ), $actor, 'prepare unauthorized refund status inquiry');
+        $refunds->process($refund, 1, $actor, 'persist refund Processing before unauthorized inquiry');
+        $provider = new class implements CommercialRefundOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $this->deniedOperation = 'commercial_refund_executions.outcome';
+
+        try {
+            (new CommercialRefundExecutionReconciliationWorker($refunds, $provider))
+                ->reconcile($refund, 2, $actor, 'deny unauthorized refund status inquiry');
+            self::fail('Unauthorized actor reached the refund provider inquiry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial refund initiation denied.', $exception->getMessage());
+        }
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {

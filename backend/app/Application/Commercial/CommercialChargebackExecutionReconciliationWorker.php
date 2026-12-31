@@ -29,6 +29,7 @@ final readonly class CommercialChargebackExecutionReconciliationWorker
             || $binding->methodReference !== $this->provider->methodReference()) {
             throw new InvalidArgumentException('Commercial chargeback reconciliation binding is unavailable.');
         }
+        $this->chargebacks->authorizeOutcomeInquiry($chargeback, $expectedRevision, $actor, $reason);
 
         try {
             $evidence = $this->provider->inquire($binding);

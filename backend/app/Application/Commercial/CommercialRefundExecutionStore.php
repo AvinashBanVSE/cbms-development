@@ -111,6 +111,28 @@ final readonly class CommercialRefundExecutionStore
         return $this->outcomeBinding($row);
     }
 
+    /** Recheck current authority before a read-only provider inquiry on an uncertain execution. */
+    public function authorizeOutcomeInquiry(CanonicalIdentifier $refund, int $expectedRevision,
+        CanonicalIdentifier $actor, string $reason): void
+    {
+        $this->requireReason($reason);
+        DB::transaction(function () use ($refund, $expectedRevision, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_refund_executions')->where('id', $refund->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial refund reconciliation is unavailable.');
+            }
+            $binding = $this->outcomeBinding($row);
+            if ($binding->state !== CommercialRefundExecutionState::Processing->value
+                || $binding->revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial refund reconciliation binding is unavailable.');
+            }
+            $snapshot = $binding->toArray();
+            $this->authority->verify('commercial_refund_executions.outcome', $actor,
+                $snapshot, $snapshot, $reason);
+        }, 3);
+    }
+
     public function cancel(CanonicalIdentifier $refund, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {

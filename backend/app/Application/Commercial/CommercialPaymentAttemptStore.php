@@ -348,6 +348,28 @@ final readonly class CommercialPaymentAttemptStore
         return $this->outcomeBinding($row);
     }
 
+    /** Recheck current authority before a read-only provider inquiry on an uncertain attempt. */
+    public function authorizeOutcomeInquiry(CanonicalIdentifier $attempt, int $expectedRevision,
+        CanonicalIdentifier $actor, string $reason): void
+    {
+        $this->requireReason($reason);
+        DB::transaction(function () use ($attempt, $expectedRevision, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_payment_attempts')->where('id', $attempt->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial payment reconciliation is unavailable.');
+            }
+            $binding = $this->outcomeBinding($row);
+            if ($binding->state !== CommercialPaymentAttemptState::Processing
+                || $binding->revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial payment reconciliation binding is unavailable.');
+            }
+            $snapshot = $binding->toArray();
+            $this->authority->verify('commercial_payment_attempts.outcome', $actor,
+                $snapshot, $snapshot, $reason);
+        }, 3);
+    }
+
     private function transition(CanonicalIdentifier $attempt, int $expectedRevision,
         CommercialPaymentAttemptState $target, CanonicalIdentifier $actor, string $reason): int
     {
