@@ -50,6 +50,7 @@ final readonly class CommercialOrderStore
             $existing = DB::table('commercial_orders')->where('context_reference', $definition->contextReference)
                 ->where('idempotency_key', $definition->idempotencyKey)->first();
             if ($existing !== null) {
+                $this->assertAcceptedTermsIntegrity($existing);
                 if ($this->stringValue($this->rowValue($existing, 'commercial_account_reference'), 'Commercial order account')
                         !== $definition->commercialAccountReference
                     || $this->stringValue($this->rowValue($existing, 'subject_reference'), 'Commercial order subject')
@@ -274,8 +275,45 @@ final readonly class CommercialOrderStore
         if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
             throw new InvalidArgumentException('Commercial order is unavailable for transition.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
 
         return $row;
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Commercial order accepted terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial order accepted terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms) || $terms === []) {
+            throw new InvalidArgumentException('Commercial order accepted terms are unavailable.');
+        }
+        $acceptedTerms = [];
+        foreach ($terms as $key => $value) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Commercial order accepted terms are unavailable.');
+            }
+            $acceptedTerms[$key] = $value;
+        }
+        $effectiveAt = $this->schedule($row, 'effective_at');
+        $expiresAt = $this->schedule($row, 'expires_at');
+        $definition = new CommercialOrderDefinition(
+            $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial order account'),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial order subject'),
+            $this->stringValue($this->rowValue($row, 'operation_reference'), 'Commercial order operation'),
+            $acceptedTerms,
+            $effectiveAt?->toDateTimeImmutable(),
+            $expiresAt?->toDateTimeImmutable(),
+            $this->stringValue($this->rowValue($row, 'idempotency_key'), 'Commercial order idempotency key'),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint)) {
+            throw new InvalidArgumentException('Commercial order accepted terms integrity check failed.');
+        }
     }
 
     /** @return array<string,mixed> */
@@ -292,6 +330,8 @@ final readonly class CommercialOrderStore
     /** @return array<string,mixed> */
     private function snapshotFromRow(object $row): array
     {
+        $this->assertAcceptedTermsIntegrity($row);
+
         return ['order_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
             'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial order context'),
             'commercial_account_reference' => $this->stringValue($this->rowValue($row, 'commercial_account_reference'),

@@ -56,6 +56,27 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
+    public function test_order_completion_rejects_terms_changed_without_matching_fingerprint(): void
+    {
+        [$actor, $definition] = $this->definition();
+        $orders = new CommercialOrderStore($this);
+        $order = $orders->createDraft($definition, $actor, 'create order integrity fixture');
+        $orders->submit($order, 1, $actor, 'submit order integrity fixture');
+        DB::table('commercial_orders')->where('id', $order->value)->update([
+            'accepted_terms' => json_encode(['changed' => 'terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                $definition->operationReference, $definition->termsFingerprint, 'result:altered-terms',
+            ), $actor, 'reject altered order terms');
+            self::fail('Order with altered accepted terms was completed.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial order accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertSame('pending', DB::table('commercial_orders')->where('id', $order->value)->value('state'));
+    }
+
     public function test_execution_window_and_schedule_are_bound_to_the_original_order(): void
     {
         [$actor, $definition] = $this->definition('order:window', new DateTimeImmutable('2000-01-01T00:00:00Z'));
