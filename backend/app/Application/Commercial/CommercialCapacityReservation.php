@@ -152,7 +152,6 @@ final readonly class CommercialCapacityReservation
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
             ->where('catalogues.stable_reference', $capacityReference)
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->orderByDesc('versions.version')
             ->value('versions.definition');

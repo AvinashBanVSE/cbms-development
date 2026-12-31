@@ -102,6 +102,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             $actor, 'activate capacity subscription');
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');
+        $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'preserve current contract capacity after capacity sale closure');
         DB::table('capacity_pools')->insert(['pool_key' => 'test-user-pool', 'limit_value' => 1, 'version' => 1]);
 
         $attempt = CanonicalIdentifier::generate();
