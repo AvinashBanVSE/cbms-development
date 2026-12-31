@@ -18,8 +18,12 @@ use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
+use App\Application\Support\SupportSlaCycleType;
+use App\Application\Support\SupportSlaInterval;
+use App\Application\Support\SupportSlaPolicyVersionLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -69,8 +73,46 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertSame(CommercialEntitlementEligibilityState::Missing, $decision->eligibility->state);
     }
 
-    /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
-    private function subscriptionWithEntitlement(): array
+    public function test_premium_catalogue_inclusion_alone_never_selects_a_contractual_target(): void
+    {
+        [, $id] = $this->subscriptionWithEntitlement();
+        self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id,
+            'organization:support-1', 'commercial-account:support-1', SupportSlaCycleType::Resolution));
+    }
+
+    public function test_premium_measurement_requires_matching_contract_cycle_subject_and_calendar(): void
+    {
+        $start = CarbonImmutable::parse('2028-01-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $id] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.calendar', 'calendar_version' => 'v2', 'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+        $resolver = new CommercialSupportEntitlementResolver;
+        self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.policy', 'v1',
+            $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register isolated contract fixture');
+        self::assertNull($resolver->premiumSla($id, 'organization:other', 'commercial-account:support-1', $cycle));
+        self::assertNull($resolver->premiumSla($id, 'organization:support-1', 'commercial-account:support-1',
+            SupportSlaCycleType::Assignment));
+        $sla = (new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle);
+        self::assertNotNull($sla);
+        self::assertSame(600, $sla->policy->targetSeconds);
+        self::assertSame(90, $sla->seconds('test.calendar', 'v2', 'Asia/Kolkata', $start, $start->addMinutes(3),
+            [new SupportSlaInterval($start, $start->addMinutes(2))],
+            [new SupportSlaInterval($start, $start->addSeconds(30))]));
+        $this->travelTo($start->addDay());
+        self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
+        $this->expectExceptionMessage('calendar is unavailable');
+        $sla->seconds('test.calendar', 'v3', 'Asia/Kolkata', $start, $start->addMinute(), [], []);
+    }
+
+    /**
+     * @param  array<string,mixed>  $sla
+     * @return array{CanonicalIdentifier,CanonicalIdentifier}
+     */
+    private function subscriptionWithEntitlement(array $sla = []): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -103,7 +145,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         ), $actor, 'register support commercial account');
         $subscription = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:support-1', 'commercial-account:support-1',
-            'customer.support-plan', 1, ['terms_reference' => 'terms.support.v1'],
+            'customer.support-plan', 1, ['terms_reference' => 'terms.support.v1'] + ($sla === [] ? [] : ['support_sla' => $sla]),
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
         ), $actor, 'create support subscription');
         (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
