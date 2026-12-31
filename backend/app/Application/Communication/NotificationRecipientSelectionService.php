@@ -15,6 +15,7 @@ final readonly class NotificationRecipientSelectionService
         private NotificationRecipientSelectorRegistry $selectors,
         private string $consumerReference,
         private ?NotificationPolicyEffectiveVersionReader $policies = null,
+        private NotificationPolicyApplicabilityResolver $applicability = new FailClosedNotificationPolicyApplicabilityResolver,
     ) {}
 
     public function select(
@@ -131,6 +132,10 @@ final readonly class NotificationRecipientSelectionService
             $workflowStageReference,
             $workflowStageVersion,
         );
+        if (! $this->applicability->isApplicable($selection, $event)) {
+            return new NotificationRecipientSelection($capability, $event->purpose,
+                (string) $event->context['reference'], []);
+        }
         $condition = (new NotificationConditionEvaluator)->evaluate(
             $selection->configuration->condition,
             $selection->eventDefinition,

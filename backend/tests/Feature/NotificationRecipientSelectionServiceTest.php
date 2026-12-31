@@ -6,7 +6,9 @@ namespace Tests\Feature;
 
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventOccurrence;
+use App\Application\Communication\FailClosedNotificationPolicyApplicabilityResolver;
 use App\Application\Communication\NotificationEventOccurrenceReader;
+use App\Application\Communication\NotificationPolicyApplicabilityResolver;
 use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyEffectiveVersionReader;
 use App\Application\Communication\NotificationPolicyRuntimeSelection;
@@ -147,7 +149,9 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         };
         $selectors = new NotificationRecipientSelectorRegistry;
         $selectors->register($selector);
-        $service = new NotificationRecipientSelectionService($occurrences, $selectors, 'notification.worker', $policies);
+        $service = new NotificationRecipientSelectionService(
+            $occurrences, $selectors, 'notification.worker', $policies, $this->applicabilityResolver(),
+        );
 
         $result = $service->selectForPolicy($occurrence->id, $policyId);
 
@@ -164,6 +168,14 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         ));
         self::assertSame($this->capability()->code, $eventSelections[0]->recipients->capability);
         self::assertSame($this->capability()->code, $eventSelections[1]->recipients->capability);
+        $outOfScope = new NotificationRecipientSelectionService(
+            $occurrences, $selectors, 'notification.worker', $policies, $this->applicabilityResolver(false),
+        );
+        $outOfScopeSelections = $outOfScope->selectForEvent($occurrence->id);
+        self::assertSame([[], []], array_map(
+            static fn (NotificationPolicyRecipientSelection $selection): array => $selection->recipients->recipients,
+            $outOfScopeSelections,
+        ));
     }
 
     public function test_active_policy_condition_mismatch_returns_no_recipients_without_selector_dispatch(): void
@@ -213,6 +225,7 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         };
         $service = new NotificationRecipientSelectionService(
             $occurrences, new NotificationRecipientSelectorRegistry, 'notification.worker', $policies,
+            $this->applicabilityResolver(),
         );
 
         $result = $service->selectForPolicy($occurrence->id, $policyId);
@@ -280,6 +293,36 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
 
         $this->expectExceptionMessage('Notification recipient selector is unavailable.');
         $service->select(CanonicalIdentifier::generate(), $this->capability());
+    }
+
+    public function test_missing_policy_applicability_authority_fails_closed(): void
+    {
+        $occurrence = $this->occurrence();
+        $runtime = new NotificationPolicyRuntimeSelection(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            new NotificationPolicyConfiguration($occurrence->definitionId, $occurrence->definitionRevision,
+                $occurrence->purpose, ['mode' => 'self'], 'independent', $this->capability()->code,
+                ['mode' => 'unconditional'], CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'immediate'),
+            $occurrence->definition, 1, 1, 1,
+        );
+
+        $this->expectExceptionMessage('Notification policy applicability authority is unavailable.');
+        (new FailClosedNotificationPolicyApplicabilityResolver)->isApplicable($runtime, $occurrence);
+    }
+
+    private function applicabilityResolver(bool $applicable = true): NotificationPolicyApplicabilityResolver
+    {
+        return new class($applicable) implements NotificationPolicyApplicabilityResolver
+        {
+            public function __construct(private bool $applicable) {}
+
+            public function isApplicable(
+                NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence,
+            ): bool {
+                return $this->applicable;
+            }
+        };
     }
 
     private function occurrence(): NotificationEventOccurrence
