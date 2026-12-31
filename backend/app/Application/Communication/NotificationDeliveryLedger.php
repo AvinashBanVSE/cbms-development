@@ -952,7 +952,7 @@ final class NotificationDeliveryLedger
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
             || ! in_array(DatabaseRow::string($row, 'state'), [NotificationDeliveryState::Processing->value,
-                NotificationDeliveryState::AwaitingEvidence->value], true)) {
+                NotificationDeliveryState::AwaitingEvidence->value, NotificationDeliveryState::Failed->value], true)) {
             throw new InvalidArgumentException('Notification delivery is unavailable or stale for controlled retry.');
         }
         $attempt = DB::table('communication_notification_delivery_attempts')
