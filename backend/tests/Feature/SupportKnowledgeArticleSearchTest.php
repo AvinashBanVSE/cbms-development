@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Support\KnowledgeArticleLedger;
+use App\Application\Support\KnowledgeArticleState;
+use App\Application\Support\SupportKnowledgeArticleReadAuthorizer;
+use App\Application\Support\SupportKnowledgeArticleSearch;
+use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+final class SupportKnowledgeArticleSearchTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_search_returns_only_published_articles_in_the_exact_audience_and_brand(): void
+    {
+        $this->materialize('provider-a', 'customer', 'brand-a', 'published-key', 'Published troubleshooting article', true);
+        $this->materialize('provider-a', 'customer', 'brand-a', 'draft-key', 'Draft troubleshooting article', false);
+        $this->materialize('provider-b', 'customer', 'brand-a', 'other-scope-key', 'Published troubleshooting article', true);
+        $this->materialize('provider-a', 'agent', 'brand-a', 'other-audience-key', 'Published troubleshooting article', true);
+        $this->materialize('provider-a', 'customer', 'brand-b', 'other-brand-key', 'Published troubleshooting article', true);
+        $actor = CanonicalIdentifier::generate();
+        $access = new class implements SupportKnowledgeArticleReadAuthorizer
+        {
+            public array $requests = [];
+
+            public function authorize(CanonicalIdentifier $actor, string $publicationScopeReference,
+                string $audienceReference, ?string $brandReference, string $reason): void
+            {
+                $this->requests[] = [$actor->value, $publicationScopeReference, $audienceReference, $brandReference, $reason];
+            }
+        };
+
+        $results = (new SupportKnowledgeArticleSearch($access))->search(
+            'troubleshooting', 'provider-a', 'customer', 'brand-a', $actor, 'search authorized knowledge',
+        );
+
+        self::assertCount(1, $results);
+        self::assertSame('published-key', $results[0]->articleKey);
+        self::assertSame('review:evidence', $results[0]->evidenceReference);
+        self::assertSame([[$actor->value, 'provider-a', 'customer', 'brand-a', 'search authorized knowledge']],
+            $access->requests);
+    }
+
+    public function test_search_fails_closed_without_read_authority(): void
+    {
+        $this->expectExceptionMessage('Support knowledge article access is unavailable.');
+        (new SupportKnowledgeArticleSearch)->search(
+            'guide', 'provider-a', 'customer', null, CanonicalIdentifier::generate(), 'deny unqualified search',
+        );
+    }
+
+    private function materialize(
+        string $scope,
+        string $audience,
+        ?string $brand,
+        string $key,
+        string $title,
+        bool $publish,
+    ): void {
+        $article = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $ledger = new KnowledgeArticleLedger;
+        DB::transaction(function () use (
+            $ledger, $article, $actor, $scope, $audience, $brand, $key, $title, $publish,
+        ): void {
+            $ledger->materializeDraft($article, $key, $key, 1, 'guide', $scope, $audience, $brand,
+                $title, 'Synthetic test body for knowledge search.', 'key:'.$key, $actor, 'create test article');
+            if ($publish) {
+                $ledger->transition($article, 1, KnowledgeArticleState::Published, 'review:evidence', $actor,
+                    'publish test article');
+            }
+        });
+    }
+}
