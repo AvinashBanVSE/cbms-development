@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\RoleOwner;
 use App\Application\Communication\ChannelCatalogueStore;
 use App\Application\Communication\ChannelQualificationObservation;
 use App\Application\Communication\ChannelQualificationProbe;
@@ -60,10 +61,15 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
     public function test_draft_version_can_be_created_edited_published_and_policy_archived(): void
     {
         $actor = CanonicalIdentifier::generate();
+        $owner = $this->policyOwner();
         [$event, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
 
-        $created = $store->createDraft($configuration, $actor, 'register protected notification policy');
+        $created = $store->createDraftForOwner($owner, $configuration, $actor, 'register protected notification policy');
+        self::assertSame($owner->type, DB::table('communication_notification_policies')
+            ->where('id', $created['policy_id']->value)->value('owner_kind'));
+        self::assertSame($owner->id->value, DB::table('communication_notification_policies')
+            ->where('id', $created['policy_id']->value)->value('owner_reference'));
         self::assertSame('draft', DB::table('communication_notification_policies')->where('id', $created['policy_id']->value)->value('state'));
         self::assertSame('draft', DB::table('communication_notification_policy_versions')->where('id', $created['version_id']->value)->value('state'));
 
@@ -96,14 +102,14 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
 
         foreach ([' padded ', "line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
             try {
-                $store->createDraft($configuration, $actor, $reason);
+                $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, $reason);
                 self::fail('An invalid policy reason was accepted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Notification policy operation reason is invalid.', $exception->getMessage());
             }
         }
 
-        $created = $store->createDraft($configuration, $actor, 'register policy for review');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register policy for review');
         try {
             $store->transitionPolicy($created['policy_id'], 1, NotificationPolicyState::Archived,
                 ['secret' => 'must not be persisted'], $actor, 'archive policy');
@@ -120,7 +126,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $actor = CanonicalIdentifier::generate();
         [, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'register policy for lifecycle checks');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register policy for lifecycle checks');
 
         try {
             $store->transitionPolicy($created['policy_id'], 1, NotificationPolicyState::Active,
@@ -159,7 +165,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $base->messageTemplate, $base->timing, 2, 60, 3600,
         );
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'configure controlled delivery retries');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'configure controlled delivery retries');
 
         try {
             $store->deliveryRetryPolicyForVersion($created['version_id']);
@@ -204,7 +210,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $base->messageTemplate, $base->timing, 1, 60, 3600,
         );
         $policies = new NotificationPolicyDraftStore($this);
-        $published = $policies->createDraft($configuration, $actor, 'create delivery retry policy');
+        $published = $policies->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'create delivery retry policy');
         $policies->transitionDraftVersion($published['version_id'], 1, NotificationPolicyVersionState::Published,
             $actor, 'publish delivery retry policy');
         $policies->transitionPolicy($published['policy_id'], 1, NotificationPolicyState::Active,
@@ -260,6 +266,24 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         }
         self::assertSame(NotificationDeliveryState::Processing->value,
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+    }
+
+    public function test_ownerless_legacy_policy_cannot_be_activated(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [, $configuration] = $this->fixture($actor);
+        $store = new NotificationPolicyDraftStore($this);
+        $created = $store->createDraft($configuration, $actor, 'register legacy unscoped policy');
+        $store->transitionDraftVersion($created['version_id'], 1, NotificationPolicyVersionState::Published,
+            $actor, 'publish legacy unscoped policy');
+
+        try {
+            $store->transitionPolicy($created['policy_id'], 1, NotificationPolicyState::Active,
+                ['review' => 'reject missing policy owner'], $actor, 'activate unscoped policy');
+            self::fail('A policy without an owner binding was activated.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification policy owner binding is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_active_policy_selects_and_replaces_effective_version_generations(): void
@@ -333,7 +357,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $baseConfiguration->timing,
         );
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'register active-event policy');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register active-event policy');
 
         self::assertSame(2, $store->transitionDraftVersion($created['version_id'], 1,
             NotificationPolicyVersionState::Published, $actor, 'publish active-event policy version'));
@@ -357,6 +381,9 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         self::assertSame($created['policy_id']->value, $runtime->policyId->value);
         self::assertSame(2, $runtime->effectiveGeneration);
         self::assertSame(2, $runtime->policyVersionRevision);
+        self::assertSame('main', $runtime->owner?->type);
+        self::assertSame(DB::table('communication_notification_policies')->where('id', $created['policy_id']->value)
+            ->value('owner_reference'), $runtime->owner?->id->value);
         self::assertSame('account.security', $runtime->configuration->purpose);
         $eventPolicies = (new DatabaseNotificationPolicyEffectiveVersionReader())->activeForEvent(
             $event, 2, 'account.security',
@@ -393,7 +420,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $actor = CanonicalIdentifier::generate();
         [, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'register discardable policy');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register discardable policy');
 
         self::assertSame(2, $store->transitionDraftVersion($created['version_id'], 1,
             NotificationPolicyVersionState::Discarded, $actor, 'discard superseded policy'));
@@ -412,7 +439,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $store = new NotificationPolicyDraftStore($this);
 
         try {
-            $store->createDraft(new NotificationPolicyConfiguration(
+            $store->createDraftForOwner($this->policyOwner(), new NotificationPolicyConfiguration(
                 $event, 2, $configuration->purpose, $configuration->applicability, $configuration->governanceMode,
                 $configuration->recipientCapability, $configuration->condition, $configuration->channelCatalogue,
                 $configuration->messageTemplate, $configuration->timing,
@@ -423,7 +450,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         }
 
         try {
-            $store->createDraft(new NotificationPolicyConfiguration(
+            $store->createDraftForOwner($this->policyOwner(), new NotificationPolicyConfiguration(
                 $event, 1, 'account.billing', $configuration->applicability, $configuration->governanceMode,
                 $configuration->recipientCapability, $configuration->condition, $configuration->channelCatalogue,
                 $configuration->messageTemplate, $configuration->timing,
@@ -434,7 +461,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         }
 
         try {
-            $store->createDraft(new NotificationPolicyConfiguration(
+            $store->createDraftForOwner($this->policyOwner(), new NotificationPolicyConfiguration(
                 $event, 1, $configuration->purpose, $configuration->applicability, $configuration->governanceMode,
                 $configuration->recipientCapability, $configuration->condition, CanonicalIdentifier::generate(),
                 $configuration->messageTemplate, $configuration->timing,
@@ -450,7 +477,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $actor = CanonicalIdentifier::generate();
         [$event, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'register guarded policy');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register guarded policy');
 
         try {
             $store->editDraftVersion(CanonicalIdentifier::fromString($created['version_id']->value), 1, new NotificationPolicyConfiguration(
@@ -493,7 +520,7 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         $actor = CanonicalIdentifier::generate();
         [, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
-        $created = $store->createDraft($configuration, $actor, 'register impact review policy');
+        $created = $store->createDraftForOwner($this->policyOwner(), $configuration, $actor, 'register impact review policy');
 
         foreach ([[], ['review' => ['token' => 'must not persist']]] as $impactReview) {
             try {
@@ -550,5 +577,10 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
                     'event_time_basis' => 'current_authorized',
                 ],
             ]);
+    }
+
+    private function policyOwner(): RoleOwner
+    {
+        return new RoleOwner('main', CanonicalIdentifier::generate());
     }
 }
