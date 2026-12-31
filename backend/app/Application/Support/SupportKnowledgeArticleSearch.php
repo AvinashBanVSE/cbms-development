@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Support;
 
+use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,12 @@ final readonly class SupportKnowledgeArticleSearch
     public function __construct(
         private SupportKnowledgeArticleReadAuthorizer $access = new FailClosedSupportKnowledgeArticleReadAuthorizer,
     ) {}
+
+    /** Compose the production search boundary with the consuming central authority contract. */
+    public static function withCentralAuthority(AuthorityChangeGuard $authority): self
+    {
+        return new self(new CentralSupportKnowledgeArticleReadAuthorizer($authority));
+    }
 
     /** @return list<KnowledgeArticleSearchResult> */
     public function search(

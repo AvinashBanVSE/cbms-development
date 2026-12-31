@@ -100,6 +100,38 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
         ], $access->requests);
     }
 
+    public function test_search_composes_with_central_authority_for_each_response_boundary(): void
+    {
+        $this->materialize('provider-a', 'customer', 'brand-a', 'central-authority-key', 'Published guide', true);
+        $actor = CanonicalIdentifier::generate();
+        $authority = new class implements AuthorityChangeGuard
+        {
+            public array $calls = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls[] = [$operation, $actor?->value, $before, $after, $reason];
+            }
+        };
+
+        $results = SupportKnowledgeArticleSearch::withCentralAuthority($authority)->search(
+            'Published', 'provider-a', 'customer', 'brand-a', $actor, 'search through central authority',
+        );
+
+        self::assertCount(1, $results);
+        self::assertSame(2, count($authority->calls));
+        foreach ($authority->calls as [$operation, $authorizedActor, $before, $after, $reason]) {
+            self::assertSame('support_knowledge_articles.read', $operation);
+            self::assertSame($actor->value, $authorizedActor);
+            self::assertSame('provider-a', $after['publication_scope_reference']);
+            self::assertSame('customer', $after['audience_reference']);
+            self::assertSame('brand-a', $after['brand_reference']);
+            self::assertSame($before, $after);
+            self::assertSame('search through central authority', $reason);
+        }
+    }
+
     public function test_search_fails_closed_without_read_authority(): void
     {
         $this->expectExceptionMessage('Support knowledge article access is unavailable.');
