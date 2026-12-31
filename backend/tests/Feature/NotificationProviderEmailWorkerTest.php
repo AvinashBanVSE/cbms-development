@@ -157,15 +157,20 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $route->route->value, 3, 'sender.notification',
         );
 
+        $startedAt = CarbonImmutable::now('UTC');
         (new NotificationProviderEmailWorker($ledger, $registry, $credentials,
             $endpointReader = $this->endpointReader($recipient, $endpoint),
             $this->eligibilityService(assertAdmissionFence: true)))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
-            CarbonImmutable::now(), 'submit generic notification',
+            'submit generic notification',
         );
 
         self::assertSame(1, $adapter->calls);
         self::assertSame(2, $endpointReader->calls);
+        $observedAt = DB::table('communication_notification_delivery_evidence')
+            ->where('attempt_id', $attempt->value)->where('evidence_type', 'dispatch_submitted')->value('observed_at');
+        self::assertIsString($observedAt);
+        self::assertTrue(CarbonImmutable::parse($observedAt)->greaterThanOrEqualTo($startedAt));
         self::assertSame(NotificationDeliveryAttemptState::AwaitingEvidence->value,
             DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->value('state'));
         self::assertSame($endpoint->endpointReference,
@@ -232,7 +237,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         (new NotificationProviderEmailWorker($ledger, new ProviderAdapterRegistry, $credentials,
             $this->endpointReader($recipient, $endpoint), $this->eligibilityService()))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
-            CarbonImmutable::now(), 'reject changed recipient binding',
+            'reject changed recipient binding',
         );
     }
 

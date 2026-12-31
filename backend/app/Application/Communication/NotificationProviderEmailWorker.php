@@ -37,7 +37,6 @@ final readonly class NotificationProviderEmailWorker
         NotificationProviderEmailDispatchInput $input,
         ProviderEmailConnection $connection,
         CanonicalIdentifier $actor,
-        CarbonImmutable $observedAt,
         string $reason,
     ): void {
         $this->requireIndependentCommit();
@@ -111,6 +110,7 @@ final readonly class NotificationProviderEmailWorker
             // implicitly by this worker.
             $result = new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::OutcomeUnknown);
         }
+        $observedAt = CarbonImmutable::now('UTC');
 
         DB::transaction(function () use ($input, $result, $observedAt, $actor, $reason): void {
             $this->deliveries->recordProviderEmailSubmission(
