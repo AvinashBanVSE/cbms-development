@@ -179,4 +179,25 @@ final class SupportSlaThresholdPolicyTest extends TestCase
             1 => [['start' => '09:00', 'end' => '12:00'], ['start' => '11:00', 'end' => '17:00']],
         ]);
     }
+
+    public function test_calendar_identity_rejects_all_control_characters(): void
+    {
+        foreach (["calendar-\x01", "calendar-\x7F"] as $reference) {
+            try {
+                new SupportSlaCalendarDefinition($reference, 'v3', []);
+                self::fail('A control character was accepted in the calendar reference.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA calendar definition is unavailable.', $exception->getMessage());
+            }
+        }
+
+        foreach (["v\x01", "v\x7F"] as $version) {
+            try {
+                new SupportSlaCalendarDefinition('calendar-india', $version, []);
+                self::fail('A control character was accepted in the calendar version.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA calendar definition is unavailable.', $exception->getMessage());
+            }
+        }
+    }
 }
