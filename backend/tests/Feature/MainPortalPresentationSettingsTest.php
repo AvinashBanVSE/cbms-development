@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\CentralAuthorization;
+use App\Application\Authorization\EffectiveGrant;
 use App\Application\Authorization\RoleOwner;
+use App\Application\Configuration\AuthorizedBusinessPresentationSettingsOperations;
 use App\Application\Configuration\BusinessPresentationSettings;
 use App\Application\Configuration\BusinessPresentationSettingsGateway;
 use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
@@ -208,6 +211,68 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         }
         self::assertSame(1, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $organization->id->value)->where('setting_key', 'platform.date_display_format')->count());
+    }
+
+    public function test_business_presentation_operation_authenticates_exact_scope_before_persisting(): void
+    {
+        $this->installedPortal();
+        $provider = $this->activeBusiness('provider');
+        $actor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'provider', $provider->id, 'configuration',
+        );
+        $session = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            $actor, $session, 'synthetic-session-secret', 'configuration.update', $provider->id,
+        )->willReturn(new EffectiveGrant('role_assignment', 'synthetic-current-grant'));
+        $settings = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+            new ExecutionTransaction(new EventRegistry),
+        ));
+        $operation = new AuthorizedBusinessPresentationSettingsOperations($authorization, $settings);
+
+        self::assertSame(1, $operation->set(
+            $actor, $session, 'synthetic-session-secret', $provider,
+            'platform.time_display_format', '24-hour', 0, CanonicalIdentifier::generate(),
+            'set authenticated provider time format',
+        ));
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $provider->id->value, 'scope_kind' => 'provider',
+            'setting_key' => 'platform.time_display_format', 'revision' => 1,
+        ]);
+    }
+
+    public function test_business_presentation_operation_denial_writes_no_revision(): void
+    {
+        $this->installedPortal();
+        $organization = $this->activeBusiness('organization');
+        $actor = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            $organization->id, 'configuration',
+        );
+        $session = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            $actor, $session, 'synthetic-session-secret', 'configuration.update', $organization->id,
+        )->willThrowException(new InvalidArgumentException('Synthetic current authority denied.'));
+        $settings = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+            app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+            new ExecutionTransaction(new EventRegistry),
+        ));
+
+        try {
+            (new AuthorizedBusinessPresentationSettingsOperations($authorization, $settings))->set(
+                $actor, $session, 'synthetic-session-secret', $organization,
+                'platform.date_display_format', 'YYYY-MM-DD', 0, CanonicalIdentifier::generate(),
+                'reject unauthorized business setting',
+            );
+            self::fail('A denied business setting operation reached persistence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Synthetic current authority denied.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->count());
+        self::assertSame([], $this->verified);
     }
 
     public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void
