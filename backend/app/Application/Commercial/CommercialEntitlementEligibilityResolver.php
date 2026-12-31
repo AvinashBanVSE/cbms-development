@@ -78,6 +78,11 @@ final class CommercialEntitlementEligibilityResolver
                 $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription product is unavailable.');
         }
         [$productDefinition, $productVersion] = $product;
+        if ($productDefinition->restrictionReferences !== []) {
+            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                'Independent Product restriction evaluation is unavailable.');
+        }
         $includedInProduct = in_array($entitlementReference, $productDefinition->entitlementReferences, true);
         $addonSources = $includedInProduct ? []
             : $this->eligibleAddonSources($row, $productDefinition, $entitlementReference, $entitlement, $when);
