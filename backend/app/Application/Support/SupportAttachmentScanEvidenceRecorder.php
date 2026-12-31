@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Support;
 
 use App\Application\Storage\ObjectStorageContentScanState;
+use App\Application\Storage\ObjectStorageContentValidationFailure;
 use App\Application\Storage\ObjectStorageFileName;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStorageReference;
@@ -47,6 +48,42 @@ final readonly class SupportAttachmentScanEvidenceRecorder
             $evidence, $attachment, $attachmentRevision,
             $scan->actualFileName, $scan->actualMediaType, $contentLength, 'sha256:'.$sha256,
             SupportAttachmentValidationOutcome::Clear, $scan->scannerReference, $scan->scannerVersion, $checkedAt,
+            $idempotencyKey, $actor, $reason,
+        );
+    }
+
+    public function recordNonPassing(
+        ObjectStorageContentValidationFailure $failure,
+        ObjectStorageReference $reference,
+        ObjectStorageFileName $requestedFileName,
+        string $declaredMediaType,
+        int $contentLength,
+        string $sha256,
+        CanonicalIdentifier $attachment,
+        CanonicalIdentifier $evidence,
+        int $attachmentRevision,
+        DateTimeInterface $checkedAt,
+        string $idempotencyKey,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        $scan = $failure->scan;
+        if ($scan->state === ObjectStorageContentScanState::Passed
+            || ! $scan->matchesRequest($reference, $requestedFileName, $declaredMediaType, $contentLength, $sha256)
+            || $scan->scannerReference === null || $scan->scannerVersion === null
+            || $scan->actualFileName === null || $scan->actualMediaType === null) {
+            throw new InvalidArgumentException('Support attachment scan evidence is incomplete or unbound.');
+        }
+        $outcome = match ($scan->state) {
+            ObjectStorageContentScanState::Rejected => SupportAttachmentValidationOutcome::Malicious,
+            ObjectStorageContentScanState::Quarantined, ObjectStorageContentScanState::Unavailable => SupportAttachmentValidationOutcome::Unavailable,
+            ObjectStorageContentScanState::Passed => throw new InvalidArgumentException('Passed scan cannot be recorded as a failed inspection.'),
+        };
+
+        return $this->validation->record(
+            $evidence, $attachment, $attachmentRevision,
+            $scan->actualFileName, $scan->actualMediaType, $contentLength, 'sha256:'.$sha256,
+            $outcome, $scan->scannerReference, $scan->scannerVersion, $checkedAt,
             $idempotencyKey, $actor, $reason,
         );
     }
