@@ -4,19 +4,33 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\NotificationEventCatalogueStore;
+use App\Application\Communication\NotificationEventDefinitionState;
+use App\Application\Communication\NotificationEventOccurrenceStore;
 use App\Application\Communication\NotificationTimingLedger;
+use App\Application\Communication\SupportNotificationEventOccurrenceProjector;
 use App\Application\Support\SupportFeedbackRequestCandidateReader;
 use App\Application\Support\SupportFeedbackRequestMaterializer;
+use App\Application\Support\SupportNotificationEventCatalog;
 use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketState;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-final class SupportFeedbackRequestMaterializerTest extends TestCase
+final class SupportFeedbackRequestMaterializerTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
 
     public function test_materializes_one_exact_closed_feedback_request_idempotently_without_dispatch(): void
     {
@@ -24,6 +38,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase
         $ticket = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $policy = CanonicalIdentifier::generate();
+        $this->activateFeedbackEvent($actor);
 
         DB::transaction(function () use ($tickets, $ticket, $actor, $policy): void {
             $tickets->materializeSubmitted(
@@ -39,6 +54,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase
 
             $materializer = new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
+                new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
             );
             $first = $materializer->materialize($ticket, $policy, $actor, 'materialize feedback request');
             $second = $materializer->materialize($ticket, $policy, $actor, 'replay feedback request');
@@ -52,6 +68,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase
             self::assertTrue($second['materialized']);
             self::assertSame(1, DB::table('communication_notification_schedule_occurrences')
                 ->where('idempotency_key', 'support_feedback_request_'.$ticket->value.'_4')->count());
+            self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $first['occurrence'])->count());
             self::assertSame(0, DB::table('communication_notification_intents')
                 ->where('idempotency_key', 'support_feedback_request_'.$ticket->value.'_4')->count());
         });
@@ -75,6 +92,7 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase
 
             $materializer = new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
+                new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
             );
 
             self::assertNull($materializer->materialize(
@@ -83,5 +101,50 @@ final class SupportFeedbackRequestMaterializerTest extends TestCase
             self::assertSame(0, DB::table('communication_notification_schedule_occurrences')
                 ->where('idempotency_key', 'like', 'support_feedback_request_'.$ticket->value.'%')->count());
         });
+    }
+
+    public function test_missing_feedback_event_contract_rolls_back_the_scheduled_occurrence(): void
+    {
+        $tickets = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($tickets, $ticket, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'SUP-FEEDBACK-MAT-003', 'service_request', 'Closed request', 'Closed details.',
+                'requester-feedback-materializer-3', 'account-feedback-materializer-3',
+                'organization-feedback-materializer-3', 'unit-feedback-materializer-3',
+                'provider-feedback-materializer-3', 'provider-feedback-materializer-3',
+                'feedback-materializer-ticket-3', $actor, 'materialize feedback materializer ticket',
+            );
+            $tickets->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'start feedback materializer ticket');
+            $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve feedback materializer ticket');
+            $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close feedback materializer ticket');
+        });
+
+        try {
+            (new SupportFeedbackRequestMaterializer(
+                new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
+                new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+            ))->materialize($ticket, $policy, $actor, 'reject missing feedback event contract');
+            self::fail('Feedback schedule was materialized without its registered event contract.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Support notification event definition is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('communication_notification_schedule_occurrences')
+            ->where('idempotency_key', 'support_feedback_request_'.$ticket->value.'_4')->count());
+    }
+
+    private function activateFeedbackEvent(CanonicalIdentifier $actor): void
+    {
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $definition = SupportNotificationEventCatalog::definitions()['support.feedback.requested'];
+        $event = $catalogue->register(
+            'support.feedback.requested', $definition['friendly_name'], $definition['description'],
+            $definition['contract'], $actor, 'register support feedback event',
+        );
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'support feedback event contract reviewed'], $actor, 'activate support feedback event');
     }
 }
