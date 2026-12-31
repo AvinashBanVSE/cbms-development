@@ -147,6 +147,28 @@ final class SupportAttachmentUploadCoordinatorTest extends TestCase implements A
         self::assertSame('available', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
     }
 
+    public function test_transient_storage_failure_leaves_pending_attachment_retryable(): void
+    {
+        [, , $attachment, , , $request] = $this->fixture(ObjectStorageContentScanState::Passed);
+        $delegate = new SupportUploadWriter($request, ObjectStorageContentScanState::Passed);
+        $writer = new FailOnceSupportUploadWriter($delegate);
+        $coordinator = $this->coordinator($writer);
+
+        try {
+            $coordinator->upload($request);
+            self::fail('A transient storage failure was ignored.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('temporary provider outage', $exception->getMessage());
+        }
+        self::assertSame('pending_validation', DB::table('support_ticket_attachments')->where('id', $attachment->value)->value('state'));
+
+        $result = $coordinator->upload($request);
+
+        self::assertSame(SupportAttachmentState::Available, $result->state);
+        self::assertSame(2, $writer->calls);
+        self::assertSame(1, $delegate->calls);
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
@@ -229,5 +251,22 @@ final class SupportUploadWriter implements SupportAttachmentStorageWriter
                 $request->storageAccess->reference, $request->storagePut->operationId, $version, $version),
             $scan, 1,
         );
+    }
+}
+
+final class FailOnceSupportUploadWriter implements SupportAttachmentStorageWriter
+{
+    public int $calls = 0;
+
+    public function __construct(private readonly SupportAttachmentStorageWriter $delegate) {}
+
+    public function write(SupportAttachmentUploadRequest $request): ObjectStorageWriteResult
+    {
+        $this->calls++;
+        if ($this->calls === 1) {
+            throw new InvalidArgumentException('temporary provider outage');
+        }
+
+        return $this->delegate->write($request);
     }
 }
