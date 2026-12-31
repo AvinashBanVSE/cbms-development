@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialLedgerCorrectionDefinition;
 use App\Application\Commercial\CommercialLedgerPostingDefinition;
 use App\Application\Commercial\CommercialLedgerStore;
+use App\Application\Commercial\FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -378,7 +379,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     {
         [$actor, $store] = $this->fixtures();
         self::assertNotNull($this->postingContracts);
-        $failClosed = new CommercialLedgerStore($this, $this->postingContracts);
+        $failClosed = new CommercialLedgerStore($this, $this->postingContracts,
+            new FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier);
 
         try {
             $failClosed->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
@@ -421,6 +423,32 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             ->where('action', 'reopened')->value('snapshot->approval_evidence_reference'));
         self::assertSame('open', DB::table('commercial_ledger_periods')->where('stable_reference', 'period:2028')
             ->value('state'));
+    }
+
+    public function test_default_period_close_validates_persisted_journals_and_keeps_reopening_fail_closed(): void
+    {
+        [$actor] = $this->fixtures();
+        self::assertNotNull($this->postingContracts);
+        $store = new CommercialLedgerStore($this, $this->postingContracts);
+        $store->post($this->definition(), $actor, 'post before database-validated period close');
+
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close with database financial validation');
+
+        $history = DB::table('commercial_ledger_period_history')->where('action', 'closed')->value('snapshot');
+        self::assertIsString($history);
+        $snapshot = json_decode($history, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertMatchesRegularExpression('/^financial-validation:sha256:[a-f0-9]{64}$/D',
+            $snapshot['financial_validation_evidence_reference'] ?? '');
+        try {
+            $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
+                'reject reopening without configured approval');
+            self::fail('A financial period reopened without configured approval evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial financial period reopening approval is unavailable.',
+                $exception->getMessage());
+        }
     }
 
     public function test_ledger_account_and_open_period_replays_recheck_current_authority(): void

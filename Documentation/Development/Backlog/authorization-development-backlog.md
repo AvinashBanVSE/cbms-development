@@ -18858,7 +18858,7 @@ The following structured block is part of this sole Status Register; it is not a
           ]
         },
         {
-          "id": "MASTER.14.14-D.5.FINANCIAL-JOURNAL-LIFECYCLE",
+          "id": "CLAUSE.GROUP11.11.12.FINANCIAL-JOURNAL-LIFECYCLE",
           "source": "Master §14.14-D.5 — Financial Journal lifecycle",
           "package": "GF-07C",
           "outcome": "Initial Draft; balanced authorized source-linked Draft→Posted or authorized Draft→Discarded; immutable terminal history and no posted balance effect from drafts.",
@@ -18867,6 +18867,7 @@ The following structured block is part of this sole Status Register; it is not a
           "acceptance": "PENDING",
           "source_refs": [
             "Documentation/Normative/Master/CBM_MASTER_BUSINESS_AND_ARCHITECTURE_DECISIONS..md §14.14-D.5",
+            "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
             "backend/app/Application/Commercial/CommercialLedgerStore.php",
             "backend/database/migrations/2026_12_31_070409_add_commercial_journal_lifecycle.php"
           ],
@@ -18896,6 +18897,7 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/app/Application/Commercial/CommercialLedgerStore.php",
             "backend/app/Application/Commercial/CommercialLedgerPeriodGovernanceBinding.php",
             "backend/app/Application/Commercial/CommercialLedgerPeriodGovernanceEvidenceVerifier.php",
+            "backend/app/Application/Commercial/DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier.php",
             "backend/app/Application/Commercial/FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier.php",
             "backend/database/migrations/2026_12_31_070408_bind_commercial_ledger_currency.php",
             "backend/database/migrations/2026_12_31_070409_add_commercial_journal_lifecycle.php",
@@ -18906,9 +18908,9 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/CommercialLedgerPostingTest.php",
             "backend/tests/Support/AcceptingCommercialLedgerPeriodGovernanceEvidenceVerifier.php"
           ],
-          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Open→Closed now requires an injected exact-period financial-validation evidence reference; Closed→Open requires an injected exact-period configured-approval evidence reference. Both references are retained in immutable period history and included in authority evidence. Account, original journal and correction records now bind INR only under Master §14.7; application and DB checks reject non-INR entries and corrections. An unposted legacy account can receive currency only through explicit authorized binding. Original and correction journals now start Draft, persist Drafted history, and transition only to Posted or Discarded; posting rechecks source contract, period, date, accounts and INR, exact Draft retry promotes under lock, and Discarded/Posted states remain terminal. DB triggers bind state changes to immutable lifecycle history and posted-only reversal uniqueness. Positive, denied, replay, terminal and correction regression source is in CommercialLedgerPostingTest. Production posting and period governance defaults fail closed; tests use synthetic evidence only. Internal only.",
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Default Open→Closed now validates the exact open period, posted journal snapshots, effective dates, persisted entry lines, account context/currency and debit-credit balance inside the close transaction, then binds an SHA-256 validation evidence reference to immutable period history and authority evidence. Closed→Open still requires an injected exact-period configured-approval evidence reference and remains fail-closed by default. Account, original journal and correction records bind INR only under Master §14.7; application and DB checks reject non-INR entries and corrections. An unposted legacy account can receive currency only through explicit authorized binding. Original and correction journals start Draft, persist Drafted history, and transition only to Posted or Discarded; posting rechecks source contract, period, date, accounts and INR, exact Draft retry promotes under lock, and Discarded/Posted states remain terminal. DB triggers bind state changes to immutable lifecycle history and posted-only reversal uniqueness. Positive, denied, replay, terminal and correction regression source is in CommercialLedgerPostingTest. Focused PHP syntax, Pint, PHPStan and requirement-matrix checks pass; database-backed test/migration execution and formal qualification remain deferred. Production posting remains fail-closed. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Production financial-validation and configured-approval adapters and registration; source-event registration; posting templates; downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Configured-approval adapter and registration for period reopening; source-event registration; posting templates; downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "GF-07B",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Map all applicable Roadmap §4 GF-07C obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
