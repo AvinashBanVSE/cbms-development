@@ -49,7 +49,6 @@ final class ProtectedInstallationFinalizationWriter
             throw new InvalidArgumentException('Installation finalization request unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);
-        $material = $this->credentials->material($plan, $admission);
         $fingerprint = hash('sha256', json_encode([
             'target' => $plan->target->value,
             'secret_id' => $plan->secretId,
@@ -72,9 +71,9 @@ final class ProtectedInstallationFinalizationWriter
             $requestKey,
             $fingerprint,
             $plan->operatorReference,
-            function (string $attempt) use ($plan, $reconciliation, $material, &$result): ExecutionOutcome {
+            function (string $attempt) use ($plan, $reconciliation, $admission, &$result): ExecutionOutcome {
                 return $this->transactions->protectedInstallation(function () use (
-                    $attempt, $plan, $reconciliation, $material, &$result,
+                    $attempt, $plan, $reconciliation, $admission, &$result,
                 ): ExecutionOutcome {
                     $control = DB::table('installation_controls')->where('target_id', $plan->target->value)
                         ->lockForUpdate()->first(['state', 'generation']);
@@ -106,6 +105,11 @@ final class ProtectedInstallationFinalizationWriter
                     }
 
                     $this->readiness->assertReady($plan, $reconciliation);
+                    // Credential material is one-use and is erased with owner
+                    // setup on commit. Acquire it only for a new execution;
+                    // ExecutionTransaction returns committed replays before
+                    // invoking this callback.
+                    $material = $this->credentials->material($plan, $admission);
                     $this->assertCredentialMaterial($material, $expiresAt, $plan);
                     $ownerSetup = DB::table('installation_owner_setups')
                         ->where('target_id', $plan->target->value)

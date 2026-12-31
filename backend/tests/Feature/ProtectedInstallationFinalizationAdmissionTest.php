@@ -542,12 +542,19 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         );
         $provider = new class($material) implements ProtectedInstallationCredentialMaterialProvider
         {
+            public int $calls = 0;
+
             public function __construct(private readonly ProtectedInstallationCredentialMaterial $material) {}
 
             public function material(
                 InstallationStagingPlan $plan,
                 InstallationFinalizationAdmission $admission,
             ): ProtectedInstallationCredentialMaterial {
+                $this->calls++;
+                if ($this->calls > 1) {
+                    throw new InvalidArgumentException('Consumed credential setup cannot be reacquired.');
+                }
+
                 return $this->material;
             }
         };
@@ -620,6 +627,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         self::assertSame($result->portal->value, $replay->portal->value);
         self::assertSame($result->account->value, $replay->account->value);
         self::assertSame($result->userCode, $replay->userCode);
+        self::assertSame(1, $provider->calls);
         self::assertSame(1, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
         self::assertSame(1, DB::table('mandatory_audit')->where('event', 'installation.finalize')->where('context_key', $plan->target->value)->count());
     }
