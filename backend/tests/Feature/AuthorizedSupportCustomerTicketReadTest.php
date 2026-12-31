@@ -83,6 +83,31 @@ final class AuthorizedSupportCustomerTicketReadTest extends TestCase
         $read->read($ticket, CanonicalIdentifier::generate(), 'denied support ticket read');
     }
 
+    public function test_missing_ticket_uses_a_concealed_error_without_calling_authorization(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+
+        try {
+            (new AuthorizedSupportCustomerTicketRead($guard))->read(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'read unavailable ticket',
+            );
+            self::fail('A missing Support ticket produced a customer projection.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $guard->calls);
+    }
+
     private function ticket(): CanonicalIdentifier
     {
         $ticket = CanonicalIdentifier::generate();
