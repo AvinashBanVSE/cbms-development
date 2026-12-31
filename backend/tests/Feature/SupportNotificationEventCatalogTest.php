@@ -27,6 +27,8 @@ final class SupportNotificationEventCatalogTest extends TestCase
         self::assertArrayHasKey('support.ticket.rejected', $definitions);
         self::assertArrayHasKey('support.major_incident.updated', $definitions);
         self::assertArrayHasKey('support.feedback.requested', $definitions);
+        self::assertSame('current_authorized',
+            $definitions['support.ticket.submitted']['contract']->recipientCapabilityInventory['support.requester']['event_time_basis']);
 
         foreach ($definitions as $code => $definition) {
             $contract = $definition['contract'];

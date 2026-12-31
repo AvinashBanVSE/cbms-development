@@ -22,8 +22,10 @@ final readonly class DatabaseNotificationSupportRecordRecipientEligibilityReader
         string $eventTimeBasis,
         ?CarbonImmutable $occurredAt,
     ): array {
-        if ($context !== 'support.ticket' || $recordReference !== $contextReference
-            || $eventTimeBasis !== 'current_authorized'
+        if ($context !== 'support.ticket') {
+            throw new \InvalidArgumentException('Support record recipient authority is unavailable.');
+        }
+        if ($recordReference !== $contextReference || $eventTimeBasis !== 'current_authorized'
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1) {
             return [];
         }

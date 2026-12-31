@@ -17,6 +17,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class DatabaseNotificationSupportRecordRecipientEligibilityReaderTest extends TestCase
@@ -130,5 +131,24 @@ final class DatabaseNotificationSupportRecordRecipientEligibilityReaderTest exte
         self::assertNull($adapter->currentMembership(
             $ticket, 'participant-203', 'customer', 'account-203', 'support.ticket',
         ));
+    }
+
+    public function test_unsupported_major_incident_recipient_authority_is_not_silently_treated_as_empty(): void
+    {
+        $reader = new DatabaseNotificationSupportRecordRecipientEligibilityReader(
+            new class implements SupportParticipantNotificationMembershipReader
+            {
+                public function currentMembership(CanonicalIdentifier $ticket, string $participantReference,
+                    string $participantRole, string $scopeReference, string $purpose): ?SupportParticipantNotificationMembershipEvidence
+                {
+                    return null;
+                }
+            },
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Support record recipient authority is unavailable.');
+        $reader->eligibleForRecord('incident-reference', 'support.major_incident', 'incident-reference',
+            'support.communication', 'current_authorized', null);
     }
 }
