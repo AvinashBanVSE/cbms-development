@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedSupportResponsibilityOperations;
+use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -40,7 +43,11 @@ final class AuthorizedSupportResponsibilityOperationsTest extends TestCase
             }
         };
         $tickets = new SupportTicketLedger;
-        $operations = new AuthorizedSupportResponsibilityOperations(new SupportResponsibilityLedger, $tickets, $guard);
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
+        $operations = new AuthorizedSupportResponsibilityOperations(
+            new SupportResponsibilityLedger, $tickets, $guard, new ExecutionTransaction($events),
+        );
         $ticket = CanonicalIdentifier::generate();
         $responsibility = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
@@ -56,8 +63,22 @@ final class AuthorizedSupportResponsibilityOperationsTest extends TestCase
                 'support-assignment-key-53', $actor, 'authorized responsibility assignment',
             );
         });
+        $operations->assign(
+            $responsibility, $ticket, 1, 'ASN-000004', 'desk-52', 'queue-52', 'agent-52',
+            'support-assignment-key-53', $actor, 'authorized responsibility assignment',
+        );
 
         self::assertSame(['support_responsibility.assign'], $guard->operations);
         self::assertSame([3], $guard->transactionLevels);
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_ASSIGNMENT_CHANGED)->count());
+        $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_ASSIGNMENT_CHANGED)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'ticket_reference' => 'TKT-000052',
+            'assignment_reference' => 'ASN-000004',
+            'support_scope_reference' => 'organization-52',
+        ], $payload);
     }
 }

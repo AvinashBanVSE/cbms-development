@@ -17,6 +17,8 @@ final class SupportNotificationExecutionContracts
 
     public const TICKET_REOPENED = 'support.ticket.reopened';
 
+    public const TICKET_ASSIGNMENT_CHANGED = 'support.ticket.assignment.changed';
+
     public static function register(EventRegistry $events): void
     {
         $events->register(self::TICKET_SUBMITTED, 'support', [
@@ -35,5 +37,10 @@ final class SupportNotificationExecutionContracts
                 'support_scope_reference' => 'non_empty_string',
             ]);
         }
+        $events->register(self::TICKET_ASSIGNMENT_CHANGED, 'support', [
+            'ticket_reference' => 'non_empty_string',
+            'assignment_reference' => 'non_empty_string',
+            'support_scope_reference' => 'non_empty_string',
+        ]);
     }
 }
