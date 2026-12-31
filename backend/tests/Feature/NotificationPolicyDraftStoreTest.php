@@ -328,6 +328,11 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         self::assertSame(2, $runtime->effectiveGeneration);
         self::assertSame(2, $runtime->policyVersionRevision);
         self::assertSame('account.security', $runtime->configuration->purpose);
+        $eventPolicies = (new DatabaseNotificationPolicyEffectiveVersionReader())->activeForEvent(
+            $event, 2, 'account.security',
+        );
+        self::assertCount(1, $eventPolicies);
+        self::assertSame($created['policy_id']->value, $eventPolicies[0]->policyId->value);
         self::assertSame(2, DB::table('communication_notification_policy_effective_version_history')
             ->where('policy_id', $created['policy_id']->value)->count());
         self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2, NotificationPolicyState::Inactive,
@@ -338,6 +343,9 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
         }
+        self::assertSame([], (new DatabaseNotificationPolicyEffectiveVersionReader())->activeForEvent(
+            $event, 2, 'account.security',
+        ));
         self::assertSame(4, $store->transitionPolicy($created['policy_id'], 3, NotificationPolicyState::Active,
             ['review' => 'resume notification policy'], $actor, 'reactivate notification policy'));
         self::assertSame(5, $store->transitionPolicy($created['policy_id'], 4, NotificationPolicyState::Archived,

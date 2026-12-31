@@ -13,6 +13,33 @@ use JsonException;
 /** Reads the exact active policy selection under row locks for notification event processing. */
 final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements NotificationPolicyEffectiveVersionReader
 {
+    public function activeForEvent(
+        CanonicalIdentifier $eventDefinition,
+        int $eventDefinitionRevision,
+        string $purpose,
+    ): array {
+        if ($eventDefinitionRevision < 1 || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1) {
+            throw new InvalidArgumentException('Notification event policy selection is unavailable.');
+        }
+
+        return DB::transaction(function () use ($eventDefinition, $eventDefinitionRevision, $purpose): array {
+            $policies = DB::table('communication_notification_policies')
+                ->where('event_definition_id', $eventDefinition->value)
+                ->where('event_definition_revision', $eventDefinitionRevision)
+                ->where('purpose', $purpose)
+                ->where('state', NotificationPolicyState::Active->value)
+                ->orderBy('id')->lockForUpdate()->get(['id']);
+            $selections = [];
+            foreach ($policies as $policy) {
+                $selections[] = $this->currentForPolicy(
+                    CanonicalIdentifier::fromString(DatabaseRow::string($policy, 'id')),
+                );
+            }
+
+            return $selections;
+        }, 3);
+    }
+
     public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
     {
         return DB::transaction(function () use ($policy): NotificationPolicyRuntimeSelection {

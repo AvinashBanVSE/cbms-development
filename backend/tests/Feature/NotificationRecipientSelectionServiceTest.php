@@ -110,6 +110,12 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
 
             public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
 
+            public function activeForEvent(CanonicalIdentifier $eventDefinition, int $eventDefinitionRevision,
+                string $purpose): array
+            {
+                return [$this->runtime];
+            }
+
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
                 $this->requestedPolicy = $policy->value;
@@ -177,6 +183,12 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         {
             public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
 
+            public function activeForEvent(CanonicalIdentifier $eventDefinition, int $eventDefinitionRevision,
+                string $purpose): array
+            {
+                return [$this->runtime];
+            }
+
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
                 return $this->runtime;
@@ -214,6 +226,12 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         $policies = new class($runtime) implements NotificationPolicyEffectiveVersionReader
         {
             public function __construct(private NotificationPolicyRuntimeSelection $runtime) {}
+
+            public function activeForEvent(CanonicalIdentifier $eventDefinition, int $eventDefinitionRevision,
+                string $purpose): array
+            {
+                return [$this->runtime];
+            }
 
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
