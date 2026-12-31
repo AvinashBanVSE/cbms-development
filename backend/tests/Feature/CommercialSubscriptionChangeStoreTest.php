@@ -22,6 +22,7 @@ use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -34,6 +35,26 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
     use DatabaseTransactions;
 
     private bool $denyCompletion = false;
+
+    public function test_database_rejects_subscription_state_edges_outside_the_lifecycle_graph(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+
+        try {
+            DB::transaction(static function () use ($subscription): void {
+                DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+                    'state' => 'pending_activation', 'revision' => 3,
+                ]);
+            });
+            self::fail('The database accepted an Active to Pending Activation transition.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial subscription transition is unavailable',
+                $exception->getMessage());
+        }
+
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+    }
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
