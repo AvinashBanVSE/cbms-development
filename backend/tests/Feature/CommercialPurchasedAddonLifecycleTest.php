@@ -42,6 +42,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
     public function test_persists_pending_addon_and_enforces_its_lifecycle(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $subscription, $addons] = $this->fixtures();
         $addon = $addons->createPending($this->definition($subscription), $actor, 'create accepted add-on terms');
 
@@ -66,6 +67,36 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             self::fail('A missing purchased add-on snapshot was returned.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_addon_cannot_activate_early_or_restore_past_the_base_cutoff(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.feature.analytics', 1, $subscription, null, ['terms_reference' => 'approved.addon.terms.v1'],
+            new DateTimeImmutable('2028-02-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        ), $actor, 'prepare independent validity window');
+        $this->travelTo(new DateTimeImmutable('2028-01-01T00:00:00Z'));
+        try {
+            $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'deny premature activation');
+            self::fail('Future add-on became active.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('add-on term', $error->getMessage());
+        }
+        $this->travelTo(new DateTimeImmutable('2028-02-01T00:00:00Z'));
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'activate at start');
+        $addons->transition($addon, 2, CommercialAddonState::Suspended, $actor, 'suspend add-on');
+        foreach (['2029-01-01' => 'base term', '2030-01-01' => 'add-on term'] as $day => $errorText) {
+            $this->travelTo(new DateTimeImmutable($day.'T00:00:00Z'));
+            try {
+                $addons->transition($addon, 3, CommercialAddonState::Active, $actor, 'deny expired restoration');
+                self::fail('Expired term restored.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString($errorText, $error->getMessage());
+            }
+            self::assertSame('suspended', $addons->snapshot($addon)['state']);
         }
     }
 
@@ -102,6 +133,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
     public function test_schedules_a_non_overlapping_addon_renewal_with_lineage(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $subscription, $addons] = $this->fixtures();
         $current = $addons->createPending($this->definition($subscription), $actor,
             'create current add-on term');
@@ -132,6 +164,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
     public function test_rejects_an_addon_renewal_that_overlaps_the_current_term(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $subscription, $addons] = $this->fixtures();
         $current = $addons->createPending($this->definition($subscription), $actor,
             'create current add-on term');

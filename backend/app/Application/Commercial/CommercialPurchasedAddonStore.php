@@ -149,7 +149,13 @@ final readonly class CommercialPurchasedAddonStore
                 throw new InvalidArgumentException('Purchased add-on transition is unavailable.');
             }
             if ($target === CommercialAddonState::Active) {
-                $this->assertBaseSubscriptionBinding($this->definitionFromRow($row), true);
+                $definition = $this->definitionFromRow($row);
+                $now = CarbonImmutable::now();
+                if ($now < $definition->effectiveFrom
+                    || ($definition->effectiveUntil !== null && $now >= $definition->effectiveUntil)) {
+                    throw new InvalidArgumentException('Purchased add-on term is not currently valid.');
+                }
+                $this->assertBaseSubscriptionBinding($definition, true);
             }
             if ($target === CommercialAddonState::Expired) {
                 $until = $this->rowValue($row, 'effective_until');
@@ -240,6 +246,15 @@ final readonly class CommercialPurchasedAddonStore
                 CommercialSubscriptionState::Suspended];
         if (! in_array($state, $allowed, true)) {
             throw new InvalidArgumentException('Purchased add-on base subscription is not eligible.');
+        }
+        if ($activation) {
+            $now = CarbonImmutable::now();
+            $start = $this->stringValue($this->rowValue($row, 'effective_from'), 'Base subscription start');
+            $end = $this->rowValue($row, 'effective_until');
+            if ($now->lt(CarbonImmutable::parse($start))
+                || ($end !== null && $now->gte(CarbonImmutable::parse($this->stringValue($end, 'Base subscription end'))))) {
+                throw new InvalidArgumentException('Purchased add-on base term is not currently valid.');
+            }
         }
         $this->assertProductCompatibility($row, $definition->type);
     }
