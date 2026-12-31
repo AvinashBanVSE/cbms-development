@@ -94,7 +94,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             $this->metadata($reference, $context, $this->version($bytes, $versionReference)),
         );
 
-        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry"] as $reason) {
+        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry", "read\x01forged-entry", "read\x7Fforged-entry"] as $reason) {
             try {
                 $coordinator->retrieveContent($this->request($reference, $context), $reason);
                 self::fail('A control character was accepted in a retrieval reason.');
