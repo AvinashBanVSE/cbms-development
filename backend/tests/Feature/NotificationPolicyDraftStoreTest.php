@@ -23,6 +23,12 @@ use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyDraftStore;
 use App\Application\Communication\NotificationPolicyState;
 use App\Application\Communication\NotificationPolicyVersionState;
+use App\Application\Communication\NotificationDeliveryAttemptOutcome;
+use App\Application\Communication\NotificationDeliveryAttemptState;
+use App\Application\Communication\NotificationDeliveryEvidenceType;
+use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationDeliveryRetryExecution;
+use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -163,6 +169,41 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $actor, 'publish controlled delivery retry policy');
         self::assertTrue($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(2));
         self::assertFalse($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(3));
+    }
+
+    public function test_delivery_retry_execution_uses_the_policy_version_bound_to_delivery(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [$event, $base] = $this->fixture($actor);
+        $configuration = new NotificationPolicyConfiguration(
+            $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
+            $base->recipientCapability, $base->condition, $base->channelCatalogue,
+            $base->messageTemplate, $base->timing, 1,
+        );
+        $policies = new NotificationPolicyDraftStore($this);
+        $published = $policies->createDraft($configuration, $actor, 'create delivery retry policy');
+        $policies->transitionDraftVersion($published['version_id'], 1, NotificationPolicyVersionState::Published,
+            $actor, 'publish delivery retry policy');
+        $delivery = CanonicalIdentifier::generate();
+        $ledger = new NotificationDeliveryLedger;
+        DB::transaction(function () use ($actor, $delivery, $ledger, $published): void {
+            $ledger->materializePending($delivery, null, $published['version_id'], 'recipient-reference',
+                'account.security', 'email', 'policy-bound-retry-key', CarbonImmutable::now()->addHour(),
+                $actor, 'materialize policy-bound retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare retry attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin retry attempt');
+            $ledger->recordEvidence($attempt, NotificationDeliveryEvidenceType::ProviderRejected,
+                'policy-bound-rejection', 'provider-message-policy-bound', CarbonImmutable::now(), $actor,
+                'record definite provider rejection');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor, 'close rejected retry attempt');
+        });
+
+        self::assertSame(3, (new NotificationDeliveryRetryExecution($ledger, $policies))
+            ->requeueAfterDefiniteOutcome($delivery, 2, $actor, 'requeue under persisted policy'));
+        self::assertSame(NotificationDeliveryState::Pending->value,
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
     }
 
     public function test_active_policy_selects_and_replaces_effective_version_generations(): void
