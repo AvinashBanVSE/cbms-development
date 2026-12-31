@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\ContextNotificationRecipientSelector;
+use App\Application\Communication\DatabaseNotificationContextRecipientEligibilityReader;
 use App\Application\Communication\NotificationContextRecipientEligibilityReader;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use App\Application\Communication\NotificationSpecificUserEligibilityReader;
+use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\TestCase;
 
 final class ContextNotificationRecipientSelectorTest extends TestCase
@@ -26,9 +30,9 @@ final class ContextNotificationRecipientSelectorTest extends TestCase
 
             public function __construct(private readonly NotificationRecipientCandidate $candidate) {}
 
-            public function eligibleInExactContext(string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleInExactContext(string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
-                $this->received = [$context, $contextReference, $purpose, $eventTimeBasis];
+                $this->received = [$context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return [$this->candidate];
             }
@@ -39,14 +43,14 @@ final class ContextNotificationRecipientSelectorTest extends TestCase
         $selection = $registry->resolve($this->request());
 
         self::assertSame([$candidate], $selection->recipients);
-        self::assertSame(['organization', 'org-1', 'support.communication', 'current_authorized'], $reader->received);
+        self::assertSame(['organization', 'org-1', 'support.communication', 'current_authorized', null], $reader->received);
     }
 
     public function test_candidate_from_a_sibling_context_is_rejected(): void
     {
         $reader = new class implements NotificationContextRecipientEligibilityReader
         {
-            public function eligibleInExactContext(string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleInExactContext(string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [new NotificationRecipientCandidate(
                     '018f2b1a-9c10-7abc-8def-0123456789ab', $context, 'org-sibling', 'context:synthetic',
@@ -79,5 +83,31 @@ final class ContextNotificationRecipientSelectorTest extends TestCase
             $event, $capability, 'support.communication',
             ['type' => 'organization', 'reference' => 'org-1'], ['event' => 'ticket-update'],
         );
+    }
+
+    public function test_database_context_reader_rejects_unsupported_context_without_fallback(): void
+    {
+        $member = CanonicalIdentifier::generate();
+        $portal = CanonicalIdentifier::generate();
+        $candidate = new NotificationRecipientCandidate($member->value, 'main', $portal->value, 'account:synthetic');
+        $accounts = new class($candidate) implements NotificationSpecificUserEligibilityReader
+        {
+            public array $received = [];
+
+            public function __construct(private readonly NotificationRecipientCandidate $candidate) {}
+
+            public function eligibleCandidate(string $accountReference, string $context, string $contextReference,
+                string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): ?NotificationRecipientCandidate
+            {
+                $this->received[] = [$accountReference, $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
+
+                return $this->candidate;
+            }
+        };
+        $reader = new DatabaseNotificationContextRecipientEligibilityReader($accounts);
+        $result = $reader->eligibleInExactContext('unsupported', $portal->value, 'support.communication', 'event', null);
+
+        self::assertSame([], $result);
+        self::assertSame([], $accounts->received);
     }
 }

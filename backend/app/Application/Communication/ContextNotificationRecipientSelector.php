@@ -26,6 +26,7 @@ final readonly class ContextNotificationRecipientSelector implements Notificatio
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if (! array_is_list($candidates)) {
             throw new InvalidArgumentException('Notification context eligibility is unavailable.');

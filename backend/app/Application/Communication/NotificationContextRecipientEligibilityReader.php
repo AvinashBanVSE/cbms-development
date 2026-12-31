@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
+
 /** Resolves recipients eligible in one exact context without implicit hierarchy expansion. */
 interface NotificationContextRecipientEligibilityReader
 {
@@ -13,5 +15,6 @@ interface NotificationContextRecipientEligibilityReader
         string $contextReference,
         string $purpose,
         string $eventTimeBasis,
+        ?CarbonImmutable $occurredAt,
     ): array;
 }
