@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /**
@@ -21,6 +22,8 @@ final readonly class CommercialLedgerPostingDefinition
         public string $periodReference,
         public string $sourceEventReference,
         public string $idempotencyKey,
+        public DateTimeImmutable $eventAt,
+        public DateTimeImmutable $effectiveAt,
         array $entries,
     ) {
         self::reference($contextReference, 'Commercial ledger context');
@@ -61,7 +64,7 @@ final readonly class CommercialLedgerPostingDefinition
         $this->entries = $normalized;
     }
 
-    /** @return array{context_reference:string,period_reference:string,source_event_reference:string,idempotency_key:string,entries:list<array{line_reference:string,account_reference:string,side:string,amount_minor:int}>} */
+    /** @return array{context_reference:string,period_reference:string,source_event_reference:string,idempotency_key:string,event_at:string,effective_at:string,entries:list<array{line_reference:string,account_reference:string,side:string,amount_minor:int}>} */
     public function toArray(): array
     {
         return [
@@ -69,6 +72,8 @@ final readonly class CommercialLedgerPostingDefinition
             'period_reference' => $this->periodReference,
             'source_event_reference' => $this->sourceEventReference,
             'idempotency_key' => $this->idempotencyKey,
+            'event_at' => CommercialInstant::encode($this->eventAt->setTimezone(new \DateTimeZone('UTC'))),
+            'effective_at' => CommercialInstant::encode($this->effectiveAt->setTimezone(new \DateTimeZone('UTC'))),
             'entries' => $this->entries,
         ];
     }

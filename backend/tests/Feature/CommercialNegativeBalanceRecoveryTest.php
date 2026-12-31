@@ -106,7 +106,8 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
             $actor, 'open recovery ledger period');
 
         $journal = $ledger->post(new CommercialLedgerPostingDefinition(
-            'commercial-account:recovery-1', 'period:2028', 'event:negative-balance', 'key:negative-balance', [
+            'commercial-account:recovery-1', 'period:2028', 'event:negative-balance', 'key:negative-balance',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:receivable', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],
                 ['line_reference' => 'line:recovery-source', 'account_reference' => 'account:receivable',

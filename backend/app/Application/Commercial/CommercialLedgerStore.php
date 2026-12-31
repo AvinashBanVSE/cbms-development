@@ -80,10 +80,8 @@ final readonly class CommercialLedgerStore
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)->first();
             if ($existing !== null) {
                 if ($this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger period state') !== 'open'
-                    || $this->stringValue($this->rowValue($existing, 'starts_at'), 'Commercial ledger period start')
-                        !== $startsAt->format('Y-m-d H:i:s.uP')
-                    || $this->stringValue($this->rowValue($existing, 'ends_at'), 'Commercial ledger period end')
-                        !== $endsAt->format('Y-m-d H:i:s.uP')) {
+                    || $this->periodBoundary($existing, 'starts_at') != $startsAt
+                    || $this->periodBoundary($existing, 'ends_at') != $endsAt) {
                     throw new InvalidArgumentException('Commercial ledger period conflicts.');
                 }
 
@@ -91,26 +89,23 @@ final readonly class CommercialLedgerStore
                     'Commercial ledger period identity'));
             }
             $overlap = DB::table('commercial_ledger_periods')->where('context_reference', $contextReference)
-                ->where('state', 'open')->where('starts_at', '<', $endsAt)->where('ends_at', '>', $startsAt)->exists();
+                ->where('state', 'open')->where('starts_at', '<', CommercialInstant::encode($endsAt))
+                ->where('ends_at', '>', CommercialInstant::encode($startsAt))->exists();
             if ($overlap) {
                 throw new InvalidArgumentException('Commercial ledger period overlaps an open period.');
             }
             $id = CanonicalIdentifier::generate();
             $after = ['period_id' => $id->value, 'context_reference' => $contextReference,
-                'period_reference' => $periodReference, 'state' => 'open'];
+                'period_reference' => $periodReference, 'state' => 'open',
+                'starts_at' => CommercialInstant::encode($startsAt), 'ends_at' => CommercialInstant::encode($endsAt)];
             $this->authority->verify('commercial_ledger_periods.open', $actor, [], $after, $reason);
             DB::table('commercial_ledger_periods')->insert([
                 'id' => $id->value, 'context_reference' => $contextReference,
-                'stable_reference' => $periodReference, 'starts_at' => $startsAt,
-                'ends_at' => $endsAt, 'state' => 'open', 'actor_reference' => $actor->value,
+                'stable_reference' => $periodReference, 'starts_at' => CommercialInstant::encode($startsAt),
+                'ends_at' => CommercialInstant::encode($endsAt), 'state' => 'open', 'actor_reference' => $actor->value,
                 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->periodHistory($id->value, null, 'open', 'opened', $actor, $reason, [
-                'period_id' => $id->value,
-                'context_reference' => $contextReference,
-                'period_reference' => $periodReference,
-                'state' => 'open',
-            ]);
+            $this->periodHistory($id->value, null, 'open', 'opened', $actor, $reason, $after);
 
             return $id;
         }, 3);
@@ -132,6 +127,7 @@ final readonly class CommercialLedgerStore
                 !== 'open') {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for posting.');
             }
+            $this->assertPostingDate($period, $definition->effectiveAt);
             foreach ($definition->entries as $entry) {
                 $account = DB::table('commercial_ledger_accounts')
                     ->where('context_reference', $definition->contextReference)
@@ -214,6 +210,7 @@ final readonly class CommercialLedgerStore
                 !== 'open') {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for correction.');
             }
+            $this->assertPostingDate($period, $posting->effectiveAt);
             foreach ($posting->entries as $entry) {
                 if (! DB::table('commercial_ledger_accounts')->where('context_reference', $posting->contextReference)
                     ->where('stable_reference', $entry['account_reference'])->exists()) {
@@ -325,6 +322,11 @@ final readonly class CommercialLedgerStore
                 'Commercial ledger period state') !== 'closed') {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for reopening.');
             }
+            if (DB::table('commercial_ledger_periods')->where('context_reference', $contextReference)
+                ->where('state', 'open')->where('starts_at', '<', $this->rowValue($period, 'ends_at'))
+                ->where('ends_at', '>', $this->rowValue($period, 'starts_at'))->exists()) {
+                throw new InvalidArgumentException('Commercial ledger period overlaps an open period.');
+            }
             $periodId = $this->stringValue($this->rowValue($period, 'id'), 'Commercial ledger period identity');
             $this->authority->verify('commercial_ledger_periods.reopen', $actor, [
                 'period_id' => $periodId, 'state' => 'closed',
@@ -339,6 +341,20 @@ final readonly class CommercialLedgerStore
                 'period_id' => $periodId, 'state' => 'open',
             ]);
         }, 3);
+    }
+
+    /** 11.14-A. The source event can predate the authorized accounting period. */
+    private function assertPostingDate(object $period, DateTimeImmutable $effectiveAt): void
+    {
+        if ($effectiveAt < $this->periodBoundary($period, 'starts_at')
+            || $effectiveAt >= $this->periodBoundary($period, 'ends_at')) {
+            throw new InvalidArgumentException('Commercial posting date is outside the financial period.');
+        }
+    }
+
+    private function periodBoundary(object $period, string $field): DateTimeImmutable
+    {
+        return new DateTimeImmutable($this->stringValue($this->rowValue($period, $field), 'Commercial period boundary'));
     }
 
     /** 11.12. Check after exact replay detection under the original journal lock. */

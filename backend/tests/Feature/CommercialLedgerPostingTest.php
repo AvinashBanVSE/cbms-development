@@ -11,6 +11,7 @@ use App\Application\Commercial\CommercialLedgerStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -57,7 +58,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
                 ]);
             });
             self::fail('Posted journal accepted a late line.');
-        } catch (\Illuminate\Database\QueryException $error) {
+        } catch (QueryException $error) {
             self::assertStringContainsString('Commercial ledger entry is unavailable', $error->getMessage());
         }
         self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
@@ -68,7 +69,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         try {
             new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:unbalanced', 'key:unbalanced', [
+                'event:unbalanced', 'key:unbalanced',
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
                         'side' => 'debit', 'amount_minor' => 1000],
                     ['line_reference' => 'line:credit', 'account_reference' => 'account:revenue',
@@ -81,7 +83,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
 
         try {
             $store->post(new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:unknown-account', 'key:unknown-account', [
+                'event:unknown-account', 'key:unknown-account',
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit', 'account_reference' => 'account:missing',
                         'side' => 'debit', 'amount_minor' => 1000],
                     ['line_reference' => 'line:credit', 'account_reference' => 'account:revenue',
@@ -99,6 +102,30 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial ledger period is unavailable for posting.', $exception->getMessage());
         }
+    }
+
+    public function test_accounting_cutoff_and_source_time_are_independent_and_period_replays_compare_instants(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $context = 'commercial-account:ledger-1';
+        $period = $store->openPeriod($context, 'period:2028', new DateTimeImmutable('2028-01-01T05:30:00+05:30'),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'), $actor, 'replay equivalent interval');
+        self::assertSame(1, DB::table('commercial_ledger_period_history')->where('period_id', $period->value)->count());
+        $posting = fn (string $date) => new CommercialLedgerPostingDefinition(
+            $context, 'period:2028', 'event:late', 'key:late', new DateTimeImmutable('2027-12-31T23:59:59Z'),
+            new DateTimeImmutable($date), $this->definition()->entries,
+        );
+        foreach (['2027-12-31T23:59:59.999999Z', '2029-01-01T00:00:00Z'] as $outside) {
+            try {
+                $store->post($posting($outside), $actor, 'deny invalid date');
+                self::fail('Posting occurred outside the financial period.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('outside the financial period', $error->getMessage());
+            }
+        }
+        $journal = $store->post($posting('2028-01-01T00:00:00Z'), $actor, 'approved late posting');
+        self::assertSame('2027-12-31T23:59:59+00:00', DB::table('commercial_ledger_journals')
+            ->where('id', $journal->value)->value('snapshot->event_at'));
     }
 
     public function test_reopens_a_closed_period_with_an_immutable_audited_transition(): void
@@ -127,7 +154,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $correction = $store->postCorrection(new CommercialLedgerCorrectionDefinition(
             $original,
             new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:invoice-1-reversal', 'key:invoice-1-reversal', [
+                'event:invoice-1-reversal', 'key:invoice-1-reversal',
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:debit-reversal', 'account_reference' => 'account:revenue',
                         'side' => 'debit', 'amount_minor' => 1000],
                     ['line_reference' => 'line:credit-reversal', 'account_reference' => 'account:receivable',
@@ -150,7 +178,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         $original = $store->post($this->definition(), $actor, 'post original');
         $reverse = static fn (int $amount, string $key) => new CommercialLedgerCorrectionDefinition(
             $original, new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-                'event:'.$key, 'key:'.$key, [
+                'event:'.$key, 'key:'.$key,
+                new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                     ['line_reference' => 'line:a', 'account_reference' => 'account:revenue',
                         'side' => 'debit', 'amount_minor' => $amount],
                     ['line_reference' => 'line:b', 'account_reference' => 'account:receivable',
@@ -192,7 +221,8 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
     private function definition(): CommercialLedgerPostingDefinition
     {
         return new CommercialLedgerPostingDefinition('commercial-account:ledger-1', 'period:2028',
-            'event:invoice-1', 'key:invoice-1', [
+            'event:invoice-1', 'key:invoice-1',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:debit', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],
                 ['line_reference' => 'line:credit', 'account_reference' => 'account:revenue',
