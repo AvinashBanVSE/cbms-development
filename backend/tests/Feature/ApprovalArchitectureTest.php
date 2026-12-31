@@ -1186,6 +1186,18 @@ final class ApprovalArchitectureTest extends TestCase
             new AttemptReconciler, $registry))->executeDirect($context, 'canonical-binding', []);
     }
 
+    public function test_registered_approval_operation_rejects_reviewer_binding_replacement(): void
+    {
+        $operation = new ApprovalOperationFake;
+        $registry = new ApprovalOperationRegistry;
+        $registry->register($operation);
+        $operation->binding = new \Tests\Support\ApprovalBindingFake;
+
+        $this->expectExceptionMessage('Approval operation registration is unavailable.');
+
+        $registry->assertRegistered($operation);
+    }
+
     public function test_protected_owner_cannot_replay_an_attempt_with_a_different_target_or_payload(): void
     {
         $operation = new ApprovalOperationFake;
