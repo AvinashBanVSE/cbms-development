@@ -12,6 +12,48 @@ use InvalidArgumentException;
 /** Evaluates only the normative mapping state, actor-endpoint and expiry rules. */
 final class BusinessMappingLifecyclePolicy
 {
+    /** @param list<mixed> $existingPairStates */
+    public static function initiate(
+        BusinessMappingEndpoint $initiator,
+        BusinessMappingEndpoint $recipient,
+        array $existingPairStates,
+        DateTimeImmutable $now,
+        DateTimeImmutable $expiresAt,
+        CanonicalIdentifier $mappingId,
+        CanonicalIdentifier $operationId,
+        string $actorReference,
+        string $reason,
+    ): BusinessMappingCreationPlan {
+        $pair = BusinessMappingPair::from(
+            $initiator->id,
+            $initiator->kind,
+            $recipient->id,
+            $recipient->kind,
+        );
+        if ($initiator->state !== BusinessState::Active || $recipient->state !== BusinessState::Active ||
+            ! $initiator->mappingEligible || ! $recipient->mappingEligible || $expiresAt <= $now ||
+            trim($actorReference) === '' || trim($reason) === '' ||
+            BusinessMappingLifecyclePolicy::blocksNewRequest($existingPairStates)) {
+            throw new InvalidArgumentException('Mapping request is unavailable for the exact current pair.');
+        }
+
+        return new BusinessMappingCreationPlan(
+            new BusinessMappingRecord(
+                $mappingId,
+                $pair,
+                $initiator->id,
+                $recipient->id,
+                BusinessMappingState::Pending,
+                $expiresAt,
+                1,
+            ),
+            $operationId,
+            $actorReference,
+            $reason,
+            $now,
+        );
+    }
+
     public static function decide(
         BusinessMappingRecord $mapping,
         BusinessMappingAction $action,
