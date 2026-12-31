@@ -326,6 +326,36 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
             ->value('outcome'));
     }
 
+    public function test_confirmed_delivery_reconciliation_records_evidence_without_redispatch(): void
+    {
+        $channel = $this->channel();
+        $channel->failPurpose = 'installation.temporary';
+        $plan = $this->plan();
+        $reconciler = new class implements InstallationOwnerDeliveryReconciler
+        {
+            public function reconcile(InstallationStagingPlan $plan, string $setup, string $purpose,
+                string $deliveryReference): InstallationOwnerDeliveryReconciliation
+            {
+                return new InstallationOwnerDeliveryReconciliation(
+                    InstallationOwnerDeliveryReconciliationOutcome::Delivered, 'provider-check:synthetic-3');
+            }
+        };
+        $setup = $this->ownerSetup($channel, $reconciler);
+        try {
+            $setup->begin($plan);
+            self::fail('Interrupted delivery unexpectedly succeeded.');
+        } catch (InvalidArgumentException) {
+        }
+
+        $setup->reconcileDelivery($plan, 'installation.temporary');
+        $setup->resumeDelivery($plan, 'installation.temporary');
+        self::assertSame('delivered', DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->value('temporary_delivery_state'));
+        self::assertSame('delivered', DB::table('installation_owner_delivery_reconciliations')
+            ->value('outcome'));
+        self::assertCount(1, $channel->deliveries);
+    }
+
     public function test_owner_proofs_gate_password_establishment_and_one_time_totp_delivery(): void
     {
         $channel = $this->channel();
