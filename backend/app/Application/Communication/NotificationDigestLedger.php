@@ -147,6 +147,7 @@ final class NotificationDigestLedger
             $recipientContextKind,
             $recipientContextReference,
             DatabaseRow::string($sourceIntent, 'purpose'),
+            $reason,
         );
         $eligibilityEvidence = $this->itemEligibility->admit($eligibilityRequest);
         if ($eligibilityEvidence->collectionReference !== $collection->value

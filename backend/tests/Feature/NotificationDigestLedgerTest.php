@@ -11,6 +11,10 @@ use App\Application\Communication\ChannelQualificationProbe;
 use App\Application\Communication\ChannelQualificationRequest;
 use App\Application\Communication\ChannelQualificationResult;
 use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
+use App\Application\Communication\DatabaseNotificationDigestItemEligibilityGuard;
+use App\Application\Communication\NotificationEventOccurrenceReader;
+use App\Application\Communication\NotificationRecipientSelectionConsumerResolver;
+use App\Application\Communication\NotificationDigestItemEligibilityRequest;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDigestCollectionState;
 use App\Application\Communication\NotificationDigestExecution;
@@ -69,9 +73,38 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item',
                 CanonicalIdentifier::generate(), 'recipient-reference',
-                'main', 'portal.fixture', 'account.security',
+                'main', 'portal.fixture', 'account.security', 'test request',
             ),
         );
+    }
+
+    public function test_database_digest_admission_requires_the_owning_transaction(): void
+    {
+        $guard = new DatabaseNotificationDigestItemEligibilityGuard(
+            $this,
+            new class implements NotificationEventOccurrenceReader
+            {
+                public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): \App\Application\Communication\NotificationEventOccurrence
+                {
+                    throw new InvalidArgumentException('Event lookup must not run without a transaction.');
+                }
+            },
+            new class implements NotificationRecipientSelectionConsumerResolver
+            {
+                public function forConsumer(string $consumerReference): \App\Application\Communication\NotificationRecipientSelectionService
+                {
+                    throw new InvalidArgumentException('Consumer lookup must not run without a transaction.');
+                }
+            },
+            'notification.worker',
+        );
+
+        $this->expectExceptionMessage('Notification digest item admission is unavailable.');
+        $guard->admit(new NotificationDigestItemEligibilityRequest(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item',
+            CanonicalIdentifier::generate(), 'recipient-reference', 'main', 'portal.fixture',
+            'account.security', 'admit digest item',
+        ));
     }
 
     public function test_digest_item_is_not_persisted_without_current_admission_evidence(): void
