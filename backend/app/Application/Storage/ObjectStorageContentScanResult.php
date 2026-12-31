@@ -27,7 +27,7 @@ final readonly class ObjectStorageContentScanResult
         string $evidenceReference,
         string $reasonCode,
         ObjectStorageReference $reference,
-        ObjectStorageFileName $fileName,
+        ?ObjectStorageFileName $fileName,
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
@@ -38,7 +38,7 @@ final readonly class ObjectStorageContentScanResult
 
     public function matchesRequest(
         ObjectStorageReference $reference,
-        ObjectStorageFileName $fileName,
+        ?ObjectStorageFileName $fileName,
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
@@ -51,7 +51,7 @@ final readonly class ObjectStorageContentScanResult
 
     private static function fingerprint(
         ObjectStorageReference $reference,
-        ObjectStorageFileName $fileName,
+        ?ObjectStorageFileName $fileName,
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
@@ -63,7 +63,7 @@ final readonly class ObjectStorageContentScanResult
         }
 
         return hash('sha256', implode("\0", [
-            $reference->key(), $fileName->value, $declaredMediaType, (string) $contentLength, $sha256,
+            $reference->key(), $fileName?->value ?? '', $declaredMediaType, (string) $contentLength, $sha256,
         ]));
     }
 }

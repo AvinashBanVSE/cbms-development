@@ -55,8 +55,9 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 ObjectStorageOperationState::Committed, $reference, $operation,
                 'version:01JSTORAGE', 'evidence:01JSTORAGE',
             ),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JSTORAGE', 'clean'),
+            $this->passedScan($request, ObjectStorageFileName::fromString('invoice.pdf'), 'scan:01JSTORAGE'),
             ObjectStorageFileName::fromString('invoice.pdf'),
+            'application/pdf',
             $context, $actor, 'append original object version',
         );
 
@@ -82,8 +83,9 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 ObjectStorageOperationState::Committed, $reference, $operation,
                 'version:01JSTORAGE', 'evidence:01JSTORAGE',
             ),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JSTORAGE', 'clean'),
+            $this->passedScan($request, ObjectStorageFileName::fromString('invoice.pdf'), 'scan:01JSTORAGE'),
             ObjectStorageFileName::fromString('invoice.pdf'),
+            'application/pdf',
             $context, $actor, 'replay same operation',
         ));
         $search = new ObjectStorageMetadataSearch($repository, new class implements ObjectStorageAccessAuthorizer
@@ -220,9 +222,9 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             ObjectStorageOperationState::Committed, $reference, $request->operationId,
             'version:operation-conflict', 'evidence:operation-conflict',
         );
-        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:operation-conflict', 'clean');
+        $scan = $this->passedScan($request, null, 'scan:operation-conflict');
         $repository->appendVersion(
-            $reference, $request, $operation, $scan, null, $context, $actor, 'persist first operation',
+            $reference, $request, $operation, $scan, null, 'application/pdf', $context, $actor, 'persist first operation',
         );
         $changedRequest = new ObjectStoragePutRequest(
             $reference, ObjectStorageObjectKind::Original, 13, str_repeat('b', 64), 'object.v1', false,
@@ -235,7 +237,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
 
         $this->expectExceptionMessage('operation identity conflicts with persisted evidence');
         $repository->appendVersion(
-            $reference, $changedRequest, $changedOperation, $scan, null,
+            $reference, $changedRequest, $changedOperation,
+            $this->passedScan($changedRequest, null, 'scan:operation-conflict-replay'), null, 'application/pdf',
             $context, $actor, 'reject changed operation replay',
         );
     }
@@ -285,6 +288,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $otherReference, CanonicalIdentifier::generate()),
             new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean'),
             null,
+            'application/pdf',
             CanonicalIdentifier::generate(),
             CanonicalIdentifier::generate(),
             'append bound version',
@@ -311,6 +315,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             ),
             new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JUNCERTAIN', 'clean'),
             null,
+            'application/pdf',
             $context,
             CanonicalIdentifier::generate(),
             'reject uncertain storage outcome',
@@ -339,6 +344,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
                 ObjectStorageContentScanState::Quarantined, 'scan:01JQUARANTINE', 'malware_suspected',
             ),
             null,
+            'application/pdf',
             $context,
             CanonicalIdentifier::generate(),
             'keep quarantined content out of accessible versions',
@@ -375,14 +381,16 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             public function authorize(ObjectStorageAccessRequest $request): void {}
         });
 
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
         $this->expectExceptionMessage('Object storage metadata is unavailable.');
 
         $repository->appendVersion(
             $reference,
-            $this->putRequest($reference, ObjectStorageObjectKind::Original),
-            new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate()),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean'),
+            $request,
+            new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, $request->operationId),
+            $this->passedScan($request, null, 'scan:01JTEST'),
             null,
+            'application/pdf',
             $otherContext,
             CanonicalIdentifier::generate(),
             'reject wrong context',
@@ -399,17 +407,47 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             public function authorize(ObjectStorageAccessRequest $request): void {}
         });
 
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Archive);
         $this->expectExceptionMessage('Object storage object kind mismatch.');
 
         $repository->appendVersion(
             $reference,
-            $this->putRequest($reference, ObjectStorageObjectKind::Archive),
-            new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate()),
-            new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean'),
+            $request,
+            new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, $request->operationId),
+            $this->passedScan($request, null, 'scan:01JTEST'),
             null,
+            'application/pdf',
             $context,
             CanonicalIdentifier::generate(),
             'reject kind change',
+        );
+    }
+
+    public function test_version_persistence_rejects_scan_evidence_bound_to_another_media_type(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:scan-media-binding');
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
+        $operation = new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed, $reference, $request->operationId,
+        );
+
+        $this->expectExceptionMessage('Object storage scan evidence does not match the write request.');
+        $repository->appendVersion(
+            $reference,
+            $request,
+            $operation,
+            $this->passedScan($request, null, 'scan:wrong-media', 'image/png'),
+            null,
+            'application/pdf',
+            $context,
+            CanonicalIdentifier::generate(),
+            'reject scan evidence for another media type',
         );
     }
 
@@ -484,14 +522,15 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             public function authorize(ObjectStorageAccessRequest $request): void {}
         });
         $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
-        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:journaled', 'clean');
+        $fileName = ObjectStorageFileName::fromString('journaled.pdf');
+        $scan = $this->passedScan($request, $fileName, 'scan:journaled');
 
         self::assertSame(1, $repository->reserveUncertainVersion(
-            $reference, $request, $scan, ObjectStorageFileName::fromString('journaled.pdf'),
+            $reference, $request, $scan, $fileName, 'application/pdf',
             $context, $actor, 'reserve provider write before dispatch',
         ));
         self::assertSame(1, $repository->reserveUncertainVersion(
-            $reference, $request, $scan, ObjectStorageFileName::fromString('journaled.pdf'),
+            $reference, $request, $scan, $fileName, 'application/pdf',
             $context, $actor, 'retry same provider reservation',
         ));
         $snapshot = $repository->inspect($reference, $context, $actor, 'inspect pending write journal');
@@ -499,9 +538,11 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('scan:journaled', $snapshot->latestVersion?->scanEvidenceReference);
 
         try {
+            $nextRequest = $this->putRequest($reference, ObjectStorageObjectKind::Original);
             $repository->reserveUncertainVersion(
-                $reference, $this->putRequest($reference, ObjectStorageObjectKind::Original),
-                $scan, null, $context, $actor, 'reject concurrent next version',
+                $reference, $nextRequest,
+                $this->passedScan($nextRequest, null, 'scan:next-request'), null,
+                'application/pdf', $context, $actor, 'reject concurrent next version',
             );
             self::fail('A new object version bypassed an unresolved provider write.');
         } catch (InvalidArgumentException $exception) {
@@ -717,6 +758,24 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             'object.v1',
             true,
             'key:object-01',
+        );
+    }
+
+    private function passedScan(
+        ObjectStoragePutRequest $request,
+        ?ObjectStorageFileName $fileName,
+        string $evidence,
+        string $declaredMediaType = 'application/pdf',
+    ): ObjectStorageContentScanResult {
+        return ObjectStorageContentScanResult::forRequest(
+            ObjectStorageContentScanState::Passed,
+            $evidence,
+            'clean',
+            $request->reference,
+            $fileName,
+            $declaredMediaType,
+            $request->contentLength,
+            $request->sha256,
         );
     }
 }

@@ -32,7 +32,7 @@ final readonly class ObjectStorageWriteWorkflow
         $execution = $this->puts->execute(
             $access, $request, $content, $fileName, $declaredMediaType,
             function (ObjectStorageOperationResult $pending, ObjectStorageContentScanResult $scan) use (
-                $request, $fileName, $access, $reason, &$version, &$alreadyCommitted,
+                $request, $fileName, $declaredMediaType, $access, $reason, &$version, &$alreadyCommitted,
             ): ?ObjectStorageOperationResult {
                 if ($pending->state !== ObjectStorageOperationState::Uncertain
                     || $pending->reference->key() !== $request->reference->key()
@@ -75,7 +75,7 @@ final readonly class ObjectStorageWriteWorkflow
                     );
                 }
                 $version = $this->writeJournal()->reserveUncertainVersion(
-                    $request->reference, $request, $scan, $fileName,
+                    $request->reference, $request, $scan, $fileName, $declaredMediaType,
                     $access->context, $access->actor, $reason,
                 );
 

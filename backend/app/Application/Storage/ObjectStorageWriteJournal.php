@@ -14,6 +14,7 @@ interface ObjectStorageWriteJournal extends ObjectStorageMetadataRepository
         ObjectStoragePutRequest $request,
         ObjectStorageContentScanResult $scan,
         ?ObjectStorageFileName $fileName,
+        string $declaredMediaType,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

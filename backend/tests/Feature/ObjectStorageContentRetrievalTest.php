@@ -299,7 +299,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
                 throw new InvalidArgumentException('Not used by content retrieval test.');
             }
 
-            public function appendVersion(ObjectStorageReference $reference, ObjectStoragePutRequest $request, ObjectStorageOperationResult $operation, ObjectStorageContentScanResult $scan, ?ObjectStorageFileName $fileName, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
+            public function appendVersion(ObjectStorageReference $reference, ObjectStoragePutRequest $request, ObjectStorageOperationResult $operation, ObjectStorageContentScanResult $scan, ?ObjectStorageFileName $fileName, string $declaredMediaType, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
             {
                 throw new InvalidArgumentException('Not used by content retrieval test.');
             }

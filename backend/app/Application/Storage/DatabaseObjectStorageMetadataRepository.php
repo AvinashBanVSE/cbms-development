@@ -232,6 +232,7 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         ObjectStorageOperationResult $operation,
         ObjectStorageContentScanResult $scan,
         ?ObjectStorageFileName $fileName,
+        string $declaredMediaType,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
@@ -254,6 +255,10 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         }
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
             throw new InvalidArgumentException('Object storage version requires passed content validation.');
+        }
+        if (! $scan->matchesRequest($reference, $fileName, $declaredMediaType,
+            $request->contentLength, $request->sha256)) {
+            throw new InvalidArgumentException('Object storage scan evidence does not match the write request.');
         }
         if ($operation->operationId->value !== $request->operationId->value) {
             throw new InvalidArgumentException('Object storage operation identity mismatch.');
@@ -328,12 +333,15 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         ObjectStoragePutRequest $request,
         ObjectStorageContentScanResult $scan,
         ?ObjectStorageFileName $fileName,
+        string $declaredMediaType,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
         if ($request->reference->key() !== $reference->key()
-            || $scan->state !== ObjectStorageContentScanState::Passed) {
+            || $scan->state !== ObjectStorageContentScanState::Passed
+            || ! $scan->matchesRequest($reference, $fileName, $declaredMediaType,
+                $request->contentLength, $request->sha256)) {
             throw new InvalidArgumentException('Object storage write reservation binding unavailable.');
         }
         $this->assertReason($reason);
