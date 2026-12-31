@@ -122,6 +122,45 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         self::assertSame(0, $paymentRecord['net_amount_minor']);
     }
 
+    public function test_partial_refund_keeps_payment_successful_and_reports_remaining_net_amount(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $payments->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:reconciliation-partial-refund',
+        ), $actor, 'initiate partial refund reconciliation payment');
+        $payments->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:reconciliation-partial-refund', 1500, 'INR',
+            'evidence:reconciliation-partial-refund',
+        ), $actor, 'confirm partial refund reconciliation payment');
+        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+            'allocate partial refund reconciliation payment');
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $attempt, 400, 'INR', 'refund:reconciliation-partial-refund',
+        ), $actor, 'initiate partial reconciliation refund');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:reconciliation-partial-refund-outcome', 400, 'INR',
+            'evidence:reconciliation-partial-refund-outcome',
+        ), $actor, 'confirm partial reconciliation refund');
+
+        $reconciliations = new CommercialPaymentReconciliationStore($this);
+        $reconciliation = $reconciliations->reconcileInvoice(new CommercialPaymentReconciliationDefinition(
+            'main-portal:direct', $invoice, 'reconciliation:partial-refund',
+        ), $actor, 'reconcile partially refunded Payment');
+        $report = $reconciliations->report($reconciliation);
+        self::assertSame(1500, $report['successful_payment_total_minor']);
+        $paymentRecords = $report['payment_records'] ?? null;
+        self::assertIsArray($paymentRecords);
+        self::assertCount(1, $paymentRecords);
+        $paymentRecord = $paymentRecords[0] ?? null;
+        self::assertIsArray($paymentRecord);
+        self::assertSame('successful', $paymentRecord['state']);
+        self::assertSame(1500, $paymentRecord['gross_amount_minor']);
+        self::assertSame(400, $paymentRecord['reversed_amount_minor']);
+        self::assertSame(1100, $paymentRecord['net_amount_minor']);
+    }
+
     public function test_unresolved_payment_is_recorded_as_uncertain_and_replay_is_idempotent(): void
     {
         [$actor, $invoice, $payment] = $this->fixtures();
