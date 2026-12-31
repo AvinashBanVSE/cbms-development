@@ -23,7 +23,7 @@ final class ObjectStoragePutContent
         if (! is_resource($source) || get_resource_type($source) !== 'stream') {
             throw new InvalidArgumentException('Object storage content stream is unavailable.');
         }
-        $spool = fopen('php://temp/maxmemory:2097152', 'w+b');
+        $spool = tmpfile();
         if (! is_resource($spool)) {
             throw new InvalidArgumentException('Object storage content spool is unavailable.');
         }
@@ -45,7 +45,7 @@ final class ObjectStoragePutContent
                 }
             }
             $digest = hash_final($hash);
-            if (fseek($spool, 0) !== 0) {
+            if (! fflush($spool)) {
                 throw new InvalidArgumentException('Object storage content spool is unavailable.');
             }
 
@@ -72,14 +72,20 @@ final class ObjectStoragePutContent
         }
     }
 
-    /** @return resource Rewinds before returning; callers must not close this owned stream. */
+    /** @return resource A new independent read-only stream; the caller must close it. */
     public function stream(): mixed
     {
-        if (! is_resource($this->stream) || fseek($this->stream, 0) !== 0) {
+        if (! is_resource($this->stream)) {
+            throw new InvalidArgumentException('Object storage content stream is unavailable.');
+        }
+        $metadata = stream_get_meta_data($this->stream);
+        $uri = $metadata['uri'] ?? null;
+        $reader = is_string($uri) ? fopen($uri, 'rb') : false;
+        if (! is_resource($reader)) {
             throw new InvalidArgumentException('Object storage content stream is unavailable.');
         }
 
-        return $this->stream;
+        return $reader;
     }
 
     public function __destruct()

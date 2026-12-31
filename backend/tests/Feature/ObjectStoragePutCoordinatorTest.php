@@ -237,8 +237,13 @@ final class PutScanner implements ObjectStorageContentScanner
         ObjectStoragePutContent $content,
     ): ObjectStorageContentScanResult {
         $this->scanCalls++;
-        $bytes = stream_get_contents($content->stream());
-        $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
+        $stream = $content->stream();
+        try {
+            $bytes = stream_get_contents($stream);
+            $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
+        } finally {
+            fclose($stream);
+        }
 
         return $this->result;
     }
@@ -281,8 +286,13 @@ final class PutAdapter implements ObjectStorageAdapter
     public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         $this->putCalls++;
-        $bytes = stream_get_contents($content->stream());
-        $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
+        $stream = $content->stream();
+        try {
+            $bytes = stream_get_contents($stream);
+            $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
+        } finally {
+            fclose($stream);
+        }
 
         return $this->putResult;
     }
