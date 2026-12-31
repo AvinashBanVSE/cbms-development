@@ -18811,7 +18811,7 @@ The following structured block is part of this sole Status Register; it is not a
           "test_refs": [
             "backend/tests/Feature/CommercialLedgerPostingTest.php"
           ],
-          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Ledger account and open-period idempotent replays recheck current authorization. Internal only.",
+          "integration": "11.12 linked reversal offsets, replay and duplicate protection. Ledger account and period setup replays recheck current authorization; exact period close/reopen retries are history-bound, authorized and do not duplicate transitions. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
           "remaining": "Source event registration, posting templates, period governance and downstream financial integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",

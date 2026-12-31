@@ -324,11 +324,26 @@ final readonly class CommercialLedgerStore
             $period = DB::table('commercial_ledger_periods')
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)
                 ->lockForUpdate()->first();
-            if ($period === null || $this->stringValue($this->rowValue($period, 'state'),
-                'Commercial ledger period state') !== 'open') {
+            if ($period === null) {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for closing.');
             }
             $periodId = $this->stringValue($this->rowValue($period, 'id'), 'Commercial ledger period identity');
+            $state = $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state');
+            if ($state === 'closed'
+                && $this->rowValue($period, 'actor_reference') === $actor->value
+                && $this->rowValue($period, 'reason') === $reason
+                && DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
+                    ->where('from_state', 'open')->where('to_state', 'closed')->where('action', 'closed')
+                    ->where('actor_reference', $actor->value)->where('reason', $reason)->exists()) {
+                $this->authority->verify('commercial_ledger_periods.close', $actor,
+                    ['period_id' => $periodId, 'state' => 'open'],
+                    ['period_id' => $periodId, 'state' => 'closed', 'replay' => true], $reason);
+
+                return;
+            }
+            if ($state !== 'open') {
+                throw new InvalidArgumentException('Commercial ledger period is unavailable for closing.');
+            }
             $this->authority->verify('commercial_ledger_periods.close', $actor, [
                 'period_id' => $periodId, 'state' => 'open',
             ], [
@@ -359,8 +374,24 @@ final readonly class CommercialLedgerStore
             $period = DB::table('commercial_ledger_periods')
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)
                 ->lockForUpdate()->first();
-            if ($period === null || $this->stringValue($this->rowValue($period, 'state'),
-                'Commercial ledger period state') !== 'closed') {
+            if ($period === null) {
+                throw new InvalidArgumentException('Commercial ledger period is unavailable for reopening.');
+            }
+            $periodId = $this->stringValue($this->rowValue($period, 'id'), 'Commercial ledger period identity');
+            $state = $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state');
+            if ($state === 'open'
+                && $this->rowValue($period, 'actor_reference') === $actor->value
+                && $this->rowValue($period, 'reason') === $reason
+                && DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
+                    ->where('from_state', 'closed')->where('to_state', 'open')->where('action', 'reopened')
+                    ->where('actor_reference', $actor->value)->where('reason', $reason)->exists()) {
+                $this->authority->verify('commercial_ledger_periods.reopen', $actor,
+                    ['period_id' => $periodId, 'state' => 'closed'],
+                    ['period_id' => $periodId, 'state' => 'open', 'replay' => true], $reason);
+
+                return;
+            }
+            if ($state !== 'closed') {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for reopening.');
             }
             if (DB::table('commercial_ledger_periods')->where('context_reference', $contextReference)
@@ -368,7 +399,6 @@ final readonly class CommercialLedgerStore
                 ->where('ends_at', '>', $this->rowValue($period, 'starts_at'))->exists()) {
                 throw new InvalidArgumentException('Commercial ledger period overlaps an open period.');
             }
-            $periodId = $this->stringValue($this->rowValue($period, 'id'), 'Commercial ledger period identity');
             $this->authority->verify('commercial_ledger_periods.reopen', $actor, [
                 'period_id' => $periodId, 'state' => 'closed',
             ], [

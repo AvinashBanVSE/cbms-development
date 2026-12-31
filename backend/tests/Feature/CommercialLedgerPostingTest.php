@@ -189,6 +189,28 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         [$actor, $store] = $this->fixtures();
         $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'close reviewed commercial period');
+        $this->deniedOperation = 'commercial_ledger_periods.close';
+        try {
+            $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+                'close reviewed commercial period');
+            self::fail('An unauthorized ledger period close replay returned success.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close reviewed commercial period');
+        $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'reopen approved late-posting period');
+        $this->deniedOperation = 'commercial_ledger_periods.reopen';
+        try {
+            $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
+                'reopen approved late-posting period');
+            self::fail('An unauthorized ledger period reopen replay returned success.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger posting denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
         $store->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
             'reopen approved late-posting period');
 
@@ -200,6 +222,7 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             ->pluck('action')->all();
         sort($actions);
         self::assertSame(['closed', 'opened', 'reopened'], $actions);
+        self::assertSame(3, DB::table('commercial_ledger_period_history')->where('period_id', $periodId)->count());
         self::assertSame('commercial_ledger_periods.reopen', $this->lastOperation);
     }
 
