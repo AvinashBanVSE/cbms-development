@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 
 /** Applies central authority before a restricted complaint review binding is created or read. */
@@ -38,6 +39,7 @@ final readonly class AuthorizedSupportComplaintReviewOperations
             $reviewerReference, $accusedActorReference, $conflictFenceReference, $disclosureScopeReference,
             $reviewPurpose, $independentAuthorityReference, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $before = $this->tickets->snapshot($ticket);
             $this->authority->verify('support_complaint_reviews.create', $actor, $before, [
                 ...$before, 'record_family' => 'support', 'record_type' => 'support_complaint_review',
@@ -64,6 +66,7 @@ final readonly class AuthorizedSupportComplaintReviewOperations
     public function snapshot(CanonicalIdentifier $review, CanonicalIdentifier $actor, string $reason): array
     {
         return DB::transaction(function () use ($review, $actor, $reason): array {
+            SecurityChangeFence::acquire();
             $before = $this->ledger->snapshot($review);
             $this->authority->verify('support_complaint_reviews.read', $actor, $before, $before, $reason);
 
