@@ -178,7 +178,7 @@ final readonly class CommercialSubscriptionStore
                 || $replacement->effectiveFrom < CarbonImmutable::parse($currentUntil)->toDateTimeImmutable()) {
                 throw new InvalidArgumentException('Commercial subscription renewal would overlap the current term.');
             }
-            $this->assertActivePublishedProduct($replacement);
+            $this->assertActivePublishedProduct($replacement, false);
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->definitionSnapshot($id->value, $replacement,
                 CommercialSubscriptionState::PendingActivation, 1, $definition->currentSubscription->value);
@@ -224,17 +224,21 @@ final readonly class CommercialSubscriptionStore
         ]);
     }
 
-    private function assertActivePublishedProduct(CommercialSubscriptionDefinition $definition): void
-    {
-        $eligible = DB::table('commercial_catalogues as catalogues')
+    private function assertActivePublishedProduct(
+        CommercialSubscriptionDefinition $definition,
+        bool $requireActiveSale = true,
+    ): void {
+        $query = DB::table('commercial_catalogues as catalogues')
             ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
             ->where('catalogues.stable_reference', $definition->productReference)
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $definition->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->whereRaw("versions.definition->>'family' = ?", [$definition->family->value])
-            ->exists();
+            ->whereRaw("versions.definition->>'family' = ?", [$definition->family->value]);
+        if ($requireActiveSale) {
+            $query->where('catalogues.state', CommercialCatalogueRecordState::Active->value);
+        }
+        $eligible = $query->exists();
         if (! $eligible) {
             throw new InvalidArgumentException('Commercial subscription product is not eligible.');
         }

@@ -341,6 +341,35 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
     }
 
+    public function test_inactive_product_sale_state_does_not_decide_renewal_eligibility(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create current subscription');
+        $store->transition($current, 1, CommercialSubscriptionState::Active, $actor,
+            'activate current subscription');
+        $productId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.base')->value('id');
+        self::assertIsString($productId);
+        (new CommercialCatalogueDefinitionStore($this))->transitionCatalogue(CanonicalIdentifier::fromString($productId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'stop new sales before accepted renewal');
+
+        $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $current,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer,
+                'organization:customer-1',
+                'commercial-account:customer-1',
+                'customer.base',
+                1,
+                ['price_reference' => 'approved.price.v2', 'policy_reference' => 'approved.policy.v2'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'renew under separately accepted terms');
+
+        self::assertSame($current->value, DB::table('commercial_subscriptions')
+            ->where('id', $renewal->value)->value('replaces_subscription_id'));
+    }
+
     public function test_rejects_a_renewal_that_overlaps_the_current_term(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
@@ -376,8 +405,10 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         ), $actor, 'register initial user capacity');
         $catalogue->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish initial user capacity');
-        $capacityCatalogue = CanonicalIdentifier::fromString((string) DB::table('commercial_catalogues')
-            ->where('stable_reference', 'capacity.users')->value('id'));
+        $capacityCatalogueValue = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.users')->value('id');
+        self::assertIsString($capacityCatalogueValue);
+        $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueValue);
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
             $actor, 'activate initial user capacity');
         $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
