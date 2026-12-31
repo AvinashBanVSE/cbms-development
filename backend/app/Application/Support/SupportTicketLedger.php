@@ -159,7 +159,7 @@ final readonly class SupportTicketLedger
         return $revision;
     }
 
-    /** @return array<string,string|int> */
+    /** @return array<string,string|int|null> */
     public function snapshot(CanonicalIdentifier $ticket): array
     {
         $this->requireTransaction();
