@@ -64,24 +64,31 @@ final readonly class AuthorizedSupportParticipantOperations
     public function revoke(CanonicalIdentifier $participant, int $expectedRevision,
         CanonicalIdentifier $actor, string $reason): int
     {
-        $before = $this->ledger->snapshot($participant);
-        $this->authority->verify('support_participants.revoke', $actor, $before, [
-            ...$before, 'revoked_at' => now()->toISOString(), 'revision' => $expectedRevision + 1,
-        ], $reason);
+        return DB::transaction(function () use ($participant, $expectedRevision, $actor, $reason): int {
+            $before = $this->ledger->snapshot($participant);
+            if (($before['revision'] ?? null) !== $expectedRevision) {
+                throw new InvalidArgumentException('Support participant is unavailable or stale.');
+            }
+            $this->authority->verify('support_participants.revoke', $actor, $before, [
+                ...$before, 'revoked_at' => now()->toISOString(), 'revision' => $expectedRevision + 1,
+            ], $reason);
 
-        return $this->ledger->revoke($participant, $expectedRevision, $actor, $reason);
+            return $this->ledger->revoke($participant, $expectedRevision, $actor, $reason);
+        }, 3);
     }
 
     /** @return array<string,string|int|null> */
     public function assertCurrent(CanonicalIdentifier $participant, CanonicalIdentifier $ticket,
         string $participantReference, string $purpose, CanonicalIdentifier $actor, string $reason): array
     {
-        $before = $this->ledger->snapshot($participant);
-        $this->authority->verify('support_participants.read', $actor, $before, [
-            ...$before, 'ticket_id' => $ticket->value, 'participant_reference' => $participantReference,
-            'purpose' => $purpose,
-        ], $reason);
+        return DB::transaction(function () use ($participant, $ticket, $participantReference, $purpose, $actor, $reason): array {
+            $before = $this->ledger->snapshot($participant);
+            $this->authority->verify('support_participants.read', $actor, $before, [
+                ...$before, 'ticket_id' => $ticket->value, 'participant_reference' => $participantReference,
+                'purpose' => $purpose,
+            ], $reason);
 
-        return $this->ledger->assertCurrent($participant, $ticket, $participantReference, $purpose);
+            return $this->ledger->assertCurrent($participant, $ticket, $participantReference, $purpose);
+        }, 3);
     }
 }

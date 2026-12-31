@@ -130,4 +130,46 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         }
         self::assertSame(0, $guard->calls);
     }
+
+    public function test_revoke_and_current_read_open_their_own_serialized_transactions(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            /** @var list<int> */
+            public array $transactionLevels = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->transactionLevels[] = DB::transactionLevel();
+            }
+        };
+        $tickets = new SupportTicketLedger;
+        $participants = new SupportParticipantLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $participant = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($tickets, $participants, $ticket, $participant, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'TKT-000103', 'question', 'Participant transaction ticket', 'Details.',
+                'requester-103', 'account-103', 'organization-103', 'unit-103', 'provider-103', 'provider-103',
+                'support-ticket-key-103', $actor, 'materialize participant transaction ticket',
+            );
+            $participants->add(
+                $participant, $ticket, 'participant-103', 'customer', 'account-103', 'support.ticket',
+                'synthetic-membership:103', 'normal', 'support-participant-key-103', $actor,
+                'grant participant for transaction test',
+            );
+        });
+        $operations = new AuthorizedSupportParticipantOperations(
+            $participants, $tickets, $guard,
+        );
+
+        self::assertSame('participant-103', $operations->assertCurrent(
+            $participant, $ticket, 'participant-103', 'support.ticket', $actor, 'read current participant record',
+        )['participant_reference']);
+        self::assertSame(2, $operations->revoke($participant, 1, $actor, 'revoke participant transaction test'));
+        self::assertSame([2, 2], $guard->transactionLevels);
+    }
 }
