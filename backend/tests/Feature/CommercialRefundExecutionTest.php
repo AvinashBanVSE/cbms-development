@@ -17,9 +17,11 @@ use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
 use App\Application\Commercial\CommercialRefundExecutionDefinition;
 use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialRefundExecutionState;
 use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Application\Commercial\CommercialRefundExecutionWorker;
+use App\Application\Commercial\CommercialRefundOutcomeInquiryAdapter;
 use App\Application\Commercial\CommercialRefundProviderAdapter;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -225,6 +227,79 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(CommercialRefundExecutionState::Processing->value,
             DB::table('commercial_refund_executions')->where('id', $unknown->value)->value('state'));
         self::assertSame(1, $uncertainProvider->calls);
+    }
+
+    public function test_reconciliation_inquires_processing_refund_without_resubmitting_and_records_verified_outcome(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 300, 'INR', 'refund:reconcile-unknown',
+        ), $actor, 'prepare uncertain refund reconciliation');
+        self::assertSame(2, $refunds->process($refund, 1, $actor, 'persist refund Processing before lost response'));
+
+        $provider = new class implements CommercialRefundOutcomeInquiryAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $inquired = null;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->inquired = $binding;
+
+                return new CommercialRefundExecutionOutcomeEvidence(CommercialRefundExecutionState::Successful,
+                    'provider:refund-reconcile', 300, 'INR', 'evidence:refund-reconcile');
+            }
+        };
+        $worker = new CommercialRefundExecutionReconciliationWorker($refunds, $provider);
+
+        self::assertSame(3, $worker->reconcile($refund, 2, $actor, 'reconcile uncertain provider result'));
+        self::assertNotNull($provider->inquired);
+        self::assertSame($refund->value, $provider->inquired->executionReference);
+        self::assertSame(CommercialRefundExecutionState::Processing->value, $provider->inquired->state);
+        self::assertSame(CommercialRefundExecutionState::Successful->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
+    }
+
+    public function test_reconciliation_rejects_wrong_provider_and_leaves_uncertain_outcome_unchanged(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 300, 'INR', 'refund:reconcile-wrong-provider',
+        ), $actor, 'prepare refund provider binding check');
+        $refunds->process($refund, 1, $actor, 'persist refund Processing');
+        $provider = new class implements CommercialRefundOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:other';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+
+        try {
+            (new CommercialRefundExecutionReconciliationWorker($refunds, $provider))
+                ->reconcile($refund, 2, $actor, 'reject mismatched refund provider');
+            self::fail('A different provider was allowed to reconcile the refund.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial refund reconciliation binding is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
