@@ -24,11 +24,14 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_escalation'
                     || ($after['source_ticket_id'] ?? null) === null) {
@@ -66,5 +69,6 @@ final class AuthorizedSupportEscalationOperationsTest extends TestCase
         });
 
         self::assertSame(['support_escalations.create', 'support_escalations.transition'], $guard->operations);
+        self::assertSame([3, 3], $guard->transactionLevels);
     }
 }

@@ -30,11 +30,14 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ! in_array($after['record_type'] ?? null,
                         ['major_incident', 'support_problem', 'knowledge_article'], true)) {
@@ -69,6 +72,15 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 $problem, 1, SupportProblemState::Investigating, 'Investigating.', null,
                 'problem-evidence-3', $actor, 'authorized problem investigate',
             );
+            try {
+                $problems->transition(
+                    $problem, 1, SupportProblemState::KnownError, 'Stale update.', 'unverified root cause',
+                    'problem-evidence-stale', $actor, 'reject stale problem revision',
+                );
+                self::fail('Stale problem revision must be rejected.');
+            } catch (InvalidArgumentException) {
+                // A stale revision is rejected before central authorization is invoked.
+            }
             $articles->createDraft(
                 $article, 'identity-help', 'ART-000002', 1, 'faq', 'global',
                 'authenticated-users', null, 'Identity help', 'Use the protected identity flow.',
@@ -85,5 +97,6 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
             'support_problems.create', 'support_problems.transition',
             'support_knowledge_articles.create', 'support_knowledge_articles.transition',
         ], $guard->operations);
+        self::assertSame([2, 2, 3, 3, 2, 2], $guard->transactionLevels);
     }
 }

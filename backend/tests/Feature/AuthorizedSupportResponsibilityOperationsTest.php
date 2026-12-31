@@ -24,11 +24,14 @@ final class AuthorizedSupportResponsibilityOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_ticket_responsibility'
                     || ($after['ticket_id'] ?? null) === null) {
@@ -55,5 +58,6 @@ final class AuthorizedSupportResponsibilityOperationsTest extends TestCase
         });
 
         self::assertSame(['support_responsibility.assign'], $guard->operations);
+        self::assertSame([3], $guard->transactionLevels);
     }
 }

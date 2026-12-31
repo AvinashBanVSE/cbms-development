@@ -6,6 +6,8 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies central authority and exact problem binding before problem mutation. */
 final readonly class AuthorizedSupportProblemOperations
@@ -26,15 +28,20 @@ final readonly class AuthorizedSupportProblemOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
-        $this->authority->verify('support_problems.create', $actor, [], [
-            'record_family' => 'support', 'record_type' => 'support_problem', 'record_id' => $problem->value,
-            'problem_reference' => $problemReference, 'affected_scope_reference' => $affectedScopeReference,
-            'state' => SupportProblemState::Identified->value, 'revision' => 1,
-        ], $reason);
-        $this->ledger->materializeIdentified(
-            $problem, $problemReference, $affectedScopeReference, $summary,
-            $currentUpdate, $coordinator, $idempotencyKey, $actor, $reason,
-        );
+        DB::transaction(function () use (
+            $problem, $problemReference, $affectedScopeReference, $summary, $currentUpdate,
+            $coordinator, $idempotencyKey, $actor, $reason,
+        ): void {
+            $this->authority->verify('support_problems.create', $actor, [], [
+                'record_family' => 'support', 'record_type' => 'support_problem', 'record_id' => $problem->value,
+                'problem_reference' => $problemReference, 'affected_scope_reference' => $affectedScopeReference,
+                'state' => SupportProblemState::Identified->value, 'revision' => 1,
+            ], $reason);
+            $this->ledger->materializeIdentified(
+                $problem, $problemReference, $affectedScopeReference, $summary,
+                $currentUpdate, $coordinator, $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 
     public function transition(
@@ -47,15 +54,22 @@ final readonly class AuthorizedSupportProblemOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        $before = $this->ledger->snapshot($problem);
-        $this->authority->verify('support_problems.transition', $actor, $before, [
-            ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
-            'evidence_reference' => $evidenceReference,
-        ], $reason);
+        return DB::transaction(function () use (
+            $problem, $expectedRevision, $next, $currentUpdate, $rootCause, $evidenceReference, $actor, $reason,
+        ): int {
+            $before = $this->ledger->snapshot($problem);
+            if (($before['revision'] ?? null) !== $expectedRevision) {
+                throw new InvalidArgumentException('Support problem is unavailable or stale.');
+            }
+            $this->authority->verify('support_problems.transition', $actor, $before, [
+                ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                'evidence_reference' => $evidenceReference,
+            ], $reason);
 
-        return $this->ledger->transition(
-            $problem, $expectedRevision, $next, $currentUpdate, $rootCause,
-            $evidenceReference, $actor, $reason,
-        );
+            return $this->ledger->transition(
+                $problem, $expectedRevision, $next, $currentUpdate, $rootCause,
+                $evidenceReference, $actor, $reason,
+            );
+        });
     }
 }

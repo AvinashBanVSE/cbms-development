@@ -6,6 +6,8 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies central authority before an escalation is created or transitions state. */
 final readonly class AuthorizedSupportEscalationOperations
@@ -27,17 +29,22 @@ final readonly class AuthorizedSupportEscalationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
-        $this->authority->verify('support_escalations.create', $actor, [], [
-            'record_family' => 'support', 'record_type' => 'support_escalation',
-            'record_id' => $escalation->value, 'escalation_reference' => $escalationReference,
-            'source_ticket_id' => $sourceTicket->value, 'purpose' => $purpose,
-            'sender_reference' => $senderReference, 'receiving_desk_reference' => $receivingDeskReference,
-            'state' => SupportEscalationState::Pending->value, 'revision' => 1,
-        ], $reason);
-        $this->ledger->create(
+        DB::transaction(function () use (
             $escalation, $escalationReference, $sourceTicket, $purpose, $senderReference,
             $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
-        );
+        ): void {
+            $this->authority->verify('support_escalations.create', $actor, [], [
+                'record_family' => 'support', 'record_type' => 'support_escalation',
+                'record_id' => $escalation->value, 'escalation_reference' => $escalationReference,
+                'source_ticket_id' => $sourceTicket->value, 'purpose' => $purpose,
+                'sender_reference' => $senderReference, 'receiving_desk_reference' => $receivingDeskReference,
+                'state' => SupportEscalationState::Pending->value, 'revision' => 1,
+            ], $reason);
+            $this->ledger->create(
+                $escalation, $escalationReference, $sourceTicket, $purpose, $senderReference,
+                $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 
     public function transition(
@@ -47,11 +54,16 @@ final readonly class AuthorizedSupportEscalationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        $before = $this->ledger->snapshot($escalation);
-        $this->authority->verify('support_escalations.transition', $actor, $before, [
-            ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
-        ], $reason);
+        return DB::transaction(function () use ($escalation, $expectedRevision, $next, $actor, $reason): int {
+            $before = $this->ledger->snapshot($escalation);
+            if (($before['revision'] ?? null) !== $expectedRevision) {
+                throw new InvalidArgumentException('Support escalation is unavailable or stale.');
+            }
+            $this->authority->verify('support_escalations.transition', $actor, $before, [
+                ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+            ], $reason);
 
-        return $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
+            return $this->ledger->transition($escalation, $expectedRevision, $next, $actor, $reason);
+        });
     }
 }
