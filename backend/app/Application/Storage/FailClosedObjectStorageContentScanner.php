@@ -15,6 +15,7 @@ final class FailClosedObjectStorageContentScanner implements ObjectStorageConten
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
+        ObjectStoragePutContent $content,
     ): ObjectStorageContentScanResult {
         throw new InvalidArgumentException('Object storage content validation unavailable.');
     }

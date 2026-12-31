@@ -6,6 +6,8 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies exact closed-ticket and central authority binding before feedback submission. */
 final readonly class AuthorizedSupportFeedbackOperations
@@ -27,17 +29,24 @@ final readonly class AuthorizedSupportFeedbackOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
-        $ticketSnapshot = $this->tickets->snapshot($ticket);
-        $this->authority->verify('support_feedback.submit', $actor, $ticketSnapshot, [
-            'record_family' => 'support', 'record_type' => 'support_feedback', 'record_id' => $feedback->value,
-            'ticket_id' => $ticket->value, 'ticket_revision' => $ticketRevision,
-            'ticket_state' => $ticketSnapshot['state'] ?? null, 'respondent_reference' => $respondent->value,
-            'rating' => $rating,
-        ], $reason);
+        return DB::transaction(function () use (
+            $feedback, $ticket, $ticketRevision, $respondent, $rating, $comment, $idempotencyKey, $actor, $reason,
+        ): CanonicalIdentifier {
+            $ticketSnapshot = $this->tickets->snapshot($ticket);
+            if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
+                throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+            }
+            $this->authority->verify('support_feedback.submit', $actor, $ticketSnapshot, [
+                'record_family' => 'support', 'record_type' => 'support_feedback', 'record_id' => $feedback->value,
+                'ticket_id' => $ticket->value, 'ticket_revision' => $ticketRevision,
+                'ticket_state' => $ticketSnapshot['state'] ?? null, 'respondent_reference' => $respondent->value,
+                'rating' => $rating,
+            ], $reason);
 
-        return $this->ledger->submit(
-            $feedback, $ticket, $ticketRevision, $respondent, $rating, $comment,
-            $idempotencyKey, $actor, $reason,
-        );
+            return $this->ledger->submit(
+                $feedback, $ticket, $ticketRevision, $respondent, $rating, $comment,
+                $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 }

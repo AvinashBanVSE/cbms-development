@@ -53,6 +53,7 @@ interface ObjectStorageMetadataRepository
         ObjectStorageOperationResult $operation,
         ObjectStorageContentScanResult $scan,
         ?ObjectStorageFileName $fileName,
+        string $declaredMediaType,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

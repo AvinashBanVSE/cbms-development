@@ -43,6 +43,16 @@ final class RecoveryNoticePurposeContract
 
     public const BASIS_SOURCE = 'Group 12 §10.2–10.3 required security communication';
 
+    public static function consentPurposeContract(): NotificationConsentPurposeContract
+    {
+        return new NotificationConsentPurposeContract(
+            self::PURPOSE,
+            self::CONSENT_REQUIRED,
+            'security.recovery_notice.contract.v1',
+            self::BASIS_IDENTITY,
+        );
+    }
+
     /** @return array<string,mixed> */
     public static function capabilityInventory(): array
     {

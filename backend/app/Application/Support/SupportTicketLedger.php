@@ -30,6 +30,8 @@ final readonly class SupportTicketLedger
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?SupportTicketImpact $reportedImpact = null,
+        ?SupportTicketUrgency $reportedUrgency = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($ticketReference, 80, 'Support ticket reference is unavailable.');
@@ -53,7 +55,7 @@ final readonly class SupportTicketLedger
         if ($existing !== null) {
             if (! $this->sameTicket($existing, $ticket, $ticketReference, $ticketType, $subject, $description,
                 $requesterReference, $accountContextReference, $scopeReference, $affectedEntityReference,
-                $originalProviderReference, $currentProviderReference)) {
+                $originalProviderReference, $currentProviderReference, $reportedImpact, $reportedUrgency)) {
                 throw new InvalidArgumentException('Support ticket idempotency binding conflicts.');
             }
 
@@ -71,6 +73,8 @@ final readonly class SupportTicketLedger
             'scope_reference' => $scopeReference, 'affected_entity_reference' => $affectedEntityReference,
             'original_provider_reference' => $originalProviderReference,
             'current_provider_reference' => $currentProviderReference,
+            'impact' => $reportedImpact?->value, 'urgency' => $reportedUrgency?->value,
+            'priority' => SupportTicketPriority::P3->value,
             'state' => SupportTicketState::Submitted->value, 'revision' => 1,
             'idempotency_key' => $idempotencyKey, 'actor_reference' => $actor->value,
             'reason' => $reason, 'created_at' => $now, 'updated_at' => $now,
@@ -78,7 +82,9 @@ final readonly class SupportTicketLedger
         $this->history($ticket->value, 1, null, SupportTicketState::Submitted->value, $actor, $reason,
             $this->historySnapshot($ticket->value, $ticketReference, $ticketType, $requesterReference,
                 $accountContextReference, $scopeReference, $affectedEntityReference,
-                $originalProviderReference, $currentProviderReference, SupportTicketState::Submitted->value, 1));
+                $originalProviderReference, $currentProviderReference, $reportedImpact?->value,
+                $reportedUrgency?->value, SupportTicketPriority::P3->value,
+                SupportTicketState::Submitted->value, 1));
     }
 
     public function transition(
@@ -106,6 +112,8 @@ final readonly class SupportTicketLedger
                 DatabaseRow::string($row, 'requester_reference'), DatabaseRow::string($row, 'account_context_reference'),
                 DatabaseRow::string($row, 'scope_reference'), DatabaseRow::string($row, 'affected_entity_reference'),
                 DatabaseRow::string($row, 'original_provider_reference'), DatabaseRow::string($row, 'current_provider_reference'),
+                $this->nullableString($row, 'impact'), $this->nullableString($row, 'urgency'),
+                DatabaseRow::string($row, 'priority'),
                 $next->value, $revision));
         DB::table('support_tickets')->where('id', $rowId)->update([
             'state' => $next->value, 'revision' => $revision,
@@ -115,7 +123,43 @@ final readonly class SupportTicketLedger
         return $revision;
     }
 
-    /** @return array<string,string|int> */
+    public function assessTriage(
+        CanonicalIdentifier $ticket,
+        int $expectedRevision,
+        SupportTicketTriageAssessment $assessment,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        $row = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first();
+        if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision) {
+            throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+        }
+        $state = SupportTicketState::tryFrom(DatabaseRow::string($row, 'state'));
+        if ($state === null || $state->isTerminal()) {
+            throw new InvalidArgumentException('Support ticket triage is unavailable.');
+        }
+        $revision = $expectedRevision + 1;
+        $id = DatabaseRow::string($row, 'id');
+        $this->history($id, $revision, $state->value, $state->value, $actor, $reason,
+            $this->historySnapshot($id, DatabaseRow::string($row, 'ticket_reference'),
+                DatabaseRow::string($row, 'ticket_type'), DatabaseRow::string($row, 'requester_reference'),
+                DatabaseRow::string($row, 'account_context_reference'), DatabaseRow::string($row, 'scope_reference'),
+                DatabaseRow::string($row, 'affected_entity_reference'),
+                DatabaseRow::string($row, 'original_provider_reference'),
+                DatabaseRow::string($row, 'current_provider_reference'), $assessment->impact->value,
+                $assessment->urgency->value, $assessment->priority->value, $state->value, $revision));
+        DB::table('support_tickets')->where('id', $id)->update([
+            'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
+            'priority' => $assessment->priority->value, 'revision' => $revision,
+            'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
+        ]);
+
+        return $revision;
+    }
+
+    /** @return array<string,string|int|null> */
     public function snapshot(CanonicalIdentifier $ticket): array
     {
         $this->requireTransaction();
@@ -133,6 +177,8 @@ final readonly class SupportTicketLedger
             'affected_entity_reference' => DatabaseRow::string($row, 'affected_entity_reference'),
             'original_provider_reference' => DatabaseRow::string($row, 'original_provider_reference'),
             'current_provider_reference' => DatabaseRow::string($row, 'current_provider_reference'),
+            'impact' => $this->nullableString($row, 'impact'), 'urgency' => $this->nullableString($row, 'urgency'),
+            'priority' => DatabaseRow::string($row, 'priority'),
             'state' => DatabaseRow::string($row, 'state'), 'revision' => DatabaseRow::integer($row, 'revision'),
         ];
     }
@@ -150,6 +196,8 @@ final readonly class SupportTicketLedger
         string $affectedEntityReference,
         string $originalProviderReference,
         string $currentProviderReference,
+        ?SupportTicketImpact $reportedImpact,
+        ?SupportTicketUrgency $reportedUrgency,
     ): bool {
         return DatabaseRow::string($row, 'id') === $ticket->value
             && DatabaseRow::string($row, 'ticket_reference') === $ticketReference
@@ -161,7 +209,30 @@ final readonly class SupportTicketLedger
             && DatabaseRow::string($row, 'scope_reference') === $scopeReference
             && DatabaseRow::string($row, 'affected_entity_reference') === $affectedEntityReference
             && DatabaseRow::string($row, 'original_provider_reference') === $originalProviderReference
-            && DatabaseRow::string($row, 'current_provider_reference') === $currentProviderReference;
+            && DatabaseRow::string($row, 'current_provider_reference') === $currentProviderReference
+            && $this->initialReportedTriageMatches(
+                DatabaseRow::string($row, 'id'), $reportedImpact?->value, $reportedUrgency?->value,
+            );
+    }
+
+    private function initialReportedTriageMatches(string $ticket, ?string $impact, ?string $urgency): bool
+    {
+        $snapshot = DB::table('support_ticket_history')->where('ticket_id', $ticket)
+            ->where('revision', 1)->value('snapshot');
+        if (! is_string($snapshot)) {
+            return false;
+        }
+        try {
+            $initial = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return false;
+        }
+        if (! is_array($initial)) {
+            return false;
+        }
+
+        return array_key_exists('impact', $initial) && array_key_exists('urgency', $initial)
+            && $initial['impact'] === $impact && $initial['urgency'] === $urgency;
     }
 
     /** @return array<string,string|int|null> */
@@ -175,6 +246,9 @@ final readonly class SupportTicketLedger
         string $entity,
         string $originalProvider,
         string $currentProvider,
+        ?string $impact,
+        ?string $urgency,
+        string $priority,
         string $state,
         int $revision,
     ): array {
@@ -183,8 +257,19 @@ final readonly class SupportTicketLedger
             'requester_reference' => $requester, 'account_context_reference' => $account,
             'scope_reference' => $scope, 'affected_entity_reference' => $entity,
             'original_provider_reference' => $originalProvider,
-            'current_provider_reference' => $currentProvider, 'state' => $state, 'revision' => $revision,
+            'current_provider_reference' => $currentProvider, 'impact' => $impact, 'urgency' => $urgency,
+            'priority' => $priority, 'state' => $state, 'revision' => $revision,
         ];
+    }
+
+    private function nullableString(object $row, string $column): ?string
+    {
+        $value = $row->{$column} ?? null;
+        if ($value !== null && ! is_string($value)) {
+            throw new InvalidArgumentException('Support ticket triage data is unavailable.');
+        }
+
+        return $value;
     }
 
     /** @param array<string,string|int|null> $snapshot */
@@ -228,7 +313,8 @@ final readonly class SupportTicketLedger
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Support ticket operation reason is invalid.');
         }
     }

@@ -283,6 +283,7 @@ final class ObjectStorageContractTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $reader->forContext(
+            'main',
             CanonicalIdentifier::generate(),
             CanonicalIdentifier::generate(),
             'read logical storage usage',

@@ -4,13 +4,26 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\AuthenticatedProviderCallbackEvidence;
+use App\Application\Communication\ChannelCatalogueStore;
+use App\Application\Communication\ChannelQualificationObservation;
+use App\Application\Communication\ChannelQualificationProbe;
+use App\Application\Communication\ChannelQualificationRequest;
+use App\Application\Communication\ChannelQualificationResult;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationDeliveryAttemptOutcome;
 use App\Application\Communication\NotificationDeliveryAttemptState;
 use App\Application\Communication\NotificationDeliveryEvidenceType;
 use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationDeliveryRetryPolicy;
 use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\NotificationIntentState;
+use App\Application\Communication\NotificationPolicyChannelBinding;
 use App\Application\Communication\NotificationTimingLedger;
+use App\Application\Communication\ProviderAdapterCapability;
+use App\Application\Communication\ProviderAdapterDefinition;
+use App\Application\Communication\ProviderAdapterRegistry;
 use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\ProviderEmailEvidenceResult;
 use App\Application\Communication\ProviderEmailEvidenceState;
@@ -18,6 +31,7 @@ use App\Application\Communication\ProviderEmailSubmissionResult;
 use App\Application\Communication\ProviderEmailSubmissionState;
 use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -25,9 +39,16 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\TestCase;
 
-final class NotificationDeliveryLedgerTest extends TestCase
+final class NotificationDeliveryLedgerTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
 
     public function test_delivery_materialization_rejects_invalid_reference_identifier_key_and_reason_values(): void
     {
@@ -42,6 +63,12 @@ final class NotificationDeliveryLedgerTest extends TestCase
             ['recipient-reference', 'account.security', 'email', '#invalid-key', 'valid reason',
                 'Notification delivery idempotency key is unavailable.'],
             ['recipient-reference', 'account.security', 'email', 'valid-key-3', ' invalid reason',
+                'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-4', "line\nbreak",
+                'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-5', "line\rbreak",
+                'Notification delivery operation reason is invalid.'],
+            ['recipient-reference', 'account.security', 'email', 'valid-key-6', "nul\0byte",
                 'Notification delivery operation reason is invalid.'],
         ];
 
@@ -75,6 +102,93 @@ final class NotificationDeliveryLedgerTest extends TestCase
         });
     }
 
+    public function test_delivery_replay_rejects_changed_recipient_eligibility_context(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $validUntil = CarbonImmutable::now()->addHour();
+
+        $this->expectExceptionMessage('Notification delivery idempotency binding conflicts.');
+        DB::transaction(function () use ($ledger, $delivery, $actor, $validUntil): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'delivery-context-binding-key', $validUntil, $actor, 'materialize bound delivery',
+                null, null, 'eligibility.fixture', 'main', 'portal.fixture');
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'delivery-context-binding-key', $validUntil, $actor, 'reject changed context replay',
+                null, null, 'eligibility.fixture', 'main', 'different.portal.fixture');
+        });
+    }
+
+    public function test_pending_delivery_suppression_persists_reason_and_history_atomically(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'suppression-reason-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize delivery for suppression');
+
+            self::assertSame(2, $ledger->suppressPendingDelivery(
+                $delivery, 1, 'consent_not_current', $actor, 'suppress after current consent check',
+            ));
+
+            $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame(NotificationDeliveryState::Suppressed->value, $row->state);
+            self::assertSame('consent_not_current', $row->suppression_reason);
+            self::assertSame(2, (int) $row->revision);
+            $history = DB::table('communication_notification_delivery_history')->where('delivery_id', $delivery->value)
+                ->where('revision', 2)->first();
+            self::assertNotNull($history);
+            self::assertSame(NotificationDeliveryState::Suppressed->value, $history->to_state);
+            self::assertSame('suppress after current consent check', $history->reason);
+            $snapshot = json_decode($history->snapshot, true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('consent_not_current', $snapshot['suppression_reason']);
+        });
+    }
+
+    public function test_delivery_suppression_rejects_missing_reason_and_claimed_delivery(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        try {
+            DB::transaction(function () use ($ledger, $delivery, $actor): void {
+                $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                    'email', 'suppression-missing-reason-key', CarbonImmutable::now()->addHour(), $actor,
+                    'materialize delivery without suppression reason');
+                $ledger->suppressPendingDelivery($delivery, 1, ' ', $actor, 'reject missing suppression reason');
+            });
+            self::fail('A blank suppression reason was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery suppression reason is unavailable.', $exception->getMessage());
+        }
+
+        $this->expectExceptionMessage('Pending notification delivery is unavailable or stale.');
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'suppression-claimed-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize delivery before claim');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim before suppression');
+            $ledger->suppressPendingDelivery($delivery, 2, 'consent_not_current', $actor,
+                'reject suppression after claim');
+        });
+    }
+
+    public function test_generic_transition_cannot_suppress_without_a_suppression_reason(): void
+    {
+        $this->expectExceptionMessage('Notification delivery suppression requires an explicit suppression reason.');
+        DB::transaction(function (): void {
+            (new NotificationDeliveryLedger)->transitionDelivery(
+                CanonicalIdentifier::generate(), 1, NotificationDeliveryState::Suppressed,
+                CanonicalIdentifier::generate(), 'reject unqualified suppression',
+            );
+        });
+    }
+
     public function test_provider_dispatch_and_evidence_snapshots_preserve_exact_non_secret_bindings(): void
     {
         $ledger = new NotificationDeliveryLedger;
@@ -91,7 +205,7 @@ final class NotificationDeliveryLedgerTest extends TestCase
         DB::transaction(function () use ($ledger, $delivery, $actor, $contextId, $connectionId, $route): void {
             $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
                 'email', 'snapshot-bindings-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize snapshot bindings');
+                'materialize snapshot bindings', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim snapshot bindings');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare snapshot bindings', $route);
@@ -101,7 +215,13 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'attempt_reference' => 'notification-attempt.'.$attempt->value,
                 'idempotency_key' => 'notification_delivery_'.$delivery->value.'_1',
                 'delivery_id' => $delivery->value, 'channel' => 'email', 'purpose' => 'account.security',
-                'recipient_reference' => 'recipient-reference', 'route_reference' => $route->route->value,
+                'recipient_reference' => 'recipient-reference',
+                'recipient_endpoint_reference' => null,
+                'recipient_eligibility_evidence_reference' => 'eligibility.fixture',
+                'recipient_context_kind' => 'main', 'recipient_context_reference' => 'portal.fixture',
+                'recipient_consumer_reference' => null,
+                'source_occurrence_id' => null, 'policy_version_id' => null,
+                'route_reference' => $route->route->value,
                 'route_version' => 3, 'route_context_kind' => 'main', 'route_context_id' => $contextId->value,
                 'connection_reference' => $connectionId->value, 'connection_version' => 4,
                 'credential_reference' => 'credential.reference', 'credential_generation' => 5,
@@ -232,7 +352,7 @@ final class NotificationDeliveryLedgerTest extends TestCase
         });
     }
 
-    public function test_delivery_materialization_requires_the_processing_intent_binding(): void
+    public function test_delivery_materialization_persists_the_exact_selected_channel_contract_for_a_processing_intent(): void
     {
         $timing = new NotificationTimingLedger;
         $ledger = new NotificationDeliveryLedger;
@@ -251,11 +371,27 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'bound-intent-key', $actor, 'materialize bound intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim bound intent');
+            $channel = $this->channelBinding();
+            try {
+                $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
+                    'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
+                    $actor, 'reject delivery without selected channel contract', $intent);
+                self::fail('A processing intent created a delivery without channel contract evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification delivery channel contract binding is unavailable.', $exception->getMessage());
+            }
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'materialize bound delivery', $intent);
-            self::assertSame($intent->value, DB::table('communication_notification_deliveries')
-                ->where('id', $delivery->value)->value('source_intent_id'));
+                $actor, 'materialize bound delivery', $intent, $channel);
+            $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
+                'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
+                $actor, 'materialize bound delivery', $intent, $channel);
+            $stored = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame($intent->value, $stored->source_intent_id);
+            self::assertSame($channel->catalogue->value, $stored->channel_catalogue_id);
+            self::assertSame($channel->contractVersion->value, $stored->channel_contract_version_id);
+            self::assertSame($channel->contractRevision, (int) $stored->channel_contract_revision);
+            self::assertSame($channel->generation, (int) $stored->channel_contract_generation);
         });
     }
 
@@ -280,9 +416,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'claim-binding-intent-key', $actor, 'materialize claim binding intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim claim binding intent');
+            $channel = $this->channelBinding();
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.security', 'email', 'claim-binding-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'materialize claim binding delivery', $intent);
+                $actor, 'materialize claim binding delivery', $intent, $channel);
             self::assertSame(NotificationIntentState::Processing->value,
                 DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
@@ -311,9 +448,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'purpose-binding-intent-key', $actor, 'materialize purpose binding intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim purpose binding intent');
+            $channel = $this->channelBinding();
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.communication', 'email', 'purpose-binding-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'reject mismatched intent purpose', $intent);
+                $actor, 'reject mismatched intent purpose', $intent, $channel);
         });
     }
 
@@ -711,8 +849,38 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'record provider rejection');
             $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
                 NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor, 'close rejected attempt');
-            self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2, $actor,
+            self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2,
+                new NotificationDeliveryRetryPolicy(1), $actor,
                 'requeue after confirmed rejection'));
+            self::assertSame(NotificationDeliveryState::Pending->value,
+                DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+        });
+    }
+
+    public function test_controlled_retry_requeues_a_provider_rejection_from_failed_delivery_state(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'retry-failed-provider-delivery-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize provider rejection retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                'claim provider rejection retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare provider rejection attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin provider rejection attempt');
+            $attemptReference = DB::table('communication_notification_delivery_attempts')
+                ->where('id', $attempt->value)->value('attempt_reference');
+            self::assertIsString($attemptReference);
+            $ledger->recordProviderEmailSubmission($attemptReference,
+                new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::Rejected, 550),
+                CarbonImmutable::now(), $actor, 'record definite provider rejection');
+
+            self::assertSame(NotificationDeliveryState::Failed->value,
+                DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+            self::assertSame(4, $ledger->requeueAfterDefiniteOutcome($delivery, 3,
+                new NotificationDeliveryRetryPolicy(1), $actor, 'requeue confirmed provider rejection'));
             self::assertSame(NotificationDeliveryState::Pending->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
         });
@@ -741,7 +909,8 @@ final class NotificationDeliveryLedgerTest extends TestCase
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)
                 ->update(['valid_until' => CarbonImmutable::now()->subMinute()]);
 
-            self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2, $actor,
+            self::assertSame(3, $ledger->requeueAfterDefiniteOutcome($delivery, 2,
+                new NotificationDeliveryRetryPolicy(1), $actor,
                 'expire controlled retry after validity boundary'));
             self::assertSame(NotificationDeliveryState::Expired->value,
                 DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
@@ -771,7 +940,7 @@ final class NotificationDeliveryLedgerTest extends TestCase
             $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
                 NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor,
                 'close conflicting retry attempt');
-            $ledger->requeueAfterDefiniteOutcome($delivery, 2, $actor,
+            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1), $actor,
                 'reject conflicting retry evidence');
         });
     }
@@ -795,8 +964,32 @@ final class NotificationDeliveryLedgerTest extends TestCase
             $ledger->recordEvidence($attempt, NotificationDeliveryEvidenceType::DispatchSubmitted,
                 'unexpected-dispatch', 'provider-message-unexpected', CarbonImmutable::now(), $actor,
                 'record unexpected dispatch evidence');
-            $ledger->requeueAfterDefiniteOutcome($delivery, 2, $actor,
+            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy(1), $actor,
                 'reject not dispatched evidence');
+        });
+    }
+
+    public function test_retry_is_disabled_by_default_and_a_configured_limit_is_enforced(): void
+    {
+        self::assertFalse((new NotificationDeliveryRetryPolicy)->allowsRetryAfterAttempt(1));
+        self::assertTrue((new NotificationDeliveryRetryPolicy(1))->allowsRetryAfterAttempt(1));
+        self::assertFalse((new NotificationDeliveryRetryPolicy(1))->allowsRetryAfterAttempt(2));
+        $this->expectExceptionMessage('Notification delivery retry policy does not admit another attempt.');
+
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'disabled-retry-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize disabled retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                'claim disabled retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare disabled retry attempt');
+            $ledger->transitionAttempt($attempt, 1, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::NotDispatched, $actor, 'close not dispatched attempt');
+            $ledger->requeueAfterDefiniteOutcome($delivery, 2, new NotificationDeliveryRetryPolicy, $actor,
+                'disabled retry must remain pending controlled work');
         });
     }
 
@@ -813,7 +1006,7 @@ final class NotificationDeliveryLedgerTest extends TestCase
         DB::transaction(function () use ($ledger, $delivery, $actor, $route): void {
             $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
                 'email', 'route-delivery-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize route delivery');
+                'materialize route delivery', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim route delivery');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare admitted route attempt', $route);
@@ -832,11 +1025,108 @@ final class NotificationDeliveryLedgerTest extends TestCase
             $ledger->beginAttempt($attempt, 1, $actor, 'begin route snapshot attempt');
             $snapshot = $ledger->providerDispatchSnapshot($attempt, 2, 2, $actor);
             self::assertSame('notification-attempt.'.$attempt->value, $snapshot['attempt_reference']);
+            self::assertSame('eligibility.fixture', $snapshot['recipient_eligibility_evidence_reference']);
+            self::assertSame('main', $snapshot['recipient_context_kind']);
+            self::assertSame('portal.fixture', $snapshot['recipient_context_reference']);
             self::assertSame($route->route->value, $snapshot['route_reference']);
             self::assertSame($route->routeVersion, $snapshot['route_version']);
             self::assertSame($route->connectionId?->value, $snapshot['connection_reference']);
             self::assertSame($route->credentialReference, $snapshot['credential_reference']);
             self::assertSame($route->credentialGeneration, $snapshot['credential_generation']);
+        });
+    }
+
+    public function test_authenticated_provider_callback_is_bound_and_deduplicated_by_connection_event(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 7,
+            'credential.callback', 4, 'sender.callback',
+        );
+        $observedAt = CarbonImmutable::now()->subSeconds(3);
+        DB::transaction(function () use ($ledger, $delivery, $actor, $connection, $route, $observedAt): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-callback', 'account.security',
+                'email', 'callback-delivery-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize callback delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim callback delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare callback attempt', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin callback attempt');
+            $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::AwaitingEvidence,
+                $actor, 'await callback evidence');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::AwaitingEvidence,
+                null, $actor, 'await callback attempt evidence');
+            $callback = new AuthenticatedProviderCallbackEvidence(
+                $connection->value, 7, 'provider-event.1', 'notification-attempt.'.$attempt->value,
+                hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                'provider-message.1', $observedAt,
+            );
+
+            self::assertTrue($ledger->recordAuthenticatedProviderCallback(
+                $callback, $actor, 'record authenticated callback',
+            ));
+            self::assertFalse($ledger->recordAuthenticatedProviderCallback(
+                $callback, $actor, 'replay authenticated callback',
+            ));
+            self::assertSame(1, DB::table('communication_notification_delivery_evidence')
+                ->where('attempt_id', $attempt->value)->count());
+        });
+    }
+
+    public function test_authenticated_provider_callback_rejects_connection_and_replay_conflicts(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 3,
+            'credential.callback', 2, 'sender.callback',
+        );
+
+        DB::transaction(function () use ($ledger, $delivery, $actor, $connection, $route): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-callback-conflict', 'account.security',
+                'email', 'callback-conflict-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize callback conflict delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim callback conflict delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare callback conflict attempt', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin callback conflict attempt');
+            $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::AwaitingEvidence,
+                $actor, 'await callback conflict evidence');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::AwaitingEvidence,
+                null, $actor, 'await callback conflict attempt evidence');
+            $callback = new AuthenticatedProviderCallbackEvidence(
+                $connection->value, 3, 'provider-event.conflict', 'notification-attempt.'.$attempt->value,
+                hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                'provider-message.conflict', CarbonImmutable::now()->subSeconds(2),
+            );
+            self::assertTrue($ledger->recordAuthenticatedProviderCallback($callback, $actor, 'record callback conflict fixture'));
+
+            try {
+                $ledger->recordAuthenticatedProviderCallback(new AuthenticatedProviderCallbackEvidence(
+                    $connection->value, 3, 'provider-event.conflict', $callback->attemptReference,
+                    hash('sha256', '{"status":"not-delivered"}'), NotificationDeliveryEvidenceType::ConfirmedNonDelivery,
+                    'provider-message.conflict', $callback->observedAt,
+                ), $actor, 'reject changed callback replay');
+                self::fail('A changed callback replay was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider callback replay conflicts.', $exception->getMessage());
+            }
+
+            try {
+                $ledger->recordAuthenticatedProviderCallback(new AuthenticatedProviderCallbackEvidence(
+                    $connection->value, 4, 'provider-event.foreign-version', $callback->attemptReference,
+                    hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                    'provider-message.foreign-version', $callback->observedAt,
+                ), $actor, 'reject changed callback connection version');
+                self::fail('A callback for a stale connection version was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider callback binding is unavailable or stale.', $exception->getMessage());
+            }
         });
     }
 
@@ -1121,10 +1411,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
 
             try {
                 $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::Processing, $actor,
-                    'reject stale transition revision');
-                self::fail('A stale delivery transition revision was accepted.');
+                    'reject generic processing transition');
+                self::fail('A generic processing transition was accepted.');
             } catch (InvalidArgumentException $exception) {
-                self::assertSame('Notification delivery is unavailable or stale.', $exception->getMessage());
+                self::assertSame('Notification delivery processing requires its guarded claim path.', $exception->getMessage());
             }
         });
     }
@@ -1409,5 +1699,86 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 self::assertSame('Notification delivery is unavailable or stale for reconciliation.', $exception->getMessage());
             }
         });
+    }
+
+    public function test_attempt_endpoint_binding_is_recipient_scoped_and_immutable(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $endpointReference = 'email-endpoint.'.str_repeat('a', 64);
+        $otherEndpointReference = 'email-endpoint.'.str_repeat('b', 64);
+
+        DB::transaction(function () use ($ledger, $delivery, $worker, $endpointReference, $otherEndpointReference): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'attempt-endpoint-binding-key', CarbonImmutable::now()->addHour(), $worker,
+                'materialize endpoint binding delivery');
+            $deliveryRevision = $ledger->claimPending($delivery, $worker, CarbonImmutable::now()->addMinute(),
+                'claim endpoint binding delivery');
+            $attempt = $ledger->prepareAttempt($delivery, $deliveryRevision, $worker, 'prepare endpoint binding attempt');
+            $attemptRevision = $ledger->beginAttempt($attempt, 1, $worker, 'begin endpoint binding attempt');
+
+            try {
+                $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                    'other-recipient', $endpointReference, $worker, 'reject foreign endpoint binding');
+                self::fail('An endpoint for another recipient was bound to the Attempt.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider endpoint binding is unavailable or stale.', $exception->getMessage());
+            }
+
+            $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                'recipient-reference', $endpointReference, $worker, 'bind exact recipient endpoint');
+            try {
+                $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                    'recipient-reference', $otherEndpointReference, $worker, 'reject endpoint substitution');
+                self::fail('A different endpoint was substituted for the Attempt.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider endpoint binding conflicts.', $exception->getMessage());
+            }
+
+            self::assertSame($endpointReference,
+                DB::table('communication_notification_attempt_endpoint_bindings')
+                    ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
+        });
+    }
+
+    private function channelBinding(): NotificationPolicyChannelBinding
+    {
+        $actor = CanonicalIdentifier::generate();
+        $probe = new class implements ChannelQualificationProbe
+        {
+            public function inspect(ChannelQualificationRequest $request): ChannelQualificationObservation
+            {
+                $checkedAt = CarbonImmutable::now()->subMinutes(5);
+
+                return new ChannelQualificationObservation('delivery-test-probe', ChannelQualificationResult::Qualified,
+                    $checkedAt, $checkedAt->addHour(), 'fixture:delivery-channel:'.$request->selectionGeneration);
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition('delivery-test.email', 1, [
+            ProviderChannel::Email->value => [ProviderAdapterCapability::Dispatch,
+                ProviderAdapterCapability::DeliveryEvidence, ProviderAdapterCapability::NonDeliveryEvidence],
+        ], $probe));
+        $store = new ChannelCatalogueStore($this, $adapters);
+        $catalogue = $store->register(ProviderChannel::Email, ['label' => 'Synthetic delivery test email'],
+            $actor, 'register delivery test channel');
+        $contract = $store->createVersion($catalogue, [
+            'adapter_identity' => 'delivery-test.email', 'adapter_version' => 1,
+            'capabilities' => ['dispatch', 'delivery_evidence', 'non_delivery_evidence'],
+            'destination' => 'registered-recipient', 'content' => 'registered-template',
+        ], $actor, 'create delivery test contract');
+        $store->validateVersion($contract, $actor, 'validate delivery test contract');
+        $store->publishVersion($contract, 1, $actor, 'publish delivery test contract');
+        $qualification = $store->qualifyVersion($catalogue, 1, $contract, 2, 0, 'test', 'structural_test',
+            $actor, 'record delivery test qualification observation');
+        $applicability = CanonicalIdentifier::generate();
+        $impact = CanonicalIdentifier::generate();
+        $store->selectEffectiveVersion($catalogue, 1, 0, $contract, 2, $qualification,
+            $applicability, $impact, 'test', 'structural_test', $actor, 'select delivery test contract');
+        $store->activate($catalogue, 1, $qualification, $applicability, 'test', 'structural_test',
+            $actor, 'activate delivery test channel');
+
+        return DB::transaction(fn () => (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue));
     }
 }

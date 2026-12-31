@@ -14,6 +14,9 @@ interface ProtectedInstallationOwnerSetupContract
     /** Resume persisted private deliveries without returning setup secrets. */
     public function resumeForOwnerChannel(InstallationStagingPlan $plan): void;
 
+    /** Reconcile one uncertain owner delivery against qualified provider evidence. */
+    public function reconcileDelivery(InstallationStagingPlan $plan, string $purpose): void;
+
     public function status(InstallationStagingPlan $plan, #[SensitiveParameter] string $session): InstallationOwnerSetupStatus;
 
     public function sendOtp(InstallationStagingPlan $plan, #[SensitiveParameter] string $session, string $purpose): void;

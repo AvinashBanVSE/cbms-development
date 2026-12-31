@@ -14,6 +14,7 @@ use App\Application\Storage\ObjectStorageCapabilityGuard;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
+use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
 use App\Application\Support\AuthorizedSupportAttachmentDownloadOperations;
@@ -52,7 +53,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
                 ]);
             }
 
-            public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+            public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
             {
                 throw new InvalidArgumentException('not a put');
             }
@@ -84,9 +85,12 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
         );
         $authority = new class implements AuthorityChangeGuard
         {
+            public int $transactionLevel = 0;
+
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                $this->transactionLevel = DB::transactionLevel();
                 if ($operation !== 'support_attachments.download'
                     || ($after['ticket_id'] ?? null) === null
                     || ($after['purpose'] ?? null) !== 'support.attachment.download') {
@@ -119,6 +123,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
             $result = $operations->retrieve($attachment, $ticket, $actor, 'download exact attachment');
             self::assertSame('quarantine:attachment-23', $result->reference->key());
         });
+        self::assertSame(3, $authority->transactionLevel);
     }
 
     public function test_unvalidated_attachment_is_not_retrievable(): void

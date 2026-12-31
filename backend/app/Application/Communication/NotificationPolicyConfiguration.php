@@ -24,11 +24,13 @@ final readonly class NotificationPolicyConfiguration
         public CanonicalIdentifier $channelCatalogue,
         public CanonicalIdentifier $messageTemplate,
         public string $timing,
+        public int $maximumDeliveryRetries = 0,
     ) {
         if ($eventDefinitionRevision < 1 || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1
             || ! in_array($governanceMode, ['independent', 'inherited_default', 'centrally_managed'], true)
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientCapability) !== 1
-            || ! in_array($timing, ['immediate', 'scheduled', 'reminder', 'digest'], true)) {
+            || ! in_array($timing, ['immediate', 'scheduled', 'reminder', 'digest'], true)
+            || $maximumDeliveryRetries < 0) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');
         }
         $this->applicability = $this->normalizeApplicability($applicability);
@@ -52,13 +54,19 @@ final readonly class NotificationPolicyConfiguration
             'channel_catalogue_id' => $this->channelCatalogue->value,
             'message_template_id' => $this->messageTemplate->value,
             'timing' => $this->timing,
+            'maximum_delivery_retries' => $this->maximumDeliveryRetries,
         ];
     }
 
     /** @param array<array-key,mixed> $value */
     public static function fromArray(array $value): self
     {
-        if (! is_string($value['event_definition_id'] ?? null)
+        if (array_diff(array_keys($value), [
+            'event_definition_id', 'event_definition_revision', 'purpose', 'applicability', 'governance_mode',
+            'recipient_capability', 'condition', 'channel_catalogue_id', 'message_template_id', 'timing',
+            'maximum_delivery_retries',
+        ]) !== []
+            || ! is_string($value['event_definition_id'] ?? null)
             || ! is_string($value['channel_catalogue_id'] ?? null)
             || ! is_string($value['message_template_id'] ?? null)) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');
@@ -75,7 +83,14 @@ final readonly class NotificationPolicyConfiguration
             CanonicalIdentifier::fromString($value['channel_catalogue_id']),
             CanonicalIdentifier::fromString($value['message_template_id']),
             self::string($value['timing'] ?? null),
+            array_key_exists('maximum_delivery_retries', $value)
+                ? self::integer($value['maximum_delivery_retries']) : 0,
         );
+    }
+
+    public function deliveryRetryPolicy(): NotificationDeliveryRetryPolicy
+    {
+        return new NotificationDeliveryRetryPolicy($this->maximumDeliveryRetries);
     }
 
     /**
@@ -115,7 +130,8 @@ final readonly class NotificationPolicyConfiguration
             return ['mode' => $mode, 'membership_reference' => $value['membership_reference']];
         }
 
-        if (count($value) !== 2 || ! is_array($value['entity_ids']) || ! array_is_list($value['entity_ids'])
+        if (count($value) !== 2 || ! array_key_exists('entity_ids', $value)
+            || ! is_array($value['entity_ids']) || ! array_is_list($value['entity_ids'])
             || $value['entity_ids'] === []) {
             throw new InvalidArgumentException('Selected notification applicability requires entity identifiers.');
         }
@@ -192,10 +208,21 @@ final readonly class NotificationPolicyConfiguration
 
     private static function integer(mixed $value): int
     {
-        if (! is_int($value) && (! is_string($value) || ! ctype_digit($value))) {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (! is_string($value) || ! ctype_digit($value)) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');
         }
 
-        return (int) $value;
+        $normalized = ltrim($value, '0');
+        $normalized = $normalized === '' ? '0' : $normalized;
+        $maximum = (string) PHP_INT_MAX;
+        if (strlen($normalized) > strlen($maximum)
+            || (strlen($normalized) === strlen($maximum) && strcmp($normalized, $maximum) > 0)) {
+            throw new InvalidArgumentException('Notification policy configuration is unavailable.');
+        }
+
+        return (int) $normalized;
     }
 }

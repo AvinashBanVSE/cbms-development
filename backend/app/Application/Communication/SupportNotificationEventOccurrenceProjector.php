@@ -114,8 +114,10 @@ final readonly class SupportNotificationEventOccurrenceProjector
                 throw new InvalidArgumentException('Support responsibility notification ticket is unavailable.');
             }
             $assignmentReference = $snapshot['assignment_reference'] ?? null;
+            $assignmentVersion = $snapshot['ticket_revision'] ?? null;
             if (! is_string($assignmentReference) || $assignmentReference === ''
-                || trim($assignmentReference) !== $assignmentReference) {
+                || trim($assignmentReference) !== $assignmentReference
+                || ! is_int($assignmentVersion) || $assignmentVersion < 1) {
                 throw new InvalidArgumentException('Support responsibility notification assignment is unavailable.');
             }
             $occurredAt = CarbonImmutable::parse($historyRow->recorded_at)->utc();
@@ -142,6 +144,9 @@ final readonly class SupportNotificationEventOccurrenceProjector
                 'support.ticket.assignment.changed',
                 $actor,
                 $reason,
+                null,
+                $assignmentReference,
+                $assignmentVersion,
             );
         }, 3);
     }
@@ -528,14 +533,7 @@ final readonly class SupportNotificationEventOccurrenceProjector
         string $reason,
     ): CanonicalIdentifier {
         return DB::transaction(function () use ($scheduledOccurrence, $ticket, $actor, $reason): CanonicalIdentifier {
-            $schedule = DB::table('communication_notification_schedule_occurrences')
-                ->where('id', $scheduledOccurrence->value)->lockForUpdate()->first([
-                    'id', 'idempotency_key',
-                ]);
-            if ($schedule === null || ! is_string($schedule->id ?? null)
-                || ! is_string($schedule->idempotency_key ?? null) || $schedule->id !== $scheduledOccurrence->value) {
-                throw new InvalidArgumentException('Support feedback request schedule is unavailable.');
-            }
+            // Match SupportFeedbackRequestCandidateReader's ticket -> schedule lock order.
             $ticketRow = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()
                 ->first(['id', 'ticket_reference', 'scope_reference', 'state', 'revision']);
             if ($ticketRow === null || ! is_string($ticketRow->id ?? null)
@@ -543,6 +541,14 @@ final readonly class SupportNotificationEventOccurrenceProjector
                 || ! is_numeric($ticketRow->revision ?? null)
                 || $ticketRow->state !== 'closed' || $ticketRow->id !== $ticket->value) {
                 throw new InvalidArgumentException('Support feedback request ticket is unavailable.');
+            }
+            $schedule = DB::table('communication_notification_schedule_occurrences')
+                ->where('id', $scheduledOccurrence->value)->lockForUpdate()->first([
+                    'id', 'idempotency_key',
+                ]);
+            if ($schedule === null || ! is_string($schedule->id ?? null)
+                || ! is_string($schedule->idempotency_key ?? null) || $schedule->id !== $scheduledOccurrence->value) {
+                throw new InvalidArgumentException('Support feedback request schedule is unavailable.');
             }
             $closedRevision = (int) $ticketRow->revision;
             $expectedKey = 'support_feedback_request_'.$ticket->value.'_'.$closedRevision;

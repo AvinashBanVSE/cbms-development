@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationRecipientCapabilityContract;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -65,6 +66,33 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
         }
     }
 
+    public function test_policy_cannot_use_a_listed_capability_without_its_executable_inventory_contract(): void
+    {
+        $event = new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+            'subject' => ['type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                'allowed_purposes' => ['account.security'], 'required' => false],
+        ], [],
+            ['designated_administrator'], [], [], ['account.security'], 'sensitive');
+
+        $this->expectExceptionMessage('Notification event recipient capability inventory is unavailable.');
+        $event->validateRecipientCapability('designated_administrator', 'account.security');
+    }
+
+    public function test_recipient_capability_deserialization_rejects_unregistered_fields(): void
+    {
+        $this->expectExceptionMessage('Notification recipient capability contract is unavailable.');
+
+        NotificationRecipientCapabilityContract::fromArray('designated_administrator', [
+            'selector_family' => 'designated_administrator',
+            'context' => 'main',
+            'purpose' => 'account.security',
+            'eligibility' => 'current_authorization',
+            'data_access' => 'owner_contact',
+            'event_time_basis' => 'current_authorized',
+            'unregistered_fallback' => true,
+        ]);
+    }
+
     public function test_inventory_purpose_mismatch_cannot_be_used_by_a_policy(): void
     {
         $event = new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
@@ -84,5 +112,21 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification policy recipient capability is not applicable.', $exception->getMessage());
         }
+    }
+
+    public function test_inventory_context_must_be_supported_by_the_event_contract(): void
+    {
+        $this->expectExceptionMessage('Event recipient capability inventory is unavailable.');
+        new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+            'subject' => ['type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                'allowed_purposes' => ['account.security'], 'required' => false],
+        ], [],
+            ['designated_administrator'], [], [], ['account.security'], 'sensitive', [
+                'designated_administrator' => [
+                    'selector_family' => 'designated_administrator', 'context' => 'organization',
+                    'purpose' => 'account.security', 'eligibility' => 'current_authorization',
+                    'data_access' => 'owner_contact', 'event_time_basis' => 'current_authorized',
+                ],
+            ]);
     }
 }

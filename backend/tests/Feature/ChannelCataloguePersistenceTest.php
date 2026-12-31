@@ -11,6 +11,7 @@ use App\Application\Communication\ChannelQualificationObservation;
 use App\Application\Communication\ChannelQualificationProbe;
 use App\Application\Communication\ChannelQualificationRequest;
 use App\Application\Communication\ChannelQualificationResult;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -56,6 +57,21 @@ final class ChannelCataloguePersistenceTest extends TestCase implements Authorit
             throw new InvalidArgumentException('Qualification authority denied.');
         }
         $this->operations[] = $operation;
+    }
+
+    public function test_channel_catalogue_rejects_control_characters_in_audit_reason(): void
+    {
+        $store = $this->store();
+        $actor = CanonicalIdentifier::generate();
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $store->register(ProviderChannel::Email, ['label' => 'Transactional email'], $actor, $reason);
+                self::fail('A control character was accepted in the channel catalogue reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Communication operation reason is invalid.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('communication_channel_catalogues')->count());
     }
 
     public function test_draft_catalogue_and_contract_history_are_persisted_through_the_common_guarded_writer(): void
@@ -242,6 +258,12 @@ final class ChannelCataloguePersistenceTest extends TestCase implements Authorit
 
         self::assertSame(2, $store->activate($catalogue, 1, $qualification, $applicability,
             'test', 'structural_test', $actor, 'activate structural test channel'));
+        $binding = DB::transaction(fn () => (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue));
+        self::assertSame($catalogue->value, $binding->catalogue->value);
+        self::assertSame('email', $binding->channel);
+        self::assertSame($contract->value, $binding->contractVersion->value);
+        self::assertSame(2, $binding->contractRevision);
+        self::assertSame(1, $binding->generation);
         self::assertSame('active', DB::table('communication_channel_catalogues')->where('id', $catalogue->value)->value('state'));
         self::assertSame(3, $store->deactivate($catalogue, 2, $impact, $cutoff, $actor, 'deactivate structural test channel'));
         self::assertSame('inactive', DB::table('communication_channel_catalogues')->where('id', $catalogue->value)->value('state'));

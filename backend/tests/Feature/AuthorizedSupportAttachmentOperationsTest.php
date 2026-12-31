@@ -29,11 +29,14 @@ final class AuthorizedSupportAttachmentOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 $expectedType = $operation === 'support_attachments.validate'
                     ? 'support_attachment_validation_evidence' : 'support_attachment';
                 if (($operation === 'support_attachments.create'
@@ -78,5 +81,6 @@ final class AuthorizedSupportAttachmentOperationsTest extends TestCase
         self::assertSame([
             'support_attachments.create', 'support_attachments.validate', 'support_attachments.transition',
         ], $guard->operations);
+        self::assertSame([3, 3, 3], $guard->transactionLevels);
     }
 }

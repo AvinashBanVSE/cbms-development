@@ -26,6 +26,11 @@ final class NotificationDeliveryLedger
         CanonicalIdentifier $actor,
         string $reason,
         ?CanonicalIdentifier $intent = null,
+        ?NotificationPolicyChannelBinding $channelBinding = null,
+        ?string $recipientEligibilityEvidenceReference = null,
+        ?string $recipientContextKind = null,
+        ?string $recipientContextReference = null,
+        ?string $recipientConsumerReference = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($recipientReference, 150, 'Notification delivery recipient is unavailable.');
@@ -33,6 +38,28 @@ final class NotificationDeliveryLedger
         $this->requireIdentifier($channel, 'Notification delivery channel is unavailable.');
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
+        if ($intent !== null && $channelBinding === null) {
+            throw new InvalidArgumentException('Notification delivery channel contract binding is unavailable.');
+        }
+        if ($channelBinding !== null && $channelBinding->channel !== $channel) {
+            throw new InvalidArgumentException('Notification delivery channel contract does not match its channel.');
+        }
+        if ($recipientEligibilityEvidenceReference !== null
+            && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $recipientEligibilityEvidenceReference) !== 1) {
+            throw new InvalidArgumentException('Notification delivery eligibility evidence is unavailable.');
+        }
+        if (($recipientContextKind === null) !== ($recipientContextReference === null)
+            || ($recipientContextKind !== null
+                && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientContextKind) !== 1)
+            || ($recipientContextReference !== null
+                && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientContextReference) !== 1)) {
+            throw new InvalidArgumentException('Notification delivery recipient context is unavailable.');
+        }
+        if (($intent === null) !== ($recipientConsumerReference === null)
+            || ($recipientConsumerReference !== null
+                && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientConsumerReference) !== 1)) {
+            throw new InvalidArgumentException('Notification delivery consumer binding is unavailable.');
+        }
         $existing = DB::table('communication_notification_deliveries')
             ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
         if ($existing !== null) {
@@ -44,6 +71,14 @@ final class NotificationDeliveryLedger
                 || DatabaseRow::nullableString($existing, 'source_occurrence_id') !== $occurrence?->value
                 || DatabaseRow::nullableString($existing, 'policy_version_id') !== $policyVersion?->value
                 || DatabaseRow::nullableString($existing, 'source_intent_id') !== $intent?->value
+                || DatabaseRow::nullableString($existing, 'channel_catalogue_id') !== $channelBinding?->catalogue->value
+                || DatabaseRow::nullableString($existing, 'channel_contract_version_id') !== $channelBinding?->contractVersion->value
+                || DatabaseRow::nullableInteger($existing, 'channel_contract_revision') !== $channelBinding?->contractRevision
+                || DatabaseRow::nullableInteger($existing, 'channel_contract_generation') !== $channelBinding?->generation
+                || DatabaseRow::nullableString($existing, 'recipient_eligibility_evidence_reference') !== $recipientEligibilityEvidenceReference
+                || DatabaseRow::nullableString($existing, 'recipient_context_kind') !== $recipientContextKind
+                || DatabaseRow::nullableString($existing, 'recipient_context_reference') !== $recipientContextReference
+                || DatabaseRow::nullableString($existing, 'recipient_consumer_reference') !== $recipientConsumerReference
                 || ! (($existingValidUntil === null && $validUntil === null)
                     || ($existingValidUntil !== null && $validUntil !== null
                         && DatabaseRow::sameTimestamp($existingValidUntil, $validUntil)))) {
@@ -60,6 +95,14 @@ final class NotificationDeliveryLedger
         DB::table('communication_notification_deliveries')->insert([
             'id' => $delivery->value, 'source_occurrence_id' => $occurrence?->value,
             'policy_version_id' => $policyVersion?->value, 'source_intent_id' => $intent?->value,
+            'channel_catalogue_id' => $channelBinding?->catalogue->value,
+            'channel_contract_version_id' => $channelBinding?->contractVersion->value,
+            'channel_contract_revision' => $channelBinding?->contractRevision,
+            'channel_contract_generation' => $channelBinding?->generation,
+            'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
+            'recipient_consumer_reference' => $recipientConsumerReference,
             'recipient_reference' => $recipientReference,
             'purpose' => $purpose, 'channel' => $channel, 'state' => NotificationDeliveryState::Pending->value,
             'idempotency_key' => $idempotencyKey, 'revision' => 1, 'suppression_reason' => null,
@@ -69,7 +112,8 @@ final class NotificationDeliveryLedger
         $this->deliveryHistory($delivery->value, 1, null, NotificationDeliveryState::Pending->value,
             $actor, $reason, $this->deliverySnapshot($delivery->value, $occurrence?->value, $policyVersion?->value,
                 $intent?->value, $recipientReference, $purpose, $channel,
-                NotificationDeliveryState::Pending->value, 1));
+                NotificationDeliveryState::Pending->value, 1, $channelBinding, $recipientEligibilityEvidenceReference,
+                $recipientContextKind, $recipientContextReference, $recipientConsumerReference));
     }
 
     /** Marks a pending delivery expired only after its immutable validity boundary has passed. */
@@ -143,6 +187,12 @@ final class NotificationDeliveryLedger
     ): int {
         $this->requireTransaction();
         $this->requireReason($reason);
+        if ($next === NotificationDeliveryState::Suppressed) {
+            throw new InvalidArgumentException('Notification delivery suppression requires an explicit suppression reason.');
+        }
+        if ($next === NotificationDeliveryState::Processing) {
+            throw new InvalidArgumentException('Notification delivery processing requires its guarded claim path.');
+        }
         $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision) {
@@ -164,6 +214,51 @@ final class NotificationDeliveryLedger
         }
 
         return $this->transitionDeliveryLocked($row, $next, $actor, $reason);
+    }
+
+    /** Suppression is admitted only before a worker claims the delivery. */
+    public function suppressPendingDelivery(
+        CanonicalIdentifier $delivery,
+        int $expectedRevision,
+        string $suppressionReason,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        if ($suppressionReason === '' || trim($suppressionReason) !== $suppressionReason
+            || mb_strlen($suppressionReason) > 150 || preg_match('/[\\r\\n\\x00]/', $suppressionReason) === 1) {
+            throw new InvalidArgumentException('Notification delivery suppression reason is unavailable.');
+        }
+        $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
+            ->lockForUpdate()->first();
+        if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
+            || DatabaseRow::string($row, 'state') !== NotificationDeliveryState::Pending->value
+            || DatabaseRow::nullableString($row, 'claimed_by') !== null
+            || DatabaseRow::nullableString($row, 'claimed_until') !== null) {
+            throw new InvalidArgumentException('Pending notification delivery is unavailable or stale.');
+        }
+        $rowId = DatabaseRow::string($row, 'id');
+        $revision = $expectedRevision + 1;
+        $snapshot = $this->rowSnapshot($row, NotificationDeliveryState::Suppressed->value, $revision);
+        $snapshot['suppression_reason'] = $suppressionReason;
+        $this->deliveryHistory($rowId, $revision, NotificationDeliveryState::Pending->value,
+            NotificationDeliveryState::Suppressed->value, $actor, $reason, $snapshot);
+        $changed = DB::table('communication_notification_deliveries')->where('id', $rowId)
+            ->where('revision', $expectedRevision)->where('state', NotificationDeliveryState::Pending->value)
+            ->update([
+                'state' => NotificationDeliveryState::Suppressed->value,
+                'revision' => $revision,
+                'suppression_reason' => $suppressionReason,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'updated_at' => now(),
+            ]);
+        if ($changed !== 1) {
+            throw new InvalidArgumentException('Pending notification delivery is unavailable or stale.');
+        }
+
+        return $revision;
     }
 
     public function prepareAttempt(
@@ -268,12 +363,86 @@ final class NotificationDeliveryLedger
         return $revision;
     }
 
+    /** Bind the current verified endpoint to this exact Attempt before provider submission. */
+    public function bindRecipientEndpoint(
+        CanonicalIdentifier $attempt,
+        int $expectedAttemptRevision,
+        int $expectedDeliveryRevision,
+        CanonicalIdentifier $worker,
+        string $recipientReference,
+        string $endpointReference,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): void {
+        $this->requireTransaction();
+        $this->requireReference($recipientReference, 150, 'Notification attempt recipient binding is unavailable.');
+        $this->requireReference($endpointReference, 150, 'Notification attempt endpoint binding is unavailable.');
+        $this->requireReason($reason);
+        if (preg_match('/^email-endpoint\.[a-f0-9]{64}$/D', $endpointReference) !== 1) {
+            throw new InvalidArgumentException('Notification attempt endpoint binding is unavailable.');
+        }
+
+        $attemptReference = DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)
+            ->first(['delivery_id']);
+        if ($attemptReference === null) {
+            throw new InvalidArgumentException('Notification provider dispatch Attempt is unavailable.');
+        }
+        $attemptDeliveryId = DatabaseRow::string($attemptReference, 'delivery_id');
+        $delivery = DB::table('communication_notification_deliveries')->where('id', $attemptDeliveryId)
+            ->lockForUpdate()->first();
+        $row = DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)
+            ->lockForUpdate()->first();
+        if ($delivery === null || $row === null
+            || DatabaseRow::string($row, 'delivery_id') !== DatabaseRow::string($delivery, 'id')
+            || DatabaseRow::string($delivery, 'state') !== NotificationDeliveryState::Processing->value
+            || DatabaseRow::integer($delivery, 'revision') !== $expectedDeliveryRevision
+            || DatabaseRow::nullableString($delivery, 'claimed_by') !== $worker->value
+            || DatabaseRow::nullableString($delivery, 'claimed_until') === null
+            || CarbonImmutable::parse(DatabaseRow::string($delivery, 'claimed_until'))->lessThanOrEqualTo(CarbonImmutable::now())
+            || DatabaseRow::string($delivery, 'channel') !== ProviderChannel::Email->value
+            || DatabaseRow::string($delivery, 'recipient_reference') !== $recipientReference
+            || DatabaseRow::string($row, 'state') !== NotificationDeliveryAttemptState::Dispatching->value
+            || DatabaseRow::integer($row, 'revision') !== $expectedAttemptRevision) {
+            throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');
+        }
+
+        $existing = DB::table('communication_notification_attempt_endpoint_bindings')
+            ->where('attempt_id', $attempt->value)->lockForUpdate()->first();
+        if ($existing !== null) {
+            if (DatabaseRow::string($existing, 'delivery_id') !== $attemptDeliveryId
+                || DatabaseRow::string($existing, 'recipient_reference') !== $recipientReference
+                || DatabaseRow::string($existing, 'endpoint_reference') !== $endpointReference) {
+                throw new InvalidArgumentException('Notification provider endpoint binding conflicts.');
+            }
+
+            return;
+        }
+
+        DB::table('communication_notification_attempt_endpoint_bindings')->insert([
+            'attempt_id' => $attempt->value,
+            'delivery_id' => $attemptDeliveryId,
+            'recipient_reference' => $recipientReference,
+            'endpoint_reference' => $endpointReference,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'recorded_at' => now('UTC'),
+        ]);
+    }
+
     /**
      * Return the exact non-secret Attempt binding immediately before an
      * external provider boundary. The caller must keep the owning transaction
      * open; credentials and recipient addresses are intentionally excluded.
      *
-     * @return array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}
+     * @return array{
+     *     attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,
+     *     recipient_reference:string,recipient_endpoint_reference:?string,recipient_eligibility_evidence_reference:string,
+     *     recipient_context_kind:string,recipient_context_reference:string,recipient_consumer_reference:?string,
+     *     source_occurrence_id:?string,policy_version_id:?string,
+     *     route_reference:string,route_version:int,
+     *     route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,
+     *     credential_reference:string,credential_generation:int,sender_identity_reference:string
+     * }
      */
     public function providerDispatchSnapshot(
         CanonicalIdentifier $attempt,
@@ -316,6 +485,18 @@ final class NotificationDeliveryLedger
         $channel = DatabaseRow::string($delivery, 'channel');
         $purpose = DatabaseRow::string($delivery, 'purpose');
         $recipientReference = DatabaseRow::string($delivery, 'recipient_reference');
+        $recipientEligibilityEvidenceReference = DatabaseRow::nullableString($delivery, 'recipient_eligibility_evidence_reference');
+        $recipientContextKind = DatabaseRow::nullableString($delivery, 'recipient_context_kind');
+        $recipientContextReference = DatabaseRow::nullableString($delivery, 'recipient_context_reference');
+        $recipientConsumerReference = DatabaseRow::nullableString($delivery, 'recipient_consumer_reference');
+        $sourceIntentId = DatabaseRow::nullableString($delivery, 'source_intent_id');
+        $sourceOccurrenceId = DatabaseRow::nullableString($delivery, 'source_occurrence_id');
+        $policyVersionId = DatabaseRow::nullableString($delivery, 'policy_version_id');
+        if ($recipientEligibilityEvidenceReference === null || $recipientContextKind === null
+            || $recipientContextReference === null || ($sourceIntentId !== null
+                && ($recipientConsumerReference === null || $sourceOccurrenceId === null || $policyVersionId === null))) {
+            throw new InvalidArgumentException('Notification provider dispatch eligibility binding is unavailable.');
+        }
         $routeReference = DatabaseRow::string($row, 'route_reference');
         $routeContextKind = DatabaseRow::string($row, 'route_context_kind');
         $routeContextId = DatabaseRow::string($row, 'route_context_id');
@@ -343,6 +524,13 @@ final class NotificationDeliveryLedger
         if (! in_array($routeContextKind, ['main', 'provider', 'customer'], true)) {
             throw new InvalidArgumentException('Notification provider dispatch context is unavailable.');
         }
+        $endpointBinding = DB::table('communication_notification_attempt_endpoint_bindings')
+            ->where('attempt_id', $attempt->value)->first(['delivery_id', 'recipient_reference', 'endpoint_reference']);
+        if ($endpointBinding !== null
+            && (DatabaseRow::string($endpointBinding, 'delivery_id') !== $deliveryId
+                || DatabaseRow::string($endpointBinding, 'recipient_reference') !== $recipientReference)) {
+            throw new InvalidArgumentException('Notification provider endpoint binding is inconsistent.');
+        }
 
         return [
             'attempt_reference' => $attemptReferenceValue,
@@ -351,6 +539,14 @@ final class NotificationDeliveryLedger
             'channel' => $channel,
             'purpose' => $purpose,
             'recipient_reference' => $recipientReference,
+            'recipient_endpoint_reference' => $endpointBinding === null
+                ? null : DatabaseRow::string($endpointBinding, 'endpoint_reference'),
+            'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
+            'recipient_consumer_reference' => $recipientConsumerReference,
+            'source_occurrence_id' => $sourceOccurrenceId,
+            'policy_version_id' => $policyVersionId,
             'route_reference' => $routeReference,
             'route_version' => $routeVersion,
             'route_context_kind' => $routeContextKind,
@@ -579,6 +775,82 @@ final class NotificationDeliveryLedger
         ]);
     }
 
+    /**
+     * Persist authenticated provider callback evidence once per exact connection/event identity.
+     * The caller must obtain the value from the registered provider adapter's authenticator.
+     */
+    public function recordAuthenticatedProviderCallback(
+        AuthenticatedProviderCallbackEvidence $callback,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): bool {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        $callbackIdentity = implode("\0", [
+            $callback->connectionReference,
+            (string) $callback->connectionVersion,
+            $callback->eventReference,
+        ]);
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+            'notification-provider-callback:'.$callbackIdentity,
+        ]);
+
+        $attemptReference = DB::table('communication_notification_delivery_attempts')
+            ->where('attempt_reference', $callback->attemptReference)->first(['id', 'delivery_id']);
+        if ($attemptReference === null) {
+            throw new InvalidArgumentException('Notification provider callback Attempt is unavailable.');
+        }
+        $attemptId = DatabaseRow::string($attemptReference, 'id');
+        $deliveryId = DatabaseRow::string($attemptReference, 'delivery_id');
+        $delivery = DB::table('communication_notification_deliveries')->where('id', $deliveryId)
+            ->lockForUpdate()->first();
+        $attempt = DB::table('communication_notification_delivery_attempts')->where('id', $attemptId)
+            ->lockForUpdate()->first();
+        if ($delivery === null || $attempt === null
+            || DatabaseRow::string($attempt, 'delivery_id') !== DatabaseRow::string($delivery, 'id')
+            || DatabaseRow::string($delivery, 'channel') !== ProviderChannel::Email->value
+            || DatabaseRow::nullableString($attempt, 'connection_reference') !== $callback->connectionReference
+            || DatabaseRow::nullableInteger($attempt, 'connection_version') !== $callback->connectionVersion
+            || ! in_array(DatabaseRow::string($attempt, 'state'), [
+                NotificationDeliveryAttemptState::Dispatching->value,
+                NotificationDeliveryAttemptState::AwaitingEvidence->value,
+                NotificationDeliveryAttemptState::Closed->value,
+            ], true)
+            || (DatabaseRow::string($attempt, 'state') === NotificationDeliveryAttemptState::Closed->value
+                && DatabaseRow::nullableString($attempt, 'outcome') === NotificationDeliveryAttemptOutcome::NotDispatched->value)) {
+            throw new InvalidArgumentException('Notification provider callback binding is unavailable or stale.');
+        }
+
+        $eventKey = hash('sha256', $callbackIdentity);
+        $evidencePrefix = 'provider-callback:'.$eventKey.':';
+        $evidenceReference = $evidencePrefix.$callback->payloadSha256;
+        $existing = DB::table('communication_notification_delivery_evidence')
+            ->where('evidence_reference', 'like', $evidencePrefix.'%')->lockForUpdate()->first();
+        if ($existing !== null) {
+            if (DatabaseRow::string($existing, 'attempt_id') !== $attemptId
+                || DatabaseRow::string($existing, 'evidence_reference') !== $evidenceReference
+                || DatabaseRow::string($existing, 'evidence_type') !== $callback->evidenceType->value
+                || DatabaseRow::nullableString($existing, 'provider_reference') !== $callback->providerReference
+                || ! DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'observed_at'), $callback->observedAt)) {
+                throw new InvalidArgumentException('Notification provider callback replay conflicts.');
+            }
+
+            return false;
+        }
+
+        $this->recordEvidence(
+            CanonicalIdentifier::fromString($attemptId),
+            $callback->evidenceType,
+            $evidenceReference,
+            $callback->providerReference,
+            $callback->observedAt,
+            $actor,
+            $reason,
+        );
+
+        return true;
+    }
+
     /** Bind a bounded provider-email evidence result to its exact persisted Attempt without dispatch capability. */
     public function recordProviderEmailEvidence(
         ProviderEmailEvidenceResult $result,
@@ -765,6 +1037,7 @@ final class NotificationDeliveryLedger
     public function requeueAfterDefiniteOutcome(
         CanonicalIdentifier $delivery,
         int $expectedRevision,
+        NotificationDeliveryRetryPolicy $policy,
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
@@ -774,13 +1047,16 @@ final class NotificationDeliveryLedger
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
             || ! in_array(DatabaseRow::string($row, 'state'), [NotificationDeliveryState::Processing->value,
-                NotificationDeliveryState::AwaitingEvidence->value], true)) {
+                NotificationDeliveryState::AwaitingEvidence->value, NotificationDeliveryState::Failed->value], true)) {
             throw new InvalidArgumentException('Notification delivery is unavailable or stale for controlled retry.');
         }
         $attempt = DB::table('communication_notification_delivery_attempts')
             ->where('delivery_id', $delivery->value)->orderByDesc('sequence')->lockForUpdate()->first();
         if ($attempt === null || DatabaseRow::string($attempt, 'state') !== NotificationDeliveryAttemptState::Closed->value) {
             throw new InvalidArgumentException('Notification delivery has no closed attempt for controlled retry.');
+        }
+        if (! $policy->allowsRetryAfterAttempt(DatabaseRow::integer($attempt, 'sequence'))) {
+            throw new InvalidArgumentException('Notification delivery retry policy does not admit another attempt.');
         }
         $outcome = NotificationDeliveryAttemptOutcome::tryFrom(DatabaseRow::string($attempt, 'outcome'));
         if ($outcome === null || ! in_array($outcome, [NotificationDeliveryAttemptOutcome::NotDispatched,
@@ -926,16 +1202,38 @@ final class NotificationDeliveryLedger
             'source_intent_id' => DatabaseRow::nullableString($row, 'source_intent_id'),
             'recipient_reference' => DatabaseRow::string($row, 'recipient_reference'),
             'purpose' => DatabaseRow::string($row, 'purpose'), 'channel' => DatabaseRow::string($row, 'channel'),
-            'state' => $state, 'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
+            'channel_catalogue_id' => DatabaseRow::nullableString($row, 'channel_catalogue_id'),
+            'channel_contract_version_id' => DatabaseRow::nullableString($row, 'channel_contract_version_id'),
+            'channel_contract_revision' => DatabaseRow::nullableInteger($row, 'channel_contract_revision'),
+            'channel_contract_generation' => DatabaseRow::nullableInteger($row, 'channel_contract_generation'),
+            'recipient_eligibility_evidence_reference' => DatabaseRow::nullableString($row, 'recipient_eligibility_evidence_reference'),
+            'recipient_context_kind' => DatabaseRow::nullableString($row, 'recipient_context_kind'),
+            'recipient_context_reference' => DatabaseRow::nullableString($row, 'recipient_context_reference'),
+            'recipient_consumer_reference' => DatabaseRow::nullableString($row, 'recipient_consumer_reference'),
+            'state' => $state, 'suppression_reason' => DatabaseRow::nullableString($row, 'suppression_reason'),
+            'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
             'revision' => $revision];
     }
 
     /** @return array<string,mixed> */
     private function deliverySnapshot(string $id, ?string $occurrence, ?string $policyVersion, ?string $intent,
-        string $recipient, string $purpose, string $channel, string $state, int $revision): array
+        string $recipient, string $purpose, string $channel, string $state, int $revision,
+        ?NotificationPolicyChannelBinding $channelBinding = null,
+        ?string $recipientEligibilityEvidenceReference = null,
+        ?string $recipientContextKind = null,
+        ?string $recipientContextReference = null,
+        ?string $recipientConsumerReference = null): array
     {
         return ['id' => $id, 'source_occurrence_id' => $occurrence, 'policy_version_id' => $policyVersion,
             'source_intent_id' => $intent, 'recipient_reference' => $recipient, 'purpose' => $purpose,
+            'channel_catalogue_id' => $channelBinding?->catalogue->value,
+            'channel_contract_version_id' => $channelBinding?->contractVersion->value,
+            'channel_contract_revision' => $channelBinding?->contractRevision,
+            'channel_contract_generation' => $channelBinding?->generation,
+            'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
+            'recipient_consumer_reference' => $recipientConsumerReference,
             'channel' => $channel,
             'state' => $state, 'revision' => $revision];
     }
@@ -1077,7 +1375,8 @@ final class NotificationDeliveryLedger
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification delivery operation reason is invalid.');
         }
     }

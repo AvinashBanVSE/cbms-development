@@ -93,6 +93,57 @@ final class NotificationEventContractBoundaryTest extends TestCase
         ]);
     }
 
+    public function test_event_contract_deserialization_rejects_unregistered_fields(): void
+    {
+        $this->expectExceptionMessage('Event definition contract is unavailable.');
+
+        NotificationEventDefinitionContract::fromArray([
+            ...$this->event()->toArray(),
+            'unregistered_fallback' => true,
+        ]);
+    }
+
+    public function test_template_fields_are_declared_and_limited_to_the_current_purpose(): void
+    {
+        $event = new NotificationEventDefinitionContract(
+            'accounts', 'accounts.owner', ['main'], [
+                'account_name' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.security', 'account.profile'], 'required' => false,
+                ],
+                'security_note' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.security'], 'required' => false,
+                ],
+                'profile_note' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.profile'], 'required' => false,
+                ],
+            ], [], [], ['account_name', 'security_note', 'profile_note'], ['security-notification'],
+            ['account.security', 'account.profile'], 'sensitive',
+        );
+
+        self::assertSame(['account_name', 'security_note'], $event->templateFieldsForPurpose('account.security'));
+        self::assertSame(['account_name', 'profile_note'], $event->templateFieldsForPurpose('account.profile'));
+
+        $this->expectExceptionMessage('Event template fields must be declared event fields.');
+        new NotificationEventDefinitionContract(
+            'accounts', 'accounts.owner', ['main'], [
+                'account_name' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.security'], 'required' => false,
+                ],
+            ], [], [], ['undeclared_field'], ['security-notification'], ['account.security'], 'normal',
+        );
+    }
+
+    public function test_template_fields_cannot_be_resolved_for_an_unregistered_purpose(): void
+    {
+        $this->expectExceptionMessage('Event template purpose is unavailable.');
+
+        $this->event()->templateFieldsForPurpose('account.recovery');
+    }
+
     private function event(): NotificationEventDefinitionContract
     {
         return new NotificationEventDefinitionContract(

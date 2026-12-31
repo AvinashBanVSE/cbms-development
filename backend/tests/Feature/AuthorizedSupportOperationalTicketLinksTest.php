@@ -26,11 +26,14 @@ final class AuthorizedSupportOperationalTicketLinksTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_ticket_operational_link'
                     || ! in_array($after['operational_record_type'] ?? null, ['major_incident', 'support_problem'], true)) {
@@ -77,5 +80,6 @@ final class AuthorizedSupportOperationalTicketLinksTest extends TestCase
         });
 
         self::assertSame(['support_ticket_links.major_incident', 'support_ticket_links.problem'], $guard->operations);
+        self::assertSame([3, 3], $guard->transactionLevels);
     }
 }

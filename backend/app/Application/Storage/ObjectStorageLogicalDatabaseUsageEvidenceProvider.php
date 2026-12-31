@@ -10,6 +10,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 interface ObjectStorageLogicalDatabaseUsageEvidenceProvider
 {
     public function evidenceForContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

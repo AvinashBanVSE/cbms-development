@@ -21,6 +21,7 @@ final readonly class SupportParticipantLedger
         string $participantRole,
         string $scopeReference,
         string $purpose,
+        string $membershipEvidenceReference,
         string $classification,
         string $idempotencyKey,
         CanonicalIdentifier $actor,
@@ -32,8 +33,12 @@ final readonly class SupportParticipantLedger
             [$participantRole, 100, 'Support participant role is unavailable.'],
             [$scopeReference, 150, 'Support participant scope is unavailable.'],
             [$purpose, 100, 'Support participant purpose is unavailable.'],
+            [$membershipEvidenceReference, 150, 'Support participant membership evidence is unavailable.'],
         ] as [$value, $max, $message]) {
             $this->requireReference($value, $max, $message);
+        }
+        if (SupportConversationAuthorRole::tryFrom($participantRole) === null) {
+            throw new InvalidArgumentException('Support participant role is unavailable.');
         }
         if (! in_array($classification, ['normal', 'sensitive'], true)) {
             throw new InvalidArgumentException('Support participant classification is unavailable.');
@@ -55,6 +60,7 @@ final readonly class SupportParticipantLedger
                 || DatabaseRow::string($existing, 'participant_role') !== $participantRole
                 || DatabaseRow::string($existing, 'scope_reference') !== $scopeReference
                 || DatabaseRow::string($existing, 'purpose') !== $purpose
+                || DatabaseRow::nullableString($existing, 'membership_evidence_reference') !== $membershipEvidenceReference
                 || DatabaseRow::string($existing, 'classification') !== $classification) {
                 throw new InvalidArgumentException('Support participant idempotency binding conflicts.');
             }
@@ -68,14 +74,15 @@ final readonly class SupportParticipantLedger
         DB::table('support_ticket_participants')->insert([
             'id' => $participant->value, 'ticket_id' => $ticket->value,
             'participant_reference' => $participantReference, 'participant_role' => $participantRole,
-            'scope_reference' => $scopeReference, 'purpose' => $purpose, 'classification' => $classification,
+            'scope_reference' => $scopeReference, 'purpose' => $purpose,
+            'membership_evidence_reference' => $membershipEvidenceReference, 'classification' => $classification,
             'granted_at' => $now, 'revoked_at' => null, 'revision' => 1,
             'idempotency_key' => $idempotencyKey, 'actor_reference' => $actor->value,
             'reason' => $reason, 'updated_at' => $now,
         ]);
         $this->history($participant->value, 1, 'granted', $actor, $reason,
             $this->snapshotData($participant->value, $ticket->value, $participantReference,
-                $participantRole, $scopeReference, $purpose, $classification, $now, null, 1));
+                $participantRole, $scopeReference, $purpose, $membershipEvidenceReference, $classification, $now, null, 1));
 
         return $participant;
     }
@@ -100,6 +107,7 @@ final readonly class SupportParticipantLedger
             $this->snapshotData($rowId, DatabaseRow::string($row, 'ticket_id'),
                 DatabaseRow::string($row, 'participant_reference'), DatabaseRow::string($row, 'participant_role'),
                 DatabaseRow::string($row, 'scope_reference'), DatabaseRow::string($row, 'purpose'),
+                DatabaseRow::nullableString($row, 'membership_evidence_reference'),
                 DatabaseRow::string($row, 'classification'), DatabaseRow::string($row, 'granted_at'), $now, $revision));
         DB::table('support_ticket_participants')->where('id', $rowId)->update([
             'revoked_at' => $now, 'revision' => $revision,
@@ -126,6 +134,7 @@ final readonly class SupportParticipantLedger
         return $this->snapshotData(DatabaseRow::string($row, 'id'), DatabaseRow::string($row, 'ticket_id'),
             DatabaseRow::string($row, 'participant_reference'), DatabaseRow::string($row, 'participant_role'),
             DatabaseRow::string($row, 'scope_reference'), DatabaseRow::string($row, 'purpose'),
+            DatabaseRow::nullableString($row, 'membership_evidence_reference'),
             DatabaseRow::string($row, 'classification'), DatabaseRow::string($row, 'granted_at'),
             DatabaseRow::nullableString($row, 'revoked_at'), DatabaseRow::integer($row, 'revision'));
     }
@@ -143,18 +152,21 @@ final readonly class SupportParticipantLedger
         return $this->snapshotData(DatabaseRow::string($row, 'id'), DatabaseRow::string($row, 'ticket_id'),
             DatabaseRow::string($row, 'participant_reference'), DatabaseRow::string($row, 'participant_role'),
             DatabaseRow::string($row, 'scope_reference'), DatabaseRow::string($row, 'purpose'),
+            DatabaseRow::nullableString($row, 'membership_evidence_reference'),
             DatabaseRow::string($row, 'classification'), DatabaseRow::string($row, 'granted_at'),
             DatabaseRow::nullableString($row, 'revoked_at'), DatabaseRow::integer($row, 'revision'));
     }
 
     /** @return array<string,string|int|null> */
     private function snapshotData(string $id, string $ticket, string $participant, string $role,
-        string $scope, string $purpose, string $classification, DateTimeInterface|string $grantedAt,
+        string $scope, string $purpose, ?string $membershipEvidenceReference, string $classification,
+        DateTimeInterface|string $grantedAt,
         DateTimeInterface|string|null $revokedAt, int $revision): array
     {
         return ['record_family' => 'support', 'record_type' => 'support_ticket_participant',
             'record_id' => $id, 'ticket_id' => $ticket, 'participant_reference' => $participant,
             'participant_role' => $role, 'scope_reference' => $scope, 'purpose' => $purpose,
+            'membership_evidence_reference' => $membershipEvidenceReference,
             'classification' => $classification,
             'granted_at' => $grantedAt instanceof DateTimeInterface ? $grantedAt->format(DATE_ATOM) : $grantedAt,
             'revoked_at' => $revokedAt instanceof DateTimeInterface ? $revokedAt->format(DATE_ATOM) : $revokedAt,

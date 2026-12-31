@@ -160,7 +160,13 @@ final class ProtectedInstallationStaging implements ProtectedInstallationStaging
                         // INS.R017 requires account constraints to be revalidated at
                         // the reconciliation boundary, not only during initial staging.
                         || DB::table('user_masters')->where('id', $plan->accountSubject->value)->exists()
-                        || DB::table('user_masters')->whereRaw('lower(email) = ?', [strtolower($plan->email)])->exists()) {
+                        || DB::table('user_masters')->whereRaw('lower(email) = ?', [strtolower($plan->email)])->exists()
+                        // INS.R017 requires ownership to remain current at the
+                        // final reconciliation boundary, not only at staging.
+                        || DB::table('owner_masters')->whereIn('id', array_map(
+                            static fn (CanonicalIdentifier $owner): string => $owner->value,
+                            $plan->owners,
+                        ))->count() !== count($plan->owners)) {
                         return new ExecutionOutcome('rejected:unavailable', [
                             'target' => $plan->target->value,
                             'operator_reference' => $verification->operatorReference,

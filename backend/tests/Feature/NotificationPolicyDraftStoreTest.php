@@ -19,10 +19,17 @@ use App\Application\Communication\MessageTemplateLifecycleEvidenceResolver;
 use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventDefinitionState;
+use App\Application\Communication\DatabaseNotificationPolicyEffectiveVersionReader;
 use App\Application\Communication\NotificationPolicyConfiguration;
 use App\Application\Communication\NotificationPolicyDraftStore;
 use App\Application\Communication\NotificationPolicyState;
 use App\Application\Communication\NotificationPolicyVersionState;
+use App\Application\Communication\NotificationDeliveryAttemptOutcome;
+use App\Application\Communication\NotificationDeliveryAttemptState;
+use App\Application\Communication\NotificationDeliveryEvidenceType;
+use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationDeliveryRetryExecution;
+use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -87,11 +94,13 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         [, $configuration] = $this->fixture($actor);
         $store = new NotificationPolicyDraftStore($this);
 
-        try {
-            $store->createDraft($configuration, $actor, ' padded ');
-            self::fail('A padded policy reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Notification policy operation reason is invalid.', $exception->getMessage());
+        foreach ([' padded ', "line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $store->createDraft($configuration, $actor, $reason);
+                self::fail('An invalid policy reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy operation reason is invalid.', $exception->getMessage());
+            }
         }
 
         $created = $store->createDraft($configuration, $actor, 'register policy for review');
@@ -138,6 +147,117 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification policy effective event is not Active.', $exception->getMessage());
         }
+    }
+
+    public function test_delivery_retry_policy_is_resolved_from_its_exact_published_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [$event, $base] = $this->fixture($actor);
+        $configuration = new NotificationPolicyConfiguration(
+            $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
+            $base->recipientCapability, $base->condition, $base->channelCatalogue,
+            $base->messageTemplate, $base->timing, 2,
+        );
+        $store = new NotificationPolicyDraftStore($this);
+        $created = $store->createDraft($configuration, $actor, 'configure controlled delivery retries');
+
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A Draft policy version supplied an executable delivery retry policy.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
+
+        $store->transitionDraftVersion($created['version_id'], 1, NotificationPolicyVersionState::Published,
+            $actor, 'publish controlled delivery retry policy');
+        self::assertSame(2, $store->transitionPolicy($created['policy_id'], 1,
+            NotificationPolicyState::Active, ['review' => 'activate retry policy'], $actor,
+            'activate controlled delivery retry policy'));
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A retry policy without an effective version was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(1, $store->selectEffectiveVersion($created['policy_id'], 2,
+            $created['version_id'], 2, 0, $actor, 'select retry policy version'));
+        self::assertTrue($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(2));
+        self::assertFalse($store->deliveryRetryPolicyForVersion($created['version_id'])->allowsRetryAfterAttempt(3));
+        self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2,
+            NotificationPolicyState::Inactive, ['review' => 'revalidate pending delivery work'], $actor,
+            'deactivate controlled delivery retry policy'));
+        try {
+            $store->deliveryRetryPolicyForVersion($created['version_id']);
+            self::fail('A deactivated policy version admitted a pending delivery retry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_delivery_retry_execution_uses_the_policy_version_bound_to_delivery(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [$event, $base] = $this->fixture($actor);
+        $configuration = new NotificationPolicyConfiguration(
+            $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
+            $base->recipientCapability, $base->condition, $base->channelCatalogue,
+            $base->messageTemplate, $base->timing, 1,
+        );
+        $policies = new NotificationPolicyDraftStore($this);
+        $published = $policies->createDraft($configuration, $actor, 'create delivery retry policy');
+        $policies->transitionDraftVersion($published['version_id'], 1, NotificationPolicyVersionState::Published,
+            $actor, 'publish delivery retry policy');
+        $policies->transitionPolicy($published['policy_id'], 1, NotificationPolicyState::Active,
+            ['review' => 'activate delivery retry policy'], $actor, 'activate delivery retry policy');
+        $policies->selectEffectiveVersion($published['policy_id'], 2, $published['version_id'], 2, 0,
+            $actor, 'select delivery retry policy version');
+        $delivery = CanonicalIdentifier::generate();
+        $ledger = new NotificationDeliveryLedger;
+        DB::transaction(function () use ($actor, $delivery, $ledger, $published): void {
+            $ledger->materializePending($delivery, null, $published['version_id'], 'recipient-reference',
+                'account.security', 'email', 'policy-bound-retry-key', CarbonImmutable::now()->addHour(),
+                $actor, 'materialize policy-bound retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare retry attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin retry attempt');
+            $ledger->recordEvidence($attempt, NotificationDeliveryEvidenceType::ProviderRejected,
+                'policy-bound-rejection', 'provider-message-policy-bound', CarbonImmutable::now(), $actor,
+                'record definite provider rejection');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::ConfirmedRejected, $actor, 'close rejected retry attempt');
+        });
+
+        self::assertSame(3, (new NotificationDeliveryRetryExecution($ledger, $policies))
+            ->requeueAfterDefiniteOutcome($delivery, 2, $actor, 'requeue under persisted policy'));
+        self::assertSame(NotificationDeliveryState::Pending->value,
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
+    }
+
+    public function test_delivery_retry_execution_rejects_delivery_without_policy_binding(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $ledger = new NotificationDeliveryLedger;
+        DB::transaction(function () use ($actor, $delivery, $ledger): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'unbound-policy-retry-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize unbound retry delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim retry delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare retry attempt');
+            $ledger->transitionAttempt($attempt, 1, NotificationDeliveryAttemptState::Closed,
+                NotificationDeliveryAttemptOutcome::NotDispatched, $actor, 'close not dispatched attempt');
+        });
+
+        try {
+            (new NotificationDeliveryRetryExecution($ledger, new NotificationPolicyDraftStore($this)))
+                ->requeueAfterDefiniteOutcome($delivery, 2, $actor, 'reject retry without policy binding');
+            self::fail('A delivery without a policy version was retried.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery has no bound policy version for controlled retry.',
+                $exception->getMessage());
+        }
+        self::assertSame(NotificationDeliveryState::Processing->value,
+            DB::table('communication_notification_deliveries')->where('id', $delivery->value)->value('state'));
     }
 
     public function test_active_policy_selects_and_replaces_effective_version_generations(): void
@@ -228,10 +348,38 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             $generation = (int) $generation;
         }
         self::assertSame(2, $generation);
+        $runtime = (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
+        $versionBoundRuntime = (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForVersion($created['version_id']);
+        self::assertSame($created['version_id']->value, $runtime->versionId->value);
+        self::assertSame($runtime->versionId->value, $versionBoundRuntime->versionId->value);
+        self::assertSame($created['policy_id']->value, $runtime->policyId->value);
+        self::assertSame(2, $runtime->effectiveGeneration);
+        self::assertSame(2, $runtime->policyVersionRevision);
+        self::assertSame('account.security', $runtime->configuration->purpose);
+        $eventPolicies = (new DatabaseNotificationPolicyEffectiveVersionReader())->activeForEvent(
+            $event, 2, 'account.security',
+        );
+        self::assertCount(1, $eventPolicies);
+        self::assertSame($created['policy_id']->value, $eventPolicies[0]->policyId->value);
         self::assertSame(2, DB::table('communication_notification_policy_effective_version_history')
             ->where('policy_id', $created['policy_id']->value)->count());
         self::assertSame(3, $store->transitionPolicy($created['policy_id'], 2, NotificationPolicyState::Inactive,
             ['review' => 'pause active notification policy'], $actor, 'deactivate notification policy'));
+        try {
+            (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
+            self::fail('An inactive notification policy was selected for event processing.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
+        }
+        try {
+            (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForVersion($created['version_id']);
+            self::fail('A version of an inactive policy was selected for intent processing.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
+        }
+        self::assertSame([], (new DatabaseNotificationPolicyEffectiveVersionReader())->activeForEvent(
+            $event, 2, 'account.security',
+        ));
         self::assertSame(4, $store->transitionPolicy($created['policy_id'], 3, NotificationPolicyState::Active,
             ['review' => 'resume notification policy'], $actor, 'reactivate notification policy'));
         self::assertSame(5, $store->transitionPolicy($created['policy_id'], 4, NotificationPolicyState::Archived,
@@ -392,6 +540,13 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
             'account_name' => ['type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
                 'allowed_purposes' => ['account.security'], 'required' => false],
         ], ['account_name'], ['designated_administrator'], ['account_name'], ['security-notification'],
-            ['account.security'], 'sensitive');
+            ['account.security'], 'sensitive', [
+                'designated_administrator' => [
+                    'selector_family' => 'designated_administrator', 'context' => 'main',
+                    'purpose' => 'account.security', 'eligibility' => 'current eligible designation',
+                    'data_access' => 'exact designated account eligibility facts',
+                    'event_time_basis' => 'current_authorized',
+                ],
+            ]);
     }
 }

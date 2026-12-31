@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionOutcome;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies exact ticket binding and central authority before appending a conversation projection. */
 final readonly class AuthorizedSupportConversationOperations
@@ -15,6 +19,7 @@ final readonly class AuthorizedSupportConversationOperations
         private SupportTicketLedger $tickets,
         private AuthorityChangeGuard $authority,
         private SupportParticipantLedger $participants,
+        private ExecutionTransaction $execution,
     ) {}
 
     public function append(
@@ -31,20 +36,28 @@ final readonly class AuthorizedSupportConversationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
-        $ticketSnapshot = $this->tickets->snapshot($ticket);
-        $this->authority->verify('support_conversation.append', $actor, $ticketSnapshot, [
-            'record_family' => 'support', 'record_type' => 'support_conversation_message',
-            'record_id' => $message->value, 'ticket_id' => $ticket->value,
-            'ticket_revision' => $ticketRevision, 'projection' => $projection->value,
-            'visibility_context_reference' => $visibilityContextReference,
-            'recipient_reference' => $recipientReference, 'author_reference' => $author->value,
-        ], $reason);
+        return DB::transaction(function () use (
+            $message, $ticket, $ticketRevision, $messageReference, $projection, $visibilityContextReference,
+            $recipientReference, $author, $body, $idempotencyKey, $actor, $reason,
+        ): CanonicalIdentifier {
+            $ticketSnapshot = $this->tickets->snapshot($ticket);
+            if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
+                throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+            }
+            $this->authority->verify('support_conversation.append', $actor, $ticketSnapshot, [
+                'record_family' => 'support', 'record_type' => 'support_conversation_message',
+                'record_id' => $message->value, 'ticket_id' => $ticket->value,
+                'ticket_revision' => $ticketRevision, 'projection' => $projection->value,
+                'visibility_context_reference' => $visibilityContextReference,
+                'recipient_reference' => $recipientReference, 'author_reference' => $author->value,
+            ], $reason);
 
-        return $this->ledger->append(
-            $message, $ticket, $ticketRevision, $messageReference, $projection,
-            $visibilityContextReference, $recipientReference, $author, $body,
-            $idempotencyKey, $actor, $reason,
-        );
+            return $this->ledger->append(
+                $message, $ticket, $ticketRevision, $messageReference, $projection,
+                $visibilityContextReference, $recipientReference, $author, $body,
+                $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 
     /** Append a customer-visible reply with authorship derived from a current participant record. */
@@ -61,6 +74,78 @@ final readonly class AuthorizedSupportConversationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
+        $fingerprint = hash('sha256', json_encode([
+            'message' => $message->value,
+            'ticket' => $ticket->value,
+            'ticket_revision' => $ticketRevision,
+            'message_reference' => $messageReference,
+            'visibility_context' => $visibilityContextReference,
+            'participant' => $participant->value,
+            'participant_reference' => $participantReference,
+            'body' => $body,
+            'actor' => $actor->value,
+            'reason' => $reason,
+        ], JSON_THROW_ON_ERROR));
+        $outcome = $this->execution->execute(
+            'support', 'support.conversation.reply', $ticket->value, $idempotencyKey,
+            $fingerprint, $actor->value,
+            function (string $attempt) use (
+                $message, $ticket, $ticketRevision, $messageReference, $visibilityContextReference, $participant,
+                $participantReference, $body, $idempotencyKey, $actor, $reason,
+            ): ExecutionOutcome {
+                [$authorRole, $ticketSnapshot] = $this->authorizeReply(
+                    $message, $ticket, $ticketRevision, $visibilityContextReference,
+                    $participant, $participantReference, $actor, $reason,
+                );
+
+                $this->ledger->append(
+                    $message, $ticket, $ticketRevision, $messageReference, SupportConversationProjection::CustomerReply,
+                    $visibilityContextReference, null, $participant, $body, $idempotencyKey, $actor, $reason,
+                    $participant, $authorRole->value,
+                );
+                SupportNotificationExecutionContracts::record($this->execution,
+                    $attempt,
+                    $authorRole->notificationEvent(), [
+                        'ticket_reference' => $ticketSnapshot['ticket_reference'],
+                        'message_reference' => $messageReference,
+                        'conversation_revision' => $ticketRevision,
+                        'support_scope_reference' => $ticketSnapshot['scope_reference'],
+                    ],
+                );
+
+                return new ExecutionOutcome('message:'.$message->value, ['outcome' => 'appended']);
+            },
+            null,
+            false,
+            function () use (
+                $message, $ticket, $ticketRevision, $visibilityContextReference,
+                $participant, $participantReference, $actor, $reason,
+            ): void {
+                $this->authorizeReply(
+                    $message, $ticket, $ticketRevision, $visibilityContextReference,
+                    $participant, $participantReference, $actor, $reason,
+                );
+            },
+        );
+
+        if ($outcome !== 'message:'.$message->value) {
+            throw new InvalidArgumentException('Support conversation reply outcome is unavailable.');
+        }
+
+        return $message;
+    }
+
+    /** @return array{SupportConversationAuthorRole,array<string,string|int>} */
+    private function authorizeReply(
+        CanonicalIdentifier $message,
+        CanonicalIdentifier $ticket,
+        int $ticketRevision,
+        string $visibilityContextReference,
+        CanonicalIdentifier $participant,
+        string $participantReference,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): array {
         $participantSnapshot = $this->participants->assertCurrent(
             $participant, $ticket, $participantReference, 'support.conversation',
         );
@@ -68,6 +153,9 @@ final readonly class AuthorizedSupportConversationOperations
             (string) ($participantSnapshot['participant_role'] ?? ''),
         );
         $ticketSnapshot = $this->tickets->snapshot($ticket);
+        if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
+            throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+        }
         $this->authority->verify('support_conversation.reply', $actor, $ticketSnapshot, [
             'record_family' => 'support', 'record_type' => 'support_conversation_message',
             'record_id' => $message->value, 'ticket_id' => $ticket->value,
@@ -82,10 +170,6 @@ final readonly class AuthorizedSupportConversationOperations
             'participant_revision' => $participantSnapshot['revision'] ?? null,
         ], $reason);
 
-        return $this->ledger->append(
-            $message, $ticket, $ticketRevision, $messageReference, SupportConversationProjection::CustomerReply,
-            $visibilityContextReference, null, $participant, $body, $idempotencyKey, $actor, $reason,
-            $participant, $authorRole->value,
-        );
+        return [$authorRole, $ticketSnapshot];
     }
 }

@@ -57,7 +57,7 @@ final readonly class ReferenceDataImportRecord
         // Codes remain strings so leading zeroes and significant punctuation
         // survive import without numeric coercion.
         if ($value === '' || trim($value) !== $value || mb_strlen($value) > 100
-            || preg_match('/[\r\n\x00]/', $value) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new InvalidArgumentException('Reference-data code is unavailable.');
         }
     }
@@ -65,7 +65,7 @@ final readonly class ReferenceDataImportRecord
     private static function label(string $value): void
     {
         if ($value === '' || trim($value) !== $value || mb_strlen($value) > 200
-            || preg_match('/[\r\n\x00]/', $value) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new InvalidArgumentException('Reference-data label is unavailable.');
         }
     }

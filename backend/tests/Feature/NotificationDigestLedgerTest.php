@@ -4,23 +4,77 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\ChannelCatalogueStore;
+use App\Application\Communication\ChannelQualificationObservation;
+use App\Application\Communication\ChannelQualificationProbe;
+use App\Application\Communication\ChannelQualificationRequest;
+use App\Application\Communication\ChannelQualificationResult;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDigestCollectionState;
 use App\Application\Communication\NotificationDigestExecution;
 use App\Application\Communication\NotificationDigestLedger;
+use App\Application\Communication\NotificationPolicyChannelBinding;
+use App\Application\Communication\ProviderAdapterCapability;
+use App\Application\Communication\ProviderAdapterDefinition;
+use App\Application\Communication\ProviderAdapterRegistry;
+use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\TestCase;
 
-final class NotificationDigestLedgerTest extends TestCase
+final class NotificationDigestLedgerTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
 
-    public function test_digest_collection_is_idempotent_deduplicated_and_terminally_closed(): void
+    public function test_digest_operation_reasons_reject_control_characters_before_persistence(): void
+    {
+        $ledger = new NotificationDigestLedger;
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $actor): void {
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $ledger->openCollection(
+                        CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+                        CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'recipient-reference',
+                        CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
+                        'digest-control-reason-'.$index, $actor, $reason,
+                    );
+                    self::fail('A digest operation reason containing a control character was accepted.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Notification digest operation reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            $reasons = ["line\nbreak", "line\rbreak", "nul\0byte"];
+            self::assertSame(0, DB::table('communication_notification_digest_collections')
+                ->whereIn('reason', $reasons)->count());
+            self::assertSame(0, DB::table('communication_notification_digest_collection_history')
+                ->whereIn('reason', $reasons)->count());
+        });
+    }
+
+    public function test_default_digest_item_guard_fails_closed_without_authoritative_facts(): void
+    {
+        $this->expectExceptionMessage('Notification digest item eligibility authority is unavailable.');
+        (new \App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard)->admit(
+            new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item',
+                CanonicalIdentifier::generate(), 'recipient-reference',
+                'main', 'portal.fixture', 'account.security',
+            ),
+        );
+    }
+
+    public function test_digest_item_is_not_persisted_without_current_admission_evidence(): void
     {
         $ledger = new NotificationDigestLedger;
         $collection = CanonicalIdentifier::generate();
@@ -28,8 +82,92 @@ final class NotificationDigestLedgerTest extends TestCase
         $intent = CanonicalIdentifier::generate();
         $policy = CanonicalIdentifier::generate();
         $event = CanonicalIdentifier::generate();
+        $definition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
-        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event, $actor): void {
+        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event,
+            $definition, $actor): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-denied-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest denied occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-denied-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest denied intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, CarbonImmutable::now()->addHour(), 'digest-denied-collection', $actor,
+                'open digest without live authority', 'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.denied.item');
+
+            try {
+                $ledger->addItem($collection, $event, 'digest-item', 'digest-denied-membership', $actor,
+                    'reject missing live authority');
+                self::fail('A digest item was persisted without current admission evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item eligibility authority is unavailable.', $exception->getMessage());
+            }
+
+            self::assertFalse(DB::table('communication_notification_digest_items')
+                ->where('collection_id', $collection->value)->exists());
+        });
+    }
+
+    public function test_digest_execution_rejects_control_character_reasons_before_creating_delivery_work(): void
+    {
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $binding = new NotificationPolicyChannelBinding(
+            CanonicalIdentifier::generate(), 'email', CanonicalIdentifier::generate(), 1, 1,
+        );
+
+        DB::transaction(function () use ($execution, $delivery, $actor, $binding): void {
+            try {
+                $execution->materializeClosedCollection(
+                    CanonicalIdentifier::generate(), $delivery, 'email', $binding,
+                    CarbonImmutable::now()->addHour(), $actor, "dispatch\nreason",
+                );
+                self::fail('Digest execution accepted a control character in its operation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest operation reason is invalid.', $exception->getMessage());
+            }
+
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
+        });
+    }
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
+
+    public function test_digest_collection_is_idempotent_deduplicated_and_terminally_closed(): void
+    {
+        $eligibilityGuard = new AllowNotificationDigestItemEligibilityGuard;
+        $ledger = new NotificationDigestLedger($eligibilityGuard);
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $outOfWindowEvent = CanonicalIdentifier::generate();
+        $otherPurposeEvent = CanonicalIdentifier::generate();
+        $wrongActorEvent = CanonicalIdentifier::generate();
+        $eventDefinition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use (
+            $ledger, $eligibilityGuard, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent,
+            $otherPurposeEvent, $wrongActorEvent,
+            $eventDefinition, $actor,
+        ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
                 'id' => $occurrence->value, 'policy_version_id' => $policy->value,
                 'idempotency_key' => 'digest-source-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
@@ -45,14 +183,52 @@ final class NotificationDigestLedgerTest extends TestCase
             ]);
             $start = CarbonImmutable::now()->subHour();
             $end = CarbonImmutable::now()->addHour();
+            $this->insertEventOccurrence($event, $eventDefinition, $start, $actor, 'digest.event.in-window');
+            $this->insertEventOccurrence($outOfWindowEvent, $eventDefinition, $end, $actor, 'digest.event.outside-window');
+            $this->insertEventOccurrence($otherPurposeEvent, $eventDefinition, $start, $actor,
+                'digest.event.other-purpose', 'account.billing');
+            $this->insertEventOccurrence($wrongActorEvent, $eventDefinition, $start, $actor,
+                'digest.event.wrong-actor-evidence');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
-                'digest-key-1', $actor, 'open digest collection');
+                'digest-key-1', $actor, 'open digest collection',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
-                'digest-key-1', $actor, 'replay digest collection');
+                'digest-key-1', $actor, 'replay digest collection',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'add digest item');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'replay digest item');
+            $eligibilityGuard->actorOverride = CanonicalIdentifier::generate();
+            try {
+                $ledger->addItem($collection, $wrongActorEvent, 'item-reference-wrong-actor',
+                    'membership-key-wrong-actor', $actor, 'reject item evidence for another actor');
+                self::fail('Digest evidence for another actor was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item eligibility evidence binding is unavailable.',
+                    $exception->getMessage());
+            }
+            try {
+                $ledger->addItem($collection, $outOfWindowEvent, 'out-of-window-item', 'out-of-window-membership',
+                    $actor, 'reject event at exclusive window end');
+                self::fail('An event at the exclusive digest window end was admitted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event is outside its collection window.', $exception->getMessage());
+            }
+            try {
+                $ledger->addItem($collection, $otherPurposeEvent, 'other-purpose-item', 'other-purpose-membership',
+                    $actor, 'reject cross-purpose event');
+                self::fail('An event from another purpose was admitted to this digest collection.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event purpose does not match its collection.', $exception->getMessage());
+            }
+            try {
+                $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-2', $actor,
+                    'reject duplicate event under another key');
+                self::fail('One event was added twice to the same digest collection.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event is already a member.', $exception->getMessage());
+            }
             self::assertSame(2, $ledger->closeCollection($collection, 1, $actor,
                 'close digest collection'));
             self::assertSame(NotificationDigestCollectionState::Closed->value,
@@ -60,6 +236,57 @@ final class NotificationDigestLedgerTest extends TestCase
                     ->value('state'));
             self::assertSame(1, DB::table('communication_notification_digest_items')
                 ->where('collection_id', $collection->value)->count());
+            $item = DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)->first();
+            self::assertSame('fixture:authorization', $item->authorization_evidence_reference);
+            self::assertSame('fixture:classification', $item->classification_evidence_reference);
+            self::assertSame('fixture:recipient-eligibility', $item->recipient_eligibility_evidence_reference);
+        });
+    }
+
+    public function test_database_rejects_duplicate_event_membership_even_with_a_different_key(): void
+    {
+        $ledger = new NotificationDigestLedger;
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $definition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->expectException(QueryException::class);
+
+        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event, $definition, $actor): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-database-guard-schedule',
+                'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest database guard occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-database-guard-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest database guard intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, $start->addHour(), 'digest-database-guard', $actor, 'open database guard digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.database.guard.event');
+
+            foreach (['membership-one', 'membership-two'] as $membership) {
+                DB::table('communication_notification_digest_items')->insert([
+                    'id' => CanonicalIdentifier::generate()->value, 'collection_id' => $collection->value,
+                    'event_occurrence_id' => $event->value, 'item_reference' => 'same-event-item',
+                    'authorization_evidence_reference' => 'fixture:authorization',
+                    'classification_evidence_reference' => 'fixture:classification',
+                    'recipient_eligibility_evidence_reference' => 'fixture:recipient-eligibility',
+                    'membership_key' => $membership, 'actor_reference' => $actor->value,
+                    'reason' => 'direct duplicate membership regression', 'added_at' => now(),
+                ]);
+            }
         });
     }
 
@@ -131,15 +358,19 @@ final class NotificationDigestLedgerTest extends TestCase
 
     public function test_closed_digest_materializes_delivery_then_completes_intent_and_occurrence(): void
     {
-        $digest = new NotificationDigestLedger;
+        $digest = new NotificationDigestLedger(new AllowNotificationDigestItemEligibilityGuard);
         $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
         $policy = CanonicalIdentifier::generate();
         $delivery = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $eventDefinition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
-        DB::transaction(function () use ($digest, $execution, $collection, $occurrence, $intent, $policy, $delivery, $actor): void {
+        DB::transaction(function () use (
+            $digest, $execution, $collection, $occurrence, $intent, $policy, $delivery, $event, $eventDefinition, $actor,
+        ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
                 'id' => $occurrence->value, 'policy_version_id' => $policy->value,
                 'idempotency_key' => 'digest-execution-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
@@ -153,21 +384,85 @@ final class NotificationDigestLedgerTest extends TestCase
                 'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
                 'reason' => 'digest execution intent', 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $windowStart = CarbonImmutable::now()->subHour();
             $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
-                CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
-                'digest-execution-key', $actor, 'open executable digest');
+                $windowStart, CarbonImmutable::now()->addHour(),
+                'digest-execution-key', $actor, 'open executable digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $eventDefinition, $windowStart, $actor, 'digest.execution.item');
+            $digest->addItem($collection, $event, 'digest-execution-item', 'digest-execution-membership', $actor,
+                'add executable digest item');
             $digest->closeCollection($collection, 1, $actor, 'close executable digest');
             $validUntil = CarbonImmutable::now()->addHour();
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $binding = $this->channelBinding();
+            try {
+                $execution->materializeClosedCollection($collection, $delivery, 'sms', $binding,
+                    $validUntil, $actor, 'reject digest channel mismatch');
+                self::fail('Digest execution accepted a selected channel mismatch.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest delivery boundary is unavailable.', $exception->getMessage());
+            }
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'materialize executable digest');
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'replay executable digest');
             self::assertSame('pending', DB::table('communication_notification_deliveries')
                 ->where('id', $delivery->value)->value('state'));
+            $deliveryRow = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame('eligibility.fixture', $deliveryRow->recipient_eligibility_evidence_reference);
+            self::assertSame('main', $deliveryRow->recipient_context_kind);
+            self::assertSame('portal.fixture', $deliveryRow->recipient_context_reference);
             self::assertSame('completed', DB::table('communication_notification_intents')
                 ->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
                 ->where('id', $occurrence->value)->value('state'));
+        });
+    }
+
+    public function test_empty_closed_digest_is_skipped_without_creating_delivery_work(): void
+    {
+        $digest = new NotificationDigestLedger;
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $binding = new NotificationPolicyChannelBinding(
+            CanonicalIdentifier::generate(), 'email', CanonicalIdentifier::generate(), 1, 1,
+        );
+
+        DB::transaction(function () use ($digest, $execution, $collection, $occurrence, $intent, $policy,
+            $delivery, $actor, $binding): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'empty-digest-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'empty digest occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'empty-digest-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'empty digest intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
+                'empty-digest-collection', $actor, 'open empty digest');
+            $digest->closeCollection($collection, 1, $actor, 'close empty digest');
+
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
+                CarbonImmutable::now()->addHour(), $actor, 'skip empty digest');
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
+                CarbonImmutable::now()->addHour(), $actor, 'replay empty digest skip');
+
+            self::assertSame('suppressed', DB::table('communication_notification_intents')
+                ->where('id', $intent->value)->value('state'));
+            self::assertSame('skipped', DB::table('communication_notification_schedule_occurrences')
+                ->where('id', $occurrence->value)->value('state'));
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
         });
     }
 
@@ -200,15 +495,100 @@ final class NotificationDigestLedgerTest extends TestCase
             ]);
             $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
                 CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
-                'digest-replay-binding-key', $actor, 'open replay binding digest');
+                'digest-replay-binding-key', $actor, 'open replay binding digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $digest->closeCollection($collection, 1, $actor, 'close replay binding digest');
             $validUntil = CarbonImmutable::now()->addHour();
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $binding = $this->channelBinding();
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'materialize replay binding digest');
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)
-                ->update(['channel' => 'sms']);
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+                ->update(['recipient_reference' => 'changed-recipient-reference']);
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'reject changed replay binding');
         });
+    }
+
+    private function channelBinding(): NotificationPolicyChannelBinding
+    {
+        $actor = CanonicalIdentifier::generate();
+        $probe = new class implements ChannelQualificationProbe
+        {
+            public function inspect(ChannelQualificationRequest $request): ChannelQualificationObservation
+            {
+                $checkedAt = CarbonImmutable::now()->subMinutes(5);
+
+                return new ChannelQualificationObservation('digest-test-probe', ChannelQualificationResult::Qualified,
+                    $checkedAt, $checkedAt->addHour(), 'fixture:digest-channel:'.$request->selectionGeneration);
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition('digest-test.email', 1, [
+            ProviderChannel::Email->value => [ProviderAdapterCapability::Dispatch,
+                ProviderAdapterCapability::DeliveryEvidence, ProviderAdapterCapability::NonDeliveryEvidence],
+        ], $probe));
+        $store = new ChannelCatalogueStore($this, $adapters);
+        $catalogue = $store->register(ProviderChannel::Email, ['label' => 'Synthetic digest test email'],
+            $actor, 'register digest test channel');
+        $contract = $store->createVersion($catalogue, [
+            'adapter_identity' => 'digest-test.email', 'adapter_version' => 1,
+            'capabilities' => ['dispatch', 'delivery_evidence', 'non_delivery_evidence'],
+            'destination' => 'registered-recipient', 'content' => 'registered-template',
+        ], $actor, 'create digest test contract');
+        $store->validateVersion($contract, $actor, 'validate digest test contract');
+        $store->publishVersion($contract, 1, $actor, 'publish digest test contract');
+        $qualification = $store->qualifyVersion($catalogue, 1, $contract, 2, 0, 'test', 'structural_test',
+            $actor, 'record digest test qualification observation');
+        $applicability = CanonicalIdentifier::generate();
+        $impact = CanonicalIdentifier::generate();
+        $store->selectEffectiveVersion($catalogue, 1, 0, $contract, 2, $qualification,
+            $applicability, $impact, 'test', 'structural_test', $actor, 'select digest test contract');
+        $store->activate($catalogue, 1, $qualification, $applicability, 'test', 'structural_test',
+            $actor, 'activate digest test channel');
+
+        return (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue);
+    }
+
+    private function insertEventOccurrence(
+        CanonicalIdentifier $occurrence,
+        CanonicalIdentifier $definition,
+        CarbonImmutable $occurredAt,
+        CanonicalIdentifier $actor,
+        string $code,
+        string $purpose = 'account.security',
+    ): void {
+        if (! DB::table('communication_event_definitions')->where('id', $definition->value)->exists()) {
+            DB::table('communication_event_definitions')->insert([
+                'id' => $definition->value, 'code' => 'digest.test.event', 'friendly_name' => 'Digest test event',
+                'description' => 'Synthetic digest event fixture.', 'definition' => '{}', 'state' => 'draft',
+                'revision' => 1, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('communication_event_occurrences')->insert([
+            'id' => $occurrence->value, 'definition_id' => $definition->value, 'definition_revision' => 1,
+            'code' => $code, 'source' => 'digest.test', 'producer' => 'digest.test', 'purpose' => $purpose,
+            'context' => '{}', 'payload' => '{}', 'occurred_at' => $occurredAt, 'outcome' => 'success',
+            'related_record_reference' => null, 'correlation_reference' => null, 'causation_reference' => null,
+            'operation_reference' => null, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',
+            'recorded_at' => now(),
+        ]);
+    }
+}
+
+/** Synthetic admission facts confined to digest ledger tests. */
+final class AllowNotificationDigestItemEligibilityGuard implements \App\Application\Communication\NotificationDigestItemEligibilityGuard
+{
+    public ?CanonicalIdentifier $actorOverride = null;
+
+    public function admit(
+        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
+    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
+            $request->collection->value, $request->eventOccurrence->value, $request->itemReference,
+            ($this->actorOverride ?? $request->actor)->value,
+            $request->recipientReference, $request->contextKind, $request->contextReference, $request->purpose,
+            'fixture:authorization', 'fixture:classification', 'fixture:recipient-eligibility',
+        );
     }
 }

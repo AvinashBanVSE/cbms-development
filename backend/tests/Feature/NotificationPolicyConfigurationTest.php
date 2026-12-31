@@ -31,6 +31,49 @@ final class NotificationPolicyConfigurationTest extends TestCase
         self::assertSame(2, $stored['event_definition_revision']);
     }
 
+    public function test_delivery_retry_limit_is_versioned_with_policy_and_legacy_defaults_remain_disabled(): void
+    {
+        $base = $this->configuration(['mode' => 'self']);
+        $configured = NotificationPolicyConfiguration::fromArray([
+            ...$base->toArray(), 'maximum_delivery_retries' => 2,
+        ]);
+        self::assertSame(2, $configured->maximumDeliveryRetries);
+        self::assertTrue($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(2));
+        self::assertFalse($configured->deliveryRetryPolicy()->allowsRetryAfterAttempt(3));
+
+        $legacy = $base->toArray();
+        unset($legacy['maximum_delivery_retries']);
+        $restoredLegacy = NotificationPolicyConfiguration::fromArray($legacy);
+        self::assertSame(0, $restoredLegacy->maximumDeliveryRetries);
+        self::assertFalse($restoredLegacy->deliveryRetryPolicy()->allowsRetryAfterAttempt(1));
+    }
+
+    public function test_negative_delivery_retry_limit_is_rejected(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+        $this->expectExceptionMessage('Notification policy configuration is unavailable.');
+        NotificationPolicyConfiguration::fromArray([
+            ...$configuration->toArray(), 'maximum_delivery_retries' => -1,
+        ]);
+    }
+
+    public function test_deserialization_rejects_integer_strings_that_overflow_php_integer_range(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+        $oversized = str_repeat('9', 100);
+        foreach ([
+            [...$configuration->toArray(), 'maximum_delivery_retries' => $oversized],
+            [...$configuration->toArray(), 'event_definition_revision' => $oversized],
+        ] as $stored) {
+            try {
+                NotificationPolicyConfiguration::fromArray($stored);
+                self::fail('An out-of-range notification policy integer was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy configuration is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_conditional_policy_requires_a_nonempty_registered_expression(): void
     {
         try {
@@ -42,6 +85,18 @@ final class NotificationPolicyConfigurationTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Conditional notification policy requires a registered expression.', $exception->getMessage());
         }
+    }
+
+    public function test_policy_configuration_deserialization_rejects_unregistered_fields(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+
+        $this->expectExceptionMessage('Notification policy configuration is unavailable.');
+
+        NotificationPolicyConfiguration::fromArray([
+            ...$configuration->toArray(),
+            'unregistered_fallback' => true,
+        ]);
     }
 
     public function test_unconditional_policy_cannot_carry_an_expression_or_secret_reference(): void
@@ -110,6 +165,23 @@ final class NotificationPolicyConfigurationTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->configuration(['mode' => 'self', 'entity_ids' => []]);
+    }
+
+    public function test_selected_and_snapshot_applicability_reject_missing_or_malformed_membership_lists(): void
+    {
+        foreach ([
+            ['mode' => 'selected_entities'],
+            ['mode' => 'current_snapshot'],
+            ['mode' => 'selected_entities', 'entity_ids' => '018f4b1b-2f5a-7e45-9c6d-2c2a4a8fd000'],
+            ['mode' => 'selected_entities', 'entity_ids' => []],
+        ] as $applicability) {
+            try {
+                $this->configuration($applicability);
+                self::fail('Malformed entity applicability was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Selected notification applicability requires entity identifiers.', $exception->getMessage());
+            }
+        }
     }
 
     public function test_policy_versions_only_publish_or_discard_from_draft(): void

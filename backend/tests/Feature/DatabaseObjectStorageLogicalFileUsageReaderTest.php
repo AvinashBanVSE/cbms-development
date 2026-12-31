@@ -9,11 +9,31 @@ use App\Application\Storage\ObjectStorageUsageAccessAuthorizer;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_usage_rejects_control_characters_in_audit_reason_before_authorization(): void
+    {
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void
+            {
+                throw new \RuntimeException('Invalid reason reached the access authorizer.');
+            }
+        });
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in a logical file usage reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage operation reason unavailable.', $exception->getMessage());
+            }
+        }
+    }
 
     public function test_current_committed_versions_are_counted_once_per_logical_identity(): void
     {
@@ -24,14 +44,28 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 
         $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
-            public function authorize(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
 
         self::assertSame(42, $reader->forContext(
-            $context,
+            'main', $context,
             CanonicalIdentifier::generate(),
             'calculate logical file usage',
         ));
+    }
+
+    public function test_usage_isolated_by_exact_context_kind_even_when_ids_match(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:main', 'original', $context, 'main-document:01', 1, 12);
+        $this->insertObject('object:organization', 'original', $context, 'org-document:01', 1, 30, contextKind: 'organization');
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+        });
+
+        self::assertSame(12, $reader->forContext('main', $context, CanonicalIdentifier::generate(),
+            'exclude another context kind with a matching identifier'));
     }
 
     public function test_usage_requires_current_version_to_be_committed_and_scanned(): void
@@ -41,12 +75,12 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 
         $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
-            public function authorize(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
 
         $this->expectExceptionMessage('logical file evidence unavailable');
 
-        $reader->forContext($context, CanonicalIdentifier::generate(), 'reject uncertain usage');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject uncertain usage');
     }
 
     public function test_conflicting_duplicate_logical_sizes_fail_closed(): void
@@ -57,12 +91,12 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 
         $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
-            public function authorize(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
 
         $this->expectExceptionMessage('duplicate logical size conflict');
 
-        $reader->forContext($context, CanonicalIdentifier::generate(), 'reject conflicting attribution');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject conflicting attribution');
     }
 
     public function test_missing_logical_attribution_fails_closed_for_stored_object(): void
@@ -100,12 +134,12 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
 
         $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
-            public function authorize(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
 
         $this->expectExceptionMessage('logical file attribution unavailable');
 
-        $reader->forContext($context, CanonicalIdentifier::generate(), 'reject unbound usage');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject unbound usage');
     }
 
     private function insertObject(
@@ -116,6 +150,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         int $version,
         int $bytes,
         string $operationState = 'committed',
+        string $contextKind = 'main',
     ): void {
         $objectId = CanonicalIdentifier::generate();
         DB::table('object_storage_objects')->insert([
@@ -125,7 +160,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
             'logical_scope' => 'main.portal',
             'logical_reference' => $logicalReference,
             'kind' => $kind,
-            'context_kind' => 'main',
+            'context_kind' => $contextKind,
             'context_id' => $context->value,
             'current_version' => $version,
             'created_at' => now(),

@@ -339,6 +339,37 @@ final readonly class NotificationPolicyDraftStore
         }, 3);
     }
 
+    /** Resolve retry limits from the immutable published version already bound to a delivery. */
+    public function deliveryRetryPolicyForVersion(CanonicalIdentifier $version): NotificationDeliveryRetryPolicy
+    {
+        $row = DB::table('communication_notification_policy_versions as v')
+            ->join('communication_notification_policies as p', 'p.id', '=', 'v.policy_id')
+            ->join('communication_notification_policy_effective_versions as e', 'e.policy_id', '=', 'p.id')
+            ->where('v.id', $version->value)
+            ->whereColumn('e.version_id', 'v.id')
+            ->whereColumn('e.version_revision', 'v.revision')
+            ->where('e.generation', '>', 0)->lockForUpdate()->first([
+                'v.state', 'v.configuration', 'p.event_definition_id', 'p.event_definition_revision',
+                'p.purpose', 'p.applicability', 'p.governance_mode', 'p.state as policy_state',
+            ]);
+        if ($row === null || DatabaseRow::string($row, 'state') !== NotificationPolicyVersionState::Published->value
+            || DatabaseRow::string($row, 'policy_state') !== NotificationPolicyState::Active->value) {
+            throw new InvalidArgumentException('Notification delivery policy version is unavailable.');
+        }
+        $configuration = NotificationPolicyConfiguration::fromArray(
+            $this->decode(DatabaseRow::string($row, 'configuration')),
+        );
+        if ($configuration->eventDefinition->value !== DatabaseRow::string($row, 'event_definition_id')
+            || $configuration->eventDefinitionRevision !== DatabaseRow::integer($row, 'event_definition_revision')
+            || $configuration->purpose !== DatabaseRow::string($row, 'purpose')
+            || $configuration->applicability !== $this->decode(DatabaseRow::string($row, 'applicability'))
+            || $configuration->governanceMode !== DatabaseRow::string($row, 'governance_mode')) {
+            throw new InvalidArgumentException('Notification delivery policy version binding is unavailable.');
+        }
+
+        return $configuration->deliveryRetryPolicy();
+    }
+
     /** @param array<string,mixed> $snapshot */
     private function history(string $table, string $id, int $revision, string $action, ?string $from, string $to,
         CanonicalIdentifier $actor, string $reason, array $snapshot, string $column = 'policy_id'): void
@@ -385,7 +416,8 @@ final readonly class NotificationPolicyDraftStore
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification policy operation reason is invalid.');
         }
     }

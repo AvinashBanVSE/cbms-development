@@ -32,6 +32,17 @@ final class SupportResponsibilityLedgerTest extends TestCase
                 'requester-50', 'account-50', 'organization-50', 'unit-50', 'provider-50', 'provider-50',
                 'support-ticket-key-50', $actor, 'materialize responsibility ticket',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $responsibilities->assign(CanonicalIdentifier::generate(), $ticket, 1,
+                        'ASN-UNSAFE-'.$index, 'desk-50', 'queue-50', null,
+                        'support-assignment-unsafe-'.$index, $actor, $reason);
+                    self::fail('A control character was accepted in a support assignment reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support assignment operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(0, DB::table('support_ticket_responsibilities')->where('ticket_id', $ticket->value)->count());
             $responsibilities->assign(
                 $first, $ticket, 1, 'ASN-000001', 'desk-50', 'queue-50', null,
                 'support-assignment-key-50', $actor, 'assign first desk and queue',

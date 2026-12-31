@@ -45,6 +45,30 @@ final class SupportSlaMeasurementLedgerTest extends TestCase
                 'Asia/Kolkata', $eventAt, null, 'support-sla-key-60', $actor, 'start first response cycle',
             );
 
+            try {
+                $measurements->record(
+                    $measurement, $ticket, 1, 'cycle-60', SupportSlaCycleType::FirstMeaningfulResponse,
+                    SupportSlaMeasurementOutcome::Started, 'policy-60', 'v1', 'calendar-60', 'v1',
+                    'Asia/Kolkata', $eventAt, null, 'support-sla-key-60', CanonicalIdentifier::generate(),
+                    'start first response cycle',
+                );
+                self::fail('A measurement replay with a different actor must be rejected.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA measurement idempotency binding conflicts.', $exception->getMessage());
+            }
+
+            try {
+                $measurements->record(
+                    $measurement, $ticket, 1, 'cycle-60', SupportSlaCycleType::FirstMeaningfulResponse,
+                    SupportSlaMeasurementOutcome::Started, 'policy-60', 'v1', 'calendar-60', 'v1',
+                    'Asia/Kolkata', $eventAt, null, 'support-sla-key-60', $actor,
+                    'changed audit reason on replay',
+                );
+                self::fail('A measurement replay with a different reason must be rejected.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support SLA measurement idempotency binding conflicts.', $exception->getMessage());
+            }
+
             self::assertSame(1, DB::table('support_ticket_sla_measurements')->count());
             self::assertSame('first_meaningful_response', DB::table('support_ticket_sla_measurements')
                 ->where('id', $measurement->value)->value('cycle_type'));

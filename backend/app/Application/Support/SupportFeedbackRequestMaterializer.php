@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Support;
 
 use App\Application\Communication\NotificationTimingLedger;
+use App\Application\Communication\SupportNotificationEventOccurrenceProjector;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
@@ -16,6 +17,7 @@ final readonly class SupportFeedbackRequestMaterializer
     public function __construct(
         private SupportFeedbackRequestCandidateReader $candidates,
         private NotificationTimingLedger $timing,
+        private SupportNotificationEventOccurrenceProjector $events,
     ) {}
 
     /** @return array{ticket:string,closed_revision:int,closed_at:CarbonImmutable,occurrence:string,idempotency_key:string,materialized:bool}|null */
@@ -42,6 +44,7 @@ final readonly class SupportFeedbackRequestMaterializer
                 $occurrence, $policyVersion, $candidate['idempotency_key'], $candidate['closed_at'],
                 null, $actor, $reason,
             );
+            $this->events->projectFeedbackRequest($occurrence, $ticket, $actor, $reason);
 
             return [
                 'ticket' => $candidate['ticket'], 'closed_revision' => $candidate['closed_revision'],

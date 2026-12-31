@@ -273,6 +273,51 @@ final class NotificationEventCataloguePersistenceTest extends TestCase implement
         );
     }
 
+    public function test_occurrence_reason_rejects_control_characters_before_persistence(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $event = $catalogue->register('account.owner.created', 'Owner created', 'Owner creation event',
+            $this->contract(), $actor, 'register occurrence reason validation event');
+        $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
+            ['review' => 'occurrence reason validation reviewed'], $actor, 'activate occurrence reason validation event');
+        $occurrences = new NotificationEventOccurrenceStore($this);
+
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $occurrences->recordCommitted(
+                    CanonicalIdentifier::generate(), $event, 2, 'account.security',
+                    ['type' => 'main', 'reference' => CanonicalIdentifier::generate()->value],
+                    ['owner_id' => CanonicalIdentifier::generate()->value], CarbonImmutable::now(), 'success',
+                    null, null, null, null, $actor, $reason,
+                );
+                self::fail('A control character was accepted in the occurrence reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification event occurrence reason is invalid.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('communication_event_occurrences')->count());
+    }
+
+    public function test_event_definition_reason_rejects_control_characters_before_persistence(): void
+    {
+        $catalogue = new NotificationEventCatalogueStore($this);
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $catalogue->register(
+                    'account.owner.created', 'Owner created', 'Owner creation event',
+                    $this->contract(), CanonicalIdentifier::generate(), $reason,
+                );
+                self::fail('A control character was accepted in the event definition reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification event operation reason is invalid.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('communication_event_definitions')->count());
+    }
+
     public function test_occurrence_context_reference_rejects_padding_and_control_characters(): void
     {
         $contract = $this->contract();

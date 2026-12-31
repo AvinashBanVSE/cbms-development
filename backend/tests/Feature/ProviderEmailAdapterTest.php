@@ -305,6 +305,25 @@ final class ProviderEmailAdapterTest extends TestCase
         self::assertCount(3, Http::recorded());
     }
 
+    public function test_single_malformed_email_log_is_unknown_while_multiple_logs_are_conflicting(): void
+    {
+        Http::preventStrayRequests();
+        Http::fakeSequence('https://api.zeptomail.eu/v1.1/email*')
+            ->push(['status' => 'success', 'data' => ['logs' => ['malformed-log-row']]], 200)
+            ->push(['status' => 'success', 'data' => ['logs' => [[], []]]], 200);
+        $adapter = new ZohoCpaasEmailEvidenceAdapter(app(Factory::class));
+        $connection = $this->zohoEvidenceConnection();
+        $credential = new ProviderEmailEvidenceCredential('credential.zoho.logs', 5, 'synthetic-oauth-token');
+        $inquiry = new ProviderEmailEvidenceInquiry('attempt-04d-1', 'person@example.test');
+
+        $malformed = $adapter->inquire($inquiry, $connection, $credential);
+        $multiple = $adapter->inquire($inquiry, $connection, $credential);
+
+        self::assertSame(ProviderEmailEvidenceState::OutcomeUnknown, $malformed->state);
+        self::assertSame(ProviderEmailEvidenceState::ConflictingEvidence, $multiple->state);
+        self::assertCount(2, Http::recorded());
+    }
+
     public function test_confirmed_non_delivery_evidence_requires_an_exact_provider_reference(): void
     {
         $result = new ProviderEmailEvidenceResult(

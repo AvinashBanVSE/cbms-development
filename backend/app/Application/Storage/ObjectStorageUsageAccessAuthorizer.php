@@ -10,6 +10,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 interface ObjectStorageUsageAccessAuthorizer
 {
     public function authorize(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

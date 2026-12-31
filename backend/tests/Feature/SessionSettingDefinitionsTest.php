@@ -55,7 +55,7 @@ final class SessionSettingDefinitionsTest extends TestCase
         app(TypedConfiguration::class)->resolve('platform.currency', 'main', local: ['value' => 'USD', 'version' => 1]);
     }
 
-    public function test_source_approved_presentation_and_business_defaults_are_registered_without_runtime_override(): void
+    public function test_source_approved_presentation_and_business_defaults_are_registered(): void
     {
         $entries = array_column(array_filter(
             app(InitializationInventory::class)->settings('main'),
@@ -74,13 +74,42 @@ final class SessionSettingDefinitionsTest extends TestCase
             'platform.amount_decimal_places' => 2,
             'platform.negative_amount_format' => 'minus-sign',
         ], array_column($entries, 'effective', 'key'));
-        $this->assertSame('Master §6B.3(B), §6B.3(F)', $entries['platform.date_display_format']['source']);
+        $this->assertSame('Master §6B.3(B)', $entries['platform.date_display_format']['source']);
         $this->assertSame('Master §6B.3(C)', $entries['platform.amount_decimal_places']['source']);
         $this->assertFalse($entries['platform.financial_year']['overridable']);
+    }
+
+    public function test_approved_display_settings_support_only_registered_inherited_overrides(): void
+    {
+        $configuration = app(TypedConfiguration::class);
+        $date = $configuration->definition('platform.date_display_format');
+        $time = $configuration->definition('platform.time_display_format');
+        $weekStart = $configuration->definition('platform.week_start_day');
+
+        self::assertTrue($date->inheritable);
+        self::assertTrue($date->overridable);
+        self::assertSame(['DD/MM/YYYY', 'YYYY-MM-DD'], $date->allowedValues);
+        self::assertTrue($time->inheritable);
+        self::assertTrue($time->overridable);
+        self::assertSame(['12-hour AM/PM', '24-hour'], $time->allowedValues);
+        self::assertTrue($weekStart->inheritable);
+        self::assertTrue($weekStart->overridable);
+        self::assertContains('Sunday', $weekStart->allowedValues);
+
+        $main = $configuration->resolve(
+            'platform.date_display_format', 'main', local: ['value' => 'YYYY-MM-DD', 'version' => 2],
+        );
+        self::assertSame('YYYY-MM-DD', $main->value);
+        self::assertSame('inherited', $configuration->resolve(
+            'platform.date_display_format', 'provider', parent: $main,
+        )->source);
+        self::assertSame('Sunday', $configuration->resolve(
+            'platform.week_start_day', 'organization', local: ['value' => 'Sunday', 'version' => 3],
+        )->value);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid setting override.');
-        app(TypedConfiguration::class)->resolve('platform.financial_year', 'main', local: ['value' => 'January-December', 'version' => 1]);
+        $configuration->resolve('platform.date_display_format', 'main', local: ['value' => 'arbitrary', 'version' => 4]);
     }
 
     public function test_fixed_platform_settings_expose_only_their_canonical_values(): void

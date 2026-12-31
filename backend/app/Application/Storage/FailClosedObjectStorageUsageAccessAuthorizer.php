@@ -11,6 +11,7 @@ use InvalidArgumentException;
 final class FailClosedObjectStorageUsageAccessAuthorizer implements ObjectStorageUsageAccessAuthorizer
 {
     public function authorize(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

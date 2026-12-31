@@ -7,7 +7,7 @@ namespace App\Application\Storage;
 use InvalidArgumentException;
 
 /** Default composition: no unqualified storage provider can serve or mutate objects. */
-final class FailClosedObjectStorageAdapter implements ObjectStorageAdapter
+final class FailClosedObjectStorageAdapter implements ObjectStorageAdapter, ObjectStorageContentReader
 {
     public function definition(): ObjectStorageAdapterDefinition
     {
@@ -16,7 +16,7 @@ final class FailClosedObjectStorageAdapter implements ObjectStorageAdapter
         throw new InvalidArgumentException('Object storage adapter unavailable.');
     }
 
-    public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         throw new InvalidArgumentException('Object storage write unavailable.');
     }
@@ -24,6 +24,11 @@ final class FailClosedObjectStorageAdapter implements ObjectStorageAdapter
     public function inspect(ObjectStorageReference $reference): ObjectStorageOperationResult
     {
         throw new InvalidArgumentException('Object storage read unavailable.');
+    }
+
+    public function readContent(ObjectStorageReference $reference, string $versionReference): ObjectStorageContentReadResult
+    {
+        throw new InvalidArgumentException('Object storage content retrieval unavailable.');
     }
 
     public function reconcile(ObjectStorageReference $reference): ObjectStorageOperationResult

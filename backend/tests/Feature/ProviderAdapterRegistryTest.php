@@ -4,10 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Communication\AuthenticatedProviderCallbackEvidence;
+use App\Application\Communication\NotificationDeliveryEvidenceType;
+use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationProviderEmailCallbackWorker;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
 use App\Application\Communication\ProviderChannel;
+use App\Application\Communication\ProviderEmailCallbackAdapter;
+use App\Application\Communication\ProviderEmailCallbackRequest;
+use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -139,5 +147,83 @@ final class ProviderAdapterRegistryTest extends TestCase
                 self::addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_email_callback_capability_requires_and_resolves_its_exact_authenticator(): void
+    {
+        $authenticator = new class implements ProviderEmailCallbackAdapter
+        {
+            public function identity(): string
+            {
+                return 'callback.fixture';
+            }
+
+            public function version(): int
+            {
+                return 2;
+            }
+
+            public function authenticateAndInterpret(ProviderEmailCallbackRequest $request): AuthenticatedProviderCallbackEvidence
+            {
+                return new AuthenticatedProviderCallbackEvidence(
+                    $request->connectionReference, $request->connectionVersion,
+                    'event.fixture', 'attempt.fixture', hash('sha256', $request->rawBody),
+                    NotificationDeliveryEvidenceType::ConfirmedDelivered, 'provider-message.fixture',
+                    CarbonImmutable::now(),
+                );
+            }
+        };
+        $registry = new ProviderAdapterRegistry;
+        $definition = new ProviderAdapterDefinition(
+            'callback.fixture', 2,
+            ['email' => [ProviderAdapterCapability::AuthenticatedCallback]],
+            emailCallbackAdapter: $authenticator,
+        );
+        $registry->register($definition);
+
+        self::assertSame($authenticator, $registry->requireEmailCallbackAdapter('callback.fixture', 2));
+        self::assertTrue($definition->supports(ProviderChannel::Email, ProviderAdapterCapability::AuthenticatedCallback));
+        $this->expectException(InvalidArgumentException::class);
+        $registry->requireEmailCallbackAdapter('callback.fixture', 1);
+    }
+
+    public function test_callback_worker_rejects_adapter_output_not_bound_to_the_raw_payload(): void
+    {
+        $authenticator = new class implements ProviderEmailCallbackAdapter
+        {
+            public function identity(): string
+            {
+                return 'callback.fixture';
+            }
+
+            public function version(): int
+            {
+                return 1;
+            }
+
+            public function authenticateAndInterpret(ProviderEmailCallbackRequest $request): AuthenticatedProviderCallbackEvidence
+            {
+                return new AuthenticatedProviderCallbackEvidence(
+                    $request->connectionReference, $request->connectionVersion,
+                    'event.fixture', 'attempt.fixture', hash('sha256', 'different body'),
+                    NotificationDeliveryEvidenceType::ConfirmedDelivered, 'provider-message.fixture',
+                    CarbonImmutable::now(),
+                );
+            }
+        };
+        $registry = new ProviderAdapterRegistry;
+        $registry->register(new ProviderAdapterDefinition(
+            'callback.fixture', 1,
+            ['email' => [ProviderAdapterCapability::AuthenticatedCallback]],
+            emailCallbackAdapter: $authenticator,
+        ));
+        $worker = new NotificationProviderEmailCallbackWorker(
+            $registry, new NotificationDeliveryLedger, CanonicalIdentifier::generate(),
+        );
+        $request = new ProviderEmailCallbackRequest('connection.fixture', 1, '{"status":"delivered"}', []);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Provider Email callback authentication binding is unavailable.');
+        $worker->accept('callback.fixture', 1, $request, 'reject payload mismatch');
     }
 }

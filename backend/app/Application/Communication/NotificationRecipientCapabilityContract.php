@@ -56,7 +56,10 @@ final readonly class NotificationRecipientCapabilityContract
     /** @param array<string,mixed> $value */
     public static function fromArray(string $code, array $value): self
     {
-        if (! is_string($value['selector_family'] ?? null) || ! is_string($value['context'] ?? null)
+        if (array_diff(array_keys($value), [
+            'selector_family', 'context', 'purpose', 'eligibility', 'data_access', 'event_time_basis',
+        ]) !== []
+            || ! is_string($value['selector_family'] ?? null) || ! is_string($value['context'] ?? null)
             || ! is_string($value['purpose'] ?? null) || ! is_string($value['eligibility'] ?? null)
             || ! is_string($value['data_access'] ?? null) || ! is_string($value['event_time_basis'] ?? null)) {
             throw new InvalidArgumentException('Notification recipient capability contract is unavailable.');

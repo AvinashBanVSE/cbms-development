@@ -10,6 +10,7 @@ use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class InternalAssistanceRequestLedgerTest extends TestCase
@@ -30,6 +31,17 @@ final class InternalAssistanceRequestLedgerTest extends TestCase
                 'requester-5', 'account-5', 'organization-5', 'unit-5', 'provider-5', 'provider-5',
                 'support-ticket-key-5', $actor, 'materialize IAR source ticket',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $ledger->materializeSubmitted(CanonicalIdentifier::generate(), 'IAR-UNSAFE-'.$index, $ticket,
+                        'provider-desk-5', 'main-portal-desk', 'security.review', 'iar-unsafe-'.$index,
+                        $actor, $reason);
+                    self::fail('A control character was accepted in an internal assistance reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Internal Assistance Request operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(0, DB::table('support_internal_assistance_requests')->where('source_ticket_id', $ticket->value)->count());
             $ledger->materializeSubmitted(
                 $request, 'IAR-000001', $ticket, 'provider-desk-5', 'main-portal-desk',
                 'security.review', 'iar-key-1', $actor, 'submit bounded IAR',

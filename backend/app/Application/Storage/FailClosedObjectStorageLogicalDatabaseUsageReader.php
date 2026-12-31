@@ -11,6 +11,7 @@ use InvalidArgumentException;
 final class FailClosedObjectStorageLogicalDatabaseUsageReader implements ObjectStorageLogicalDatabaseUsageReader
 {
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,

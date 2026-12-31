@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedKnowledgeArticleOperations;
 use App\Application\Support\AuthorizedMajorIncidentOperations;
 use App\Application\Support\AuthorizedSupportProblemOperations;
@@ -14,6 +16,7 @@ use App\Application\Support\MajorIncidentLedger;
 use App\Application\Support\MajorIncidentState;
 use App\Application\Support\SupportProblemLedger;
 use App\Application\Support\SupportProblemState;
+use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -30,11 +33,14 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ! in_array($after['record_type'] ?? null,
                         ['major_incident', 'support_problem', 'knowledge_article'], true)) {
@@ -42,7 +48,11 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 }
             }
         };
-        $incidents = new AuthorizedMajorIncidentOperations(new MajorIncidentLedger, $guard);
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
+        $incidents = new AuthorizedMajorIncidentOperations(
+            new MajorIncidentLedger, $guard, new ExecutionTransaction($events),
+        );
         $problems = new AuthorizedSupportProblemOperations(new SupportProblemLedger, $guard);
         $articles = new AuthorizedKnowledgeArticleOperations(new KnowledgeArticleLedger, $guard);
         $incident = CanonicalIdentifier::generate();
@@ -60,6 +70,15 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 $incident, 1, MajorIncidentState::Investigating, 'Investigating.',
                 'incident-evidence-3', $actor, 'authorized incident investigate',
             );
+            try {
+                $incidents->transition(
+                    $incident, 1, MajorIncidentState::Resolved, 'Stale incident update.',
+                    'incident-evidence-stale', $actor, 'reject stale incident revision',
+                );
+                self::fail('Stale incident revision must be rejected.');
+            } catch (InvalidArgumentException) {
+                // The stale revision is rejected before central authorization.
+            }
             $problems->create(
                 $problem, 'PRB-000002', 'service:identity', 'Identity problem.',
                 'Investigation started.', CanonicalIdentifier::generate(), 'support-problem-key-2', $actor,
@@ -69,6 +88,15 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 $problem, 1, SupportProblemState::Investigating, 'Investigating.', null,
                 'problem-evidence-3', $actor, 'authorized problem investigate',
             );
+            try {
+                $problems->transition(
+                    $problem, 1, SupportProblemState::KnownError, 'Stale update.', 'unverified root cause',
+                    'problem-evidence-stale', $actor, 'reject stale problem revision',
+                );
+                self::fail('Stale problem revision must be rejected.');
+            } catch (InvalidArgumentException) {
+                // A stale revision is rejected before central authorization is invoked.
+            }
             $articles->createDraft(
                 $article, 'identity-help', 'ART-000002', 1, 'faq', 'global',
                 'authenticated-users', null, 'Identity help', 'Use the protected identity flow.',
@@ -78,12 +106,42 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 $article, 1, KnowledgeArticleState::Published, 'article-review-3', $actor,
                 'authorized article publish',
             );
+            try {
+                $articles->transition(
+                    $article, 1, KnowledgeArticleState::Draft, 'article-review-stale', $actor,
+                    'reject stale article revision',
+                );
+                self::fail('Stale article revision must be rejected.');
+            } catch (InvalidArgumentException) {
+                // The stale revision is rejected before central authorization.
+            }
         });
+        self::assertSame(
+            2,
+            $incidents->transition(
+                $incident, 1, MajorIncidentState::Investigating, 'Investigating.',
+                'incident-evidence-3', $actor, 'authorized incident investigate',
+            ),
+        );
 
         self::assertSame([
             'support_major_incidents.create', 'support_major_incidents.transition',
             'support_problems.create', 'support_problems.transition',
             'support_knowledge_articles.create', 'support_knowledge_articles.transition',
         ], $guard->operations);
+        self::assertSame([3, 3, 3, 3, 3, 3], $guard->transactionLevels);
+        self::assertSame(2, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED)->count());
+        $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED)
+            ->where('payload->state', MajorIncidentState::Investigating->value)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'incident_reference' => 'INC-000003',
+            'severity' => 'P2',
+            'state' => MajorIncidentState::Investigating->value,
+            'affected_scope_reference' => 'service:identity',
+            'sanitized_update' => 'Investigating.',
+        ], $payload);
     }
 }

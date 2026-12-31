@@ -225,8 +225,11 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        $occurrence = DB::table('communication_event_occurrences')->first();
         self::assertSame('SUP-EVENT-004', $payload['ticket_reference'] ?? null);
         self::assertSame('ASSIGN-EVENT-004B', $payload['assignment_reference'] ?? null);
+        self::assertSame('ASSIGN-EVENT-004B', $occurrence->assignment_reference);
+        self::assertSame(1, (int) $occurrence->assignment_version);
     }
 
     public function test_submitted_and_awaiting_customer_histories_project_their_event_codes(): void
@@ -313,7 +316,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'customer-event-5', 'customer', 'account-event-5',
-                'support.conversation', 'normal', 'support-participant-key-5', $actor,
+                'support.conversation', 'synthetic-membership:5', 'normal', 'support-participant-key-5', $actor,
                 'grant customer reply participant',
             );
             $messages->append(
@@ -366,7 +369,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'agent-event-5a', 'provider_agent', 'provider-event-5a',
-                'support.conversation', 'normal', 'support-participant-key-5a', $actor,
+                'support.conversation', 'synthetic-membership:5a', 'normal', 'support-participant-key-5a', $actor,
                 'grant agent reply event participant',
             );
             $messages->append(
@@ -414,7 +417,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $participants->add(
                 $participant, $ticket, 'agent-event-5b', 'provider_agent', 'provider-event-5b',
-                'support.conversation', 'normal', 'support-participant-key-5b', $actor,
+                'support.conversation', 'synthetic-membership:5b', 'normal', 'support-participant-key-5b', $actor,
                 'grant revocable agent reply participant',
             );
             $messages->append(
@@ -665,6 +668,7 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close feedback event ticket');
             $materialized = (new SupportFeedbackRequestMaterializer(
                 new SupportFeedbackRequestCandidateReader, new NotificationTimingLedger,
+                new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
             ))->materialize($ticket, $policy, $actor, 'materialize support feedback event');
         });
 

@@ -15,13 +15,14 @@ final readonly class DatabaseObjectStorageUsageReader implements ObjectStorageUs
     ) {}
 
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
     ): ObjectStorageUsageSnapshot {
         return new ObjectStorageUsageSnapshot(
-            $this->files->forContext($context, $actor, $reason),
-            $this->database->forContext($context, $actor, $reason),
+            $this->files->forContext($contextKind, $context, $actor, $reason),
+            $this->database->forContext($contextKind, $context, $actor, $reason),
         );
     }
 }

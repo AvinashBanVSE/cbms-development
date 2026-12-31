@@ -60,6 +60,17 @@ final class ProviderAdapterRegistry
             ?? throw new InvalidArgumentException('Registered Email evidence inquiry implementation is unavailable.');
     }
 
+    /** Resolve a code-registered callback authenticator; metadata alone never authenticates inbound input. */
+    public function requireEmailCallbackAdapter(string $identity, int $version): ProviderEmailCallbackAdapter
+    {
+        $definition = $this->requireCapability(
+            $identity, $version, ProviderChannel::Email, ProviderAdapterCapability::AuthenticatedCallback,
+        );
+
+        return $definition->emailCallbackAdapter
+            ?? throw new InvalidArgumentException('Registered Email callback implementation is unavailable.');
+    }
+
     /** Resolve only a code-registered probe; capability metadata alone never qualifies a provider. */
     public function qualificationProbe(string $identity, int $version, ProviderChannel $channel): ChannelQualificationProbe
     {

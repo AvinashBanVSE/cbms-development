@@ -85,6 +85,41 @@ final class SupportAttachmentLedgerTest extends TestCase
         });
     }
 
+    public function test_attachment_transition_rejects_control_characters_in_reason_before_mutation(): void
+    {
+        $tickets = new SupportTicketLedger;
+        $ledger = new SupportAttachmentLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $attachment = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($tickets, $ledger, $ticket, $attachment, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'TKT-000026', 'service_request', 'Attachment reason', 'Attachment reason details.',
+                'requester-26', 'account-26', 'organization-26', 'unit-26', 'provider-26', 'provider-26',
+                'support-attachment-ticket-key-26', $actor, 'materialize reason validation ticket',
+            );
+            $ledger->materializePendingValidation(
+                $attachment, 'ATT-000026', $ticket, 'trace.txt', 'text/plain', 64,
+                null, 'support-attachment-key-27', $actor, 'materialize reason validation attachment',
+            );
+
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $ledger->transition($attachment, 1, SupportAttachmentState::Available, 'sha256:clear', $actor, $reason);
+                    self::fail('A control character was accepted in an attachment operation reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support attachment operation reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            self::assertSame('pending_validation', DB::table('support_ticket_attachments')
+                ->where('id', $attachment->value)->value('state'));
+            self::assertSame(1, DB::table('support_ticket_attachment_history')
+                ->where('attachment_id', $attachment->value)->count());
+        });
+    }
+
     public function test_attachment_rejects_url_shaped_storage_references(): void
     {
         $tickets = new SupportTicketLedger;

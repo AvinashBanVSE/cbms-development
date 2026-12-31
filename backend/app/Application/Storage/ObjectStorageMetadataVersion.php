@@ -26,5 +26,6 @@ final readonly class ObjectStorageMetadataVersion
         public ObjectStorageContentScanState $scanState,
         public ?string $versionReference,
         public ?string $evidenceReference,
+        public ?string $scanEvidenceReference,
     ) {}
 }

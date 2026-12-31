@@ -124,6 +124,35 @@ final class MessageTemplateCataloguePersistenceTest extends TestCase implements 
             $actor, 'duplicate identity');
     }
 
+    public function test_template_and_variant_reasons_reject_control_characters_before_persistence(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $templateStore = new MessageTemplateCatalogueStore($this, $this->evidenceResolver());
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $templateStore->register('auth', 'credential.setup', 'Credential setup', 'Initial setup message',
+                    ['purpose' => 'credential.setup'], $actor, $reason);
+                self::fail('A control character was accepted in the template reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Message template operation reason is invalid.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('communication_message_templates')->count());
+
+        $template = $this->registerTemplate($actor, 'variant reason validation parent');
+        $variantStore = $this->variantStore();
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $variantStore->createDraft($template, 'email', 'en', ['purpose' => 'account.security'],
+                    'account.security', 1, 'Hello {{account.name}}', $actor, $reason);
+                self::fail('A control character was accepted in the variant reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Message template variant reason is invalid.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('communication_message_template_variants')->count());
+    }
+
     public function test_variant_version_draft_edit_and_discard_are_revisioned_and_audited(): void
     {
         $actor = CanonicalIdentifier::generate();

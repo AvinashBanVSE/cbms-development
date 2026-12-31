@@ -10,6 +10,7 @@ use App\Application\Installation\InstallationStagingPlan;
 use App\Application\Installation\InstallationStagingReconciliation;
 use App\Application\Installation\ProtectedInstallationReadinessEvidenceAssembler;
 use App\Application\Installation\ProtectedInstallationReadinessEvidenceComponent;
+use App\Application\Installation\ProtectedInstallationReadinessEvidence;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
@@ -88,6 +89,26 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         );
     }
 
+    public function test_readiness_evidence_rejects_control_characters_in_identity_mode_and_source_references(): void
+    {
+        foreach ([
+            ['operatorReference' => "operator\nreference"],
+            ['credentialMode' => "both\trequired"],
+            ['databaseReference' => "database\nreference"],
+            ['secretManagerReference' => "secret\0manager"],
+            ['providerRouteReference' => "route\rreference"],
+            ['senderReference' => "sender\x7freference"],
+            ['configurationReference' => "configuration\nreference"],
+        ] as $override) {
+            try {
+                $this->readinessEvidence($override);
+                self::fail('Control characters in readiness evidence were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_assembler_rejects_a_plan_reconciliation_mismatch_before_composition(): void
     {
         $plan = new InstallationStagingPlan(
@@ -140,6 +161,25 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $component, $component, $component, $component, $component, $component,
             CarbonImmutable::now()->addMinute(),
             "provider\npurpose",
+        );
+    }
+
+    /** @param array<string,string> $override */
+    private function readinessEvidence(array $override = []): ProtectedInstallationReadinessEvidence
+    {
+        $state = InstallationReadinessEvidenceState::Verified;
+
+        return new ProtectedInstallationReadinessEvidence(
+            CanonicalIdentifier::generate(), 1, $override['operatorReference'] ?? 'operator.reference',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
+            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
+            $override['credentialMode'] ?? 'both_required',
+            $state, $state, $state, $state, $state, $state, $state, $state, $state, $state, $state, $state,
+            CarbonImmutable::now()->addHour(), $override['databaseReference'] ?? 'database.reference',
+            $override['secretManagerReference'] ?? 'secret-manager.reference',
+            $override['providerRouteReference'] ?? 'route.reference',
+            $override['senderReference'] ?? 'sender.reference',
+            $override['configurationReference'] ?? 'configuration.reference', 'installation.owner',
         );
     }
 }

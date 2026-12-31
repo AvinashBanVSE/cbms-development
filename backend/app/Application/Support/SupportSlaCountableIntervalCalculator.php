@@ -20,9 +20,48 @@ final readonly class SupportSlaCountableIntervalCalculator
         array $countableIntervals,
         array $customerWaitIntervals,
     ): int {
-        return $this->secondsBetween(
-            $start, $end, $countableIntervals, $customerWaitIntervals, $policy->customerWaitPauses,
+        $evidence = $this->intervalEvidence($start, $end, $countableIntervals, $customerWaitIntervals);
+
+        return $this->secondsForEvidence($evidence, $policy->customerWaitPauses);
+    }
+
+    /** @param list<mixed> $countableIntervals @param list<mixed> $customerWaitIntervals */
+    public function intervalEvidence(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        array $countableIntervals,
+        array $customerWaitIntervals,
+    ): SupportSlaIntervalEvidence {
+        if ($end->lessThanOrEqualTo($start)) {
+            throw new InvalidArgumentException('Support SLA interval bounds are unavailable.');
+        }
+        $period = new SupportSlaInterval($start, $end);
+
+        return new SupportSlaIntervalEvidence(
+            $this->union($this->clip($countableIntervals, $period)),
+            $this->union($this->clip($customerWaitIntervals, $period)),
         );
+    }
+
+    public function secondsForEvidence(SupportSlaIntervalEvidence $evidence, bool $customerWaitPauses): int
+    {
+        $countable = $this->union($evidence->countableIntervals);
+        if (! $customerWaitPauses || $countable === []) {
+            return array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $countable));
+        }
+        $excluded = [];
+        $pauses = $this->union($evidence->customerWaitIntervals);
+        foreach ($countable as $window) {
+            foreach ($pauses as $pause) {
+                $intersection = $window->intersection($pause);
+                if ($intersection !== null) {
+                    $excluded[] = $intersection;
+                }
+            }
+        }
+
+        return array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $countable))
+            - array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $this->union($excluded)));
     }
 
     /** @param list<mixed> $countableIntervals
@@ -38,24 +77,10 @@ final readonly class SupportSlaCountableIntervalCalculator
         if ($end->lessThanOrEqualTo($start)) {
             throw new InvalidArgumentException('Support SLA interval bounds are unavailable.');
         }
-        $period = new SupportSlaInterval($start, $end);
-        $countable = $this->union($this->clip($countableIntervals, $period));
-        if (! $customerWaitPauses || $countable === []) {
-            return array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $countable));
-        }
-        $pauses = $this->union($this->clip($customerWaitIntervals, $period));
-        $excluded = [];
-        foreach ($countable as $window) {
-            foreach ($pauses as $pause) {
-                $intersection = $window->intersection($pause);
-                if ($intersection !== null) {
-                    $excluded[] = $intersection;
-                }
-            }
-        }
-
-        return array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $countable))
-            - array_sum(array_map(static fn (SupportSlaInterval $interval): int => $interval->seconds(), $this->union($excluded)));
+        return $this->secondsForEvidence(
+            $this->intervalEvidence($start, $end, $countableIntervals, $customerWaitIntervals),
+            $customerWaitPauses,
+        );
     }
 
     /** @param list<mixed> $intervals

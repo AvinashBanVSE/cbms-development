@@ -21,21 +21,21 @@ final class DatabaseObjectStorageUsageReaderTest extends TestCase
         $reader = new DatabaseObjectStorageUsageReader(
             new class implements ObjectStorageLogicalFileUsageReader
             {
-                public function forContext(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
+                public function forContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
                 {
                     return 12;
                 }
             },
             new class implements ObjectStorageLogicalDatabaseUsageReader
             {
-                public function forContext(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
+                public function forContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
                 {
                     return 30;
                 }
             },
         );
 
-        $snapshot = $reader->forContext($context, $actor, 'read attributable storage usage');
+        $snapshot = $reader->forContext('main', $context, $actor, 'read attributable storage usage');
 
         self::assertSame(12, $snapshot->logicalFileBytes);
         self::assertSame(30, $snapshot->logicalDatabaseBytes);
@@ -47,7 +47,7 @@ final class DatabaseObjectStorageUsageReaderTest extends TestCase
         $reader = new DatabaseObjectStorageUsageReader(
             new class implements ObjectStorageLogicalFileUsageReader
             {
-                public function forContext(CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
+                public function forContext(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): int
                 {
                     return 12;
                 }
@@ -56,7 +56,7 @@ final class DatabaseObjectStorageUsageReaderTest extends TestCase
         );
 
         $this->expectException(InvalidArgumentException::class);
-        $reader->forContext(CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+        $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
             'read unavailable database usage');
     }
 }

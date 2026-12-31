@@ -31,7 +31,7 @@ final readonly class SupportMetricsReader
      * @return array{
      *     scope_reference:string,
      *     window:array{from:string,to:string,timezone:string},
-     *     tickets:array{submitted:int,terminal:int,unknown_state:int,complaints:int},
+     *     tickets:array{submitted:int,terminal:int,unknown_state:int,complaints:int,cancelled:int,rejected:int},
      *     backlog:array{open_count:int,average_age_seconds:int|float,oldest_age_seconds:int,unknown_state_count:int},
      *     sla:array<string,SlaMetric>,
      *     first_response:SlaMetric,
@@ -84,12 +84,18 @@ final readonly class SupportMetricsReader
                     DatabaseRow::string($ticket, 'id'),
                 ))->count(),
                 'complaints' => $windowTickets->where('ticket_type', 'complaint')->count(),
+                'cancelled' => $windowTickets->filter(fn (object $ticket): bool => $statesAtCutoff->get(
+                    DatabaseRow::string($ticket, 'id'),
+                ) === SupportTicketState::Cancelled->value)->count(),
+                'rejected' => $windowTickets->filter(fn (object $ticket): bool => $statesAtCutoff->get(
+                    DatabaseRow::string($ticket, 'id'),
+                ) === SupportTicketState::Rejected->value)->count(),
             ],
             'backlog' => $this->backlog($allTickets, $statesAtCutoff, $toAt),
             'sla' => $sla,
             'first_response' => $this->firstResponse($sla),
             'mean_resolution' => $this->meanResolution($scopeReference, $fromAt, $toAt),
-            'reopen_rate' => $this->reopenRate($windowTicketIds, $fromAt, $toAt),
+            'reopen_rate' => $this->reopenRate($scopeReference, $fromAt, $toAt),
             'escalation_rate' => $this->escalationRate($windowTicketIds, $fromAt, $toAt, $submitted),
             'satisfaction' => $this->satisfaction($windowTicketIds, $fromAt, $toAt),
         ];
@@ -104,10 +110,17 @@ final readonly class SupportMetricsReader
         $unknownState = $tickets->filter(static fn (object $ticket): bool => ! $statesAtCutoff->has(
             DatabaseRow::string($ticket, 'id'),
         ))->count();
-        $ages = $tickets->filter(static fn (object $ticket): bool => ! in_array(
-            (string) $statesAtCutoff->get(DatabaseRow::string($ticket, 'id')),
-            ['resolved', 'closed', 'cancelled', 'rejected'], true,
-        ))->map(static function (object $ticket) use ($asOf): int {
+        // Unknown cutoff state is reported independently above. It must not be
+        // counted as an open ticket or contribute an invented backlog age.
+        $ages = $tickets->filter(static function (object $ticket) use ($statesAtCutoff): bool {
+            $id = DatabaseRow::string($ticket, 'id');
+            if (! $statesAtCutoff->has($id)) {
+                return false;
+            }
+
+            return ! in_array((string) $statesAtCutoff->get($id),
+                ['resolved', 'closed', 'cancelled', 'rejected'], true);
+        })->map(static function (object $ticket) use ($asOf): int {
             $createdAt = CarbonImmutable::parse(DatabaseRow::string($ticket, 'created_at'));
 
             return max(0, $asOf->getTimestamp() - $createdAt->getTimestamp());
@@ -204,10 +217,23 @@ final readonly class SupportMetricsReader
             ->whereNotNull('measurement.elapsed_seconds')
             ->whereExists(function (Builder $query): void {
                 $query->select(DB::raw('1'))
-                    ->from('support_ticket_history as history')
-                    ->whereColumn('history.ticket_id', 'measurement.ticket_id')
-                    ->where('history.to_state', SupportTicketState::Resolved->value)
-                    ->whereColumn('history.recorded_at', '<=', 'measurement.event_at');
+                    ->from('support_ticket_history as resolution')
+                    ->whereColumn('resolution.ticket_id', 'measurement.ticket_id')
+                    ->where('resolution.to_state', SupportTicketState::Resolved->value)
+                    ->whereColumn('resolution.recorded_at', '<=', 'measurement.event_at')
+                    ->whereNotExists(function (Builder $later): void {
+                        $later->select(DB::raw('1'))
+                            ->from('support_ticket_history as later')
+                            ->whereColumn('later.ticket_id', 'resolution.ticket_id')
+                            ->whereColumn('later.recorded_at', '<=', 'measurement.event_at')
+                            ->where(function (Builder $ordered): void {
+                                $ordered->whereColumn('later.recorded_at', '>', 'resolution.recorded_at')
+                                    ->orWhere(function (Builder $sameTimestamp): void {
+                                        $sameTimestamp->whereColumn('later.recorded_at', '=', 'resolution.recorded_at')
+                                            ->whereColumn('later.revision', '>', 'resolution.revision');
+                                    });
+                            });
+                    });
             })
             ->pluck('measurement.elapsed_seconds')
             ->map(static fn (mixed $value): int => DatabaseRow::integerValue($value, 'elapsed_seconds'))
@@ -228,19 +254,22 @@ final readonly class SupportMetricsReader
         ];
     }
 
-    /** @param list<string> $ticketIds
-     * @return array{numerator:int,denominator:int,percent:float|null}
+    /** @return array{numerator:int,denominator:int,percent:float|null}
      */
-    private function reopenRate(array $ticketIds, CarbonImmutable $from, CarbonImmutable $to): array
+    private function reopenRate(string $scopeReference, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        if ($ticketIds === []) {
-            return ['numerator' => 0, 'denominator' => 0, 'percent' => null];
-        }
-        $history = DB::table('support_ticket_history')->whereIn('ticket_id', $ticketIds)
-            ->whereBetween('recorded_at', [$from, $to])->get(['from_state', 'to_state']);
-        $numerator = $history->where('from_state', SupportTicketState::Resolved->value)
-            ->where('to_state', SupportTicketState::InProgress->value)->count();
-        $denominator = $history->where('to_state', SupportTicketState::Resolved->value)->count();
+        $history = DB::table('support_ticket_history as history')
+            ->join('support_tickets as ticket', 'ticket.id', '=', 'history.ticket_id')
+            ->where('ticket.scope_reference', $scopeReference)
+            ->whereBetween('history.recorded_at', [$from, $to])
+            ->get(['history.ticket_id', 'history.from_state', 'history.to_state']);
+        $resolvedTickets = $history->where('to_state', SupportTicketState::Resolved->value)
+            ->pluck('ticket_id')->unique();
+        $reopenedTickets = $history->where('from_state', SupportTicketState::Resolved->value)
+            ->where('to_state', SupportTicketState::InProgress->value)
+            ->pluck('ticket_id')->unique()->intersect($resolvedTickets);
+        $numerator = $reopenedTickets->count();
+        $denominator = $resolvedTickets->count();
 
         return ['numerator' => $numerator, 'denominator' => $denominator,
             'percent' => $denominator === 0 ? null : round($numerator / $denominator * 100, 2)];

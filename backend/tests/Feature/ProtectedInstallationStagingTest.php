@@ -404,6 +404,21 @@ final class ProtectedInstallationStagingTest extends TestCase
         $this->staging()->reconcile($plan, $verification);
     }
 
+    public function test_reconciliation_rejects_an_owner_removed_after_staging(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $key = random_bytes(32);
+        $attempt = $this->attempt()->begin($target, 'operator-1', 'authorized isolated test', 'request-reconcile-owner', $key);
+        $verification = $this->attempt()->verify($target, 'operator-1', $attempt->secret, $key);
+        $input = $this->input($target);
+        $plan = $this->staging()->prepare($input, $verification);
+
+        DB::table('owner_masters')->where('id', $input->owners[0]->value)->delete();
+
+        $this->expectExceptionMessage('Installation staging reconciliation prerequisites are unavailable.');
+        $this->staging()->reconcile($plan, $verification);
+    }
+
     public function test_rejected_reconciliation_records_secret_free_audit_without_installing(): void
     {
         $target = CanonicalIdentifier::generate();

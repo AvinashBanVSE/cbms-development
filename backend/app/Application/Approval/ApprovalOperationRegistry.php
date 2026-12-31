@@ -15,6 +15,9 @@ final class ApprovalOperationRegistry
     /** @var array<string,ApprovalOperationContract> */
     private array $operations = [];
 
+    /** @var array<string,ReviewerAuthorityBinding> Exact reviewer bindings captured at registration. */
+    private array $reviewerBindings = [];
+
     /** @var array<string,array<string,ApprovalConditionParameter>> Frozen development registration metadata. */
     private array $conditionParameters = [];
 
@@ -33,6 +36,7 @@ final class ApprovalOperationRegistry
             }
         }
         $this->operations[$operation->identity()] = $operation;
+        $this->reviewerBindings[$operation->identity()] = $operation->reviewerBinding();
         $this->conditionParameters[$operation->identity()] = $parameters;
     }
 
@@ -59,6 +63,7 @@ final class ApprovalOperationRegistry
         if ($registered::class !== $operation::class
             || $registered->version() !== $operation->version()
             || $registered->permissionReference() !== $operation->permissionReference()
+            || $this->reviewerBindings[$operation->identity()] !== $operation->reviewerBinding()
             || $this->conditionParameters($operation->identity()) != $operation->conditionParameters()) {
             throw new InvalidArgumentException('Approval operation registration is unavailable.');
         }

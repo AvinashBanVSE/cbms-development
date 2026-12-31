@@ -20,16 +20,19 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
     ) {}
 
     public function forContext(
+        string $contextKind,
         CanonicalIdentifier $context,
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        if ($reason === '' || $reason !== trim($reason) || strlen($reason) > 500) {
-            throw new InvalidArgumentException('Object storage operation reason unavailable.');
+        if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
+            || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Object storage logical database usage request unavailable.');
         }
-        $this->access->authorize($context, $actor, $reason);
-        $measurement = $this->evidence->evidenceForContext($context, $actor, $reason);
-        if ($measurement->context->value !== $context->value) {
+        $this->access->authorize($contextKind, $context, $actor, $reason);
+        $measurement = $this->evidence->evidenceForContext($contextKind, $context, $actor, $reason);
+        if ($measurement->contextKind !== $contextKind || $measurement->context->value !== $context->value) {
             throw new InvalidArgumentException('Object storage logical database measurement context mismatch.');
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationIntentState;
 use App\Application\Communication\NotificationScheduleOccurrenceState;
 use App\Application\Communication\NotificationTimingLedger;
@@ -23,9 +24,10 @@ final class NotificationTimingLedgerTest extends TestCase
         $ledger = new NotificationTimingLedger;
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
         $policy = CanonicalIdentifier::generate();
         $worker = CanonicalIdentifier::generate();
-        DB::transaction(function () use ($ledger, $occurrence, $intent, $policy, $worker): void {
+        DB::transaction(function () use ($ledger, $occurrence, $intent, $delivery, $policy, $worker): void {
             $scheduledFor = CarbonImmutable::now()->subMinute();
             $validUntil = CarbonImmutable::now()->addHour();
             $ledger->materializeOccurrence($occurrence, $policy, 'schedule-key-1',
@@ -40,6 +42,10 @@ final class NotificationTimingLedgerTest extends TestCase
                 'intent-key-1', $worker, 'materialize notification intent');
             self::assertSame(2, $ledger->claimIntent($intent, $worker,
                 CarbonImmutable::now()->addMinute(), 'claim notification intent'));
+            (new NotificationDeliveryLedger)->materializePending(
+                $delivery, $occurrence, $policy, 'recipient-account-1', 'account.security', 'email',
+                'delivery-key-1', $validUntil, $worker, 'materialize authorized delivery', $intent,
+            );
             self::assertSame(3, $ledger->transitionIntent($intent, 2,
                 NotificationIntentState::Completed, $worker, 'complete notification intent'));
             self::assertSame(3, $ledger->transitionOccurrence($occurrence, 2,
@@ -48,6 +54,28 @@ final class NotificationTimingLedgerTest extends TestCase
                 ->where('id', $occurrence->value)->count());
             self::assertSame(1, DB::table('communication_notification_intents')
                 ->where('id', $intent->value)->count());
+        });
+    }
+
+    public function test_intent_cannot_complete_without_durable_delivery_work(): void
+    {
+        $ledger = new NotificationTimingLedger;
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+
+        $this->expectExceptionMessage('Notification intent requires durable delivery work before completion.');
+        DB::transaction(function () use ($ledger, $occurrence, $intent, $policy, $worker): void {
+            $ledger->materializeOccurrence($occurrence, $policy, 'empty-plan-occurrence',
+                CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), $worker,
+                'materialize empty-plan occurrence');
+            $ledger->claimOccurrence($occurrence, $worker, CarbonImmutable::now()->addMinute(), 'claim occurrence');
+            $ledger->materializeIntent($intent, $occurrence, $policy, 'account.security',
+                'empty-plan-intent', $worker, 'materialize empty-plan intent');
+            $ledger->claimIntent($intent, $worker, CarbonImmutable::now()->addMinute(), 'claim intent');
+            $ledger->transitionIntent($intent, 2, NotificationIntentState::Completed, $worker,
+                'reject completion without delivery work');
         });
     }
 
@@ -610,14 +638,16 @@ final class NotificationTimingLedgerTest extends TestCase
             self::assertSame('Notification intent purpose is unavailable.', $exception->getMessage());
         }
 
-        try {
-            DB::transaction(function () use ($ledger, $occurrence, $policy, $actor): void {
-                $ledger->materializeOccurrence($occurrence, $policy, 'valid-reason-key',
-                    CarbonImmutable::now()->subMinute(), null, $actor, ' leading whitespace');
-            });
-            self::fail('An invalid timing reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Notification timing operation reason is invalid.', $exception->getMessage());
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+            try {
+                DB::transaction(function () use ($ledger, $occurrence, $policy, $actor, $index, $reason): void {
+                    $ledger->materializeOccurrence($occurrence, $policy, 'valid-reason-key-'.$index,
+                        CarbonImmutable::now()->subMinute(), null, $actor, $reason);
+                });
+                self::fail('A control character was accepted in a timing operation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification timing operation reason is invalid.', $exception->getMessage());
+            }
         }
     }
 

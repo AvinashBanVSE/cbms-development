@@ -198,6 +198,44 @@ final class NotificationWorkerClaimCoordinator
         return $this->deliveries->prepareAttempt($delivery, $expectedDeliveryRevision, $actor, $reason, $route);
     }
 
+    /**
+     * Resolves an exact caller-authorized route scope while holding the live delivery claim,
+     * then persists the route binding with the prepared attempt in the same transaction.
+     * The context must come from the policy/event scope authority; recipient context is not
+     * promoted to provider tenant scope here.
+     */
+    public function prepareClaimedAttemptWithRouteResolution(
+        CanonicalIdentifier $delivery,
+        int $expectedDeliveryRevision,
+        CanonicalIdentifier $worker,
+        CanonicalIdentifier $actor,
+        string $reason,
+        NotificationProviderRouteResolver $routes,
+        string $routeContextKind,
+        CanonicalIdentifier $routeContextId,
+    ): CanonicalIdentifier {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        $this->assertLiveDeliveryClaim($delivery, $expectedDeliveryRevision, $worker);
+        $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
+            ->sharedLock()->first(['channel', 'purpose']);
+        if ($row === null) {
+            throw new InvalidArgumentException('Notification delivery route binding is unavailable.');
+        }
+        $channelValue = DatabaseRow::string($row, 'channel');
+        $channel = ProviderChannel::tryFrom($channelValue);
+        if ($channel === null) {
+            throw new InvalidArgumentException('Notification delivery route binding is unavailable.');
+        }
+        $route = $routes->resolve($channel, DatabaseRow::string($row, 'purpose'), $routeContextKind, $routeContextId);
+        if ($route->channel !== $channel || $route->purpose !== DatabaseRow::string($row, 'purpose')
+            || $route->contextKind !== $routeContextKind || $route->contextId->value !== $routeContextId->value) {
+            throw new InvalidArgumentException('Notification delivery route binding is unavailable.');
+        }
+
+        return $this->deliveries->prepareAttempt($delivery, $expectedDeliveryRevision, $actor, $reason, $route);
+    }
+
     public function beginClaimedAttempt(
         CanonicalIdentifier $attempt,
         int $expectedAttemptRevision,
@@ -247,7 +285,8 @@ final class NotificationWorkerClaimCoordinator
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification worker claim reason is invalid.');
         }
     }

@@ -28,6 +28,7 @@ final readonly class ProviderAdapterDefinition
         array $externalRegistrationNotApplicableFor = [],
         public ?ProviderEmailAdapter $emailAdapter = null,
         public ?ProviderEmailEvidenceAdapter $emailEvidenceAdapter = null,
+        public ?ProviderEmailCallbackAdapter $emailCallbackAdapter = null,
     ) {
         if (preg_match('/^[a-z][a-z0-9_.-]{1,149}$/D', $identity) !== 1 || $version < 1
             || $channelCapabilities === []) {
@@ -56,6 +57,12 @@ final readonly class ProviderAdapterDefinition
         if ($emailEvidenceAdapter !== null && (! $this->supports(ProviderChannel::Email, ProviderAdapterCapability::StatusInquiry)
             || $emailEvidenceAdapter->identity() !== $identity || $emailEvidenceAdapter->version() !== $version)) {
             throw new InvalidArgumentException('Provider evidence implementation must match its Email registration.');
+        }
+        if ($this->supports(ProviderChannel::Email, ProviderAdapterCapability::AuthenticatedCallback)
+            !== ($emailCallbackAdapter !== null)
+            || ($emailCallbackAdapter !== null
+                && ($emailCallbackAdapter->identity() !== $identity || $emailCallbackAdapter->version() !== $version))) {
+            throw new InvalidArgumentException('Provider callback implementation must match its Email registration.');
         }
         if (! array_is_list($externalRegistrationNotApplicableFor)) {
             throw new InvalidArgumentException('Invalid provider adapter registration applicability.');

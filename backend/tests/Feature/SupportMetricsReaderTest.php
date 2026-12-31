@@ -20,11 +20,15 @@ final class SupportMetricsReaderTest extends TestCase
     {
         $first = CanonicalIdentifier::generate();
         $second = CanonicalIdentifier::generate();
+        $cancelled = CanonicalIdentifier::generate();
+        $rejected = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $from = CarbonImmutable::parse('2027-01-01T00:00:00Z');
         $to = CarbonImmutable::parse('2027-01-02T00:00:00Z');
         $this->ticket($first, 'complaint', 'in_progress', '2027-01-01T04:00:00Z', 'TKT-METRICS-1', $actor);
         $this->ticket($second, 'question', 'closed', '2027-01-01T05:00:00Z', 'TKT-METRICS-2', $actor);
+        $this->ticket($cancelled, 'question', 'cancelled', '2027-01-01T05:30:00Z', 'TKT-METRICS-CANCELLED', $actor);
+        $this->ticket($rejected, 'question', 'rejected', '2027-01-01T05:45:00Z', 'TKT-METRICS-REJECTED', $actor);
         DB::table('support_ticket_history')->insert([
             ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $first->value, 'revision' => 1,
                 'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
@@ -32,6 +36,12 @@ final class SupportMetricsReaderTest extends TestCase
             ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $second->value, 'revision' => 1,
                 'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
                 'reason' => 'record resolution', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $cancelled->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'cancelled', 'actor_reference' => $actor->value,
+                'reason' => 'record requester withdrawal', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:10:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $rejected->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'rejected', 'actor_reference' => $actor->value,
+                'reason' => 'record rejection', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:15:00Z'],
         ]);
         DB::table('support_ticket_sla_measurements')->insert([
             $this->sla($first, 'resolution', 'met', 120),
@@ -55,9 +65,11 @@ final class SupportMetricsReaderTest extends TestCase
 
         $snapshot = (new SupportMetricsReader)->snapshot('support-scope-metrics', $from, $to);
 
-        self::assertSame(2, $snapshot['tickets']['submitted']);
-        self::assertSame(1, $snapshot['tickets']['terminal']);
+        self::assertSame(4, $snapshot['tickets']['submitted']);
+        self::assertSame(3, $snapshot['tickets']['terminal']);
         self::assertSame(1, $snapshot['tickets']['complaints']);
+        self::assertSame(1, $snapshot['tickets']['cancelled']);
+        self::assertSame(1, $snapshot['tickets']['rejected']);
         self::assertSame(1, $snapshot['backlog']['open_count']);
         self::assertSame(2, $snapshot['sla']['resolution']['measured']);
         self::assertSame(50.0, $snapshot['sla']['resolution']['compliance_percent']);
@@ -79,6 +91,40 @@ final class SupportMetricsReaderTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $reader->snapshot('support-scope-metrics', $from, $from);
+    }
+
+    public function test_mean_resolution_uses_the_latest_ticket_state_at_each_measurement(): void
+    {
+        $resolved = CanonicalIdentifier::generate();
+        $reopened = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->ticket($resolved, 'question', 'resolved', '2027-01-01T02:00:00Z', 'TKT-MEAN-RESOLVED', $actor);
+        $this->ticket($reopened, 'question', 'in_progress', '2027-01-01T03:00:00Z', 'TKT-MEAN-REOPENED', $actor);
+        DB::table('support_tickets')->where('id', $reopened->value)->update(['revision' => 2]);
+        DB::table('support_ticket_history')->insert([
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $resolved->value, 'revision' => 1,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'resolve first metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T04:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 1,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'resolve second metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T04:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 2,
+                'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'reopen second metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T05:00:00Z'],
+        ]);
+        $resolvedMeasurement = $this->sla($resolved, 'resolution', 'met', 120);
+        $resolvedMeasurement['event_at'] = '2027-01-01T04:00:00Z';
+        $reopenedMeasurement = $this->sla($reopened, 'resolution', 'breached', 300);
+        $reopenedMeasurement['event_at'] = '2027-01-01T06:00:00Z';
+        DB::table('support_ticket_sla_measurements')->insert([$resolvedMeasurement, $reopenedMeasurement]);
+
+        $snapshot = (new SupportMetricsReader)->snapshot(
+            'support-scope-metrics', CarbonImmutable::parse('2027-01-01T00:00:00Z'),
+            CarbonImmutable::parse('2027-01-02T00:00:00Z'),
+        );
+
+        self::assertSame(1, $snapshot['mean_resolution']['measured']);
+        self::assertSame(120.0, $snapshot['mean_resolution']['mean_elapsed_seconds']);
     }
 
     public function test_backlog_uses_ticket_state_at_the_window_cutoff(): void
@@ -165,8 +211,59 @@ final class SupportMetricsReaderTest extends TestCase
 
         self::assertSame(0, $snapshot['tickets']['terminal']);
         self::assertSame(1, $snapshot['tickets']['unknown_state']);
-        self::assertSame(1, $snapshot['backlog']['open_count']);
+        self::assertSame(0, $snapshot['tickets']['cancelled']);
+        self::assertSame(0, $snapshot['tickets']['rejected']);
+        self::assertSame(0, $snapshot['backlog']['open_count']);
+        self::assertSame(0, $snapshot['backlog']['average_age_seconds']);
+        self::assertSame(0, $snapshot['backlog']['oldest_age_seconds']);
         self::assertSame(1, $snapshot['backlog']['unknown_state_count']);
+    }
+
+    public function test_reopen_rate_counts_distinct_resolved_tickets_instead_of_transition_events(): void
+    {
+        $reopened = CanonicalIdentifier::generate();
+        $resolved = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->ticket($reopened, 'question', 'resolved', '2026-12-31T02:00:00Z', 'TKT-REOPEN-1', $actor);
+        $this->ticket($resolved, 'question', 'resolved', '2026-12-31T03:00:00Z', 'TKT-REOPEN-2', $actor);
+        DB::table('support_tickets')->where('id', $reopened->value)->update(['revision' => 6]);
+        DB::table('support_tickets')->where('id', $resolved->value)->update(['revision' => 2]);
+
+        DB::table('support_ticket_history')->insert([
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'start ticket work', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T03:30:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 2,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'first resolution', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T04:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 3,
+                'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'first reopen', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T05:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 4,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'second resolution', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 5,
+                'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'second reopen', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T07:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 6,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'third resolution', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T08:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $resolved->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'start second ticket work', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T08:30:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $resolved->value, 'revision' => 2,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'resolve second ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T09:00:00Z'],
+        ]);
+
+        $snapshot = (new SupportMetricsReader)->snapshot(
+            'support-scope-metrics', CarbonImmutable::parse('2027-01-01T00:00:00Z'),
+            CarbonImmutable::parse('2027-01-02T00:00:00Z'),
+        );
+
+        self::assertSame(1, $snapshot['reopen_rate']['numerator']);
+        self::assertSame(2, $snapshot['reopen_rate']['denominator']);
+        self::assertSame(50.0, $snapshot['reopen_rate']['percent']);
     }
 
     private function ticket(CanonicalIdentifier $ticket, string $type, string $state, string $createdAt,

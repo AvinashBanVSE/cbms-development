@@ -9,6 +9,7 @@ use App\Application\Execution\DomainTransactionBoundary;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Domain\AccountIdentity\AccountState;
+use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
@@ -49,7 +50,6 @@ final class ProtectedInstallationFinalizationWriter
             throw new InvalidArgumentException('Installation finalization request unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);
-        $material = $this->credentials->material($plan, $admission);
         $fingerprint = hash('sha256', json_encode([
             'target' => $plan->target->value,
             'secret_id' => $plan->secretId,
@@ -72,9 +72,9 @@ final class ProtectedInstallationFinalizationWriter
             $requestKey,
             $fingerprint,
             $plan->operatorReference,
-            function (string $attempt) use ($plan, $reconciliation, $material, &$result): ExecutionOutcome {
+            function (string $attempt) use ($plan, $reconciliation, $admission, &$result): ExecutionOutcome {
                 return $this->transactions->protectedInstallation(function () use (
-                    $attempt, $plan, $reconciliation, $material, &$result,
+                    $attempt, $plan, $reconciliation, $admission, &$result,
                 ): ExecutionOutcome {
                     $control = DB::table('installation_controls')->where('target_id', $plan->target->value)
                         ->lockForUpdate()->first(['state', 'generation']);
@@ -105,8 +105,8 @@ final class ProtectedInstallationFinalizationWriter
                         throw new InvalidArgumentException('Installation finalization prerequisites are unavailable.');
                     }
 
+                    $this->assertCommittedAdmission($plan, $admission);
                     $this->readiness->assertReady($plan, $reconciliation);
-                    $this->assertCredentialMaterial($material, $expiresAt, $plan);
                     $ownerSetup = DB::table('installation_owner_setups')
                         ->where('target_id', $plan->target->value)
                         ->where('secret_id', $plan->secretId)
@@ -117,12 +117,19 @@ final class ProtectedInstallationFinalizationWriter
                         ->whereNull('closed_at')->whereNull('consumed_at')
                         ->where('expires_at', '>', now())
                         ->lockForUpdate()->first();
-                    if ($ownerSetup !== null) {
-                        // The writer must not commit from a proof-only setup
-                        // row. Credential and mandatory TOTP evidence must be
-                        // complete before the atomic installation transaction.
-                        InstallationOwnerRecords::requireComplete($ownerSetup);
+                    if ($ownerSetup === null) {
+                        throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
                     }
+                    // The writer must not commit from a proof-only setup row.
+                    // Lock and validate persisted credential and mandatory
+                    // TOTP evidence before acquiring one-use material; the row
+                    // is erased in this transaction after successful commit.
+                    InstallationOwnerRecords::requireComplete($ownerSetup);
+                    // ExecutionTransaction returns committed replays before
+                    // invoking this callback, so consumed material is never
+                    // reacquired for an idempotent replay.
+                    $material = $this->credentials->material($plan, $admission);
+                    $this->assertCredentialMaterial($material, $ownerSetup, $expiresAt, $plan);
                     $portal = CanonicalIdentifier::generate();
                     $ownershipSet = CanonicalIdentifier::generate();
                     $professional = CanonicalIdentifier::generate();
@@ -264,21 +271,86 @@ final class ProtectedInstallationFinalizationWriter
             || $admission->target->value !== $plan->target->value
             || $admission->secretId !== $plan->secretId
             || $admission->generation !== $plan->generation
-            || $admission->inputFingerprint !== $plan->inputFingerprint) {
+            || $admission->inputFingerprint !== $plan->inputFingerprint
+            || preg_match('/^[a-f0-9]{64}$/D', $admission->confirmationFingerprint) !== 1) {
             throw new InvalidArgumentException('Installation finalization admission mismatch.');
+        }
+    }
+
+    /** A public value object cannot substitute for a committed protected-console admission. */
+    private function assertCommittedAdmission(
+        InstallationStagingPlan $plan,
+        InstallationFinalizationAdmission $admission,
+    ): void {
+        $fingerprint = hash('sha256', json_encode([
+            'target' => $plan->target->value,
+            'secret_id' => $plan->secretId,
+            'generation' => $plan->generation,
+            'input_fingerprint' => $plan->inputFingerprint,
+            'confirmation_fingerprint' => $admission->confirmationFingerprint,
+        ], JSON_THROW_ON_ERROR));
+        $binding = hash('sha256', json_encode([
+            'target' => $plan->target->value,
+            'secret_id' => $plan->secretId,
+            'generation' => $plan->generation,
+            'operator_reference' => $plan->operatorReference,
+        ], JSON_THROW_ON_ERROR));
+        $outcome = 'admitted:'.$plan->secretId.':'.$plan->generation.':'
+            .$admission->confirmationFingerprint.':'.$admission->admittedAt->format('U.u');
+        $attempts = DB::table('execution_attempts')->where('owner', self::OWNER)
+            ->where('operation', 'installation.finalization-admit')
+            ->where('context_key', $plan->target->value)->where('fingerprint', $fingerprint)
+            ->where('request_binding', $binding)->where('status', 'committed')
+            ->where('outcome_key', $outcome)->get(['id']);
+        if ($attempts->count() !== 1) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
+        $audits = DB::table('mandatory_audit')->where('attempt_id', DatabaseRow::string($attempts->first(), 'id'))
+            ->where('owner', self::OWNER)->where('event', 'installation.finalization-admit')
+            ->where('actor_key', $plan->operatorReference)->where('context_key', $plan->target->value)
+            ->get(['facts']);
+        if ($audits->count() !== 1) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
+        try {
+            $facts = json_decode(DatabaseRow::string($audits->first(), 'facts'), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.', previous: $exception);
+        }
+        if (! is_array($facts)
+            || ($facts['target'] ?? null) !== $plan->target->value
+            || ($facts['secret_id'] ?? null) !== $plan->secretId
+            || ($facts['generation'] ?? null) !== $plan->generation
+            || ($facts['input_fingerprint'] ?? null) !== $plan->inputFingerprint
+            || ($facts['confirmation_fingerprint'] ?? null) !== $admission->confirmationFingerprint
+            || ($facts['outcome'] ?? null) !== 'admitted'
+            || ($facts['state'] ?? null) !== 'preparing'
+            || ($facts['serving'] ?? null) !== false) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
         }
     }
 
     private function assertCredentialMaterial(
         ProtectedInstallationCredentialMaterial $material,
+        object $ownerSetup,
         CarbonImmutable $expiresAt,
         InstallationStagingPlan $plan,
     ): void {
+        $passwordHash = DatabaseRow::string($ownerSetup, 'password_ciphertext');
+        $encryptedTotpSecret = DatabaseRow::string($ownerSetup, 'seed_ciphertext');
+        $verifiedStep = DatabaseRow::integer($ownerSetup, 'verified_step');
+        $passwordEstablishedAt = CarbonImmutable::parse(DatabaseRow::string($ownerSetup, 'password_established_at'));
+        $totpEnrolledAt = CarbonImmutable::parse(DatabaseRow::string($ownerSetup, 'totp_enrolled_at'));
         if ($material->target->value !== $plan->target->value
             || $material->generation !== $plan->generation
             || $material->account->value !== $plan->accountSubject->value
+            || ! hash_equals($passwordHash, $material->passwordHash)
+            || $material->encryptedTotpSecret !== $encryptedTotpSecret
+            || $material->totpLastStep !== $verifiedStep
+            || ! $material->passwordEstablishedAt->equalTo($passwordEstablishedAt)
+            || ! $material->totpEnrolledAt->equalTo($totpEnrolledAt)
             || $material->passwordEstablishedAt->gte($expiresAt) || $material->totpEnrolledAt->gte($expiresAt)) {
-            throw new InvalidArgumentException('Protected installation credential material binding is unavailable.');
+            throw new InvalidArgumentException('Protected installation credential material does not match persisted setup.');
         }
     }
 
