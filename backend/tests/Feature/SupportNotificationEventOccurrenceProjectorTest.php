@@ -10,6 +10,7 @@ use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\SupportNotificationEventOccurrenceProjector;
+use App\Application\Communication\SupportTicketNotificationProjectionReconciler;
 use App\Application\Support\InternalAssistanceRequestLedger;
 use App\Application\Support\InternalAssistanceRequestState;
 use App\Application\Support\MajorIncidentLedger;
@@ -97,6 +98,52 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         self::assertSame(4, $payload['close_revision'] ?? null);
         self::assertSame(['notification_event_definitions.register', 'notification_event_definitions.activate',
             'notification_event_occurrences.record_committed'], $this->operations);
+    }
+
+    public function test_ticket_history_reconciler_projects_eligible_history_and_defers_unavailable_definitions(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $ticket = CanonicalIdentifier::generate();
+        $tickets = new SupportTicketLedger;
+        $catalogue = new NotificationEventCatalogueStore($this);
+        $definition = SupportNotificationEventCatalog::definitions()['support.ticket.closed'];
+        $catalogue->transition(
+            $event = $catalogue->register('support.ticket.closed', $definition['friendly_name'],
+                $definition['description'], $definition['contract'], $actor, 'register reconciled closed event'),
+            1,
+            NotificationEventDefinitionState::Active,
+            ['review' => 'support closed event contract reviewed'],
+            $actor,
+            'activate reconciled closed event',
+        );
+        DB::transaction(function () use ($tickets, $ticket, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'SUP-RECONCILE-001', 'service_request', 'Reconciled support ticket', 'Recovery fixture.',
+                'requester-reconcile', 'account-reconcile', 'scope-reconcile', 'entity-reconcile',
+                'provider-reconcile', 'provider-reconcile', 'support-reconcile-ticket', $actor,
+                'materialize ticket for notification recovery',
+            );
+            $tickets->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'start reconciled ticket');
+            $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve reconciled ticket');
+            $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close reconciled ticket');
+        });
+        $closedHistory = CanonicalIdentifier::fromString($this->requiredString(
+            DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+                ->where('to_state', SupportTicketState::Closed->value)->value('id'),
+            'closed history for reconciliation',
+        ));
+        $reconciler = new SupportTicketNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+
+        $batch = $reconciler->reconcile($actor, 'recover support ticket notifications');
+        self::assertSame([$closedHistory->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertCount(2, $batch->deferred);
+        self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $closedHistory->value)->count());
+        $replay = $reconciler->reconcile($actor, 'repeat support ticket notification recovery');
+        self::assertSame([], $replay->projected);
+        self::assertCount(2, $replay->deferred);
     }
 
     public function test_projection_fails_closed_when_lifecycle_definition_is_not_active(): void
