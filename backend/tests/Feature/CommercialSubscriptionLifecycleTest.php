@@ -57,6 +57,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
 
     public function test_enforces_the_authoritative_subscription_state_graph_and_revision(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $store] = $this->storeWithActiveProduct();
         $subscription = $store->createPending($this->definition(), $actor, 'create subscription lifecycle fixture');
 
@@ -162,8 +163,41 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             $actor, 'expire ended subscription term'));
     }
 
+    public function test_trial_restores_only_inside_its_original_term_without_reissuing(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'review trial');
+        $this->travelTo(new DateTimeImmutable('2028-01-01T00:00:00Z'));
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'start trial');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend trial');
+        self::assertSame(4, $store->transition($id, 3, CommercialSubscriptionState::Trial, $actor, 'restore trial'));
+        $store->transition($id, 4, CommercialSubscriptionState::Suspended, $actor, 'suspend again');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        try {
+            $store->transition($id, 5, CommercialSubscriptionState::Trial, $actor, 'expired restoration');
+            self::fail('Expired trial restored.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('trial term', $error->getMessage());
+        }
+        self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $id->value)->count());
+    }
+
+    public function test_open_ended_term_cannot_become_a_trial(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $term = $this->definition();
+        $id = $store->createPending(new CommercialSubscriptionDefinition(
+            $term->family, $term->subjectReference, $term->commercialAccountReference,
+            $term->productReference, $term->productVersion, $term->acceptedTerms, $term->effectiveFrom,
+        ), $actor, 'review open term');
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $this->expectExceptionMessage('trial term is unavailable');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'deny unlimited trial');
+    }
+
     public function test_trial_cannot_be_reactivated_after_a_previous_trial_for_the_same_subject_and_family(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         [$actor, $store] = $this->storeWithActiveProduct();
         $first = $store->createPending($this->definition(), $actor, 'create first trial candidate');
         self::assertSame(2, $store->transition($first, 1, CommercialSubscriptionState::Trial,

@@ -98,13 +98,31 @@ final readonly class CommercialSubscriptionStore
             }
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial subscription identity');
             if ($target === CommercialSubscriptionState::Trial) {
-                (new CommercialTrialEligibilityGuard)->assertCanActivate(
-                    CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'),
-                        'Commercial subscription family')),
-                    $this->stringValue($this->rowValue($row, 'subject_reference'),
-                        'Commercial subscription subject'),
-                    $rowId,
-                );
+                // 11.07–08: restoration resumes the same finite Trial, never a new award.
+                if ($from === CommercialSubscriptionState::Suspended) {
+                    $wasTrial = DB::table('commercial_subscription_history')
+                        ->where('subscription_id', $rowId)->where('revision', $expectedRevision)
+                        ->where('from_state', CommercialSubscriptionState::Trial->value)
+                        ->where('to_state', CommercialSubscriptionState::Suspended->value)->exists();
+                    if (! $wasTrial) {
+                        throw new InvalidArgumentException('Commercial trial restoration is unavailable.');
+                    }
+                } else {
+                    (new CommercialTrialEligibilityGuard)->assertCanActivate(
+                        CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'),
+                            'Commercial subscription family')),
+                        $this->stringValue($this->rowValue($row, 'subject_reference'),
+                            'Commercial subscription subject'),
+                        $rowId,
+                    );
+                }
+                $start = $this->rowValue($row, 'effective_from');
+                $end = $this->rowValue($row, 'effective_until');
+                $now = CarbonImmutable::now();
+                if (! is_string($start) || ! is_string($end)
+                    || $now->lt(CarbonImmutable::parse($start)) || $now->gte(CarbonImmutable::parse($end))) {
+                    throw new InvalidArgumentException('Commercial trial term is unavailable.');
+                }
             }
             if ($target === CommercialSubscriptionState::Expired) {
                 $effectiveUntil = $this->rowValue($row, 'effective_until');
