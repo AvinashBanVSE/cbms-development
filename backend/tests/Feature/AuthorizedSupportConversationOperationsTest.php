@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedSupportConversationOperations;
 use App\Application\Support\SupportConversationLedger;
 use App\Application\Support\SupportConversationProjection;
+use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -42,8 +45,11 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             }
         };
         $tickets = new SupportTicketLedger;
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
         $operations = new AuthorizedSupportConversationOperations(
             new SupportConversationLedger, $tickets, $guard, new SupportParticipantLedger,
+            new ExecutionTransaction($events),
         );
         $ticket = CanonicalIdentifier::generate();
         $message = CanonicalIdentifier::generate();
@@ -80,9 +86,9 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             {
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
-                if (($after['author_participant_role'] ?? null) !== 'provider_agent'
+                if (! in_array($after['author_participant_role'] ?? null, ['provider_agent', 'customer'], true)
                     || ($after['author_participant_id'] ?? null) !== ($after['author_reference'] ?? null)
-                    || ($after['participant_reference'] ?? null) !== 'agent-44'
+                    || ! in_array($after['participant_reference'] ?? null, ['agent-44', 'requester-44'], true)
                     || ($after['participant_purpose'] ?? null) !== 'support.conversation'
                     || ($after['participant_revision'] ?? null) !== 1) {
                     throw new InvalidArgumentException('Support reply author binding unavailable.');
@@ -91,8 +97,10 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
         };
         $tickets = new SupportTicketLedger;
         $participants = new SupportParticipantLedger;
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
         $operations = new AuthorizedSupportConversationOperations(
-            new SupportConversationLedger, $tickets, $guard, $participants,
+            new SupportConversationLedger, $tickets, $guard, $participants, new ExecutionTransaction($events),
         );
         $ticket = CanonicalIdentifier::generate();
         $participant = CanonicalIdentifier::generate();
@@ -116,9 +124,62 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             );
         });
 
+        self::assertSame($message->value, $operations->appendReply(
+            $message, $ticket, 1, 'MSG-000007', 'provider-44', $participant, 'agent-44',
+            'Agent reply.', 'support-message-key-46', $actor, 'append agent reply',
+        )->value);
+        try {
+            $operations->appendReply(
+                $message, $ticket, 1, 'MSG-000007', 'provider-44', $participant, 'agent-44',
+                'Changed reply body.', 'support-message-key-46', $actor, 'append agent reply',
+            );
+            self::fail('A changed reply body reused the committed idempotency key.');
+        } catch (InvalidArgumentException) {
+            self::assertSame(1, DB::table('durable_outbox')
+                ->where('event', SupportNotificationExecutionContracts::TICKET_AGENT_REPLY)->count());
+        }
+
+        $customerParticipant = CanonicalIdentifier::generate();
+        $customerMessage = CanonicalIdentifier::generate();
+        DB::transaction(function () use ($participants, $ticket, $customerParticipant, $actor): void {
+            $participants->add(
+                $customerParticipant, $ticket, 'requester-44', 'customer', 'organization-44',
+                'support.conversation', 'synthetic-customer-membership:44', 'normal',
+                'support-customer-participant-key-44', $actor, 'grant customer reply participant',
+            );
+        });
+        $operations->appendReply(
+            $customerMessage, $ticket, 1, 'MSG-000008', 'organization-44',
+            $customerParticipant, 'requester-44', 'Customer reply.', 'support-message-key-47',
+            $actor, 'append customer reply',
+        );
+
         self::assertSame($participant->value, DB::table('support_ticket_messages')->value('author_participant_id'));
         self::assertSame('provider_agent', DB::table('support_ticket_messages')->value('author_participant_role'));
         self::assertSame('customer_reply', DB::table('support_ticket_messages')->value('projection'));
-        self::assertSame([3], $guard->transactionLevels);
+        self::assertSame([3, 2, 2], $guard->transactionLevels);
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_AGENT_REPLY)->count());
+        $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_AGENT_REPLY)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'ticket_reference' => 'TKT-000044',
+            'message_reference' => 'MSG-000007',
+            'conversation_revision' => 1,
+            'support_scope_reference' => 'organization-44',
+        ], $payload);
+        self::assertArrayNotHasKey('body', $payload);
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_CUSTOMER_REPLY)->count());
+        $customerPayload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::TICKET_CUSTOMER_REPLY)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'ticket_reference' => 'TKT-000044',
+            'message_reference' => 'MSG-000008',
+            'conversation_revision' => 1,
+            'support_scope_reference' => 'organization-44',
+        ], $customerPayload);
     }
 }
