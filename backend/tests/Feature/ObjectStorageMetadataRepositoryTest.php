@@ -170,6 +170,36 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame(0, $authorizationCalls);
     }
 
+    public function test_metadata_search_rejects_control_characters_before_authorization(): void
+    {
+        $authorizationCalls = 0;
+        $access = new class($authorizationCalls) implements ObjectStorageAccessAuthorizer
+        {
+            public function __construct(private int &$authorizationCalls) {}
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                $this->authorizationCalls++;
+            }
+        };
+        $repository = new DatabaseObjectStorageMetadataRepository($access);
+        $search = new ObjectStorageMetadataSearch($repository, $access);
+
+        foreach (["search\nforged-entry", "search\rforged-entry", "search\0forged-entry"] as $reason) {
+            try {
+                $search->byReferencePrefix(
+                    'main.portal', 'object:', 'main', CanonicalIdentifier::generate(),
+                    CanonicalIdentifier::generate(), $reason,
+                );
+                self::fail('A control character was accepted in a metadata search reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage metadata search is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $authorizationCalls);
+    }
+
     public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');
