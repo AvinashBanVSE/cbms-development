@@ -14,11 +14,16 @@ use InvalidArgumentException;
 /** Applies central authority and exact Support record binding before durable ticket mutation. */
 final readonly class AuthorizedSupportTicketOperations
 {
+    private SupportResponsibilityLedger $responsibilities;
+
     public function __construct(
         private SupportTicketLedger $ledger,
         private AuthorityChangeGuard $authority,
         private ExecutionTransaction $execution,
-    ) {}
+        ?SupportResponsibilityLedger $responsibilities = null,
+    ) {
+        $this->responsibilities = $responsibilities ?? new SupportResponsibilityLedger;
+    }
 
     public function create(
         CanonicalIdentifier $ticket,
@@ -125,6 +130,14 @@ final readonly class AuthorizedSupportTicketOperations
                 $before = $this->ledger->snapshot($ticket);
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+                }
+                if (($before['state'] ?? null) === SupportTicketState::Submitted->value
+                    && $next === SupportTicketState::InProgress) {
+                    $responsibility = $this->responsibilities->currentSnapshot($ticket);
+                    if ($responsibility === null) {
+                        throw new InvalidArgumentException('Support ticket requires current responsibility before triage.');
+                    }
+                    $before['current_responsibility'] = $responsibility;
                 }
                 $this->authority->verify('support_tickets.transition', $actor, $before, [
                     ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
