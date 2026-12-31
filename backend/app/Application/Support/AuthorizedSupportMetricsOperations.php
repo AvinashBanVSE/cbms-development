@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,7 @@ final readonly class AuthorizedSupportMetricsOperations
             'scope_reference' => $scopeReference,
         ];
         return DB::transaction(function () use ($scopeReference, $fromAt, $toAt, $actor, $reason, $scope): array {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_metrics.read', $actor, $scope, [
                 ...$scope,
                 'window_from' => $fromAt->toIso8601String(),
