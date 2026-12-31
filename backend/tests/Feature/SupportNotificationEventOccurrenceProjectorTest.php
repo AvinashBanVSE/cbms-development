@@ -225,8 +225,11 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));
+        $occurrence = DB::table('communication_event_occurrences')->first();
         self::assertSame('SUP-EVENT-004', $payload['ticket_reference'] ?? null);
         self::assertSame('ASSIGN-EVENT-004B', $payload['assignment_reference'] ?? null);
+        self::assertSame('ASSIGN-EVENT-004B', $occurrence->assignment_reference);
+        self::assertSame(1, (int) $occurrence->assignment_version);
     }
 
     public function test_submitted_and_awaiting_customer_histories_project_their_event_codes(): void

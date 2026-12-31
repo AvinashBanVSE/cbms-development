@@ -39,11 +39,17 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
 
     public function test_registered_consumer_receives_occurrence_bound_to_historical_contract(): void
     {
-        [, $occurrenceId, $occurredAt] = $this->recordOccurrence();
+        $selectionFacts = [
+            'account:subject-selection', 'support-assignment:selection', 8,
+            'approval-workflow:selection', 'approval-stage:selection', 3,
+        ];
+        [, $occurrenceId, $occurredAt] = $this->recordOccurrence($selectionFacts);
         $registry = new NotificationRecipientSelectorRegistry;
         $selector = new class implements NotificationRecipientSelector
         {
             public ?CarbonImmutable $occurredAt = null;
+
+            public ?NotificationRecipientSelectionRequest $request = null;
 
             public function family(): string
             {
@@ -53,6 +59,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             public function resolve(NotificationRecipientSelectionRequest $request): array
             {
                 $this->occurredAt = $request->occurredAt;
+                $this->request = $request;
 
                 return [new NotificationRecipientCandidate(
                     'synthetic:user:01', 'main', $request->context['reference'], 'synthetic:owner-membership:01',
@@ -113,6 +120,12 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
         self::assertSame('account.owner.recipient', $selection->recipients->capability);
         self::assertSame('account.security', $selection->recipients->purpose);
         self::assertEquals($occurredAt, $selector->occurredAt);
+        self::assertSame($selectionFacts[0], $selector->request?->subjectReference);
+        self::assertSame($selectionFacts[1], $selector->request?->assignmentReference);
+        self::assertSame($selectionFacts[2], $selector->request?->assignmentVersion);
+        self::assertSame($selectionFacts[3], $selector->request?->workflowReference);
+        self::assertSame($selectionFacts[4], $selector->request?->workflowStageReference);
+        self::assertSame($selectionFacts[5], $selector->request?->workflowStageVersion);
         self::assertSame(['synthetic:user:01'], array_map(
             static fn (NotificationRecipientCandidate $candidate): string => $candidate->reference,
             $selection->recipients->recipients,
@@ -151,7 +164,78 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
         self::assertSame([], $loaded->payload);
     }
 
-    private function recordOccurrence(): array
+    public function test_assignment_and_workflow_selector_facts_round_trip_with_the_immutable_occurrence(): void
+    {
+        $subject = 'account:subject-01';
+        $assignment = 'support-assignment:01';
+        $workflow = 'approval-workflow:01';
+        $stage = 'approval-stage:02';
+        [, $occurrenceId] = $this->recordOccurrence([
+            $subject, $assignment, 4, $workflow, $stage, 7,
+        ]);
+
+        $loaded = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
+            $occurrenceId, 'notification.worker',
+        );
+
+        self::assertSame($subject, $loaded->subjectReference);
+        self::assertSame($assignment, $loaded->assignmentReference);
+        self::assertSame(4, $loaded->assignmentVersion);
+        self::assertSame($workflow, $loaded->workflowReference);
+        self::assertSame($stage, $loaded->workflowStageReference);
+        self::assertSame(7, $loaded->workflowStageVersion);
+        $request = $loaded->recipientSelectionRequest(
+            $this->capability(), consumerReference: 'notification.worker',
+        );
+        self::assertSame($subject, $request->subjectReference);
+        self::assertSame($assignment, $request->assignmentReference);
+        self::assertSame(4, $request->assignmentVersion);
+        self::assertSame($workflow, $request->workflowReference);
+        self::assertSame($stage, $request->workflowStageReference);
+        self::assertSame(7, $request->workflowStageVersion);
+    }
+
+    public function test_partial_assignment_or_workflow_selection_facts_are_rejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Notification occurrence assignment version is unavailable.');
+        $this->recordOccurrence([null, 'support-assignment:missing-version']);
+    }
+
+    public function test_occurrence_replay_rejects_changed_selection_facts(): void
+    {
+        [$event, $occurrenceId, $occurredAt] = $this->recordOccurrence([
+            null, 'support-assignment:immutable', 2,
+        ]);
+        $loaded = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
+            $occurrenceId, 'notification.worker',
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Notification event occurrence identity conflicts with its payload.');
+        (new NotificationEventOccurrenceStore($this))->recordCommitted(
+            $occurrenceId,
+            $event,
+            $loaded->definitionRevision,
+            $loaded->purpose,
+            $loaded->context,
+            $loaded->payload,
+            $occurredAt,
+            $loaded->outcome,
+            $loaded->relatedRecordReference,
+            null,
+            null,
+            null,
+            CanonicalIdentifier::generate(),
+            'reject changed assignment version replay',
+            null,
+            'support-assignment:immutable',
+            3,
+        );
+    }
+
+    /** @param list<mixed> $selectionFacts */
+    private function recordOccurrence(array $selectionFacts = []): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new NotificationEventCatalogueStore($this);
@@ -176,6 +260,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             null,
             $actor,
             'record committed owner event',
+            ...$selectionFacts,
         );
 
         return [$event, $occurrence, $occurredAt];

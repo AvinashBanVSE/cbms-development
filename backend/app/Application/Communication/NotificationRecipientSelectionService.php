@@ -145,6 +145,24 @@ final readonly class NotificationRecipientSelectionService
         ?string $workflowStageReference,
         ?int $workflowStageVersion,
     ): NotificationRecipientSelection {
+        foreach ([
+            [$subjectReference, $event->subjectReference],
+            [$assignmentReference, $event->assignmentReference],
+            [$assignmentVersion, $event->assignmentVersion],
+            [$workflowReference, $event->workflowReference],
+            [$workflowStageReference, $event->workflowStageReference],
+            [$workflowStageVersion, $event->workflowStageVersion],
+        ] as [$requested, $recorded]) {
+            if ($requested !== null && $recorded !== null && $requested !== $recorded) {
+                throw new InvalidArgumentException('Notification recipient selection facts conflict with the occurrence.');
+            }
+        }
+        $subjectReference ??= $event->subjectReference;
+        $assignmentReference ??= $event->assignmentReference;
+        $assignmentVersion ??= $event->assignmentVersion;
+        $workflowReference ??= $event->workflowReference;
+        $workflowStageReference ??= $event->workflowStageReference;
+        $workflowStageVersion ??= $event->workflowStageVersion;
         if ($event->definitionId->value !== $selection->configuration->eventDefinition->value
             || $event->definitionRevision !== $selection->configuration->eventDefinitionRevision
             || $event->purpose !== $selection->configuration->purpose

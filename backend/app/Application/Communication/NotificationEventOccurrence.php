@@ -26,6 +26,12 @@ final readonly class NotificationEventOccurrence
         public string $outcome,
         public ?string $relatedRecordReference,
         public ?string $actorReference,
+        public ?string $subjectReference = null,
+        public ?string $assignmentReference = null,
+        public ?int $assignmentVersion = null,
+        public ?string $workflowReference = null,
+        public ?string $workflowStageReference = null,
+        public ?int $workflowStageVersion = null,
     ) {}
 
     public function recipientSelectionRequest(
@@ -38,6 +44,13 @@ final readonly class NotificationEventOccurrence
         ?int $workflowStageVersion = null,
         ?string $consumerReference = null,
     ): NotificationRecipientSelectionRequest {
+        $subjectReference ??= $this->subjectReference;
+        $assignmentReference ??= $this->assignmentReference;
+        $assignmentVersion ??= $this->assignmentVersion;
+        $workflowReference ??= $this->workflowReference;
+        $workflowStageReference ??= $this->workflowStageReference;
+        $workflowStageVersion ??= $this->workflowStageVersion;
+
         return new NotificationRecipientSelectionRequest(
             $this->definition,
             $capability,

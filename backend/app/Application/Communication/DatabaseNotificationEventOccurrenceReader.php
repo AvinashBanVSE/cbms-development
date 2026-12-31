@@ -68,6 +68,12 @@ final class DatabaseNotificationEventOccurrenceReader implements NotificationEve
             DatabaseRow::string($row, 'outcome'),
             DatabaseRow::nullableString($row, 'related_record_reference'),
             $actorReference,
+            DatabaseRow::nullableString($row, 'subject_reference'),
+            DatabaseRow::nullableString($row, 'assignment_reference'),
+            DatabaseRow::nullableInteger($row, 'assignment_version'),
+            DatabaseRow::nullableString($row, 'workflow_reference'),
+            DatabaseRow::nullableString($row, 'workflow_stage_reference'),
+            DatabaseRow::nullableInteger($row, 'workflow_stage_version'),
         );
     }
 

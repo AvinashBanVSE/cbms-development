@@ -40,11 +40,18 @@ final readonly class NotificationEventOccurrenceStore
         ?string $operationReference,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $subjectReference = null,
+        ?string $assignmentReference = null,
+        ?int $assignmentVersion = null,
+        ?string $workflowReference = null,
+        ?string $workflowStageReference = null,
+        ?int $workflowStageVersion = null,
     ): CanonicalIdentifier {
         return DB::transaction(function () use (
             $occurrence, $event, $expectedDefinitionRevision, $purpose, $context, $payload, $occurredAt,
             $outcome, $relatedRecordReference, $correlationReference, $causationReference, $operationReference,
-            $actor, $reason,
+            $actor, $reason, $subjectReference, $assignmentReference, $assignmentVersion,
+            $workflowReference, $workflowStageReference, $workflowStageVersion,
         ): CanonicalIdentifier {
             $this->validateInput($expectedDefinitionRevision, $outcome, $reason);
             SecurityChangeFence::acquire();
@@ -80,12 +87,14 @@ final readonly class NotificationEventOccurrenceStore
             $payloadJson = $this->jsonObject($payload, 'Event occurrence payload is unavailable.');
             $references = $this->references($relatedRecordReference, $correlationReference,
                 $causationReference, $operationReference);
+            $selectionFacts = $this->selectionFacts($subjectReference, $assignmentReference, $assignmentVersion,
+                $workflowReference, $workflowStageReference, $workflowStageVersion);
             $after = [
                 'id' => $occurrence->value, 'definition_id' => $event->value,
                 'definition_revision' => $expectedDefinitionRevision, 'code' => $definitionCode,
                 'source' => $contract->source, 'producer' => $contract->producer, 'purpose' => $purpose,
                 'context' => $context, 'payload' => $payload, 'occurred_at' => $occurredAt->toIso8601String(),
-                'outcome' => $outcome, ...$references,
+                'outcome' => $outcome, ...$references, ...$selectionFacts,
             ];
             if ($existing !== null) {
                 if ($this->sameOccurrence($existing, $after, $contextJson, $payloadJson)) {
@@ -101,7 +110,7 @@ final readonly class NotificationEventOccurrenceStore
                 'context' => $contextJson, 'payload' => $payloadJson, 'occurred_at' => $occurredAt,
                 'outcome' => $outcome, 'related_record_reference' => $relatedRecordReference,
                 'correlation_reference' => $correlationReference, 'causation_reference' => $causationReference,
-                'operation_reference' => $operationReference, 'actor_reference' => $actor->value,
+                'operation_reference' => $operationReference, ...$selectionFacts, 'actor_reference' => $actor->value,
                 'reason' => $reason, 'recorded_at' => now(),
             ]);
 
@@ -143,6 +152,41 @@ final readonly class NotificationEventOccurrenceStore
 
         return ['related_record_reference' => $related, 'correlation_reference' => $correlation,
             'causation_reference' => $causation, 'operation_reference' => $operation];
+    }
+
+    /** @return array{subject_reference:?string,assignment_reference:?string,assignment_version:?int,workflow_reference:?string,workflow_stage_reference:?string,workflow_stage_version:?int} */
+    private function selectionFacts(
+        ?string $subjectReference,
+        ?string $assignmentReference,
+        ?int $assignmentVersion,
+        ?string $workflowReference,
+        ?string $workflowStageReference,
+        ?int $workflowStageVersion,
+    ): array {
+        foreach ([$subjectReference, $assignmentReference, $workflowReference, $workflowStageReference] as $reference) {
+            if ($reference !== null && ($reference === '' || trim($reference) !== $reference
+                || mb_strlen($reference) > 150 || preg_match('/[\r\n\x00]/', $reference) === 1)) {
+                throw new InvalidArgumentException('Notification occurrence selection identity is unavailable.');
+            }
+        }
+        if (($assignmentReference === null) !== ($assignmentVersion === null)
+            || ($assignmentVersion !== null && $assignmentVersion < 1)) {
+            throw new InvalidArgumentException('Notification occurrence assignment version is unavailable.');
+        }
+        if (($workflowReference === null) !== ($workflowStageReference === null)
+            || ($workflowReference === null) !== ($workflowStageVersion === null)
+            || ($workflowStageVersion !== null && $workflowStageVersion < 1)) {
+            throw new InvalidArgumentException('Notification occurrence workflow stage version is unavailable.');
+        }
+
+        return [
+            'subject_reference' => $subjectReference,
+            'assignment_reference' => $assignmentReference,
+            'assignment_version' => $assignmentVersion,
+            'workflow_reference' => $workflowReference,
+            'workflow_stage_reference' => $workflowStageReference,
+            'workflow_stage_version' => $workflowStageVersion,
+        ];
     }
 
     /** @param array<array-key,mixed> $value */
@@ -226,7 +270,13 @@ final readonly class NotificationEventOccurrenceStore
             && DatabaseRow::nullableString($existing, 'related_record_reference') === $after['related_record_reference']
             && DatabaseRow::nullableString($existing, 'correlation_reference') === $after['correlation_reference']
             && DatabaseRow::nullableString($existing, 'causation_reference') === $after['causation_reference']
-            && DatabaseRow::nullableString($existing, 'operation_reference') === $after['operation_reference'];
+            && DatabaseRow::nullableString($existing, 'operation_reference') === $after['operation_reference']
+            && DatabaseRow::nullableString($existing, 'subject_reference') === $after['subject_reference']
+            && DatabaseRow::nullableString($existing, 'assignment_reference') === $after['assignment_reference']
+            && DatabaseRow::nullableInteger($existing, 'assignment_version') === $after['assignment_version']
+            && DatabaseRow::nullableString($existing, 'workflow_reference') === $after['workflow_reference']
+            && DatabaseRow::nullableString($existing, 'workflow_stage_reference') === $after['workflow_stage_reference']
+            && DatabaseRow::nullableInteger($existing, 'workflow_stage_version') === $after['workflow_stage_version'];
     }
 
     private function sameJsonObject(?string $existing, string $requested): bool

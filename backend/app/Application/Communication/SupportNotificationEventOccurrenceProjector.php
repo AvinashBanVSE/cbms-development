@@ -114,8 +114,10 @@ final readonly class SupportNotificationEventOccurrenceProjector
                 throw new InvalidArgumentException('Support responsibility notification ticket is unavailable.');
             }
             $assignmentReference = $snapshot['assignment_reference'] ?? null;
+            $assignmentVersion = $snapshot['ticket_revision'] ?? null;
             if (! is_string($assignmentReference) || $assignmentReference === ''
-                || trim($assignmentReference) !== $assignmentReference) {
+                || trim($assignmentReference) !== $assignmentReference
+                || ! is_int($assignmentVersion) || $assignmentVersion < 1) {
                 throw new InvalidArgumentException('Support responsibility notification assignment is unavailable.');
             }
             $occurredAt = CarbonImmutable::parse($historyRow->recorded_at)->utc();
@@ -142,6 +144,9 @@ final readonly class SupportNotificationEventOccurrenceProjector
                 'support.ticket.assignment.changed',
                 $actor,
                 $reason,
+                null,
+                $assignmentReference,
+                $assignmentVersion,
             );
         }, 3);
     }
