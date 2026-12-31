@@ -143,6 +143,9 @@ final class NotificationDeliveryLedger
     ): int {
         $this->requireTransaction();
         $this->requireReason($reason);
+        if ($next === NotificationDeliveryState::Suppressed) {
+            throw new InvalidArgumentException('Notification delivery suppression requires an explicit suppression reason.');
+        }
         $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
             ->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision) {
@@ -164,6 +167,51 @@ final class NotificationDeliveryLedger
         }
 
         return $this->transitionDeliveryLocked($row, $next, $actor, $reason);
+    }
+
+    /** Suppression is admitted only before a worker claims the delivery. */
+    public function suppressPendingDelivery(
+        CanonicalIdentifier $delivery,
+        int $expectedRevision,
+        string $suppressionReason,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        if ($suppressionReason === '' || trim($suppressionReason) !== $suppressionReason
+            || mb_strlen($suppressionReason) > 150 || preg_match('/[\\r\\n\\x00]/', $suppressionReason) === 1) {
+            throw new InvalidArgumentException('Notification delivery suppression reason is unavailable.');
+        }
+        $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)
+            ->lockForUpdate()->first();
+        if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision
+            || DatabaseRow::string($row, 'state') !== NotificationDeliveryState::Pending->value
+            || DatabaseRow::nullableString($row, 'claimed_by') !== null
+            || DatabaseRow::nullableString($row, 'claimed_until') !== null) {
+            throw new InvalidArgumentException('Pending notification delivery is unavailable or stale.');
+        }
+        $rowId = DatabaseRow::string($row, 'id');
+        $revision = $expectedRevision + 1;
+        $snapshot = $this->rowSnapshot($row, NotificationDeliveryState::Suppressed->value, $revision);
+        $snapshot['suppression_reason'] = $suppressionReason;
+        $this->deliveryHistory($rowId, $revision, NotificationDeliveryState::Pending->value,
+            NotificationDeliveryState::Suppressed->value, $actor, $reason, $snapshot);
+        $changed = DB::table('communication_notification_deliveries')->where('id', $rowId)
+            ->where('revision', $expectedRevision)->where('state', NotificationDeliveryState::Pending->value)
+            ->update([
+                'state' => NotificationDeliveryState::Suppressed->value,
+                'revision' => $revision,
+                'suppression_reason' => $suppressionReason,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'updated_at' => now(),
+            ]);
+        if ($changed !== 1) {
+            throw new InvalidArgumentException('Pending notification delivery is unavailable or stale.');
+        }
+
+        return $revision;
     }
 
     public function prepareAttempt(
@@ -930,7 +978,8 @@ final class NotificationDeliveryLedger
             'source_intent_id' => DatabaseRow::nullableString($row, 'source_intent_id'),
             'recipient_reference' => DatabaseRow::string($row, 'recipient_reference'),
             'purpose' => DatabaseRow::string($row, 'purpose'), 'channel' => DatabaseRow::string($row, 'channel'),
-            'state' => $state, 'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
+            'state' => $state, 'suppression_reason' => DatabaseRow::nullableString($row, 'suppression_reason'),
+            'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
             'revision' => $revision];
     }
 

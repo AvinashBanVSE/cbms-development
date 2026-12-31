@@ -76,6 +76,75 @@ final class NotificationDeliveryLedgerTest extends TestCase
         });
     }
 
+    public function test_pending_delivery_suppression_persists_reason_and_history_atomically(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'suppression-reason-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize delivery for suppression');
+
+            self::assertSame(2, $ledger->suppressPendingDelivery(
+                $delivery, 1, 'consent_not_current', $actor, 'suppress after current consent check',
+            ));
+
+            $row = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame(NotificationDeliveryState::Suppressed->value, $row->state);
+            self::assertSame('consent_not_current', $row->suppression_reason);
+            self::assertSame(2, (int) $row->revision);
+            $history = DB::table('communication_notification_delivery_history')->where('delivery_id', $delivery->value)
+                ->where('revision', 2)->first();
+            self::assertNotNull($history);
+            self::assertSame(NotificationDeliveryState::Suppressed->value, $history->to_state);
+            self::assertSame('suppress after current consent check', $history->reason);
+            $snapshot = json_decode($history->snapshot, true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('consent_not_current', $snapshot['suppression_reason']);
+        });
+    }
+
+    public function test_delivery_suppression_rejects_missing_reason_and_claimed_delivery(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        try {
+            DB::transaction(function () use ($ledger, $delivery, $actor): void {
+                $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                    'email', 'suppression-missing-reason-key', CarbonImmutable::now()->addHour(), $actor,
+                    'materialize delivery without suppression reason');
+                $ledger->suppressPendingDelivery($delivery, 1, ' ', $actor, 'reject missing suppression reason');
+            });
+            self::fail('A blank suppression reason was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification delivery suppression reason is unavailable.', $exception->getMessage());
+        }
+
+        $this->expectExceptionMessage('Pending notification delivery is unavailable or stale.');
+        DB::transaction(function () use ($ledger, $delivery, $actor): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'suppression-claimed-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize delivery before claim');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim before suppression');
+            $ledger->suppressPendingDelivery($delivery, 2, 'consent_not_current', $actor,
+                'reject suppression after claim');
+        });
+    }
+
+    public function test_generic_transition_cannot_suppress_without_a_suppression_reason(): void
+    {
+        $this->expectExceptionMessage('Notification delivery suppression requires an explicit suppression reason.');
+        DB::transaction(function (): void {
+            (new NotificationDeliveryLedger)->transitionDelivery(
+                CanonicalIdentifier::generate(), 1, NotificationDeliveryState::Suppressed,
+                CanonicalIdentifier::generate(), 'reject unqualified suppression',
+            );
+        });
+    }
+
     public function test_provider_dispatch_and_evidence_snapshots_preserve_exact_non_secret_bindings(): void
     {
         $ledger = new NotificationDeliveryLedger;
