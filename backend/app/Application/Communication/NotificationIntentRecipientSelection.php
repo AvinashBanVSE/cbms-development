@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Communication;
+
+use App\Shared\Identity\CanonicalIdentifier;
+
+/** Candidate identities resolved for one exact, currently claimed notification intent. */
+final readonly class NotificationIntentRecipientSelection
+{
+    public function __construct(
+        public CanonicalIdentifier $intent,
+        public CanonicalIdentifier $occurrence,
+        public CanonicalIdentifier $policyVersion,
+        public string $purpose,
+        public NotificationRecipientSelection $recipients,
+    ) {}
+}
