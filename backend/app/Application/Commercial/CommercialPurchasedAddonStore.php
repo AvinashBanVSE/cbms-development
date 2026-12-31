@@ -291,9 +291,38 @@ final readonly class CommercialPurchasedAddonStore
             || ($currentIndependent === null) !== ($replacement->independentServiceReference === null)) {
             throw new InvalidArgumentException('Purchased add-on renewal binding is unavailable.');
         }
+        if (is_string($currentBase) && $replacement->baseSubscription !== null
+            && $currentBase !== $replacement->baseSubscription->value
+            && ! $this->isSubscriptionRenewalDescendant($replacement->baseSubscription->value, $currentBase)) {
+            throw new InvalidArgumentException('Purchased add-on renewal binding is unavailable.');
+        }
         if ($currentIndependent !== null && $currentIndependent !== $replacement->independentServiceReference) {
             throw new InvalidArgumentException('Purchased add-on renewal binding is unavailable.');
         }
+    }
+
+    private function isSubscriptionRenewalDescendant(string $subscriptionId, string $ancestorId): bool
+    {
+        $visited = [];
+        $currentId = $subscriptionId;
+        while (! isset($visited[$currentId])) {
+            $visited[$currentId] = true;
+            $row = DB::table('commercial_subscriptions')->where('id', $currentId)
+                ->first(['id', 'replaces_subscription_id']);
+            if ($row === null) {
+                return false;
+            }
+            $parent = $this->rowValue($row, 'replaces_subscription_id');
+            if (! is_string($parent) || $parent === '') {
+                return false;
+            }
+            if ($parent === $ancestorId) {
+                return true;
+            }
+            $currentId = $parent;
+        }
+
+        return false;
     }
 
     private function assertProductCompatibility(object $subscription, CommercialAddonType $type): void

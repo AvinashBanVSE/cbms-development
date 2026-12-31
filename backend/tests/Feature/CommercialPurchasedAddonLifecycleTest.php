@@ -19,6 +19,7 @@ use App\Application\Commercial\CommercialPurchasedAddonRenewalDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -196,6 +197,67 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->where('id', $renewal->value)->value('state'));
         self::assertSame($current->value, DB::table('commercial_purchased_addons')
             ->where('id', $renewal->value)->value('replaces_addon_id'));
+    }
+
+    public function test_addon_renewal_can_follow_the_recorded_base_subscription_renewal(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
+        $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
+
+        $baseRenewal = (new CommercialSubscriptionStore($this))->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+                'customer.base.addon-test', 1,
+                ['price_reference' => 'approved.price.addon.v2', 'policy_reference' => 'approved.policy.addon'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            )), $actor, 'renew base subscription');
+
+        $addonRenewal = $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition(
+            $current, new CommercialPurchasedAddonDefinition(
+                CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
+                'addon.feature.analytics', 1, $baseRenewal, null,
+                ['terms_reference' => 'approved.addon.terms.v2'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'renew add-on with its base subscription');
+
+        self::assertSame($baseRenewal->value, DB::table('commercial_purchased_addons')
+            ->where('id', $addonRenewal->value)->value('base_subscription_id'));
+        self::assertSame($current->value, DB::table('commercial_purchased_addons')
+            ->where('id', $addonRenewal->value)->value('replaces_addon_id'));
+    }
+
+    public function test_addon_renewal_cannot_move_to_an_unrelated_new_base_subscription(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
+        $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
+        (new CommercialSubscriptionStore($this))->transition($subscription, 2, CommercialSubscriptionState::Cancelled,
+            $actor, 'end old base subscription');
+        $unrelatedBase = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+            'customer.base.addon-test', 1,
+            ['price_reference' => 'approved.price.new', 'policy_reference' => 'approved.policy.addon'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        ), $actor, 'create independent base subscription');
+
+        try {
+            $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current,
+                new CommercialPurchasedAddonDefinition(
+                    CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
+                    'addon.feature.analytics', 1, $unrelatedBase, null,
+                    ['terms_reference' => 'approved.addon.terms.v2'],
+                    new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                    new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+                )), $actor, 'reject add-on move to unrelated base');
+            self::fail('An add-on renewal moved to an unrelated base subscription.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on renewal binding is unavailable.', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_purchased_addons')->where('replaces_addon_id', $current->value)->exists());
     }
 
     public function test_addon_renewal_rejects_changed_current_terms(): void
