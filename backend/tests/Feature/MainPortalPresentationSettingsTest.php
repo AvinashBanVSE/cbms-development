@@ -13,9 +13,12 @@ use App\Application\Configuration\BusinessPresentationSettings;
 use App\Application\Configuration\BusinessPresentationSettingsGateway;
 use App\Application\Configuration\DatabaseMainPortalPresentationSettingReader;
 use App\Application\Configuration\MainPortalPresentationSettings;
+use App\Application\Configuration\MainPortalBusinessPresentationSettingsGateway;
+use App\Application\Execution\CanonicalIngress;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
 use App\Application\Execution\TrustedContext;
+use App\Application\Security\MainPortalInstallationAccess;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -334,6 +337,60 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertDatabaseHas('business_presentation_setting_revisions', [
             'scope_id' => $unit->id->value, 'scope_kind' => 'shop',
             'setting_key' => 'platform.date_display_format', 'revision' => 1,
+        ]);
+    }
+
+    public function test_main_portal_gateway_binds_installed_account_and_persists_business_override(): void
+    {
+        $portal = $this->installedPortal();
+        $target = DB::table('main_portal_identity')->where('id', $portal->value)->value('target_id');
+        self::assertIsString($target);
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $organization = $this->activeBusiness('organization');
+        $at = now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+            'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('main_account_bindings')->insert([
+            'user_id' => $account->value, 'portal_id' => $portal->value, 'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')->with(
+            self::callback(static fn (TrustedContext $actor): bool => $actor->kind === 'main'
+                && $actor->context->value === $portal->value && $actor->account->value === $account->value),
+            $session,
+            'synthetic-session-secret',
+            'configuration.update',
+            $organization->id,
+        )->willReturn(new EffectiveGrant('role_assignment', 'synthetic-current-grant'));
+        $operations = new AuthorizedBusinessPresentationSettingsOperations($authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $this,
+                new ExecutionTransaction(new EventRegistry),
+            )));
+        $gateway = new MainPortalBusinessPresentationSettingsGateway(new MainPortalInstallationAccess, $operations);
+
+        self::assertSame(1, $gateway->set(
+            CanonicalIdentifier::fromString($target),
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4),
+            $account,
+            $session,
+            'synthetic-session-secret',
+            'organization',
+            $organization->id,
+            'platform.date_display_format',
+            'YYYY-MM-DD',
+            0,
+            CanonicalIdentifier::generate(),
+            'set organization date preference',
+        ));
+        self::assertDatabaseHas('business_presentation_setting_revisions', [
+            'scope_id' => $organization->id->value,
+            'scope_kind' => 'organization',
+            'setting_key' => 'platform.date_display_format',
+            'revision' => 1,
         ]);
     }
 
