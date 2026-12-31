@@ -76,6 +76,29 @@ final class SupportFeedbackLedgerTest extends TestCase
         });
     }
 
+    public function test_feedback_rejects_control_characters_in_reason_before_persistence(): void
+    {
+        $feedbacks = new SupportFeedbackLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($feedbacks, $ticket, $actor): void {
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+                try {
+                    $feedbacks->submit(
+                        CanonicalIdentifier::generate(), $ticket, 4, $actor, 5, 'Synthetic feedback.',
+                        'support-feedback-control-'.$index, $actor, $reason,
+                    );
+                    self::fail('A control character was accepted in a support feedback reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support feedback operation reason is invalid.', $exception->getMessage());
+                }
+            }
+
+            self::assertFalse(DB::table('support_ticket_feedback')->where('ticket_id', $ticket->value)->exists());
+        });
+    }
+
     public function test_feedback_requires_an_exact_closed_ticket_revision(): void
     {
         $tickets = new SupportTicketLedger;

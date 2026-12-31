@@ -48,6 +48,18 @@ final class SupportOperationalLedgerPersistenceTest extends TestCase
                 'Root-cause investigation pending.', $coordinator, 'support-problem-key-1', $actor,
                 'record support problem',
             );
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+                try {
+                    $problems->transition(
+                        $problem, 1, SupportProblemState::Investigating, 'Investigation started.', null,
+                        'problem-evidence-unsafe', $actor, $reason,
+                    );
+                    self::fail('A control character was accepted in a support problem reason.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Support problem operation reason is invalid.', $exception->getMessage());
+                }
+            }
+            self::assertSame(1, DB::table('support_problem_history')->where('problem_id', $problem->value)->count());
             $problems->transition(
                 $problem, 1, SupportProblemState::Investigating, 'Investigation started.', null,
                 'problem-evidence-1', $actor, 'start problem investigation',
