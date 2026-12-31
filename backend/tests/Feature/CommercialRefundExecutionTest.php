@@ -302,6 +302,35 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
     }
 
+    public function test_reconciliation_transport_failure_keeps_refund_unresolved(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'refund:reconcile-transport-failure',
+        ), $actor, 'prepare refund status inquiry failure');
+        $refunds->process($refund, 1, $actor, 'persist Processing before status inquiry');
+        $provider = new class implements CommercialRefundOutcomeInquiryAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                throw new \RuntimeException('Synthetic inquiry transport failure.');
+            }
+        };
+
+        self::assertNull((new CommercialRefundExecutionReconciliationWorker($refunds, $provider))
+            ->reconcile($refund, 2, $actor, 'retain unresolved refund after inquiry failure'));
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_refund_execution_history')
+            ->where('refund_execution_id', $refund->value)->count());
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function fixtures(): array
     {
