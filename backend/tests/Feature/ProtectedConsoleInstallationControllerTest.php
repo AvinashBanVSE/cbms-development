@@ -22,6 +22,7 @@ use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Application\Installation\ProtectedInstallationStagingContract;
 use App\Application\Installation\RequestAttributeProtectedInstallationContext;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Http\Controllers\ProtectedConsoleInstallationController;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Tests\TestCase;
@@ -470,6 +471,58 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             ->assertOk()->assertExactJson(['status' => 'accepted', 'serving' => false]);
         $this->postJson($path.'enroll', [...$base, 'session' => 'private-session', 'seed' => 'synthetic-seed', 'code' => '123456'])
             ->assertOk()->assertExactJson(['verified' => false, 'serving' => false]);
+    }
+
+    public function test_protected_console_reconciliation_handler_uses_the_exact_staged_plan_and_purpose(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $owner = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $verification = new InstallationSecretVerification($target, CanonicalIdentifier::generate()->value, 2, 'qualified-operator');
+        $plan = new InstallationStagingPlan(
+            $target, $verification->secretId, 2, 'qualified-operator',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4),
+            'console-authorization', 'Example Legal', 'Private Limited', 'Trading name', 'verified-association',
+            [$owner], $account, 'owner@example.test', 'both_required', hash('sha256', 'reconciliation-route-input'),
+        );
+        $attempt = $this->createMock(ProtectedInstallationAttemptContract::class);
+        $attempt->method('verify')->willReturn($verification);
+        $staging = $this->createMock(ProtectedInstallationStagingContract::class);
+        $staging->method('prepare')->willReturn($plan);
+        $ownerSetup = $this->createMock(ProtectedInstallationOwnerSetupContract::class);
+        $ownerSetup->expects(self::once())->method('reconcileDelivery')->with($plan, 'installation.email');
+        $context = $this->createMock(ProtectedInstallationContext::class);
+        $context->method('operatorReference')->willReturn('qualified-operator');
+        $context->method('verifierKey')->willReturn('protected-verifier-key');
+        $ingress = $this->createMock(TrustedIngressProvider::class);
+        $ingress->method('resolve')->willReturn($plan->ingress);
+        $this->app->instance(ProtectedInstallationAttemptContract::class, $attempt);
+        $this->app->instance(ProtectedInstallationStagingContract::class, $staging);
+        $this->app->instance(ProtectedInstallationFinalizationAdmissionContract::class,
+            $this->createMock(ProtectedInstallationFinalizationAdmissionContract::class));
+        $this->app->instance(ProtectedInstallationOwnerSetupContract::class, $ownerSetup);
+        $this->app->instance(ProtectedInstallationContext::class, $context);
+        $this->app->instance(TrustedIngressProvider::class, $ingress);
+
+        $request = Request::create('/api/v1/protected-console/'.$target->value.'/installation/owner-setup/reconcile', 'POST', [
+            'purpose' => 'installation.email',
+            'secret' => 'synthetic-installation-secret',
+            'operator_authorization' => 'console-authorization',
+            'legal_name' => 'Example Legal',
+            'legal_form' => 'Private Limited',
+            'professional_name' => 'Trading name',
+            'professional_association_reference' => 'verified-association',
+            'owners' => [$owner->value],
+            'account_subject' => $account->value,
+            'email' => 'owner@example.test',
+            'credential_mode' => 'both_required',
+        ]);
+
+        $response = app(ProtectedConsoleInstallationController::class)
+            ->ownerReconcileDelivery($request, $target->value);
+        self::assertSame('reconciled', $response->getData(true)['status']);
+        self::assertSame('installation.email', $response->getData(true)['purpose']);
+        self::assertFalse($response->getData(true)['serving']);
     }
 
     public function test_finalize_admission_route_binds_confirmation_and_returns_only_non_serving_admission(): void

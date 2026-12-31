@@ -203,6 +203,25 @@ final class ProtectedConsoleInstallationController extends Controller
         ]);
     }
 
+    /** Reconcile one uncertain private delivery from qualified provider evidence. */
+    public function ownerReconcileDelivery(Request $request, string $target): JsonResponse
+    {
+        $data = $request->validate([
+            'purpose' => ['required', 'string', 'in:installation.session,installation.temporary,installation.totp,installation.email,installation.setup'],
+        ]);
+        [$plan] = $this->prepareStage($request, $target);
+        $purpose = $this->string($data, 'purpose');
+        $this->ownerSetup->reconcileDelivery($plan, $purpose);
+
+        return response()->json([
+            'target' => $plan->target->value,
+            'generation' => $plan->generation,
+            'purpose' => $purpose,
+            'status' => 'reconciled',
+            'serving' => false,
+        ]);
+    }
+
     /** Return only secret-free progress for the exact owner setup session. */
     public function ownerStatus(Request $request, string $target): JsonResponse
     {
