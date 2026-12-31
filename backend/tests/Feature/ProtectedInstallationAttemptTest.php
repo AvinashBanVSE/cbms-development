@@ -107,6 +107,17 @@ final class ProtectedInstallationAttemptTest extends TestCase
         }
     }
 
+    public function test_installation_attempt_rejects_request_keys_over_the_execution_identity_limit(): void
+    {
+        try {
+            $this->attempt()->begin(CanonicalIdentifier::generate(), 'operator-1', 'authorized isolated test',
+                str_repeat('k', 151), random_bytes(32));
+            self::fail('An oversized request key was accepted for installation execution.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
     public function test_begin_rejects_a_new_target_after_the_main_portal_singleton_exists(): void
     {
         $existingTarget = CanonicalIdentifier::generate();

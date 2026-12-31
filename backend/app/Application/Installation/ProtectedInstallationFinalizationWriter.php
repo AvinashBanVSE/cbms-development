@@ -30,6 +30,8 @@ final class ProtectedInstallationFinalizationWriter
 
     private const OPERATION = 'installation.finalize';
 
+    private const MAX_REQUEST_KEY_BYTES = 150;
+
     public function __construct(
         private readonly DomainTransactionBoundary $transactions,
         private readonly ProtectedConsoleAuthority $console,
@@ -46,7 +48,7 @@ final class ProtectedInstallationFinalizationWriter
         string $requestKey,
     ): ProtectedInstallationCommitResult {
         $this->assertAdmission($plan, $reconciliation, $admission);
-        if (trim($requestKey) === '' || strlen($requestKey) > 255) {
+        if (trim($requestKey) === '' || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
             throw new InvalidArgumentException('Installation finalization request unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);
