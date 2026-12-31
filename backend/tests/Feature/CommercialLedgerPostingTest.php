@@ -147,6 +147,32 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame('commercial_ledger_periods.reopen', $this->lastOperation);
     }
 
+    public function test_financial_period_overlap_is_scoped_to_its_ledger_context(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $context = 'commercial-account:ledger-period-test';
+        $store->openPeriod($context, 'period:first',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            $actor, 'open first financial period');
+
+        try {
+            $store->openPeriod($context, 'period:overlapping',
+                new DateTimeImmutable('2028-06-01T00:00:00Z'), new DateTimeImmutable('2029-06-01T00:00:00Z'),
+                $actor, 'reject overlapping financial period');
+            self::fail('An overlapping period opened in the same ledger context.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger period overlaps an open period.', $exception->getMessage());
+        }
+
+        $store->openPeriod('commercial-account:ledger-independent', 'period:independent',
+            new DateTimeImmutable('2028-06-01T00:00:00Z'), new DateTimeImmutable('2029-06-01T00:00:00Z'),
+            $actor, 'open independent financial period');
+        self::assertSame(1, DB::table('commercial_ledger_periods')->where('context_reference', $context)
+            ->where('state', 'open')->count());
+        self::assertSame(1, DB::table('commercial_ledger_periods')->where('context_reference', 'commercial-account:ledger-independent')
+            ->where('state', 'open')->count());
+    }
+
     public function test_posts_a_linked_balanced_reversal_without_mutating_the_original_journal(): void
     {
         [$actor, $store] = $this->fixtures();

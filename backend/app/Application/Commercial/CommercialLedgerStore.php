@@ -75,7 +75,7 @@ final readonly class CommercialLedgerStore
         return DB::transaction(function () use ($contextReference, $periodReference, $startsAt, $endsAt,
             $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
-            $this->lock('commercial-ledger-period:'.$contextReference.':'.$periodReference);
+            $this->lockPeriodContext($contextReference);
             $existing = DB::table('commercial_ledger_periods')
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)->first();
             if ($existing !== null) {
@@ -279,7 +279,7 @@ final readonly class CommercialLedgerStore
         $this->requireReason($reason);
         DB::transaction(function () use ($contextReference, $periodReference, $actor, $reason): void {
             SecurityChangeFence::acquire();
-            $this->lock('commercial-ledger-period:'.$contextReference.':'.$periodReference);
+            $this->lockPeriodContext($contextReference);
             $period = DB::table('commercial_ledger_periods')
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)
                 ->lockForUpdate()->first();
@@ -314,7 +314,7 @@ final readonly class CommercialLedgerStore
         $this->requireReason($reason);
         DB::transaction(function () use ($contextReference, $periodReference, $actor, $reason): void {
             SecurityChangeFence::acquire();
-            $this->lock('commercial-ledger-period:'.$contextReference.':'.$periodReference);
+            $this->lockPeriodContext($contextReference);
             $period = DB::table('commercial_ledger_periods')
                 ->where('context_reference', $contextReference)->where('stable_reference', $periodReference)
                 ->lockForUpdate()->first();
@@ -398,6 +398,12 @@ final readonly class CommercialLedgerStore
     private function lock(string $key): void
     {
         DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [$key]);
+    }
+
+    /** Serialize overlap checks and lifecycle changes across one ledger context. */
+    private function lockPeriodContext(string $contextReference): void
+    {
+        $this->lock('commercial-ledger-period-context:'.$contextReference);
     }
 
     /** @param array<string,mixed> $snapshot */
