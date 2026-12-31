@@ -78,7 +78,7 @@ final readonly class ObjectStoragePutCoordinator
             throw new InvalidArgumentException('Object storage scan evidence does not match the write request.');
         }
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
-            throw new InvalidArgumentException('Object storage content validation unavailable.');
+            throw new ObjectStorageContentValidationFailure($scan);
         }
 
         // Scanning can cross an external boundary or take long enough for a

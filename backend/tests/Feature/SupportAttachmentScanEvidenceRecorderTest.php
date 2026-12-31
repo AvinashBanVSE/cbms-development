@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Storage\ObjectStorageContentScanResult;
 use App\Application\Storage\ObjectStorageContentScanState;
+use App\Application\Storage\ObjectStorageContentValidationFailure;
 use App\Application\Storage\ObjectStorageFileName;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
@@ -50,6 +51,32 @@ final class SupportAttachmentScanEvidenceRecorderTest extends TestCase
             $write, $reference, $fileName, 'text/plain', 4, $digest,
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1, new DateTimeImmutable(),
             'attachment-scan-test-1', CanonicalIdentifier::generate(), 'record scanner evidence',
+        );
+    }
+
+    public function test_non_passing_storage_scan_evidence_is_bound_before_support_persistence(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST');
+        $fileName = ObjectStorageFileName::fromString('trace.txt');
+        $digest = hash('sha256', 'test');
+        $scan = ObjectStorageContentScanResult::forRequest(
+            ObjectStorageContentScanState::Rejected, 'scan:01JTEST', 'malware_detected', $reference,
+            $fileName, 'text/plain', 4, $digest,
+        );
+        $authority = new class implements AuthorityChangeGuard {
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void {}
+        };
+        $validation = new AuthorizedSupportAttachmentValidationOperations(
+            new SupportAttachmentValidationEvidenceLedger(), new SupportAttachmentLedger(), $authority,
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Support attachment scan evidence is incomplete or unbound.');
+        (new SupportAttachmentScanEvidenceRecorder($validation))->recordNonPassing(
+            new ObjectStorageContentValidationFailure($scan), $reference, $fileName,
+            'text/plain', 4, $digest, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            1, new DateTimeImmutable(), 'attachment-scan-rejected-1', CanonicalIdentifier::generate(),
+            'record rejected scanner evidence',
         );
     }
 }

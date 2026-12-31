@@ -13,6 +13,7 @@ use App\Application\Storage\ObjectStorageCapabilityGuard;
 use App\Application\Storage\ObjectStorageContentScanner;
 use App\Application\Storage\ObjectStorageContentScanResult;
 use App\Application\Storage\ObjectStorageContentScanState;
+use App\Application\Storage\ObjectStorageContentValidationFailure;
 use App\Application\Storage\ObjectStorageFileName;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
@@ -38,15 +39,21 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
             'malware_detected',
         ));
 
-        $this->expectExceptionMessage('Object storage content validation unavailable.');
+        try {
+            $this->coordinator($adapter, $scanner)->put(
+                $this->accessRequest($reference),
+                $this->request($reference),
+                $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'),
+                'application/pdf',
+            );
+            self::fail('A rejected scan proceeded to the adapter.');
+        } catch (ObjectStorageContentValidationFailure $failure) {
+            self::assertSame('Object storage content validation unavailable.', $failure->getMessage());
+            self::assertSame(ObjectStorageContentScanState::Rejected, $failure->scan->state);
+            self::assertSame('scan:01JPUT', $failure->scan->evidenceReference);
+        }
 
-        $this->coordinator($adapter, $scanner)->put(
-            $this->accessRequest($reference),
-            $this->request($reference),
-            $this->content(),
-            ObjectStorageFileName::fromString('invoice.pdf'),
-            'application/pdf',
-        );
         self::assertSame(0, $adapter->putCalls);
         self::assertSame(1, $scanner->scanCalls);
     }
