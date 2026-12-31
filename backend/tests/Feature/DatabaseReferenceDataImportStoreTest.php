@@ -74,6 +74,37 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
         DB::table('platform_reference_data_import_batches')->where('id', $id)->update(['state' => 'active']);
     }
 
+    public function test_database_rejects_snapshot_provenance_that_does_not_match_batch_columns(): void
+    {
+        foreach ([
+            ['source_reference' => 'different-source', 'source_digest' => str_repeat('a', 64)],
+            ['source_reference' => 'synthetic-source', 'source_digest' => str_repeat('b', 64)],
+        ] as $snapshotProvenance) {
+            try {
+                DB::table('platform_reference_data_import_batches')->insert([
+                    'id' => CanonicalIdentifier::generate()->value,
+                    'dataset' => 'india.district',
+                    'version' => 44,
+                    'source_reference' => 'synthetic-source',
+                    'source_digest' => str_repeat('a', 64),
+                    'batch_digest' => str_repeat('c', 64),
+                    'batch_snapshot' => json_encode([
+                        'dataset' => 'india.district',
+                        'version' => 44,
+                        'source_reference' => $snapshotProvenance['source_reference'],
+                        'source_digest' => $snapshotProvenance['source_digest'],
+                        'records' => [['dataset' => 'india.district', 'code' => '001', 'label' => 'Fixture', 'parent_code' => null]],
+                    ], JSON_THROW_ON_ERROR),
+                    'state' => 'staged',
+                    'staged_at' => now('UTC'),
+                ]);
+                self::fail('A reference-data snapshot with mismatched provenance was accepted.');
+            } catch (\Illuminate\Database\QueryException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_staging_authority_rejection_writes_no_batch(): void
     {
         $this->rejectChanges = true;
