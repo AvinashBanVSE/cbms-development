@@ -99,6 +99,8 @@ final class CommercialOfferResolverTest extends TestCase implements AuthorityCha
         self::assertSame('policy.direct.v1', $snapshot['policy_reference']);
         self::assertSame(1, $snapshot['policy_version']);
         self::assertSame('terms.provider.v1', $snapshot['term_reference']);
+        self::assertIsArray($snapshot['policy']);
+        self::assertIsArray($snapshot['provider_agreement']);
         self::assertArrayNotHasKey('rate', $snapshot['policy']);
         self::assertArrayNotHasKey('credentials', $snapshot['provider_agreement']);
     }

@@ -35,8 +35,8 @@ final readonly class CommercialSupportEntitlementResolver
      * the current user. A representative needs their own evaluated identity.
      * This commercial filter grants neither session access nor an SLA.
      *
-     * @param list<CommercialSupportPurpose> $authorizedPurposes
-     * @param list<CommercialSupportPurpose> $contractPurposes
+     * @param  list<CommercialSupportPurpose>  $authorizedPurposes
+     * @param  list<CommercialSupportPurpose>  $contractPurposes
      */
     public function basicApplicable(
         CommercialSubscriptionState $subscription,
@@ -55,8 +55,7 @@ final readonly class CommercialSupportEntitlementResolver
         $restricted = $purpose !== CommercialSupportPurpose::Ordinary;
         $subscriber = match ($subscription) {
             CommercialSubscriptionState::Active => true,
-            CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod =>
-                in_array($purpose, $contractPurposes, true),
+            CommercialSubscriptionState::Trial, CommercialSubscriptionState::GracePeriod => in_array($purpose, $contractPurposes, true),
             CommercialSubscriptionState::PendingActivation => in_array($purpose, [
                 CommercialSupportPurpose::Intake, CommercialSupportPurpose::Activation,
                 CommercialSupportPurpose::ContractSupport,

@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -41,7 +42,7 @@ final readonly class CommercialPaymentReconciliationStore
                 ->whereIn('invoice_id', DB::table('commercial_invoices')->select('id')
                     ->where('context_reference', $definition->contextReference)
                     ->where('commercial_account_reference', $invoice->commercial_account_reference))
-                ->where(function ($query) use ($definition, $allocations): void {
+                ->where(function (Builder $query) use ($definition, $allocations): void {
                     $query->where('invoice_id', $definition->invoice->value)
                         ->orWhereIn('id', $allocations->pluck('payment_attempt_id'));
                 })->orderBy('id')->get();

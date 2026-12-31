@@ -28,6 +28,7 @@ final class CommercialInstantTest extends TestCase
         self::assertSame('2028-02-29T00:00:00.000002+00:00', $book->prices[0]['valid_until']);
     }
 
+    /** @return iterable<array{string}> */
     public static function invalidStarts(): iterable
     {
         foreach (['yesterday', '', '2027-02-29T00:00:00Z', '2027-01-01T00:00:00',
