@@ -20,6 +20,7 @@ use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -221,6 +222,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
 
             public function authorize(ObjectStorageAccessRequest $request): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->calls++;
                 if ($this->calls === 3) {
                     throw new InvalidArgumentException('search authority revoked');
