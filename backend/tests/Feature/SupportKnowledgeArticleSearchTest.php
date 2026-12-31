@@ -11,6 +11,7 @@ use App\Application\Support\KnowledgeArticleState;
 use App\Application\Support\SupportKnowledgeArticleReadAuthorizer;
 use App\Application\Support\SupportKnowledgeArticleSearch;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -83,6 +84,7 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
             public function authorize(CanonicalIdentifier $actor, string $publicationScopeReference,
                 string $audienceReference, ?string $brandReference, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->requests[] = [$actor->value, $publicationScopeReference, $audienceReference, $brandReference, $reason];
             }
         };
@@ -151,6 +153,7 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
             public function authorize(CanonicalIdentifier $actor, string $publicationScopeReference,
                 string $audienceReference, ?string $brandReference, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->calls++;
                 if ($this->calls === 2) {
                     throw new InvalidArgumentException('Support knowledge article access was withdrawn.');
