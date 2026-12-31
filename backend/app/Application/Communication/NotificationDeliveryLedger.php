@@ -26,6 +26,7 @@ final class NotificationDeliveryLedger
         CanonicalIdentifier $actor,
         string $reason,
         ?CanonicalIdentifier $intent = null,
+        ?NotificationPolicyChannelBinding $channelBinding = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($recipientReference, 150, 'Notification delivery recipient is unavailable.');
@@ -33,6 +34,12 @@ final class NotificationDeliveryLedger
         $this->requireIdentifier($channel, 'Notification delivery channel is unavailable.');
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
+        if ($intent !== null && $channelBinding === null) {
+            throw new InvalidArgumentException('Notification delivery channel contract binding is unavailable.');
+        }
+        if ($channelBinding !== null && $channelBinding->channel !== $channel) {
+            throw new InvalidArgumentException('Notification delivery channel contract does not match its channel.');
+        }
         $existing = DB::table('communication_notification_deliveries')
             ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
         if ($existing !== null) {
@@ -44,6 +51,10 @@ final class NotificationDeliveryLedger
                 || DatabaseRow::nullableString($existing, 'source_occurrence_id') !== $occurrence?->value
                 || DatabaseRow::nullableString($existing, 'policy_version_id') !== $policyVersion?->value
                 || DatabaseRow::nullableString($existing, 'source_intent_id') !== $intent?->value
+                || DatabaseRow::nullableString($existing, 'channel_catalogue_id') !== $channelBinding?->catalogue->value
+                || DatabaseRow::nullableString($existing, 'channel_contract_version_id') !== $channelBinding?->contractVersion->value
+                || DatabaseRow::nullableInteger($existing, 'channel_contract_revision') !== $channelBinding?->contractRevision
+                || DatabaseRow::nullableInteger($existing, 'channel_contract_generation') !== $channelBinding?->generation
                 || ! (($existingValidUntil === null && $validUntil === null)
                     || ($existingValidUntil !== null && $validUntil !== null
                         && DatabaseRow::sameTimestamp($existingValidUntil, $validUntil)))) {
@@ -60,6 +71,10 @@ final class NotificationDeliveryLedger
         DB::table('communication_notification_deliveries')->insert([
             'id' => $delivery->value, 'source_occurrence_id' => $occurrence?->value,
             'policy_version_id' => $policyVersion?->value, 'source_intent_id' => $intent?->value,
+            'channel_catalogue_id' => $channelBinding?->catalogue->value,
+            'channel_contract_version_id' => $channelBinding?->contractVersion->value,
+            'channel_contract_revision' => $channelBinding?->contractRevision,
+            'channel_contract_generation' => $channelBinding?->generation,
             'recipient_reference' => $recipientReference,
             'purpose' => $purpose, 'channel' => $channel, 'state' => NotificationDeliveryState::Pending->value,
             'idempotency_key' => $idempotencyKey, 'revision' => 1, 'suppression_reason' => null,
@@ -69,7 +84,7 @@ final class NotificationDeliveryLedger
         $this->deliveryHistory($delivery->value, 1, null, NotificationDeliveryState::Pending->value,
             $actor, $reason, $this->deliverySnapshot($delivery->value, $occurrence?->value, $policyVersion?->value,
                 $intent?->value, $recipientReference, $purpose, $channel,
-                NotificationDeliveryState::Pending->value, 1));
+                NotificationDeliveryState::Pending->value, 1, $channelBinding));
     }
 
     /** Marks a pending delivery expired only after its immutable validity boundary has passed. */
@@ -1056,6 +1071,10 @@ final class NotificationDeliveryLedger
             'source_intent_id' => DatabaseRow::nullableString($row, 'source_intent_id'),
             'recipient_reference' => DatabaseRow::string($row, 'recipient_reference'),
             'purpose' => DatabaseRow::string($row, 'purpose'), 'channel' => DatabaseRow::string($row, 'channel'),
+            'channel_catalogue_id' => DatabaseRow::nullableString($row, 'channel_catalogue_id'),
+            'channel_contract_version_id' => DatabaseRow::nullableString($row, 'channel_contract_version_id'),
+            'channel_contract_revision' => DatabaseRow::nullableInteger($row, 'channel_contract_revision'),
+            'channel_contract_generation' => DatabaseRow::nullableInteger($row, 'channel_contract_generation'),
             'state' => $state, 'suppression_reason' => DatabaseRow::nullableString($row, 'suppression_reason'),
             'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
             'revision' => $revision];
@@ -1063,10 +1082,15 @@ final class NotificationDeliveryLedger
 
     /** @return array<string,mixed> */
     private function deliverySnapshot(string $id, ?string $occurrence, ?string $policyVersion, ?string $intent,
-        string $recipient, string $purpose, string $channel, string $state, int $revision): array
+        string $recipient, string $purpose, string $channel, string $state, int $revision,
+        ?NotificationPolicyChannelBinding $channelBinding = null): array
     {
         return ['id' => $id, 'source_occurrence_id' => $occurrence, 'policy_version_id' => $policyVersion,
             'source_intent_id' => $intent, 'recipient_reference' => $recipient, 'purpose' => $purpose,
+            'channel_catalogue_id' => $channelBinding?->catalogue->value,
+            'channel_contract_version_id' => $channelBinding?->contractVersion->value,
+            'channel_contract_revision' => $channelBinding?->contractRevision,
+            'channel_contract_generation' => $channelBinding?->generation,
             'channel' => $channel,
             'state' => $state, 'revision' => $revision];
     }

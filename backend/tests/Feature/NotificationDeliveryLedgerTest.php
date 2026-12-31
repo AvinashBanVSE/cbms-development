@@ -4,6 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\ChannelCatalogueStore;
+use App\Application\Communication\ChannelQualificationObservation;
+use App\Application\Communication\ChannelQualificationProbe;
+use App\Application\Communication\ChannelQualificationRequest;
+use App\Application\Communication\ChannelQualificationResult;
+use App\Application\Communication\NotificationPolicyChannelBinding;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationDeliveryAttemptOutcome;
 use App\Application\Communication\NotificationDeliveryAttemptState;
 use App\Application\Communication\NotificationDeliveryEvidenceType;
@@ -13,12 +21,16 @@ use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\NotificationIntentState;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\ProviderChannel;
+use App\Application\Communication\ProviderAdapterCapability;
+use App\Application\Communication\ProviderAdapterDefinition;
+use App\Application\Communication\ProviderAdapterRegistry;
 use App\Application\Communication\ProviderEmailEvidenceResult;
 use App\Application\Communication\ProviderEmailEvidenceState;
 use App\Application\Communication\ProviderEmailSubmissionResult;
 use App\Application\Communication\ProviderEmailSubmissionState;
 use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -26,9 +38,16 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\TestCase;
 
-final class NotificationDeliveryLedgerTest extends TestCase
+final class NotificationDeliveryLedgerTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
 
     public function test_delivery_materialization_rejects_invalid_reference_identifier_key_and_reason_values(): void
     {
@@ -302,7 +321,7 @@ final class NotificationDeliveryLedgerTest extends TestCase
         });
     }
 
-    public function test_delivery_materialization_requires_the_processing_intent_binding(): void
+    public function test_delivery_materialization_persists_the_exact_selected_channel_contract_for_a_processing_intent(): void
     {
         $timing = new NotificationTimingLedger;
         $ledger = new NotificationDeliveryLedger;
@@ -321,11 +340,27 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'bound-intent-key', $actor, 'materialize bound intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim bound intent');
+            $channel = $this->channelBinding();
+            try {
+                $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
+                    'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
+                    $actor, 'reject delivery without selected channel contract', $intent);
+                self::fail('A processing intent created a delivery without channel contract evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification delivery channel contract binding is unavailable.', $exception->getMessage());
+            }
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'materialize bound delivery', $intent);
-            self::assertSame($intent->value, DB::table('communication_notification_deliveries')
-                ->where('id', $delivery->value)->value('source_intent_id'));
+                $actor, 'materialize bound delivery', $intent, $channel);
+            $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
+                'account.security', 'email', 'bound-delivery-key', CarbonImmutable::now()->addHour(),
+                $actor, 'materialize bound delivery', $intent, $channel);
+            $stored = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame($intent->value, $stored->source_intent_id);
+            self::assertSame($channel->catalogue->value, $stored->channel_catalogue_id);
+            self::assertSame($channel->contractVersion->value, $stored->channel_contract_version_id);
+            self::assertSame($channel->contractRevision, (int) $stored->channel_contract_revision);
+            self::assertSame($channel->generation, (int) $stored->channel_contract_generation);
         });
     }
 
@@ -350,9 +385,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'claim-binding-intent-key', $actor, 'materialize claim binding intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim claim binding intent');
+            $channel = $this->channelBinding();
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.security', 'email', 'claim-binding-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'materialize claim binding delivery', $intent);
+                $actor, 'materialize claim binding delivery', $intent, $channel);
             self::assertSame(NotificationIntentState::Processing->value,
                 DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
@@ -381,9 +417,10 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 'purpose-binding-intent-key', $actor, 'materialize purpose binding intent');
             $timing->claimIntent($intent, $actor, CarbonImmutable::now()->addMinute(),
                 'claim purpose binding intent');
+            $channel = $this->channelBinding();
             $ledger->materializePending($delivery, $occurrence, $policy, 'recipient-reference',
                 'account.communication', 'email', 'purpose-binding-delivery-key', CarbonImmutable::now()->addHour(),
-                $actor, 'reject mismatched intent purpose', $intent);
+                $actor, 'reject mismatched intent purpose', $intent, $channel);
         });
     }
 
@@ -1546,5 +1583,45 @@ final class NotificationDeliveryLedgerTest extends TestCase
                 DB::table('communication_notification_attempt_endpoint_bindings')
                     ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
         });
+    }
+
+    private function channelBinding(): NotificationPolicyChannelBinding
+    {
+        $actor = CanonicalIdentifier::generate();
+        $probe = new class implements ChannelQualificationProbe
+        {
+            public function inspect(ChannelQualificationRequest $request): ChannelQualificationObservation
+            {
+                $checkedAt = CarbonImmutable::now()->subMinutes(5);
+
+                return new ChannelQualificationObservation('delivery-test-probe', ChannelQualificationResult::Qualified,
+                    $checkedAt, $checkedAt->addHour(), 'fixture:delivery-channel:'.$request->selectionGeneration);
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition('delivery-test.email', 1, [
+            ProviderChannel::Email->value => [ProviderAdapterCapability::Dispatch,
+                ProviderAdapterCapability::DeliveryEvidence, ProviderAdapterCapability::NonDeliveryEvidence],
+        ], $probe));
+        $store = new ChannelCatalogueStore($this, $adapters);
+        $catalogue = $store->register(ProviderChannel::Email, ['label' => 'Synthetic delivery test email'],
+            $actor, 'register delivery test channel');
+        $contract = $store->createVersion($catalogue, [
+            'adapter_identity' => 'delivery-test.email', 'adapter_version' => 1,
+            'capabilities' => ['dispatch', 'delivery_evidence', 'non_delivery_evidence'],
+            'destination' => 'registered-recipient', 'content' => 'registered-template',
+        ], $actor, 'create delivery test contract');
+        $store->validateVersion($contract, $actor, 'validate delivery test contract');
+        $store->publishVersion($contract, 1, $actor, 'publish delivery test contract');
+        $qualification = $store->qualifyVersion($catalogue, 1, $contract, 2, 0, 'test', 'structural_test',
+            $actor, 'record delivery test qualification observation');
+        $applicability = CanonicalIdentifier::generate();
+        $impact = CanonicalIdentifier::generate();
+        $store->selectEffectiveVersion($catalogue, 1, 0, $contract, 2, $qualification,
+            $applicability, $impact, 'test', 'structural_test', $actor, 'select delivery test contract');
+        $store->activate($catalogue, 1, $qualification, $applicability, 'test', 'structural_test',
+            $actor, 'activate delivery test channel');
+
+        return DB::transaction(fn () => (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue));
     }
 }
