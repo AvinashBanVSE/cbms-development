@@ -65,7 +65,17 @@ final readonly class ObjectStorageMetadataSearch
             } catch (InvalidArgumentException) {
                 continue;
             }
-            $results[] = $this->metadata->inspect($reference, $context, $actor, $reason);
+            $snapshot = $this->metadata->inspect($reference, $context, $actor, $reason);
+            // Metadata reads can outlive the authority decision made before
+            // inspection. Recheck immediately before exposing the snapshot.
+            try {
+                $this->access->authorize(new ObjectStorageAccessRequest(
+                    $reference, $actor, $context, 'storage.metadata.search',
+                ));
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+            $results[] = $snapshot;
         }
 
         return $results;

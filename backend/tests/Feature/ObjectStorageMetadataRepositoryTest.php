@@ -202,6 +202,39 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame(0, $authorizationCalls);
     }
 
+    public function test_metadata_search_rechecks_authority_after_inspection_before_returning_snapshot(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:search-revoked');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $repository->registerObject(
+            $reference, ObjectStorageObjectKind::Original, 'main', $context, $actor,
+            'register search revocation fixture',
+        );
+        $searchAccess = new class implements ObjectStorageAccessAuthorizer
+        {
+            private int $calls = 0;
+
+            public function authorize(ObjectStorageAccessRequest $request): void
+            {
+                $this->calls++;
+                if ($this->calls === 3) {
+                    throw new InvalidArgumentException('search authority revoked');
+                }
+            }
+        };
+        $search = new ObjectStorageMetadataSearch($repository, $searchAccess);
+
+        self::assertSame([], $search->byReferencePrefix(
+            'main.portal', 'object:search-', 'main', $context, $actor,
+            'search object metadata with revoked access',
+        ));
+    }
+
     public function test_reusing_an_operation_identity_for_changed_content_is_rejected(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:operation-conflict');
