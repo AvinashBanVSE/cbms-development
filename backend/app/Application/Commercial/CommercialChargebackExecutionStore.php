@@ -14,7 +14,10 @@ use JsonException;
 /** Persists a distinct chargeback lifecycle and never contacts a live provider. */
 final readonly class CommercialChargebackExecutionStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialExecutionOutcomeEvidenceVerifier $outcomeVerifier = new FailClosedCommercialExecutionOutcomeEvidenceVerifier,
+    ) {}
 
     public function initiate(
         CommercialChargebackExecutionDefinition $definition,
@@ -98,10 +101,27 @@ final readonly class CommercialChargebackExecutionStore
         CommercialChargebackExecutionOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
         $this->requireReason($reason);
+        $observed = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)->first();
+        if ($observed === null) {
+            throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
+        }
+        $binding = $this->outcomeBinding($observed);
+        if (! in_array($binding->state, [CommercialChargebackExecutionState::Pending->value,
+            CommercialChargebackExecutionState::Processing->value], true)
+            || $binding->revision !== $expectedRevision
+            || $binding->amountMinor !== $evidence->amountMinor
+            || $binding->currency !== $evidence->currency) {
+            throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
+        }
+        $this->outcomeVerifier->verify($binding, $evidence->outcome->value, $evidence->providerReference,
+            $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference);
 
-        return DB::transaction(function () use ($chargeback, $expectedRevision, $evidence, $actor, $reason): int {
+        return DB::transaction(function () use ($chargeback, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
             $row = $this->lockChargeback($chargeback, $expectedRevision);
+            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
+                throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
+            }
             $state = CommercialChargebackExecutionState::from($this->stringValue($this->rowValue($row, 'state'),
                 'Commercial chargeback state'));
             if (! in_array($state, [CommercialChargebackExecutionState::Pending,
@@ -112,12 +132,7 @@ final readonly class CommercialChargebackExecutionStore
                 throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
             }
             $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial chargeback context');
-            $method = DB::table('commercial_payment_attempts')
-                ->where('id', $this->rowValue($row, 'payment_attempt_id'))
-                ->where('context_reference', $context)->value('method_reference');
-            if (! is_string($method) || $method === '') {
-                throw new InvalidArgumentException('Commercial chargeback execution is already recorded.');
-            }
+            $method = $binding->methodReference;
             $this->lock('commercial-chargeback-execution:'.$context.':'.$method.':'.$evidence->providerReference);
             if (DB::table('commercial_chargeback_executions')
                 ->where('context_reference', $context)
@@ -144,6 +159,28 @@ final readonly class CommercialChargebackExecutionStore
 
             return $next;
         }, 3);
+    }
+
+    private function outcomeBinding(object $row): CommercialExecutionOutcomeBinding
+    {
+        $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial chargeback execution identity');
+        $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial chargeback context');
+        $paymentId = $this->stringValue($this->rowValue($row, 'payment_attempt_id'),
+            'Commercial chargeback payment');
+        $payment = DB::table('commercial_payment_attempts')->where('id', $paymentId)
+            ->where('context_reference', $context)->first();
+        if ($payment === null) {
+            throw new InvalidArgumentException('Commercial chargeback outcome is unavailable.');
+        }
+
+        return new CommercialExecutionOutcomeBinding(
+            'chargeback', $id, $context, $paymentId,
+            $this->stringValue($this->rowValue($payment, 'method_reference'), 'Commercial chargeback method'),
+            $this->integerValue($this->rowValue($row, 'amount_minor')),
+            $this->stringValue($this->rowValue($row, 'currency'), 'Commercial chargeback currency'),
+            $this->stringValue($this->rowValue($row, 'state'), 'Commercial chargeback state'),
+            $this->integerValue($this->rowValue($row, 'revision')),
+        );
     }
 
     /** @return array<string,mixed> */

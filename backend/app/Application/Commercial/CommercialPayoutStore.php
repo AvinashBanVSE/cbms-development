@@ -14,7 +14,10 @@ use JsonException;
 /** Persists provider-neutral payout attempts and authoritative outcome evidence. */
 final readonly class CommercialPayoutStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialExecutionOutcomeEvidenceVerifier $outcomeVerifier = new FailClosedCommercialExecutionOutcomeEvidenceVerifier,
+    ) {}
 
     public function initiate(
         CommercialPayoutDefinition $definition,
@@ -146,10 +149,27 @@ final readonly class CommercialPayoutStore
         CommercialPayoutOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
         $this->requireReason($reason);
+        $observed = DB::table('commercial_payouts')->where('id', $payout->value)->first();
+        if ($observed === null) {
+            throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+        }
+        $binding = $this->outcomeBinding($observed);
+        if (! in_array($binding->state, [CommercialPayoutState::Pending->value,
+            CommercialPayoutState::Processing->value], true)
+            || $binding->revision !== $expectedRevision
+            || $binding->amountMinor !== $evidence->amountMinor
+            || $binding->currency !== $evidence->currency) {
+            throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+        }
+        $this->outcomeVerifier->verify($binding, $evidence->outcome->value, $evidence->providerReference,
+            $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference);
 
-        return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason): int {
+        return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
             $row = $this->lockPayout($payout, $expectedRevision);
+            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
+                throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+            }
             $state = CommercialPayoutState::from($this->stringValue($this->rowValue($row, 'state'), 'Payout state'));
             if (! in_array($state, [CommercialPayoutState::Pending, CommercialPayoutState::Processing], true)
                 || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
@@ -189,6 +209,35 @@ final readonly class CommercialPayoutStore
 
             return $next;
         }, 3);
+    }
+
+    private function outcomeBinding(object $row): CommercialExecutionOutcomeBinding
+    {
+        $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payout identity');
+        $allocationRows = DB::table('commercial_payout_allocations as allocations')
+            ->join('commercial_settlement_obligations as obligations', 'obligations.id', '=', 'allocations.obligation_id')
+            ->where('allocations.payout_id', $id)
+            ->orderBy('allocations.id')
+            ->get(['obligations.obligation_reference', 'allocations.amount_minor', 'allocations.currency'])
+            ->map(fn (object $allocation): array => [
+                'obligation_reference' => $this->stringValue($allocation->obligation_reference,
+                    'Settlement obligation reference'),
+                'amount_minor' => $this->integerValue($allocation->amount_minor),
+                'currency' => $this->stringValue($allocation->currency, 'Settlement allocation currency'),
+            ])->all();
+        $allocations = array_values($allocationRows);
+
+        return new CommercialExecutionOutcomeBinding(
+            'payout', $id,
+            $this->stringValue($this->rowValue($row, 'context_reference'), 'Payout context'),
+            $this->stringValue($this->rowValue($row, 'beneficiary_reference'), 'Payout beneficiary'),
+            $this->stringValue($this->rowValue($row, 'method_reference'), 'Payout method'),
+            $this->integerValue($this->rowValue($row, 'amount_minor')),
+            $this->stringValue($this->rowValue($row, 'currency'), 'Payout currency'),
+            $this->stringValue($this->rowValue($row, 'state'), 'Payout state'),
+            $this->integerValue($this->rowValue($row, 'revision')),
+            $allocations,
+        );
     }
 
     /** @return array<string,mixed> */

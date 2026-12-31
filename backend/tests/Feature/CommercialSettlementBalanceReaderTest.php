@@ -15,6 +15,7 @@ use App\Application\Commercial\CommercialSettlementObligationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialSettlementBalanceReaderTest extends TestCase implements AuthorityChangeGuard
@@ -39,7 +40,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame(0, $initial->settledMinor);
         self::assertSame('unsettled', $initial->status());
 
-        $payoutStore = new CommercialPayoutStore($this);
+        $payoutStore = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $payoutStore->process($payouts[0], 1, $actor, 'process first settlement');
         $reserved = $reader->read('provider.main', 'obligation.1');
         self::assertSame(400, $reserved->reservedMinor);
@@ -70,7 +71,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
     public function test_failed_payout_does_not_extinguish_the_underlying_obligation(): void
     {
         [$actor, , $payouts] = $this->fixture();
-        $store = new CommercialPayoutStore($this);
+        $store = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $store->process($payouts[0], 1, $actor, 'process failed settlement');
         $store->recordOutcome($payouts[0], 2, new CommercialPayoutOutcomeEvidence(
             CommercialPayoutState::Failed, 'provider.payout.failed', 400, 'INR', 'evidence.payout.failed',
@@ -148,7 +149,7 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
             new CommercialSettlementObligationDefinition(
                 'provider.main', 'obligation.1', 'provider.beneficiary', 1000, 'INR',
             ), $actor, 'register settlement obligation');
-        $store = new CommercialPayoutStore($this);
+        $store = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $first = $store->initiate(new CommercialPayoutDefinition(
             'provider.main', 'provider.beneficiary', 'bank.method', 'INR',
             [['obligation_reference' => 'obligation.1', 'amount_minor' => 400]], 'payout.1',

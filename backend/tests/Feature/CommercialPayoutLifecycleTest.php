@@ -16,6 +16,7 @@ use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -99,6 +100,31 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame('pending', $payouts->snapshot($two)['state']);
     }
 
+    public function test_default_fail_closed_verifier_keeps_an_unverified_payout_unresolved(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:unverified', 'provider:one', 500, 'INR',
+        ), $actor, 'register unverified payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:unverified', 'amount_minor' => 500]], 'payout:key:unverified',
+        ), $actor, 'prepare unverified payout outcome');
+
+        try {
+            (new CommercialPayoutStore($this))->recordOutcome($payout, 1, new CommercialPayoutOutcomeEvidence(
+                CommercialPayoutState::Successful, 'provider:unverified-payout', 500, 'INR',
+                'evidence:unverified-payout',
+            ), $actor, 'reject unauthenticated payout outcome');
+            self::fail('An unverified payout outcome was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial execution evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(CommercialPayoutState::Pending->value, $payouts->snapshot($payout)['state']);
+        self::assertSame(1, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+    }
+
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();
@@ -144,6 +170,7 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
     {
         $actor = CanonicalIdentifier::generate();
 
-        return [$actor, new CommercialSettlementObligationStore($this), new CommercialPayoutStore($this)];
+        return [$actor, new CommercialSettlementObligationStore($this),
+            new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier)];
     }
 }

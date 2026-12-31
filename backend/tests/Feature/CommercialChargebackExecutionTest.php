@@ -28,6 +28,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -45,7 +46,7 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
     public function test_one_provider_outcome_cannot_confirm_two_chargeback_records(): void
     {
         [$actor, $source] = $this->fixtures();
-        $store = new CommercialChargebackExecutionStore($this);
+        $store = new CommercialChargebackExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $initiate = static fn (string $key) => $store->initiate(new CommercialChargebackExecutionDefinition(
             'main-portal:direct', $source, 500, 'INR', $key,
         ), $actor, 'prepare independent instruction');
@@ -62,7 +63,7 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
     public function test_records_a_distinct_chargeback_lifecycle_without_rewriting_the_payment(): void
     {
         [$actor, $payment] = $this->fixtures();
-        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargebacks = new CommercialChargebackExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
             'main-portal:direct', $payment, 500, 'INR', 'chargeback:one',
         ), $actor, 'record chargeback event');
@@ -77,6 +78,30 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame(CommercialPaymentAttemptState::Successful->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
         self::assertSame(3, DB::table('commercial_chargeback_execution_history')
+            ->where('chargeback_execution_id', $chargeback->value)->count());
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_chargeback_unresolved(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:unverified-outcome',
+        ), $actor, 'prepare unverified chargeback outcome');
+
+        try {
+            $chargebacks->recordOutcome($chargeback, 1, new CommercialChargebackExecutionOutcomeEvidence(
+                CommercialChargebackExecutionState::Successful, 'provider:unverified-chargeback', 500, 'INR',
+                'evidence:unverified-chargeback',
+            ), $actor, 'reject unauthenticated chargeback outcome');
+            self::fail('An unverified chargeback outcome was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial execution evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(CommercialChargebackExecutionState::Pending->value,
+            $chargebacks->snapshot($chargeback)['state']);
+        self::assertSame(1, DB::table('commercial_chargeback_execution_history')
             ->where('chargeback_execution_id', $chargeback->value)->count());
     }
 
@@ -114,7 +139,7 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         $chargeback = $chargebacks->initiate($chargebackDefinition, $actor, 'initiate chargeback');
         $chargebacks->cancel($chargeback, 1, $actor, 'cancel chargeback before execution');
 
-        $refunds = new CommercialRefundExecutionStore($this);
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
         $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
             'main-portal:direct', $payment, 1500, 'INR', 'refund:remaining-after-chargeback',
         ), $actor, 'initiate remaining refund');
