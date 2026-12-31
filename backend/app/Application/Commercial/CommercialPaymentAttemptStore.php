@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
@@ -140,98 +141,144 @@ final readonly class CommercialPaymentAttemptStore
         // ensures the evidence still refers to the same attempt revision.
         $this->outcomeVerifier->verify($binding, $evidence);
 
-        return DB::transaction(function () use ($attempt, $expectedRevision, $evidence, $actor, $reason, $binding): int {
-            SecurityChangeFence::acquire();
-            $row = DB::table('commercial_payment_attempts')->where('id', $attempt->value)
-                ->lockForUpdate()->first();
-            if ($row === null) {
-                throw new InvalidArgumentException('Commercial payment attempt is unavailable for transition.');
-            }
-            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
-                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
-            }
-            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
-                throw new InvalidArgumentException('Commercial payment attempt is unavailable for transition.');
-            }
-            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
-                throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
-            }
-            $state = $binding->state;
-            $method = $this->rowValue($row, 'method_reference');
-            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial payment context');
-            if (! is_string($method) || $method === '') {
-                throw new InvalidArgumentException('Commercial payment execution is already recorded.');
-            }
-            $this->lock('commercial-payment-execution:'.$context.':'.$method.':'.$evidence->providerReference);
-            if (DB::table('commercial_payment_attempts')->where('context_reference', $context)
-                ->where('method_reference', $method)
-                ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
-                throw new InvalidArgumentException('Commercial payment execution is already recorded.');
-            }
-            $next = $expectedRevision + 1;
-            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payment attempt identity');
-            $paymentId = $evidence->outcome === CommercialPaymentAttemptState::Successful
-                ? CanonicalIdentifier::generate() : null;
-            $outcomeSnapshot = ['attempt_id' => $id, 'provider_reference' => $evidence->providerReference,
-                'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
-                'revision' => $next];
-            if ($paymentId !== null) {
-                $invoice = DB::table('commercial_invoices')->where('id', $row->invoice_id)->sharedLock()->first();
-                if ($invoice === null || $invoice->context_reference !== $context
-                    || $invoice->currency !== $evidence->currency) {
-                    throw new InvalidArgumentException('Successful commercial payment invoice binding is unavailable.');
+        $write = function () use ($attempt, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+            return DB::transaction(function () use ($attempt, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+                SecurityChangeFence::acquire();
+                $row = DB::table('commercial_payment_attempts')->where('id', $attempt->value)
+                    ->lockForUpdate()->first();
+                if ($row === null) {
+                    throw new InvalidArgumentException('Commercial payment attempt is unavailable for transition.');
                 }
-                $paymentSnapshot = ['payment_id' => $paymentId->value, 'attempt_id' => $id,
-                    'invoice_id' => $row->invoice_id, 'context_reference' => $context,
-                    'commercial_account_reference' => $invoice->commercial_account_reference,
-                    'method_reference' => $method, 'amount_minor' => $evidence->amountMinor,
-                    'currency' => $evidence->currency, 'provider_reference' => $evidence->providerReference,
-                    'evidence_reference' => $evidence->evidenceReference];
-                $outcomeSnapshot['payment'] = $paymentSnapshot;
-            }
-            SecurityChangeFence::acquire();
-            $this->authority->verify('commercial_payment_attempts.outcome', $actor,
-                ['attempt_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision],
-                $outcomeSnapshot, $reason);
-            DB::table('commercial_payment_attempts')->where('id', $id)->update([
-                'state' => $evidence->outcome->value, 'revision' => $next,
-                'outcome_provider_reference' => $evidence->providerReference,
-                'outcome_evidence_reference' => $evidence->evidenceReference,
-                'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
-            ]);
-            $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
-            if ($paymentId !== null) {
-                DB::table('commercial_payments')->insert([
-                    'id' => $paymentId->value,
-                    'payment_attempt_id' => $id,
-                    'context_reference' => $context,
-                    'commercial_account_reference' => $invoice->commercial_account_reference,
-                    'invoice_id' => $row->invoice_id,
-                    'method_reference' => $method,
-                    'amount_minor' => $evidence->amountMinor,
-                    'currency' => $evidence->currency,
-                    'provider_reference' => $evidence->providerReference,
-                    'evidence_reference' => $evidence->evidenceReference,
-                    'actor_reference' => $actor->value,
-                    'reason' => $reason,
-                    'created_at' => now(),
-                ]);
-                $paymentHistory = $paymentSnapshot + ['event' => 'successful_payment', 'revision' => 1];
-                DB::table('commercial_payment_history')->insert([
-                    'id' => CanonicalIdentifier::generate()->value,
-                    'payment_id' => $paymentId->value,
-                    'revision' => 1,
-                    'state' => 'successful',
-                    'actor_reference' => $actor->value,
-                    'reason' => $reason,
-                    'snapshot' => json_encode($paymentHistory, JSON_THROW_ON_ERROR
-                        | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-                    'recorded_at' => now(),
-                ]);
-            }
+                if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                    if ($evidence->outcome === CommercialPaymentAttemptState::Successful) {
+                        $this->assertPaymentSuccessEventIfPresent($attempt);
+                    }
 
-            return $next;
-        }, 3);
+                    return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+                }
+                if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Commercial payment attempt is unavailable for transition.');
+                }
+                if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
+                    throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
+                }
+                $state = $binding->state;
+                $method = $this->rowValue($row, 'method_reference');
+                $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial payment context');
+                if (! is_string($method) || $method === '') {
+                    throw new InvalidArgumentException('Commercial payment execution is already recorded.');
+                }
+                $this->lock('commercial-payment-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+                if (DB::table('commercial_payment_attempts')->where('context_reference', $context)
+                    ->where('method_reference', $method)
+                    ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
+                    throw new InvalidArgumentException('Commercial payment execution is already recorded.');
+                }
+                $next = $expectedRevision + 1;
+                $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payment attempt identity');
+                $paymentId = $evidence->outcome === CommercialPaymentAttemptState::Successful
+                    ? CanonicalIdentifier::generate() : null;
+                $outcomeSnapshot = ['attempt_id' => $id, 'provider_reference' => $evidence->providerReference,
+                    'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
+                    'revision' => $next];
+                if ($paymentId !== null) {
+                    $invoice = DB::table('commercial_invoices')->where('id', $row->invoice_id)->sharedLock()->first();
+                    if ($invoice === null || $invoice->context_reference !== $context
+                        || $invoice->currency !== $evidence->currency) {
+                        throw new InvalidArgumentException('Successful commercial payment invoice binding is unavailable.');
+                    }
+                    $paymentSnapshot = ['payment_id' => $paymentId->value, 'attempt_id' => $id,
+                        'invoice_id' => $row->invoice_id, 'context_reference' => $context,
+                        'commercial_account_reference' => $invoice->commercial_account_reference,
+                        'method_reference' => $method, 'amount_minor' => $evidence->amountMinor,
+                        'currency' => $evidence->currency, 'provider_reference' => $evidence->providerReference,
+                        'evidence_reference' => $evidence->evidenceReference];
+                    $outcomeSnapshot['payment'] = $paymentSnapshot;
+                }
+                SecurityChangeFence::acquire();
+                $this->authority->verify('commercial_payment_attempts.outcome', $actor,
+                    ['attempt_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision],
+                    $outcomeSnapshot, $reason);
+                DB::table('commercial_payment_attempts')->where('id', $id)->update([
+                    'state' => $evidence->outcome->value, 'revision' => $next,
+                    'outcome_provider_reference' => $evidence->providerReference,
+                    'outcome_evidence_reference' => $evidence->evidenceReference,
+                    'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
+                ]);
+                $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
+                if ($paymentId !== null) {
+                    DB::table('commercial_payments')->insert([
+                        'id' => $paymentId->value,
+                        'payment_attempt_id' => $id,
+                        'context_reference' => $context,
+                        'commercial_account_reference' => $invoice->commercial_account_reference,
+                        'invoice_id' => $row->invoice_id,
+                        'method_reference' => $method,
+                        'amount_minor' => $evidence->amountMinor,
+                        'currency' => $evidence->currency,
+                        'provider_reference' => $evidence->providerReference,
+                        'evidence_reference' => $evidence->evidenceReference,
+                        'actor_reference' => $actor->value,
+                        'reason' => $reason,
+                        'created_at' => now(),
+                    ]);
+                    $paymentHistory = $paymentSnapshot + ['event' => 'successful_payment', 'revision' => 1];
+                    DB::table('commercial_payment_history')->insert([
+                        'id' => CanonicalIdentifier::generate()->value,
+                        'payment_id' => $paymentId->value,
+                        'revision' => 1,
+                        'state' => 'successful',
+                        'actor_reference' => $actor->value,
+                        'reason' => $reason,
+                        'snapshot' => json_encode($paymentHistory, JSON_THROW_ON_ERROR
+                            | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                        'recorded_at' => now(),
+                    ]);
+                }
+
+                return $next;
+            }, 3);
+        };
+
+        if ($evidence->outcome !== CommercialPaymentAttemptState::Successful) {
+            return $write();
+        }
+
+        $execution = app(ExecutionTransaction::class);
+        $revision = $execution->execute(
+            'commercial',
+            'commercial.payment.outcome',
+            'payment-attempt:'.$attempt->value,
+            'revision:'.$expectedRevision,
+            hash('sha256', json_encode([
+                $attempt->value, $expectedRevision, $evidence->outcome->value, $evidence->providerReference,
+                $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference,
+            ], JSON_THROW_ON_ERROR)),
+            $actor->value,
+            function (string $executionAttempt) use ($attempt, $write, $execution): string {
+                $revision = $write();
+                $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)
+                    ->sharedLock()->first();
+                if ($payment === null) {
+                    throw new InvalidArgumentException('Successful commercial payment is unavailable for event capture.');
+                }
+                $execution->recordEvent($executionAttempt, CommercialEventContracts::PAYMENT_SUCCESSFUL,
+                    'commercial', [
+                        'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
+                            'Commercial payment identity'),
+                        'attempt_id' => $attempt->value,
+                        'invoice_id' => $this->stringValue($this->rowValue($payment, 'invoice_id'),
+                            'Commercial payment invoice'),
+                    ]);
+
+                return (string) $revision;
+            },
+            onCommittedReplay: function () use ($attempt, $expectedRevision, $evidence, $actor, $reason): void {
+                $this->replayRecordedOutcome($attempt, $expectedRevision, $evidence, $actor, $reason);
+            },
+        );
+
+        return (int) $revision;
     }
 
     /** Return the committed revision only for the same persisted terminal outcome and evidence. */
@@ -249,9 +296,39 @@ final readonly class CommercialPaymentAttemptStore
             if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
                 throw new InvalidArgumentException('Commercial payment outcome replay conflicts.');
             }
+            if ($evidence->outcome === CommercialPaymentAttemptState::Successful) {
+                $this->assertPaymentSuccessEventIfPresent($attempt);
+            }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
+    }
+
+    private function assertPaymentSuccessEventIfPresent(CanonicalIdentifier $attempt): void
+    {
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
+        if ($payment === null) {
+            throw new InvalidArgumentException('Successful commercial payment is unavailable.');
+        }
+        $events = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_SUCCESSFUL)
+            ->whereRaw("payload->>'attempt_id' = ?", [$attempt->value])->get(['payload']);
+        if ($events->count() > 1) {
+            throw new InvalidArgumentException('Successful commercial payment event is ambiguous.');
+        }
+        $event = $events->first();
+        if ($events->count() === 1 && $event !== null) {
+            $payload = json_decode($this->stringValue($event->payload,
+                'Successful commercial payment event payload'), true, 512, JSON_THROW_ON_ERROR);
+            if ($payload !== [
+                'payment_id' => $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity'),
+                'attempt_id' => $attempt->value,
+                'invoice_id' => $this->stringValue($this->rowValue($payment, 'invoice_id'),
+                    'Commercial payment invoice'),
+            ]) {
+                throw new InvalidArgumentException('Successful commercial payment event conflicts.');
+            }
+        }
     }
 
     private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,
