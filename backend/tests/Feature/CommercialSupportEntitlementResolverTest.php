@@ -284,7 +284,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         DB::transaction(fn () => $tickets->materializeSubmitted(
             $ticket, 'TKT-bound-premium-1', 'question', 'Premium support question', 'Support details.',
             'requester:premium-1', 'account-context:premium-1', 'scope:premium-1', 'organization:support-1',
-            'provider:premium-1', 'provider:premium-1', 'support-ticket-key:premium-1', $actor,
+            'provider.main', 'provider.main', 'support-ticket-key:premium-1', $actor,
             'submit ticket for accepted premium SLA',
         ));
         $operations = new AuthorizedSupportSlaMeasurementOperations(new SupportSlaMeasurementLedger, $tickets, $this);
@@ -302,6 +302,24 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'calendar_reference' => 'test.bound-calendar', 'calendar_version' => 'v2',
             'provider_agreement_reference' => 'agreement.support-provider', 'provider_agreement_version' => 1,
             'elapsed_seconds' => 60,
+        ]);
+        DB::table('support_tickets')->where('id', $ticket->value)->update([
+            'current_provider_reference' => 'provider.other',
+        ]);
+        try {
+            $adapter->recordPremium(
+                $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1',
+                'cycle:premium-route-mismatch', $cycle, $start, $start->addMinute(),
+                [new SupportSlaInterval($start, $start->addMinute())], [], SupportSlaMeasurementOutcome::Met,
+                CanonicalIdentifier::generate(), 'support-sla-key:premium-route-mismatch', $actor,
+                'reject commercial support route mismatch',
+            );
+            self::fail('A premium SLA measurement crossed the current provider route.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Premium SLA current provider route is unavailable.', $exception->getMessage());
+        }
+        DB::table('support_tickets')->where('id', $ticket->value)->update([
+            'current_provider_reference' => 'provider.main',
         ]);
         $operations = new AuthorizedSupportSlaMeasurementOperations(
             new SupportSlaMeasurementLedger, $tickets, $this,
