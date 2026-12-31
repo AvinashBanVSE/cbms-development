@@ -10,6 +10,7 @@ use App\Application\Communication\NotificationConsentOperation;
 use App\Application\Communication\NotificationConsentOutcome;
 use App\Application\Communication\NotificationConsentPurposeContract;
 use App\Application\Communication\NotificationConsentScope;
+use App\Application\Communication\RecoveryNoticePurposeContract;
 use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -111,17 +112,19 @@ final class NotificationConsentEvaluatorTest extends TestCase
 
     public function test_not_required_requires_a_source_contract_with_independent_basis(): void
     {
-        $contract = new NotificationConsentPurposeContract(
-            'account.security', false, 'purpose-contract:recovery', 'basis:required-security-notice',
-        );
+        $contract = RecoveryNoticePurposeContract::consentPurposeContract();
         $evaluation = (new NotificationConsentEvaluator)->evaluate(
             $contract, new NotificationConsentScope(
-                'account:1', 'main:1', 'org:1', 'sender:1', 'account.security', 'email', 'endpoint:1', 'statement:1',
+                'account:1', 'main:1', 'org:1', 'sender:1', RecoveryNoticePurposeContract::PURPOSE,
+                'email', 'endpoint:1', 'statement:1',
             ), [], CarbonImmutable::parse('2026-12-31T00:00:00Z'),
         );
 
         self::assertSame(NotificationConsentOutcome::NotRequired, $evaluation->outcome);
-        self::assertSame(['purpose-contract:recovery', 'basis:required-security-notice'], $evaluation->evidenceReferences);
+        self::assertSame(RecoveryNoticePurposeContract::PURPOSE, $evaluation->purpose);
+        self::assertSame([
+            'security.recovery_notice.contract.v1', RecoveryNoticePurposeContract::BASIS_IDENTITY,
+        ], $evaluation->evidenceReferences);
     }
 
     public function test_not_required_contract_without_basis_is_rejected(): void
