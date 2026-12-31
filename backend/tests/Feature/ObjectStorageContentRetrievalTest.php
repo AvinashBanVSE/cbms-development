@@ -289,6 +289,36 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         self::assertSame(1, $adapter->readCalls);
     }
 
+    public function test_content_is_not_exposed_when_scan_record_changes_during_retrieval(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $version = $this->version($bytes, 'provider-version:01JCONTENT');
+        $changedEvidence = $this->version(
+            $bytes, 'provider-version:01JCONTENT', scanEvidenceReference: 'scan-evidence:replacement',
+        );
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version, $changedEvidence),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject changed scan record');
+            self::fail('Content with changed scan evidence was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version changed during retrieval.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->readCalls);
+    }
+
     public function test_content_is_not_exposed_when_access_is_revoked_after_provider_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
@@ -334,6 +364,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         string $versionReference,
         ?string $scannerReference = 'scanner:synthetic',
         ?string $scannerVersion = 'v1',
+        string $scanEvidenceReference = 'scan-evidence:01JCONTENT',
     ): ObjectStorageMetadataVersion
     {
         return new ObjectStorageMetadataVersion(
@@ -350,7 +381,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             ObjectStorageContentScanState::Passed,
             $versionReference,
             'evidence:01JCONTENT',
-            'scan-evidence:01JCONTENT',
+            $scanEvidenceReference,
             $scannerReference,
             $scannerVersion,
         );
