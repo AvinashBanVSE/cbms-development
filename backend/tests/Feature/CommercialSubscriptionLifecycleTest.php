@@ -30,6 +30,8 @@ use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionDefinition;
 use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
+use App\Application\Commercial\FailClosedCommercialSubscriptionActivationEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -872,6 +874,133 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame(1, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
     }
 
+    public function test_trial_conversion_can_immediately_activate_distinct_paid_terms_atomically_and_replay_exactly(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial for immediate conversion');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial for immediate conversion');
+        $this->publishPaidOfferDefinitions($actor);
+        $effectiveAt = new DateTimeImmutable('2028-06-01T00:00:00Z');
+        $selection = $this->paidOfferSelection($effectiveAt);
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            $effectiveAt,
+            new DateTimeImmutable('2029-06-01T00:00:00Z'),
+        );
+        $acceptanceVerifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            public int $calls = 0;
+
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void
+            {
+                $this->calls++;
+            }
+        };
+        $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $conversionStore = CommercialSubscriptionTestSupport::store(
+            $this,
+            trialConversionVerifier: $acceptanceVerifier,
+            activationVerifier: $activationVerifier,
+        );
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection,
+            'acceptance:immediate-paid-v1');
+
+        $paid = $conversionStore->convertTrialImmediately(
+            $conversion,
+            $actor,
+            'convert accepted Trial immediately',
+            'activation.condition.paid-v1',
+            'activation.evidence.paid-v1',
+        );
+
+        self::assertSame(CommercialSubscriptionState::Expired->value,
+            DB::table('commercial_subscriptions')->where('id', $trial->value)->value('state'));
+        self::assertSame(CommercialSubscriptionState::Active->value,
+            DB::table('commercial_subscriptions')->where('id', $paid->value)->value('state'));
+        self::assertSame($trial->value,
+            DB::table('commercial_subscriptions')->where('id', $paid->value)->value('replaces_subscription_id'));
+        self::assertSame($replacement->termsFingerprint(),
+            DB::table('commercial_subscriptions')->where('id', $paid->value)->value('accepted_terms_fingerprint'));
+        $trialConversionSnapshot = DB::table('commercial_subscription_history')
+            ->where('subscription_id', $trial->value)->where('revision', 3)->value('snapshot');
+        self::assertIsString($trialConversionSnapshot);
+        $trialConversionEvidence = json_decode($trialConversionSnapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($trialConversionEvidence);
+        self::assertSame('immediate_paid_conversion', $trialConversionEvidence['event'] ?? null);
+        self::assertSame('2029-01-01T00:00:00+00:00', $trialConversionEvidence['previous_effective_until'] ?? null);
+        self::assertSame('2028-06-01T00:00:00+00:00', $trialConversionEvidence['effective_until'] ?? null);
+        self::assertSame(1, count($activationVerifier->bindings));
+        self::assertSame('activation.evidence.paid-v1', $activationVerifier->bindings[0]->evidenceReference);
+        self::assertSame($paid->value, $conversionStore->convertTrialImmediately(
+            $conversion,
+            $actor,
+            'replay immediate Trial conversion',
+            'activation.condition.paid-v1',
+            'activation.evidence.paid-v1',
+        )->value);
+        self::assertSame(2, $acceptanceVerifier->calls);
+        self::assertSame(1, count($activationVerifier->bindings));
+        self::assertSame(1, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $trial->value)->count());
+    }
+
+    public function test_immediate_trial_conversion_rolls_back_when_activation_evidence_is_unavailable(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial for fail-closed conversion');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor,
+            'activate Trial for fail-closed conversion');
+        $this->publishPaidOfferDefinitions($actor);
+        $effectiveAt = new DateTimeImmutable('2028-06-01T00:00:00Z');
+        $selection = $this->paidOfferSelection($effectiveAt);
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            $effectiveAt,
+            new DateTimeImmutable('2029-06-01T00:00:00Z'),
+        );
+        $acceptanceVerifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void {}
+        };
+        $conversionStore = new CommercialSubscriptionStore(
+            $this,
+            new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
+            $acceptanceVerifier,
+            new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
+        );
+
+        try {
+            $conversionStore->convertTrialImmediately(
+                new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection,
+                    'acceptance:immediate-paid-fail-closed'),
+                $actor,
+                'deny immediate conversion without activation evidence',
+                'activation.condition.paid-v1',
+                'activation.evidence.unavailable',
+            );
+            self::fail('Immediate conversion activated paid terms without verified activation evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription activation verification is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(CommercialSubscriptionState::Trial->value,
+            DB::table('commercial_subscriptions')->where('id', $trial->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscriptions')->where('id', $trial->value)->value('revision'));
+        self::assertSame(0, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $trial->value)->count());
+    }
+
     public function test_trial_conversion_fails_closed_without_acceptance_verifier_and_rejects_overlap(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
@@ -1120,11 +1249,11 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         );
     }
 
-    private function paidOfferSelection(): CommercialOfferSelection
+    private function paidOfferSelection(?DateTimeImmutable $effectiveAt = null): CommercialOfferSelection
     {
         return (new CommercialOfferResolver)->resolve(
             'provider.main', 'customer.base', 1, 'main.portal', 'customer.standard', 'terms.provider.v1',
-            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            $effectiveAt ?? new DateTimeImmutable('2029-01-01T00:00:00Z'),
         );
     }
 
