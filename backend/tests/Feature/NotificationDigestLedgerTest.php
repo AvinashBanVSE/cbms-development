@@ -4,21 +4,41 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\ChannelCatalogueStore;
+use App\Application\Communication\ChannelQualificationObservation;
+use App\Application\Communication\ChannelQualificationProbe;
+use App\Application\Communication\ChannelQualificationRequest;
+use App\Application\Communication\ChannelQualificationResult;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDigestCollectionState;
 use App\Application\Communication\NotificationDigestExecution;
 use App\Application\Communication\NotificationDigestLedger;
+use App\Application\Communication\NotificationPolicyChannelBinding;
+use App\Application\Communication\ProviderAdapterCapability;
+use App\Application\Communication\ProviderAdapterDefinition;
+use App\Application\Communication\ProviderAdapterRegistry;
+use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\TestCase;
 
-final class NotificationDigestLedgerTest extends TestCase
+final class NotificationDigestLedgerTest extends TestCase implements AuthorityChangeGuard
 {
     use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
 
     public function test_digest_collection_is_idempotent_deduplicated_and_terminally_closed(): void
     {
@@ -158,9 +178,17 @@ final class NotificationDigestLedgerTest extends TestCase
                 'digest-execution-key', $actor, 'open executable digest');
             $digest->closeCollection($collection, 1, $actor, 'close executable digest');
             $validUntil = CarbonImmutable::now()->addHour();
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $binding = $this->channelBinding();
+            try {
+                $execution->materializeClosedCollection($collection, $delivery, 'sms', $binding,
+                    $validUntil, $actor, 'reject digest channel mismatch');
+                self::fail('Digest execution accepted a selected channel mismatch.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest delivery boundary is unavailable.', $exception->getMessage());
+            }
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'materialize executable digest');
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'replay executable digest');
             self::assertSame('pending', DB::table('communication_notification_deliveries')
                 ->where('id', $delivery->value)->value('state'));
@@ -203,12 +231,53 @@ final class NotificationDigestLedgerTest extends TestCase
                 'digest-replay-binding-key', $actor, 'open replay binding digest');
             $digest->closeCollection($collection, 1, $actor, 'close replay binding digest');
             $validUntil = CarbonImmutable::now()->addHour();
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+            $binding = $this->channelBinding();
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'materialize replay binding digest');
             DB::table('communication_notification_deliveries')->where('id', $delivery->value)
-                ->update(['channel' => 'sms']);
-            $execution->materializeClosedCollection($collection, $delivery, 'email',
+                ->update(['recipient_reference' => 'changed-recipient-reference']);
+            $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
                 $validUntil, $actor, 'reject changed replay binding');
         });
+    }
+
+    private function channelBinding(): NotificationPolicyChannelBinding
+    {
+        $actor = CanonicalIdentifier::generate();
+        $probe = new class implements ChannelQualificationProbe
+        {
+            public function inspect(ChannelQualificationRequest $request): ChannelQualificationObservation
+            {
+                $checkedAt = CarbonImmutable::now()->subMinutes(5);
+
+                return new ChannelQualificationObservation('digest-test-probe', ChannelQualificationResult::Qualified,
+                    $checkedAt, $checkedAt->addHour(), 'fixture:digest-channel:'.$request->selectionGeneration);
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition('digest-test.email', 1, [
+            ProviderChannel::Email->value => [ProviderAdapterCapability::Dispatch,
+                ProviderAdapterCapability::DeliveryEvidence, ProviderAdapterCapability::NonDeliveryEvidence],
+        ], $probe));
+        $store = new ChannelCatalogueStore($this, $adapters);
+        $catalogue = $store->register(ProviderChannel::Email, ['label' => 'Synthetic digest test email'],
+            $actor, 'register digest test channel');
+        $contract = $store->createVersion($catalogue, [
+            'adapter_identity' => 'digest-test.email', 'adapter_version' => 1,
+            'capabilities' => ['dispatch', 'delivery_evidence', 'non_delivery_evidence'],
+            'destination' => 'registered-recipient', 'content' => 'registered-template',
+        ], $actor, 'create digest test contract');
+        $store->validateVersion($contract, $actor, 'validate digest test contract');
+        $store->publishVersion($contract, 1, $actor, 'publish digest test contract');
+        $qualification = $store->qualifyVersion($catalogue, 1, $contract, 2, 0, 'test', 'structural_test',
+            $actor, 'record digest test qualification observation');
+        $applicability = CanonicalIdentifier::generate();
+        $impact = CanonicalIdentifier::generate();
+        $store->selectEffectiveVersion($catalogue, 1, 0, $contract, 2, $qualification,
+            $applicability, $impact, 'test', 'structural_test', $actor, 'select digest test contract');
+        $store->activate($catalogue, 1, $qualification, $applicability, 'test', 'structural_test',
+            $actor, 'activate digest test channel');
+
+        return (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue);
     }
 }

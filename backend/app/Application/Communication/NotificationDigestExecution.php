@@ -22,12 +22,14 @@ final class NotificationDigestExecution
         CanonicalIdentifier $collection,
         CanonicalIdentifier $delivery,
         string $channel,
+        NotificationPolicyChannelBinding $channelBinding,
         CarbonImmutable $validUntil,
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
         $this->requireTransaction();
         if (preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $channel) !== 1
+            || $channelBinding->channel !== $channel
             || $validUntil->lessThanOrEqualTo(CarbonImmutable::now())) {
             throw new InvalidArgumentException('Notification digest delivery boundary is unavailable.');
         }
@@ -63,6 +65,10 @@ final class NotificationDigestExecution
                 && DatabaseRow::string($existing, 'recipient_reference') === $collectionRecipient
                 && DatabaseRow::string($existing, 'purpose') === $intentPurpose
                 && DatabaseRow::string($existing, 'channel') === $channel
+                && DatabaseRow::nullableString($existing, 'channel_catalogue_id') === $channelBinding->catalogue->value
+                && DatabaseRow::nullableString($existing, 'channel_contract_version_id') === $channelBinding->contractVersion->value
+                && DatabaseRow::nullableInteger($existing, 'channel_contract_revision') === $channelBinding->contractRevision
+                && DatabaseRow::nullableInteger($existing, 'channel_contract_generation') === $channelBinding->generation
                 && DatabaseRow::nullableString($existing, 'valid_until') !== null
                 && DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'valid_until'), $validUntil)) {
                 return;
@@ -89,6 +95,7 @@ final class NotificationDigestExecution
             $actor,
             $reason,
             CanonicalIdentifier::fromString($intentId),
+            $channelBinding,
         );
         $this->timing->transitionIntent(
             CanonicalIdentifier::fromString($intentId), DatabaseRow::integer($intentRow, 'revision'),
