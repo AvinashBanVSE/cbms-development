@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Support\CentralSupportKnowledgeArticleReadAuthorizer;
 use App\Application\Support\KnowledgeArticleLedger;
 use App\Application\Support\KnowledgeArticleState;
 use App\Application\Support\SupportKnowledgeArticleReadAuthorizer;
@@ -17,6 +19,54 @@ use Tests\TestCase;
 final class SupportKnowledgeArticleSearchTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_central_read_authorizer_binds_the_exact_search_projection(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $authority = new class implements AuthorityChangeGuard
+        {
+            public array $calls = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls[] = [$operation, $actor?->value, $before, $after, $reason];
+            }
+        };
+
+        (new CentralSupportKnowledgeArticleReadAuthorizer($authority))->authorize(
+            $actor, 'provider-a', 'customer', 'brand-a', 'search authorized knowledge',
+        );
+
+        $projection = [
+            'record_family' => 'support',
+            'record_type' => 'knowledge_article_search',
+            'publication_scope_reference' => 'provider-a',
+            'audience_reference' => 'customer',
+            'brand_reference' => 'brand-a',
+        ];
+        self::assertSame([[
+            'support_knowledge_articles.read', $actor->value, $projection, $projection,
+            'search authorized knowledge',
+        ]], $authority->calls);
+    }
+
+    public function test_central_read_authorizer_propagates_current_authority_denial(): void
+    {
+        $authority = new class implements AuthorityChangeGuard
+        {
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                throw new InvalidArgumentException('Knowledge article authority was denied.');
+            }
+        };
+
+        $this->expectExceptionMessage('Knowledge article authority was denied.');
+        (new CentralSupportKnowledgeArticleReadAuthorizer($authority))->authorize(
+            CanonicalIdentifier::generate(), 'provider-a', 'customer', null, 'deny unauthorized search',
+        );
+    }
 
     public function test_search_returns_only_published_articles_in_the_exact_audience_and_brand(): void
     {
