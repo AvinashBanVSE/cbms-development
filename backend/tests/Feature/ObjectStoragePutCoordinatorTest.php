@@ -22,6 +22,7 @@ use App\Application\Storage\ObjectStoragePutReconciler;
 use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
+use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -160,11 +161,36 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
                 ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf');
             self::fail('A provider write proceeded after access was revoked during scan.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Storage authority was revoked during scan.', $exception->getMessage());
+            self::assertSame('Storage authority was revoked during storage operation.', $exception->getMessage());
         }
 
         self::assertSame(2, $authorizer->calls);
         self::assertSame(0, $adapter->putCalls);
+    }
+
+    public function test_authorization_is_rechecked_after_provider_write_before_returning_commit(): void
+    {
+        $reference = $this->reference();
+        $authorizer = new RevocableObjectStorageAccessAuthorizer;
+        $adapter = new PutAdapter(
+            $this->operationResult(ObjectStorageOperationState::Committed, $reference),
+            afterPut: static fn () => $authorizer->revoke(),
+        );
+        $coordinator = new ObjectStoragePutCoordinator($adapter, $authorizer, new PutScanner($this->passedScan()),
+            new ObjectStorageCapabilityGuard);
+
+        try {
+            $coordinator->put(
+                $this->accessRequest($reference), $this->request($reference), $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+            );
+            self::fail('A committed write result was returned after access was revoked by the provider call.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Storage authority was revoked during storage operation.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->putCalls);
+        self::assertSame(3, $authorizer->calls);
     }
 
     public function test_put_rejects_passed_scan_evidence_bound_to_another_filename(): void
@@ -441,7 +467,7 @@ final class RevocableObjectStorageAccessAuthorizer implements ObjectStorageAcces
     {
         $this->calls++;
         if ($this->revoked) {
-            throw new InvalidArgumentException('Storage authority was revoked during scan.');
+            throw new InvalidArgumentException('Storage authority was revoked during storage operation.');
         }
     }
 
@@ -506,6 +532,7 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
         private readonly ?ObjectStorageOperationResult $reconciliation = null,
         ?array $capabilities = null,
         private readonly bool $bindOperationIdentity = true,
+        private readonly ?Closure $afterPut = null,
     ) {
         $this->definition = new ObjectStorageAdapterDefinition(
             'test.put',
@@ -536,6 +563,9 @@ final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconcil
             $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
         } finally {
             fclose($stream);
+        }
+        if ($this->afterPut !== null) {
+            ($this->afterPut)();
         }
 
         if (! $this->bindOperationIdentity) {

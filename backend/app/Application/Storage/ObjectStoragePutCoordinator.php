@@ -143,6 +143,10 @@ final readonly class ObjectStoragePutCoordinator
         if ($result->state !== ObjectStorageOperationState::Committed) {
             throw new InvalidArgumentException('Object storage write unavailable.');
         }
+        // A provider write or reconciliation can take long enough for the
+        // caller's authorization to change. Do not return a committed result
+        // across a revoked access boundary.
+        $this->access->authorize($accessRequest);
 
         return new ObjectStoragePutExecution($result, $scan);
     }
