@@ -8,6 +8,7 @@ use App\Application\Communication\DatabaseInternalNotificationInboxWriter;
 use App\Application\Communication\InternalNotificationPersistenceWorkflow;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDeliveryEvidenceType;
+use App\Application\Communication\NotificationDeliveryAttemptOutcome;
 use App\Application\Communication\RenderedMessage;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
@@ -87,6 +88,11 @@ final class DatabaseInternalNotificationInboxWriterTest extends TestCase
         self::assertSame(NotificationDeliveryEvidenceType::InternalPersistenceConfirmed->value, $evidence->evidence_type);
         self::assertSame('inbox-item.'.$item, $evidence->evidence_reference);
         self::assertNull($evidence->provider_reference);
+        $attemptRow = DB::table('communication_notification_delivery_attempts')->where('id', $attempt->value)->first();
+        self::assertSame('closed', $attemptRow->state);
+        self::assertSame(NotificationDeliveryAttemptOutcome::InternallyPersisted->value, $attemptRow->outcome);
+        self::assertSame('completed', DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('state'));
     }
 
     public function test_writer_rejects_non_in_app_and_expired_claims(): void

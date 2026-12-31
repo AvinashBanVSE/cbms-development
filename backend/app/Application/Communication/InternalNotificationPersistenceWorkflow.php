@@ -51,6 +51,25 @@ final readonly class InternalNotificationPersistenceWorkflow
             $actor,
             $reason,
         );
+        $this->deliveries->transitionAttempt(
+            $attempt,
+            DatabaseRow::integer($boundAttempt, 'revision'),
+            NotificationDeliveryAttemptState::Closed,
+            NotificationDeliveryAttemptOutcome::InternallyPersisted,
+            $actor,
+            $reason,
+        );
+        $deliveryRow = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+        if ($deliveryRow === null) {
+            throw new InvalidArgumentException('Internal notification delivery is unavailable.');
+        }
+        $this->deliveries->transitionDelivery(
+            $delivery,
+            DatabaseRow::integer($deliveryRow, 'revision'),
+            NotificationDeliveryState::Completed,
+            $actor,
+            $reason,
+        );
 
         return $item;
     }
