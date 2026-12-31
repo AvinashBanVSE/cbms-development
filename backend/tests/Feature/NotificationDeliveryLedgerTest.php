@@ -1506,4 +1506,45 @@ final class NotificationDeliveryLedgerTest extends TestCase
             }
         });
     }
+
+    public function test_attempt_endpoint_binding_is_recipient_scoped_and_immutable(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $endpointReference = 'email-endpoint.'.str_repeat('a', 64);
+        $otherEndpointReference = 'email-endpoint.'.str_repeat('b', 64);
+
+        DB::transaction(function () use ($ledger, $delivery, $worker, $endpointReference, $otherEndpointReference): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'attempt-endpoint-binding-key', CarbonImmutable::now()->addHour(), $worker,
+                'materialize endpoint binding delivery');
+            $deliveryRevision = $ledger->claimPending($delivery, $worker, CarbonImmutable::now()->addMinute(),
+                'claim endpoint binding delivery');
+            $attempt = $ledger->prepareAttempt($delivery, $deliveryRevision, $worker, 'prepare endpoint binding attempt');
+            $attemptRevision = $ledger->beginAttempt($attempt, 1, $worker, 'begin endpoint binding attempt');
+
+            try {
+                $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                    'other-recipient', $endpointReference, $worker, 'reject foreign endpoint binding');
+                self::fail('An endpoint for another recipient was bound to the Attempt.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider endpoint binding is unavailable or stale.', $exception->getMessage());
+            }
+
+            $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                'recipient-reference', $endpointReference, $worker, 'bind exact recipient endpoint');
+            try {
+                $ledger->bindRecipientEndpoint($attempt, $attemptRevision, $deliveryRevision, $worker,
+                    'recipient-reference', $otherEndpointReference, $worker, 'reject endpoint substitution');
+                self::fail('A different endpoint was substituted for the Attempt.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider endpoint binding conflicts.', $exception->getMessage());
+            }
+
+            self::assertSame($endpointReference,
+                DB::table('communication_notification_attempt_endpoint_bindings')
+                    ->where('attempt_id', $attempt->value)->value('endpoint_reference'));
+        });
+    }
 }
