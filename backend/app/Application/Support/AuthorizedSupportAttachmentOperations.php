@@ -6,6 +6,8 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /** Applies central authority and exact ticket/attachment binding before attachment mutation. */
 final readonly class AuthorizedSupportAttachmentOperations
@@ -28,17 +30,22 @@ final readonly class AuthorizedSupportAttachmentOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
-        $ticketSnapshot = $this->tickets->snapshot($ticket);
-        $this->authority->verify('support_attachments.create', $actor, $ticketSnapshot, [
-            'record_family' => 'support', 'record_type' => 'support_attachment',
-            'record_id' => $attachment->value, 'ticket_id' => $ticket->value,
-            'attachment_reference' => $attachmentReference,
-            'state' => SupportAttachmentState::PendingValidation->value, 'revision' => 1,
-        ], $reason);
-        $this->ledger->materializePendingValidation(
+        DB::transaction(function () use (
             $attachment, $attachmentReference, $ticket, $filename, $declaredContentType,
             $byteSize, $storageReference, $idempotencyKey, $actor, $reason,
-        );
+        ): void {
+            $ticketSnapshot = $this->tickets->snapshot($ticket);
+            $this->authority->verify('support_attachments.create', $actor, $ticketSnapshot, [
+                'record_family' => 'support', 'record_type' => 'support_attachment',
+                'record_id' => $attachment->value, 'ticket_id' => $ticket->value,
+                'attachment_reference' => $attachmentReference,
+                'state' => SupportAttachmentState::PendingValidation->value, 'revision' => 1,
+            ], $reason);
+            $this->ledger->materializePendingValidation(
+                $attachment, $attachmentReference, $ticket, $filename, $declaredContentType,
+                $byteSize, $storageReference, $idempotencyKey, $actor, $reason,
+            );
+        }, 3);
     }
 
     public function transition(
@@ -49,12 +56,19 @@ final readonly class AuthorizedSupportAttachmentOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        $before = $this->ledger->snapshot($attachment);
-        $this->authority->verify('support_attachments.transition', $actor, $before, [
-            ...$before, 'record_family' => 'support', 'record_type' => 'support_attachment',
-            'state' => $next->value, 'revision' => $expectedRevision + 1,
-        ], $reason);
+        return DB::transaction(function () use (
+            $attachment, $expectedRevision, $next, $contentDigest, $actor, $reason,
+        ): int {
+            $before = $this->ledger->snapshot($attachment);
+            if (($before['revision'] ?? null) !== $expectedRevision) {
+                throw new InvalidArgumentException('Support attachment is unavailable or stale.');
+            }
+            $this->authority->verify('support_attachments.transition', $actor, $before, [
+                ...$before, 'record_family' => 'support', 'record_type' => 'support_attachment',
+                'state' => $next->value, 'revision' => $expectedRevision + 1,
+            ], $reason);
 
-        return $this->ledger->transition($attachment, $expectedRevision, $next, $contentDigest, $actor, $reason);
+            return $this->ledger->transition($attachment, $expectedRevision, $next, $contentDigest, $actor, $reason);
+        }, 3);
     }
 }
