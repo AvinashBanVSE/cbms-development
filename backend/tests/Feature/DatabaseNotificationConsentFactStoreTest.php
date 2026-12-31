@@ -8,6 +8,7 @@ use App\Application\Communication\DatabaseNotificationConsentFactStore;
 use App\Application\Communication\NotificationConsentFact;
 use App\Application\Communication\NotificationConsentOperation;
 use App\Application\Communication\NotificationConsentScope;
+use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,10 @@ final class DatabaseNotificationConsentFactStoreTest extends TestCase
 
         $facts = $store->forScope($scope);
 
+        $grantId = DB::table('communication_notification_consent_facts')
+            ->where('evidence_reference', 'evidence:1')->value('id');
+        self::assertIsString($grantId);
+        self::assertSame($grantId, CanonicalIdentifier::fromString($grantId)->value);
         self::assertCount(2, $facts);
         self::assertSame(['evidence:1', 'evidence:withdrawal'], array_map(
             static fn (NotificationConsentFact $fact): string => $fact->evidenceReference,

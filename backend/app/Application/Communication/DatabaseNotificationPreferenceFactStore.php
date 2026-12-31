@@ -7,7 +7,6 @@ namespace App\Application\Communication;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
@@ -42,7 +41,7 @@ final class DatabaseNotificationPreferenceFactStore implements NotificationPrefe
         $scope = (clone $base)->orderByDesc('revision')->lockForUpdate()->first();
         $revision = $scope === null ? 1 : (int) $scope->revision + 1;
         DB::table(self::TABLE)->insert([
-            'id' => (string) Str::uuid(),
+            'id' => CanonicalIdentifier::generate()->value,
             'recipient_account_reference' => $fact->recipientAccountReference,
             'account_context_reference' => $fact->accountContextReference,
             'scope_level' => $fact->scopeLevel,

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
@@ -25,7 +25,7 @@ final class DatabaseNotificationConsentFactStore implements NotificationConsentF
         ];
         $values = [
             ...$identity,
-            'id' => (string) Str::uuid(),
+            'id' => CanonicalIdentifier::generate()->value,
             'business_context_reference' => $fact->businessContextReference,
             'sender_identity_reference' => $fact->senderIdentityReference,
             'purpose' => $fact->purpose,

@@ -40,6 +40,10 @@ final class DatabaseNotificationPreferenceFactStoreTest extends TestCase
         self::assertSame('preference-evidence-2', $current[0]->evidenceReference);
         self::assertSame(2, DB::table('communication_notification_preference_facts')
             ->where('recipient_account_reference', $account->value)->count());
+        foreach (DB::table('communication_notification_preference_facts')
+            ->where('recipient_account_reference', $account->value)->pluck('id') as $id) {
+            self::assertSame($id, CanonicalIdentifier::fromString($id)->value);
+        }
     }
 
     public function test_assessment_uses_persisted_scope_facts_and_broad_disable_wins(): void
