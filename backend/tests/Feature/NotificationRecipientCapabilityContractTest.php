@@ -116,7 +116,8 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
 
     public function test_inventory_context_must_be_supported_by_the_event_contract(): void
     {
-        $event = new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+        $this->expectExceptionMessage('Event recipient capability inventory is unavailable.');
+        new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
             'subject' => ['type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
                 'allowed_purposes' => ['account.security'], 'required' => false],
         ], [],
@@ -127,8 +128,5 @@ final class NotificationRecipientCapabilityContractTest extends TestCase
                     'data_access' => 'owner_contact', 'event_time_basis' => 'current_authorized',
                 ],
             ]);
-
-        $this->expectExceptionMessage('Notification policy recipient capability is not applicable.');
-        $event->validateRecipientCapability('designated_administrator', 'account.security');
     }
 }

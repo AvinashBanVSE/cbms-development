@@ -66,12 +66,12 @@ final readonly class NotificationEventDefinitionContract
         $this->fields = self::fields($fields);
         $this->conditionFields = self::identifiers($conditionFields, 'Event condition fields');
         $this->recipientCapabilities = self::identifiers($recipientCapabilities, 'Event recipient capabilities');
+        $this->purposes = self::identifiers($purposes, 'Event purposes', requireOne: true);
         $this->recipientCapabilityInventory = self::recipientCapabilityInventory(
-            $recipientCapabilityInventory, $this->recipientCapabilities,
+            $recipientCapabilityInventory, $this->recipientCapabilities, $this->contexts, $this->purposes,
         );
         $this->templateFields = self::identifiers($templateFields, 'Event template fields');
         $this->consumers = self::identifiers($consumers, 'Event consumers');
-        $this->purposes = self::identifiers($purposes, 'Event purposes', requireOne: true);
         if (! in_array($classification, ['normal', 'sensitive'], true)) {
             throw new InvalidArgumentException('Event classification is unavailable.');
         }
@@ -274,9 +274,16 @@ final readonly class NotificationEventDefinitionContract
 
     /** @param array<array-key,mixed> $inventory
      * @param  list<string>  $capabilities
+     * @param  list<string>  $contexts
+     * @param  list<string>  $purposes
      * @return array<string,array{selector_family:string,context:string,purpose:string,eligibility:string,data_access:string,event_time_basis:string}>
      */
-    private static function recipientCapabilityInventory(array $inventory, array $capabilities): array
+    private static function recipientCapabilityInventory(
+        array $inventory,
+        array $capabilities,
+        array $contexts,
+        array $purposes,
+    ): array
     {
         if ($inventory === []) {
             return [];
@@ -291,6 +298,10 @@ final readonly class NotificationEventDefinitionContract
                 throw new InvalidArgumentException('Event recipient capability inventory is unavailable.');
             }
             $contract = NotificationRecipientCapabilityContract::fromArray($code, self::map($definition));
+            if (! in_array($contract->context, $contexts, true)
+                || ! in_array($contract->purpose, $purposes, true)) {
+                throw new InvalidArgumentException('Event recipient capability inventory is unavailable.');
+            }
             $result[$code] = $contract->toArray();
         }
         ksort($result);
