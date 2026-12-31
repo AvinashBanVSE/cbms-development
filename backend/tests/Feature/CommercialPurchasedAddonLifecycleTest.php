@@ -273,6 +273,15 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         }
         $catalogue->update(['state' => CommercialCatalogueRecordState::Active->value]);
 
+        $product->update(['state' => CommercialCatalogueRecordState::Inactive->value]);
+        try {
+            $addons->createPending($definition, $actor, 'reject inactive base product');
+            self::fail('An add-on was accepted against an inactive base product.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on product compatibility is unavailable.', $exception->getMessage());
+        }
+        $product->update(['state' => CommercialCatalogueRecordState::Active->value]);
+
         $productId = $product->value('id');
         DB::table('commercial_catalogue_versions')->where('catalogue_id', $productId)->update([
             'definition' => json_encode([
