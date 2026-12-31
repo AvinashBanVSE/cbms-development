@@ -36,7 +36,8 @@ final readonly class AuthorizedInternalAssistanceOperations
             $request, $requestReference, $sourceTicket, $submittingDeskReference,
             $receivingDeskReference, $purpose, $idempotencyKey, $actor, $reason,
         ): void {
-            $this->authority->verify('support_iar.create', $actor, [], [
+            $ticketSnapshot = $this->tickets->snapshot($sourceTicket);
+            $this->authority->verify('support_iar.create', $actor, $ticketSnapshot, [
                 'record_family' => 'support', 'record_type' => 'internal_assistance_request',
                 'record_id' => $request->value, 'request_reference' => $requestReference,
                 'source_ticket_id' => $sourceTicket->value,

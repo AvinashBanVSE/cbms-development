@@ -39,6 +39,13 @@ final class AuthorizedInternalAssistanceOperationsTest extends TestCase
                 if (($after['record_family'] ?? null) !== 'support') {
                     throw new InvalidArgumentException('Support record family unavailable.');
                 }
+                if ($operation === 'support_iar.create'
+                    && (($before['record_family'] ?? null) !== 'support'
+                        || ($before['record_type'] ?? null) !== 'support_ticket'
+                        || ($before['record_id'] ?? null) !== ($after['source_ticket_id'] ?? null)
+                        || ($before['scope_reference'] ?? null) === null)) {
+                    throw new InvalidArgumentException('Support IAR source binding unavailable.');
+                }
             }
         };
         $tickets = new SupportTicketLedger;
