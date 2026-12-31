@@ -391,8 +391,9 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 
     public function test_closed_digest_materializes_delivery_then_completes_intent_and_occurrence(): void
     {
-        $digest = new NotificationDigestLedger(new AllowNotificationDigestItemEligibilityGuard);
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $eligibility = new AllowNotificationDigestItemEligibilityGuard;
+        $digest = new NotificationDigestLedger($eligibility);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger, $eligibility);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -449,6 +450,60 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 ->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
                 ->where('id', $occurrence->value)->value('state'));
+            self::assertSame(1, $eligibility->revalidationCalls);
+        });
+    }
+
+    public function test_closed_digest_does_not_create_delivery_when_recipient_eligibility_changed(): void
+    {
+        $eligibility = new AllowNotificationDigestItemEligibilityGuard;
+        $digest = new NotificationDigestLedger($eligibility);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger, $eligibility);
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $eventDefinition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        DB::transaction(function () use (
+            $digest, $execution, $eligibility, $collection, $occurrence, $intent, $policy, $delivery, $event,
+            $eventDefinition, $actor,
+        ): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-revalidation-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest revalidation occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-revalidation-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest revalidation intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, CarbonImmutable::now()->addHour(), 'digest-revalidation-collection', $actor,
+                'open digest for revalidation', 'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $eventDefinition, $start, $actor, 'digest.revalidation.item');
+            $digest->addItem($collection, $event, $event->value, 'digest-revalidation-membership', $actor,
+                'admit digest item');
+            $digest->closeCollection($collection, 1, $actor, 'close digest for revalidation');
+            $eligibility->revalidatedRecipientEvidence = 'eligibility.revoked';
+
+            try {
+                $execution->materializeClosedCollection($collection, $delivery, 'email', $this->channelBinding(),
+                    CarbonImmutable::now()->addHour(), $actor, 'reject stale digest recipient');
+                self::fail('Digest delivery was materialized after recipient eligibility changed.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item disclosure evidence is stale.', $exception->getMessage());
+            }
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
+            self::assertSame('processing', DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
+            self::assertSame(1, $eligibility->revalidationCalls);
         });
     }
 
@@ -614,6 +669,10 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
 {
     public ?CanonicalIdentifier $actorOverride = null;
 
+    public ?string $revalidatedRecipientEvidence = null;
+
+    public int $revalidationCalls = 0;
+
     public function admit(
         \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
     ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
@@ -622,6 +681,23 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
             ($this->actorOverride ?? $request->actor)->value,
             $request->recipientReference, $request->contextKind, $request->contextReference, $request->purpose,
             'fixture:authorization', 'fixture:classification', 'fixture:recipient-eligibility',
+        );
+    }
+
+    public function revalidate(
+        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
+    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        $this->revalidationCalls++;
+        $evidence = $this->admit($request);
+        if ($this->revalidatedRecipientEvidence === null) {
+            return $evidence;
+        }
+
+        return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
+            $evidence->collectionReference, $evidence->eventOccurrenceReference, $evidence->itemReference,
+            $evidence->actorReference, $evidence->recipientReference, $evidence->contextKind,
+            $evidence->contextReference, $evidence->purpose, $evidence->authorizationEvidenceReference,
+            $evidence->classificationEvidenceReference, $this->revalidatedRecipientEvidence,
         );
     }
 }

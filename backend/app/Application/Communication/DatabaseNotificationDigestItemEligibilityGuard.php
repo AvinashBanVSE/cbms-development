@@ -26,6 +26,19 @@ final readonly class DatabaseNotificationDigestItemEligibilityGuard implements N
 
     public function admit(NotificationDigestItemEligibilityRequest $request): NotificationDigestItemEligibilityEvidence
     {
+        return $this->evaluate($request, NotificationDigestCollectionState::Open, 'notification_digest_items.admit');
+    }
+
+    public function revalidate(NotificationDigestItemEligibilityRequest $request): NotificationDigestItemEligibilityEvidence
+    {
+        return $this->evaluate($request, NotificationDigestCollectionState::Closed, 'notification_digest_items.disclose');
+    }
+
+    private function evaluate(
+        NotificationDigestItemEligibilityRequest $request,
+        NotificationDigestCollectionState $requiredState,
+        string $operation,
+    ): NotificationDigestItemEligibilityEvidence {
         if (DB::transactionLevel() < 1 || $request->reason === '' || trim($request->reason) !== $request->reason
             || mb_strlen($request->reason) > 500 || preg_match('/[\r\n\x00]/', $request->reason) === 1) {
             throw new InvalidArgumentException('Notification digest item admission is unavailable.');
@@ -37,7 +50,7 @@ final readonly class DatabaseNotificationDigestItemEligibilityGuard implements N
                 'recipient_eligibility_evidence_reference', 'recipient_context_kind', 'recipient_context_reference',
                 'state', 'revision',
             ]);
-        if ($collection === null || DatabaseRow::string($collection, 'state') !== NotificationDigestCollectionState::Open->value
+        if ($collection === null || DatabaseRow::string($collection, 'state') !== $requiredState->value
             || DatabaseRow::value($collection, 'recipient_eligibility_evidence_reference') === null
             || DatabaseRow::string($collection, 'recipient_reference') !== $request->recipientReference
             || DatabaseRow::string($collection, 'recipient_context_kind') !== $request->contextKind
@@ -85,10 +98,10 @@ final readonly class DatabaseNotificationDigestItemEligibilityGuard implements N
             'classification_evidence_reference' => $classificationEvidence,
             'recipient_eligibility_evidence_reference' => $recipientEvidence,
         ];
-        $this->authority->verify('notification_digest_items.admit', $request->actor, [
+        $this->authority->verify($operation, $request->actor, [
             'collection_id' => $request->collection->value,
             'collection_revision' => DatabaseRow::integer($collection, 'revision'),
-            'state' => NotificationDigestCollectionState::Open->value,
+            'state' => $requiredState->value,
         ], $after, $request->reason);
         $authorizationEvidence = 'notification-digest-authorization.sha256:'.hash('sha256', json_encode([
             'actor' => $request->actor->value, 'consumer' => $this->consumerReference, ...$after,
