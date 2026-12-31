@@ -152,6 +152,8 @@ final readonly class CommercialInitialProvisioning
         ?CreationCapacity $capacity,
     ): void {
         if (DB::transactionLevel() < 1 || $business->value !== $plan->business->value
+            || $actor->purpose !== 'provisioning' || $actor->actor->value !== $actor->account->value
+            || ! $plan->permitsCreator($actor->kind, $actor->context)
             || ! in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
             throw new InvalidArgumentException('Initial commercial completion is unavailable.');
         }

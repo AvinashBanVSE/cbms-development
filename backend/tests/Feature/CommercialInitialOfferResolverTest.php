@@ -245,6 +245,17 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
         self::assertNotNull($capacity->initialCommercialReceipt);
+        $changedCreator = TrustedContext::fromVerifiedFacts(
+            $trusted->actor, $trusted->account, 'provider', $trusted->context, 'provisioning',
+        );
+        try {
+            DB::transaction(fn () => $provisioning->assertEstablished(
+                $changedCreator, $plan, $business, $attempt, $capacity,
+            ));
+            self::fail('Commercial completion accepted a creator context with a changed actor kind.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Initial commercial completion binding is unavailable.', $exception->getMessage());
+        }
         try {
             DB::transaction(fn () => $provisioning->assertEstablished($trusted, $plan, $business,
                 CanonicalIdentifier::generate()->value, $capacity));
