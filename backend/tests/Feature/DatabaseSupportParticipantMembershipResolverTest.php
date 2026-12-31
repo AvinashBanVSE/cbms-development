@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\DatabaseNotificationSupportRecordRecipientEligibilityReader;
 use App\Application\Support\AuthorizedSupportParticipantOperations;
 use App\Application\Support\DatabaseSupportParticipantMembershipResolver;
+use App\Application\Support\SupportNotificationParticipantMembershipReader;
 use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportTicketLedger;
@@ -107,6 +109,13 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         ]);
         self::assertStringStartsWith('support-membership.sha256:', (string) DB::table('support_ticket_participants')
             ->where('id', $participant->value)->value('membership_evidence_reference'));
+        $eligible = (new DatabaseNotificationSupportRecordRecipientEligibilityReader(
+            new SupportNotificationParticipantMembershipReader(new DatabaseSupportParticipantMembershipResolver),
+        ))->eligibleForRecord(
+            $ticket->value, 'support.ticket', $ticket->value, 'support.ticket', 'current_authorized', null,
+        );
+        self::assertCount(1, $eligible);
+        self::assertSame($account->value, $eligible[0]->candidate->reference);
     }
 
     public function test_authorized_customer_unit_participant_add_persists_exact_current_membership_evidence(): void
