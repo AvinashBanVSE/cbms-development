@@ -168,6 +168,14 @@ final readonly class CommercialChargebackExecutionStore
                 'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
             ]);
             $this->history($id, $next, $evidence->outcome, $actor, $reason, $snapshot);
+            if ($evidence->outcome === CommercialChargebackExecutionState::Successful) {
+                (new CommercialPaymentReversalFinalizer($this->authority))->afterSuccessfulChargeback(
+                    CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'payment_attempt_id'),
+                        'Commercial chargeback payment identity')),
+                    $actor,
+                    $reason,
+                );
+            }
 
             return $next;
         }, 3);

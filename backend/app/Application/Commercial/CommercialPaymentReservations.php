@@ -29,6 +29,43 @@ final class CommercialPaymentReservations
         return $chargebacks + $refunds;
     }
 
+    /** @return array{amount_minor:int,sources:list<array{type:string,reference:string,amount_minor:int}>} */
+    public static function confirmedReversals(CanonicalIdentifier $payment): array
+    {
+        $sources = [];
+        foreach (DB::table('commercial_chargeback_executions')
+            ->where('payment_attempt_id', $payment->value)
+            ->where('state', CommercialChargebackExecutionState::Successful->value)
+            ->orderBy('id')->get(['id', 'amount_minor']) as $row) {
+            $sources[] = [
+                'type' => 'chargeback',
+                'reference' => self::identifier($row->id),
+                'amount_minor' => self::total($row->amount_minor),
+            ];
+        }
+        foreach (DB::table('commercial_refund_executions')
+            ->where('payment_attempt_id', $payment->value)
+            ->where('state', CommercialRefundExecutionState::Successful->value)
+            ->orderBy('id')->get(['id', 'amount_minor']) as $row) {
+            $sources[] = [
+                'type' => 'refund',
+                'reference' => self::identifier($row->id),
+                'amount_minor' => self::total($row->amount_minor),
+            ];
+        }
+        usort($sources, static fn (array $left, array $right): int => [$left['type'], $left['reference']]
+            <=> [$right['type'], $right['reference']]);
+        $total = 0;
+        foreach ($sources as $source) {
+            if ($total > PHP_INT_MAX - $source['amount_minor']) {
+                throw new InvalidArgumentException('Commercial payment balance exceeds supported precision.');
+            }
+            $total += $source['amount_minor'];
+        }
+
+        return ['amount_minor' => $total, 'sources' => $sources];
+    }
+
     private static function total(mixed $value): int
     {
         if ((! is_int($value) && ! is_string($value)) || ! ctype_digit((string) $value)
@@ -37,5 +74,14 @@ final class CommercialPaymentReservations
         }
 
         return (int) $value;
+    }
+
+    private static function identifier(mixed $value): string
+    {
+        if (! is_string($value) || $value === '') {
+            throw new InvalidArgumentException('Commercial payment reversal identity is unavailable.');
+        }
+
+        return $value;
     }
 }

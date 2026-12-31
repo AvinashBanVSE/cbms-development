@@ -23,11 +23,20 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
 {
     use DatabaseTransactions;
 
+    /** @var list<string> */
+    private array $operations = [];
+
+    private ?string $deniedOperation = null;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
+        if ($this->deniedOperation === $operation) {
+            throw new InvalidArgumentException('Commercial invoice creation denied.');
+        }
+        $this->operations[] = $operation;
     }
 
     public function test_zero_payable_issue_preserves_both_events_without_a_payment(): void
@@ -58,6 +67,16 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
             new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'));
     }
 
+    public function test_invoice_canonical_snapshot_preserves_due_time_microseconds(): void
+    {
+        $snapshot = json_decode($this->definition(
+            new DateTimeImmutable('2028-06-01T00:00:00.123456+00:00'),
+        )->canonicalSnapshot(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($snapshot);
+        self::assertSame('2028-06-01T00:00:00.123456+00:00', $snapshot['due_at'] ?? null);
+    }
+
     public function test_creates_an_immutable_draft_snapshot_and_marks_an_issued_invoice_past_due_by_server_time(): void
     {
         [$actor, $store] = $this->fixtures();
@@ -77,6 +96,44 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertSame(3, $store->markPastDue($invoice, 2, $actor, 'mark invoice past due'));
         self::assertSame('past_due', $store->snapshot($invoice)['state']);
         self::assertSame(3, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+    }
+
+    public function test_exact_invoice_creation_replay_returns_the_existing_invoice_after_issue(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = $store->createDraft($definition, $actor, 'create invoice for exact replay');
+        $store->issue($invoice, 1, $actor, 'issue invoice before exact replay');
+
+        $replayed = $store->createDraft($definition, $actor, 'replay invoice after issue');
+
+        self::assertSame($invoice->value, $replayed->value);
+        self::assertSame('open', $store->snapshot($invoice)['state']);
+        self::assertSame(1, DB::table('commercial_invoices')->count());
+        self::assertSame(1, DB::table('commercial_invoice_lines')->where('invoice_id', $invoice->value)->count());
+        self::assertSame(2, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+        self::assertSame(2, count(array_filter($this->operations,
+            static fn (string $operation): bool => $operation === 'commercial_invoices.create')));
+    }
+
+    public function test_exact_invoice_creation_replay_rechecks_current_authority(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = $store->createDraft($definition, $actor, 'create invoice before denied replay');
+        $this->deniedOperation = 'commercial_invoices.create';
+
+        try {
+            $store->createDraft($definition, $actor, 'deny invoice replay under changed authority');
+            self::fail('An exact invoice replay bypassed current creation authority.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial invoice creation denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+
+        self::assertSame($invoice->value, DB::table('commercial_invoices')->value('id'));
+        self::assertSame(1, DB::table('commercial_invoices')->count());
+        self::assertSame(1, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
     }
 
     public function test_rejects_unbound_accounts_future_due_dates_and_duplicate_lines(): void

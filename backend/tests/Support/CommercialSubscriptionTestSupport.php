@@ -16,8 +16,10 @@ use App\Application\Commercial\CommercialSubscriptionRestorationEligibilityEvide
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialTrialConversionCapacityEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialRepeatEligibilityEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialTrialConversionCapacityEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +35,7 @@ final class CommercialSubscriptionTestSupport
         ?CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = null,
         ?CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = null,
         ?CommercialSubscriptionRestorationEligibilityEvidenceVerifier $restorationVerifier = null,
+        ?CommercialTrialConversionCapacityEvidenceVerifier $trialConversionCapacityVerifier = null,
     ): CommercialSubscriptionStore {
         return new CommercialSubscriptionStore(
             $authority,
@@ -40,6 +43,7 @@ final class CommercialSubscriptionTestSupport
             $trialConversionVerifier ?? new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
             $activationVerifier ?? new AcceptingCommercialSubscriptionActivationEvidenceVerifier,
             $restorationVerifier ?? new AcceptingCommercialSubscriptionRestorationEligibilityEvidenceVerifier,
+            $trialConversionCapacityVerifier ?? new FailClosedCommercialTrialConversionCapacityEvidenceVerifier,
         );
     }
 

@@ -86,6 +86,75 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
             ->where('chargeback_execution_id', $chargeback->value)->count());
     }
 
+    public function test_full_confirmed_chargeback_reverses_the_payment_with_its_linked_evidence(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 1500, 'INR', 'chargeback:full-reversal',
+        ), $actor, 'reserve full confirmed chargeback');
+        $chargebacks->recordOutcome($chargeback, 1, new CommercialChargebackExecutionOutcomeEvidence(
+            CommercialChargebackExecutionState::Successful, 'provider:full-chargeback', 1500, 'INR',
+            'evidence:full-chargeback',
+        ), $actor, 'confirm full chargeback');
+
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $history = DB::table('commercial_payment_attempt_history')->where('attempt_id', $payment->value)
+            ->where('state', CommercialPaymentAttemptState::ReversedRefunded->value)->first();
+        self::assertNotNull($history);
+        self::assertIsString($history->snapshot);
+        $snapshot = json_decode($history->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertSame(1500, $snapshot['confirmed_reversal_minor'] ?? null);
+        $reversals = $snapshot['confirmed_reversals'] ?? null;
+        self::assertIsArray($reversals);
+        self::assertSame([['type' => 'chargeback', 'reference' => $chargeback->value, 'amount_minor' => 1500]],
+            $reversals);
+    }
+
+    public function test_confirmed_chargeback_and_refund_combine_before_full_payment_reversal(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:combined-reversal',
+        ), $actor, 'reserve partial confirmed chargeback');
+        $chargebacks->recordOutcome($chargeback, 1, new CommercialChargebackExecutionOutcomeEvidence(
+            CommercialChargebackExecutionState::Successful, 'provider:combined-chargeback', 500, 'INR',
+            'evidence:combined-chargeback',
+        ), $actor, 'confirm partial chargeback');
+        self::assertSame(CommercialPaymentAttemptState::Successful->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+
+        $refunds = new CommercialRefundExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 1000, 'INR', 'refund:combined-reversal',
+        ), $actor, 'reserve remaining refund balance');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:combined-refund', 1000, 'INR',
+            'evidence:combined-refund',
+        ), $actor, 'confirm remaining refund');
+
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
+            DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $history = DB::table('commercial_payment_attempt_history')->where('attempt_id', $payment->value)
+            ->where('state', CommercialPaymentAttemptState::ReversedRefunded->value)->first();
+        self::assertNotNull($history);
+        self::assertIsString($history->snapshot);
+        $snapshot = json_decode($history->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertSame(1500, $snapshot['confirmed_reversal_minor'] ?? null);
+        $reversals = $snapshot['confirmed_reversals'] ?? null;
+        self::assertIsArray($reversals);
+        self::assertSame(['chargeback', 'refund'], array_column($reversals, 'type'));
+        self::assertSame([$chargeback->value, $refund->value],
+            array_column($reversals, 'reference'));
+    }
+
     public function test_default_fail_closed_verifier_keeps_an_unverified_chargeback_unresolved(): void
     {
         [$actor, $payment] = $this->fixtures();

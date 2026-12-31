@@ -27,9 +27,54 @@ final readonly class CommercialInvoiceStore
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $this->assertAccountContext($definition->commercialAccountReference, $definition->contextReference);
-            $this->lock('commercial-invoice:'.$definition->commercialAccountReference.':'.$definition->canonicalSnapshot());
-            $id = CanonicalIdentifier::generate();
             $snapshot = $definition->canonicalSnapshot();
+            $this->lock('commercial-invoice:'.$definition->commercialAccountReference.':'.$snapshot);
+            $existing = DB::table('commercial_invoices')
+                ->where('commercial_account_reference', $definition->commercialAccountReference)
+                ->whereRaw('snapshot = ?::jsonb', [$snapshot])
+                ->lockForUpdate()->first();
+            if ($existing !== null) {
+                $id = CanonicalIdentifier::fromString($this->stringValue(
+                    $this->rowValue($existing, 'id'), 'Commercial invoice identity',
+                ));
+                $state = CommercialInvoiceState::tryFrom($this->stringValue(
+                    $this->rowValue($existing, 'state'), 'Commercial invoice state',
+                ));
+                if ($state === null
+                    || $this->stringValue($this->rowValue($existing, 'context_reference'),
+                        'Commercial invoice context') !== $definition->contextReference
+                    || $this->stringValue($this->rowValue($existing, 'currency'), 'Commercial invoice currency')
+                        !== $definition->currency
+                    || $this->integerValue($this->rowValue($existing, 'total_minor')) !== $definition->totalMinor()
+                    || ! $this->sameInstant($this->rowValue($existing, 'due_at'), $definition->dueAt)
+                    || $this->stringValue($this->rowValue($existing, 'seller_reference'), 'Commercial invoice seller')
+                        !== $definition->responsibility->sellerReference
+                    || $this->stringValue($this->rowValue($existing, 'issuer_reference'), 'Commercial invoice issuer')
+                        !== $definition->responsibility->issuerReference
+                    || $this->stringValue($this->rowValue($existing, 'billing_party_reference'),
+                        'Commercial invoice billing party') !== $definition->responsibility->billingPartyReference
+                    || $this->stringValue($this->rowValue($existing, 'tax_context_reference'),
+                        'Commercial invoice tax context') !== $definition->responsibility->taxContextReference) {
+                    throw new InvalidArgumentException('Commercial invoice idempotency binding is unavailable.');
+                }
+                $revision = $this->integerValue($this->rowValue($existing, 'revision'));
+                $this->authority->verify('commercial_invoices.create', $actor, [
+                    'invoice_id' => $id->value,
+                    'state' => $state->value,
+                    'revision' => $revision,
+                    'snapshot' => $snapshot,
+                ], [
+                    'invoice_id' => $id->value,
+                    'state' => $state->value,
+                    'revision' => $revision,
+                    'total_minor' => $definition->totalMinor(),
+                    'snapshot' => $snapshot,
+                    'replay' => true,
+                ], $reason);
+
+                return $id;
+            }
+            $id = CanonicalIdentifier::generate();
             $after = ['invoice_id' => $id->value, 'state' => CommercialInvoiceState::Draft->value,
                 'total_minor' => $definition->totalMinor(), 'snapshot' => $snapshot];
             $this->authority->verify('commercial_invoices.create', $actor, [], $after, $reason);
@@ -254,6 +299,18 @@ final readonly class CommercialInvoiceStore
         if ($row === null || $this->stringValue($this->rowValue($row, 'provider_context_reference'),
             'Commercial account provider context') !== $contextReference) {
             throw new InvalidArgumentException('Commercial invoice account context is unavailable.');
+        }
+    }
+
+    private function sameInstant(mixed $stored, \DateTimeImmutable $expected): bool
+    {
+        if (! is_string($stored)) {
+            return false;
+        }
+        try {
+            return CarbonImmutable::parse($stored)->format('U.u') === $expected->format('U.u');
+        } catch (\Throwable) {
+            return false;
         }
     }
 
