@@ -156,7 +156,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $subscription = $store->createPending($this->definition(), $actor, 'create subscription lifecycle fixture');
 
         self::assertSame(2, $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate eligible trial'));
-        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $this->travelTo(new DateTimeImmutable('2029-01-02T00:00:00Z'));
         self::assertSame(3, $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor, 'enter approved grace period'));
         self::assertSame(4, $store->transition($subscription, 3, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription'));
         self::assertSame(5, $store->transition($subscription, 4, CommercialSubscriptionState::Cancelled, $actor, 'cancel subscription at governed boundary'));
@@ -181,6 +181,49 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $this->expectExceptionMessage('Commercial Grace terms are unavailable or outside their effective window.');
         $store->transition($subscription, 2, CommercialSubscriptionState::GracePeriod, $actor,
             'reject grace without accepted window');
+    }
+
+    public function test_trial_extension_uses_accepted_count_and_duration_limits(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $base = $this->definition();
+        $definition = new CommercialSubscriptionDefinition(
+            $base->family,
+            $base->subjectReference,
+            $base->commercialAccountReference,
+            $base->productReference,
+            $base->productVersion,
+            $base->acceptedTerms + ['trial_extension_policy' => [
+                'maximum_count' => 1,
+                'maximum_seconds_per_extension' => 3600,
+            ]],
+            $base->effectiveFrom,
+            $base->effectiveUntil,
+        );
+        $subscription = $store->createPending($definition, $actor, 'create extendable Trial');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate extendable Trial');
+        $originalUntil = DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until');
+
+        self::assertSame(3, $store->extendTrial($subscription, 2, 3600, $actor, 'extend within accepted limits'));
+        self::assertGreaterThan($originalUntil,
+            DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->whereRaw("snapshot->>'event' = ?", ['trial_extension'])->count());
+
+        $this->expectExceptionMessage('Accepted Trial extension count is exhausted.');
+        $store->extendTrial($subscription, 3, 3600, $actor, 'reject extension beyond accepted count');
+    }
+
+    public function test_trial_without_accepted_extension_policy_cannot_be_extended(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create non-extendable Trial');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate non-extendable Trial');
+
+        $this->expectExceptionMessage('Accepted Trial extension policy is unavailable.');
+        $store->extendTrial($subscription, 2, 60, $actor, 'reject Trial extension without accepted policy');
     }
 
     public function test_rejects_stale_revision_duplicate_open_base_and_ineligible_product(): void
@@ -486,7 +529,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'organization:customer-1', 'commercial-account:customer-1', 'customer.base', 1,
             ['price_reference' => 'approved.price.v1', 'policy_reference' => 'approved.policy.v1',
                 'terms_reference' => 'approved.terms.v1', 'trial_entitlement_references' => [],
-                'grace_entitlement_references' => [], 'grace_effective_from' => '2029-01-01T00:00:00Z',
+                'grace_entitlement_references' => [], 'grace_effective_from' => '2029-01-02T00:00:00Z',
                 'grace_effective_until' => '2029-01-08T00:00:00Z', 'trial_grace_allowed' => true],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),

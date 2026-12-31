@@ -167,6 +167,77 @@ final readonly class CommercialSubscriptionStore
         }, 3);
     }
 
+    /** Apply one accepted finite Trial extension without rewriting original accepted terms. */
+    public function extendTrial(
+        CanonicalIdentifier $subscription,
+        int $expectedRevision,
+        int $extensionSeconds,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): int {
+        return DB::transaction(function () use ($subscription, $expectedRevision, $extensionSeconds, $actor, $reason): int {
+            $this->requireReason($reason);
+            if ($extensionSeconds < 1) {
+                throw new InvalidArgumentException('Trial extension duration is unavailable.');
+            }
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->lockForUpdate()->first();
+            if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision
+                || $this->stringValue($this->rowValue($row, 'state'), 'Commercial subscription state')
+                    !== CommercialSubscriptionState::Trial->value) {
+                throw new InvalidArgumentException('Commercial trial is unavailable for extension.');
+            }
+            $acceptedTerms = $this->assertAcceptedTermsIntegrity($row);
+            CommercialSubscriptionEntitlementPolicy::requireReferences($acceptedTerms, 'trial_entitlement_references');
+            $policy = CommercialTrialExtensionPolicy::fromAcceptedTerms($acceptedTerms);
+            $effectiveUntilValue = $this->rowValue($row, 'effective_until');
+            if ($policy === null || $extensionSeconds > $policy->maximumSecondsPerExtension
+                || ! is_string($effectiveUntilValue)) {
+                throw new InvalidArgumentException('Accepted Trial extension policy is unavailable.');
+            }
+            $effectiveUntil = CarbonImmutable::parse($effectiveUntilValue);
+            $now = CarbonImmutable::now();
+            if (! $now->lt($effectiveUntil)) {
+                throw new InvalidArgumentException('Expired Trial cannot be extended.');
+            }
+            $extensionCount = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+                ->whereRaw("snapshot->>'event' = ?", ['trial_extension'])->count();
+            if ($extensionCount >= $policy->maximumCount) {
+                throw new InvalidArgumentException('Accepted Trial extension count is exhausted.');
+            }
+            $next = $expectedRevision + 1;
+            $from = CommercialSubscriptionState::Trial;
+            $before = $this->rowSnapshot($row, $from, $expectedRevision) + [
+                'effective_until' => CommercialInstant::encode($effectiveUntil->toDateTimeImmutable()),
+            ];
+            try {
+                $extendedUntil = $effectiveUntil->addSeconds($extensionSeconds);
+            } catch (\Throwable $exception) {
+                throw new InvalidArgumentException('Trial extension effective time is unavailable.', previous: $exception);
+            }
+            $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms, $effectiveUntil->toDateTimeImmutable());
+            if ($grace !== null && $extendedUntil->gt(CarbonImmutable::instance($grace->effectiveFrom))) {
+                throw new InvalidArgumentException('Trial extension conflicts with the accepted Grace window.');
+            }
+            $after = $this->rowSnapshot($row, $from, $next) + [
+                'event' => 'trial_extension',
+                'extension_seconds' => $extensionSeconds,
+                'effective_until' => CommercialInstant::encode($extendedUntil->toDateTimeImmutable()),
+            ];
+            $this->authority->verify('commercial_subscriptions.extend_trial', $actor, $before, $after, $reason);
+            DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+                'effective_until' => $extendedUntil,
+                'revision' => $next,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'updated_at' => now(),
+            ]);
+            $this->history($subscription->value, $next, $from, $from, $actor, $reason, $after);
+
+            return $next;
+        }, 3);
+    }
+
     public function scheduleRenewal(
         CommercialSubscriptionRenewalDefinition $definition,
         CanonicalIdentifier $actor,
