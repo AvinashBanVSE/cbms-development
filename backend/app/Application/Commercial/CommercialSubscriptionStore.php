@@ -100,6 +100,11 @@ final readonly class CommercialSubscriptionStore
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Commercial subscription transition is unavailable.');
             }
+            if ($from === CommercialSubscriptionState::Trial && $target === CommercialSubscriptionState::Active) {
+                throw new InvalidArgumentException(
+                    'Trial conversion requires separately accepted terms and verified activation conditions.',
+                );
+            }
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial subscription identity');
             $suspendedFrom = null;
             if ($from === CommercialSubscriptionState::Suspended
