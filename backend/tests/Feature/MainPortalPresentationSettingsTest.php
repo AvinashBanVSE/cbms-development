@@ -87,6 +87,7 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         $provider = $this->activeBusiness('provider');
         $organization = $this->activeBusiness('organization');
         $unrelatedOrganization = $this->activeBusiness('organization');
+        $distributor = $this->activeBusiness('distributor', $organization);
         $shop = $this->activeBusiness('shop', $organization);
         $writer = new BusinessPresentationSettings($typed, $this, $execution);
         $providerActor = CanonicalIdentifier::generate();
@@ -128,6 +129,16 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertSame($shop->id->value, $shopEffective['sources']['platform.date_display_format']);
         self::assertSame(1, $shopEffective['revisions']['platform.date_display_format'][$organization->id->value]);
         self::assertSame(1, $shopEffective['revisions']['platform.date_display_format'][$shop->id->value]);
+
+        $distributorChange = count($this->verified);
+        $writer->set($distributor, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'set distributor date override');
+        self::assertSame('organization', $this->verified[$distributorChange]['after']['parent_scope_kind']);
+        self::assertSame($organization->id->value, $this->verified[$distributorChange]['after']['parent_scope_id']);
+        $distributorEffective = $reader->forOwner($distributor);
+        self::assertSame('DD/MM/YYYY', $distributorEffective['settings']['platform.date_display_format']->value);
+        self::assertSame($distributor->id->value, $distributorEffective['sources']['platform.date_display_format']);
+        self::assertSame($shop->id->value, $reader->forOwner($shop)['sources']['platform.date_display_format']);
 
         try {
             $writer->set($shop, 'platform.date_display_format', 'MM/DD/YYYY', 1,
