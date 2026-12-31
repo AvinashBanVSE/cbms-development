@@ -23,6 +23,10 @@ final readonly class ObjectStorageWriteWorkflow
         if ($access->reference->key() !== $request->reference->key()) {
             throw new \InvalidArgumentException('Object storage write reference mismatch.');
         }
+        if ($reason === '' || $reason !== trim($reason) || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new \InvalidArgumentException('Object storage operation reason unavailable.');
+        }
         $version = null;
         $alreadyCommitted = false;
         $execution = $this->puts->execute(

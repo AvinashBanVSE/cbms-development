@@ -126,6 +126,31 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         );
     }
 
+    public function test_write_rejects_control_characters_in_reason_before_scan_or_provider_write(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:workflow-invalid-reason');
+        $actor = CanonicalIdentifier::generate();
+        $context = CanonicalIdentifier::generate();
+        $content = ObjectStoragePutContent::fromBytes('approved content');
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, $content->contentLength,
+            $content->sha256, 'object.v1', false,
+        );
+        $adapter = new WorkflowStorageAdapter;
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::never())->method('inspect');
+        $metadata->expects(self::never())->method('reserveUncertainVersion');
+
+        $this->expectExceptionMessage('Object storage operation reason unavailable.');
+        $this->workflow($adapter, new ObjectStorageContentScanResult(
+            ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean',
+        ), $metadata)->write(
+            new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
+            $request, $content, ObjectStorageFileName::fromString('supporting-document.pdf'),
+            'application/pdf', "invalid\r\nreason",
+        );
+    }
+
     public function test_metadata_failure_can_be_retried_with_the_same_idempotent_provider_operation(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:workflow-recovery');
