@@ -52,13 +52,16 @@ final readonly class SupportSlaIntervalEvidence
         if (! array_is_list($intervals)) {
             throw new InvalidArgumentException('Support SLA interval evidence is unavailable.');
         }
+        /** @var list<SupportSlaInterval> $validated */
+        $validated = [];
         foreach ($intervals as $interval) {
             if (! $interval instanceof SupportSlaInterval) {
                 throw new InvalidArgumentException('Support SLA interval evidence is unavailable.');
             }
+            $validated[] = $interval;
         }
 
-        usort($intervals, static function (SupportSlaInterval $left, SupportSlaInterval $right): int {
+        usort($validated, static function (SupportSlaInterval $left, SupportSlaInterval $right): int {
             if ($left->start->equalTo($right->start)) {
                 return 0;
             }
@@ -66,7 +69,7 @@ final readonly class SupportSlaIntervalEvidence
             return $left->start->lessThan($right->start) ? -1 : 1;
         });
         $normalized = [];
-        foreach ($intervals as $interval) {
+        foreach ($validated as $interval) {
             $lastIndex = count($normalized) - 1;
             $last = $normalized[$lastIndex] ?? null;
             if ($last === null || $interval->start->greaterThan($last->end)) {
