@@ -14,10 +14,12 @@ use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
+use App\Application\Commercial\CommercialPaymentExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialPaymentExecutionAdmission;
 use App\Application\Commercial\CommercialPaymentExecutionWorker;
 use App\Application\Commercial\CommercialPaymentOutcomeBinding;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentOutcomeInquiryAdapter;
 use App\Application\Commercial\CommercialPaymentProviderAdapter;
 use App\Application\Commercial\CommercialRefundExecutionDefinition;
 use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
@@ -179,6 +181,65 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(1, $provider->calls);
         $this->expectExceptionMessage('Commercial payment provider binding is unavailable.');
         $worker->execute($attempt, 2, $actor, 'do not retry uncertain provider execution');
+    }
+
+    public function test_reconciliation_inquires_exact_processing_payment_without_resubmitting(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 500, 'INR', 'payment:reconcile-unknown',
+        ), $actor, 'initiate payment for outcome reconciliation');
+        $admission = new class implements CommercialPaymentExecutionAdmission
+        {
+            public function assertEligible(CommercialPaymentOutcomeBinding $binding): void
+            {
+                TestCase::assertSame(CommercialPaymentAttemptState::Initiated, $binding->state);
+            }
+        };
+        $submitter = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        self::assertNull((new CommercialPaymentExecutionWorker($attempts, $admission, $submitter))
+            ->execute($attempt, 1, $actor, 'persist uncertain payment execution'));
+        $provider = new class implements CommercialPaymentOutcomeInquiryAdapter
+        {
+            public ?CommercialPaymentOutcomeBinding $inquired = null;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->inquired = $binding;
+
+                return new CommercialPaymentOutcomeEvidence(CommercialPaymentAttemptState::Successful,
+                    'provider:payment-reconcile', 500, 'INR', 'evidence:payment-reconcile');
+            }
+        };
+
+        self::assertSame(3, (new CommercialPaymentExecutionReconciliationWorker($attempts, $provider))
+            ->reconcile($attempt, 2, $actor, 'reconcile uncertain payment outcome'));
+        self::assertSame(1, $submitter->calls);
+        self::assertNotNull($provider->inquired);
+        self::assertSame($attempt->value, $provider->inquired->attemptReference);
+        self::assertSame(CommercialPaymentAttemptState::Processing, $provider->inquired->state);
+        self::assertSame(CommercialPaymentAttemptState::Successful->value, $attempts->snapshot($attempt)['state']);
     }
 
     public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
