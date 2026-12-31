@@ -177,7 +177,9 @@ final readonly class NotificationEventDefinitionContract
             throw new InvalidArgumentException('Notification event recipient capability inventory is unavailable.');
         }
         $definition = $this->recipientCapabilityInventory[$capability] ?? null;
-        if ($definition === null || $definition['purpose'] !== $purpose) {
+        if ($definition === null || $definition['purpose'] !== $purpose
+            || ! in_array($definition['context'], $this->contexts, true)
+            || ! in_array($definition['purpose'], $this->purposes, true)) {
             throw new InvalidArgumentException('Notification policy recipient capability is not applicable.');
         }
     }
