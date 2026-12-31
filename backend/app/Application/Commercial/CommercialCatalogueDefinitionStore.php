@@ -386,6 +386,7 @@ final class CommercialCatalogueDefinitionStore
             'Commercial product module reference');
         $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Module,
             $product->moduleReferences, 'Commercial product module reference');
+        $this->assertProductModuleApplicability($product);
         $this->assertCatalogueReferencesExist(CommercialCatalogueRecordType::Entitlement, $product->entitlementReferences,
             'Commercial product entitlement reference');
         $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Entitlement,
@@ -394,6 +395,33 @@ final class CommercialCatalogueDefinitionStore
             'Commercial product capacity reference');
         $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Capacity,
             $product->capacityReferences, 'Commercial product capacity reference');
+    }
+
+    private function assertProductModuleApplicability(CommercialProductDefinition $product): void
+    {
+        $supportedEntityTypes = match ($product->family) {
+            CommercialSubscriptionFamily::ServiceProvider => ['provider'],
+            CommercialSubscriptionFamily::Customer => ['organization', 'distributor', 'shop'],
+        };
+
+        foreach ($product->moduleReferences as $reference) {
+            $version = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')
+                ->first(['versions.definition']);
+
+            if ($version === null || ! is_string($version->definition)) {
+                throw new InvalidArgumentException('Commercial product module applicability is unavailable.');
+            }
+
+            $module = CommercialModuleDefinition::fromArray($this->decode($version->definition));
+            if (array_intersect($module->supportedEntityTypes, $supportedEntityTypes) === []) {
+                throw new InvalidArgumentException('Commercial product module is not applicable to its family.');
+            }
+        }
     }
 
     private function assertModuleDependencies(CommercialCatalogueDefinition $definition, string $stableReference): void

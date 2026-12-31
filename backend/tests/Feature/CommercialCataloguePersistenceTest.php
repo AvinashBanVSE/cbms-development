@@ -724,7 +724,7 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         $module = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Module, 'module.missing', 1, [
                 'module_id' => CanonicalIdentifier::generate()->value,
-                'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+                'supported_entity_types' => ['provider'], 'resources' => ['module.settings'],
                 'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
             ],
         ), $actor, 'register referenced module');
@@ -760,6 +760,64 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         }
         self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish product with published references'));
+    }
+
+    public function test_product_publication_rejects_a_module_outside_its_subscription_family(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.customer-only', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register customer-only module');
+        $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer-only module');
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'provider.with.customer.module', 1, [
+                'family' => 'service_provider', 'module_references' => ['module.customer-only'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register provider product with customer-only module');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject module outside provider family');
+            self::fail('A Service Provider product published a Customer-only module.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product module is not applicable to its family.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')->where('id', $product->value)->value('state'));
+    }
+
+    public function test_customer_product_may_reference_a_module_supported_for_covered_business_units(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.customer.unit', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value,
+                'supported_entity_types' => ['shop'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register customer unit module');
+        $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer unit module');
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.with.unit.module', 1, [
+                'family' => 'customer', 'module_references' => ['module.customer.unit'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with unit module');
+
+        self::assertSame(2, $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer product with covered unit module'));
     }
 
     public function test_module_publication_requires_registered_dependencies_and_rejects_cycles(): void
