@@ -202,6 +202,7 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
             'attachment.v1', false, null, ObjectStorageOperationState::Committed,
             ObjectStorageContentScanState::Passed, $versionReference,
             'write-evidence:support-content-1', 'scan-evidence:support-content-1',
+            'scanner:support-test', 'v1',
         );
         $metadata = new class($reference, $ticket, $version) implements ObjectStorageMetadataRepository
         {

@@ -74,6 +74,7 @@ final readonly class ObjectStorageRetrievalCoordinator
             || $version === null || $version->number !== $snapshot->currentVersion
             || $version->operationState !== ObjectStorageOperationState::Committed
             || $version->scanState !== ObjectStorageContentScanState::Passed
+            || $version->scannerReference === null || $version->scannerVersion === null
             || $version->versionReference === null) {
             throw new InvalidArgumentException('Object storage content version is unavailable.');
         }
@@ -115,7 +116,8 @@ final readonly class ObjectStorageRetrievalCoordinator
                 || $currentVersion->contentLength !== $version->contentLength
                 || ! hash_equals($currentVersion->sha256, $version->sha256)
                 || $currentVersion->operationState !== ObjectStorageOperationState::Committed
-                || $currentVersion->scanState !== ObjectStorageContentScanState::Passed) {
+                || $currentVersion->scanState !== ObjectStorageContentScanState::Passed
+                || $currentVersion->scannerReference === null || $currentVersion->scannerVersion === null) {
                 throw new InvalidArgumentException('Object storage content version changed during retrieval.');
             }
         } catch (\Throwable $exception) {

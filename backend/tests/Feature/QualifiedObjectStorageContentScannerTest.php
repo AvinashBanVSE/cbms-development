@@ -218,6 +218,7 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
         $this->expectExceptionMessage('Object storage scan result unavailable.');
         new ObjectStorageContentScanResult(
             ObjectStorageContentScanState::Passed, 'scan:evidence-control-result', 'clean',
+            scannerReference: 'scanner:synthetic', scannerVersion: 'v1',
             actualMediaType: "text/plain\x7f",
         );
     }

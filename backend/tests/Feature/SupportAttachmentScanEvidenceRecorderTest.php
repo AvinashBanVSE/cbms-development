@@ -32,6 +32,7 @@ final class SupportAttachmentScanEvidenceRecorderTest extends TestCase
         $scan = ObjectStorageContentScanResult::forRequest(
             ObjectStorageContentScanState::Passed, 'scan:01JTEST', 'clean', $reference,
             $fileName, 'text/plain', 4, $digest,
+            'scanner:synthetic', 'v1',
         );
         $write = new ObjectStorageWriteResult(
             new ObjectStorageOperationResult(ObjectStorageOperationState::Committed, $reference, CanonicalIdentifier::generate()),

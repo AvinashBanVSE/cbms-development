@@ -71,6 +71,33 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
     }
 
+    public function test_content_with_missing_scanner_identity_is_not_read_or_released(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context,
+                $this->version($bytes, 'provider-version:01JCONTENT', scannerReference: null, scannerVersion: null)),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject unbound scan evidence');
+            self::fail('Content without scanner identity was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $adapter->readCalls);
+    }
+
     public function test_content_retrieval_rejects_control_characters_in_reason_before_authorization_or_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
@@ -215,6 +242,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             strlen('newer object bytes'), hash('sha256', 'newer object bytes'), 'v1', false, null,
             ObjectStorageOperationState::Committed, ObjectStorageContentScanState::Passed,
             'provider-version:01JCONTENT-2', 'evidence:01JCONTENT-2', 'scan-evidence:01JCONTENT-2',
+            'scanner:synthetic', 'v1',
         );
         $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
         $coordinator = new ObjectStorageRetrievalCoordinator(
@@ -271,7 +299,12 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         return new ObjectStorageAccessRequest($reference, CanonicalIdentifier::generate(), $context, 'storage.retrieve');
     }
 
-    private function version(string $bytes, string $versionReference): ObjectStorageMetadataVersion
+    private function version(
+        string $bytes,
+        string $versionReference,
+        ?string $scannerReference = 'scanner:synthetic',
+        ?string $scannerVersion = 'v1',
+    ): ObjectStorageMetadataVersion
     {
         return new ObjectStorageMetadataVersion(
             CanonicalIdentifier::generate(),
@@ -288,6 +321,8 @@ final class ObjectStorageContentRetrievalTest extends TestCase
             $versionReference,
             'evidence:01JCONTENT',
             'scan-evidence:01JCONTENT',
+            $scannerReference,
+            $scannerVersion,
         );
     }
 
