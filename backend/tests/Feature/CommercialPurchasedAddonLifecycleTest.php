@@ -182,6 +182,69 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(1, DB::table('commercial_purchased_addons')->count());
     }
 
+    public function test_capacity_addon_purchase_pins_contribution_and_later_catalogue_version_cannot_rewrite_it(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $definition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.capacity.users',
+            1,
+            'addon:purchase:capacity-snapshot',
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => 2],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        $purchased = $addons->createPending($definition, $actor, 'accept versioned capacity terms');
+        $row = DB::table('commercial_purchased_addons')->where('id', $purchased->value)->first();
+        self::assertNotNull($row);
+        $accepted = json_decode($row->accepted_terms, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(2, $accepted['quantity']);
+        self::assertSame([[
+            'capacity_reference' => 'capacity.addon-test',
+            'capacity_version' => 1,
+            'measurement_unit' => 'user',
+            'composition' => 'additive',
+            'per_unit_contribution' => 3,
+        ]], $accepted['capacity_contributions']);
+        self::assertSame(hash('sha256', $row->accepted_terms), $row->accepted_terms_fingerprint);
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $nextVersion = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::AddonType,
+            'addon.capacity.users',
+            [
+                'addon_type' => 'capacity',
+                'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
+                'entitlement_bindings' => [],
+                'capacity_bindings' => [['capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1]],
+                'capacity_contributions' => [[
+                    'capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1,
+                    'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 99,
+                ]],
+                'independent_service_eligible' => false,
+                'minimum_quantity' => 1,
+                'maximum_quantity' => 4,
+                'stackable' => true,
+            ],
+            $actor,
+            'register new capacity Add-on version',
+        );
+        $catalogue->transitionVersion($nextVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish new capacity Add-on version');
+
+        $rowAfterPublication = DB::table('commercial_purchased_addons')->where('id', $purchased->value)->first();
+        self::assertNotNull($rowAfterPublication);
+        self::assertSame($row->accepted_terms, $rowAfterPublication->accepted_terms);
+        self::assertSame($row->accepted_terms_fingerprint, $rowAfterPublication->accepted_terms_fingerprint);
+        self::assertSame(1, (int) $rowAfterPublication->addon_version);
+    }
+
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures(
@@ -973,6 +1036,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         int $addonMinimumQuantity = 1,
         int $addonMaximumQuantity = 1,
         bool $addonStackable = false,
+        bool $capacityAddon = false,
     ): array {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -982,11 +1046,26 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         ), $actor, 'register add-on fixture entitlement');
         $catalogue->transitionVersion($entitlementVersion, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish add-on fixture entitlement');
+        $capacityReferences = [];
+        $allowedAddonTypes = ['feature'];
+        if ($capacityAddon) {
+            $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                CommercialCatalogueRecordType::Capacity, 'capacity.addon-test', 1,
+                ['kind' => 'client', 'measurement_reference' => 'measurement.addon-users',
+                    'reservation_reference' => 'users.addon-test.pool', 'restriction_references' => [],
+                    'measurement_unit' => 'user'],
+            ), $actor, 'register exact Add-on Capacity version');
+            $catalogue->transitionVersion($capacityVersion, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'publish exact Add-on Capacity version');
+            $capacityReferences = ['capacity.addon-test'];
+            $allowedAddonTypes[] = 'capacity';
+        }
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'customer.base.addon-test', 1,
             ['family' => 'customer', 'module_references' => [],
                 'entitlement_references' => $productIncludesAddonEntitlement ? ['feature.addon-test'] : [],
-                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => ['feature'],
+                'capacity_references' => $capacityReferences, 'compatibility_references' => [],
+                'allowed_addon_types' => $allowedAddonTypes,
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register add-on base product');
         $catalogue->transitionVersion($productVersion, 1, CommercialCatalogueVersionState::Published,
@@ -1002,23 +1081,37 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             'commercial-account:addon-test', 'main-portal:direct',
         ), $actor, 'register add-on commercial account');
 
+        $addonType = $capacityAddon ? 'capacity' : 'feature';
+        $addonReference = $capacityAddon ? 'addon.capacity.users' : 'addon.feature.analytics';
+        $addonDefinition = ['addon_type' => $addonType, 'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
+            'entitlement_bindings' => $capacityAddon ? []
+                : [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
+            'capacity_bindings' => $capacityAddon
+                ? [['capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1]] : [],
+            'independent_service_eligible' => false,
+            'minimum_quantity' => $addonMinimumQuantity, 'maximum_quantity' => $addonMaximumQuantity,
+            'stackable' => $addonStackable];
+        if ($capacityAddon) {
+            $addonDefinition['capacity_contributions'] = [[
+                'capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1,
+                'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 3,
+            ]];
+            $addonDefinition['minimum_quantity'] = 1;
+            $addonDefinition['maximum_quantity'] = 4;
+            $addonDefinition['stackable'] = true;
+        }
         $addonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
-            CommercialCatalogueRecordType::AddonType, 'addon.feature.analytics', 1,
-            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
-                'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
-                'entitlement_bindings' => [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
-                'capacity_bindings' => [], 'independent_service_eligible' => false,
-                'minimum_quantity' => $addonMinimumQuantity, 'maximum_quantity' => $addonMaximumQuantity,
-                'stackable' => $addonStackable],
-        ), $actor, 'register feature add-on');
+            CommercialCatalogueRecordType::AddonType, $addonReference, 1, $addonDefinition,
+        ), $actor, 'register fixture Add-on');
         $catalogue->transitionVersion($addonVersion, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish feature add-on');
         $addonIdValue = DB::table('commercial_catalogues')
-            ->where('stable_reference', 'addon.feature.analytics')->value('id');
+            ->where('stable_reference', $addonReference)->value('id');
         self::assertIsString($addonIdValue);
         $addonId = CanonicalIdentifier::fromString($addonIdValue);
         $catalogue->transitionCatalogue($addonId, CommercialCatalogueRecordState::Active, $actor,
-            'activate feature add-on');
+            'activate fixture Add-on');
 
         $subscriptions = CommercialSubscriptionTestSupport::store($this);
         $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
