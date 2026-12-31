@@ -95,6 +95,9 @@ final readonly class ObjectStorageRetrievalCoordinator
         }
         if ($result->operation->state !== ObjectStorageOperationState::Committed
             || ! is_resource($result->stream)) {
+            if (is_resource($result->stream)) {
+                fclose($result->stream);
+            }
             throw new InvalidArgumentException('Object storage content retrieval unavailable.');
         }
 

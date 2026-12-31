@@ -149,6 +149,39 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $coordinator->retrieveContent($this->request($reference, $context), 'reject oversized provider content');
     }
 
+    public function test_noncommitted_follow_up_read_closes_its_stream_after_uncertain_read_reconciliation(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $versionReference = 'provider-version:01JCONTENT';
+        $adapter = new ContentRetrievalAdapter(
+            $reference,
+            $versionReference,
+            $bytes,
+            [ObjectStorageOperationState::Uncertain, ObjectStorageOperationState::Unavailable],
+        );
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $this->version($bytes, $versionReference)),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'close rejected provider stream');
+            self::fail('A noncommitted provider read was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content retrieval unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(2, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
+    }
+
     public function test_content_from_a_different_context_is_rejected_before_provider_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
@@ -278,12 +311,17 @@ final class ContentRetrievalAdapter implements ObjectStorageAdapter, ObjectStora
 {
     public int $readCalls = 0;
 
+    /** @var resource|null */
+    public mixed $lastStream = null;
+
     private readonly ObjectStorageAdapterDefinition $adapterDefinition;
 
     public function __construct(
         private readonly ObjectStorageReference $reference,
         private readonly string $versionReference,
         private readonly string $bytes,
+        /** @var list<ObjectStorageOperationState> */
+        private readonly array $readStates = [ObjectStorageOperationState::Committed],
     ) {
         $this->adapterDefinition = new ObjectStorageAdapterDefinition('test.content-retrieval', 1, [
             ObjectStorageCapability::Retrieve,
@@ -303,9 +341,10 @@ final class ContentRetrievalAdapter implements ObjectStorageAdapter, ObjectStora
         $stream = fopen('php://temp', 'w+b');
         fwrite($stream, $this->bytes);
         rewind($stream);
+        $this->lastStream = $stream;
 
         return new ObjectStorageContentReadResult(new ObjectStorageOperationResult(
-            ObjectStorageOperationState::Committed,
+            $this->readStates[$this->readCalls - 1] ?? ObjectStorageOperationState::Unavailable,
             $this->reference,
             CanonicalIdentifier::generate(),
             $this->versionReference,
@@ -325,7 +364,13 @@ final class ContentRetrievalAdapter implements ObjectStorageAdapter, ObjectStora
 
     public function reconcile(ObjectStorageReference $reference): ObjectStorageOperationResult
     {
-        throw new InvalidArgumentException('Not used by content retrieval test adapter.');
+        return new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed,
+            $this->reference,
+            CanonicalIdentifier::generate(),
+            $this->versionReference,
+            'evidence:01JCONTENT-reconciled',
+        );
     }
 
     public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult
