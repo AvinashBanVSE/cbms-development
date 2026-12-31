@@ -33,7 +33,8 @@ final class NotificationDigestExecution
             || $validUntil->lessThanOrEqualTo(CarbonImmutable::now())) {
             throw new InvalidArgumentException('Notification digest delivery boundary is unavailable.');
         }
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification digest operation reason is invalid.');
         }
         $collectionRow = DB::table('communication_notification_digest_collections')

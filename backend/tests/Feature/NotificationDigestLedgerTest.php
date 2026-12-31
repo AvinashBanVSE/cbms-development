@@ -61,6 +61,30 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         });
     }
 
+    public function test_digest_execution_rejects_control_character_reasons_before_creating_delivery_work(): void
+    {
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $binding = new NotificationPolicyChannelBinding(
+            CanonicalIdentifier::generate(), 'email', CanonicalIdentifier::generate(), 1, 1,
+        );
+
+        DB::transaction(function () use ($execution, $delivery, $actor, $binding): void {
+            try {
+                $execution->materializeClosedCollection(
+                    CanonicalIdentifier::generate(), $delivery, 'email', $binding,
+                    CarbonImmutable::now()->addHour(), $actor, "dispatch\nreason",
+                );
+                self::fail('Digest execution accepted a control character in its operation reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest operation reason is invalid.', $exception->getMessage());
+            }
+
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
+        });
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
