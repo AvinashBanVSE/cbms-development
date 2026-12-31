@@ -218,7 +218,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
     }
 
-    public function test_indirect_customer_capacity_uses_the_provider_subscription_product(): void
+    public function test_indirect_customer_capacity_uses_provider_subscription_product_and_rolls_back_atomically(): void
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = $this->storeWithActiveProduct($actor);
@@ -261,7 +261,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'activate Provider capacity Subscription');
         DB::table('capacity_pools')->insert([
             ['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1],
-            ['pool_key' => 'providers.customers.fixture', 'limit_value' => 1, 'version' => 1],
+            ['pool_key' => 'providers.customers.fixture', 'limit_value' => 0, 'version' => 1],
         ]);
 
         $configured = new CommercialInitialOfferDefinition(CommercialSubscriptionFamily::Customer, $provider->value,
@@ -310,10 +310,24 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
         ]);
 
-        DB::transaction(fn () => (new CommercialInitialProvisioning($this, new CapacityReservation,
-            new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier))->establishConfiguredTrial(
-                $trusted, $plan, $attempt, 'establish indirect Customer Trial with Provider capacity',
+        $provisioning = new CommercialInitialProvisioning($this, new CapacityReservation,
+            new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier);
+        try {
+            DB::transaction(fn () => $provisioning->establishConfiguredTrial(
+                $trusted, $plan, $attempt, 'reject indirect Customer Trial without Provider capacity',
             ));
+            self::fail('An indirect Customer Trial committed without Provider Customer Capacity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
+            ->where('family', CommercialSubscriptionFamily::Customer->value)->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
+        DB::table('capacity_pools')->where('pool_key', 'providers.customers.fixture')->update(['limit_value' => 1]);
+
+        DB::transaction(fn () => $provisioning->establishConfiguredTrial(
+            $trusted, $plan, $attempt, 'establish indirect Customer Trial with Provider capacity',
+        ));
 
         self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
             ->where('family', CommercialSubscriptionFamily::Customer->value)->value('state'));
