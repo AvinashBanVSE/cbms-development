@@ -700,9 +700,15 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame(2, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
         self::assertSame('agreement.provider.initial', $acceptanceVerifier->bindings[1]['provider_agreement_reference']);
         self::assertSame(1, $acceptanceVerifier->bindings[1]['provider_agreement_version']);
+        $capacityBindings = $acceptanceVerifier->bindings[1]['capacity_bindings'];
+        self::assertIsArray($capacityBindings);
+        self::assertSame(['capacity.initial.users', 'capacity.provider.customers'],
+            array_column($capacityBindings, 'capacity_reference'));
+        self::assertSame([1, 1], array_column($capacityBindings, 'capacity_version'));
         self::assertNotNull($this->initialActivationEvidence);
         self::assertSame('agreement.provider.initial', $this->initialActivationEvidence['provider_agreement']);
         self::assertSame(1, $this->initialActivationEvidence['provider_agreement_version']);
+        self::assertSame($capacityBindings, $this->initialActivationEvidence['capacity_bindings']);
     }
 
     public function test_zero_initial_user_capacity_rolls_back_the_configured_trial(): void

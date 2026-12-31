@@ -6,16 +6,34 @@ namespace App\Application\Commercial;
 
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationPlan;
+use InvalidArgumentException;
 
 /** Exact onboarding operation and immutable offer facts accepted by the creator. */
 final readonly class CommercialInitialOfferAcceptanceBinding
 {
+    /** @var list<CommercialCapacityVersionBinding> */
+    public array $capacityBindings;
+
+    /** @param array<array-key,mixed> $capacityBindings */
     public function __construct(
         public string $attemptReference,
         public TrustedContext $actor,
         public CreationPlan $plan,
         public CommercialInitialOffer $offer,
-    ) {}
+        array $capacityBindings,
+    ) {
+        if (! array_is_list($capacityBindings)) {
+            throw new InvalidArgumentException('Initial commercial Capacity bindings are unavailable.');
+        }
+        $normalized = [];
+        foreach ($capacityBindings as $binding) {
+            if (! $binding instanceof CommercialCapacityVersionBinding) {
+                throw new InvalidArgumentException('Initial commercial Capacity bindings are unavailable.');
+            }
+            $normalized[] = $binding;
+        }
+        $this->capacityBindings = $normalized;
+    }
 
     /** @return array<string,mixed> */
     public function toArray(): array
@@ -52,6 +70,10 @@ final readonly class CommercialInitialOfferAcceptanceBinding
             'user_capacity_reference' => $this->offer->capacity->user,
             'provider_customer_capacity_reference' => $this->offer->capacity->providerCustomer,
             'reservation_seconds' => $this->offer->reservationSeconds,
+            'capacity_bindings' => array_map(
+                static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
+                $this->capacityBindings,
+            ),
         ];
     }
 }

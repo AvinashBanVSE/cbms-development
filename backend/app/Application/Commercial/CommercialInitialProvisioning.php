@@ -63,7 +63,8 @@ final readonly class CommercialInitialProvisioning
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
-            $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity, $provider);
+            [$product, $capacityBindings] = $this->assertPublishedCapacityBindings($definition, $offer->capacity,
+                $provider);
             if ($target === CommercialSubscriptionState::Trial) {
                 (new CommercialTrialEntitlementValidator)->assertEligible($definition->acceptedTerms, $product);
             } else {
@@ -90,7 +91,9 @@ final readonly class CommercialInitialProvisioning
                     ->where('provider_context_reference', $offer->commercialContext)->exists()) {
                 throw new InvalidArgumentException('Initial subscription is unavailable.');
             }
-            $this->acceptanceVerifier->verify(new CommercialInitialOfferAcceptanceBinding($attempt, $actor, $plan, $offer));
+            $this->acceptanceVerifier->verify(new CommercialInitialOfferAcceptanceBinding(
+                $attempt, $actor, $plan, $offer, $capacityBindings,
+            ));
             $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
                 'attempt' => $attempt, 'subject' => $definition->subjectReference,
                 'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,
@@ -105,6 +108,10 @@ final readonly class CommercialInitialProvisioning
                 'acceptance' => $offer->acceptanceReference, 'evidence' => $offer->activationEvidence,
                 'configuration' => $offer->configurationReference, 'configuration_version' => $offer->configurationVersion,
                 'user_pool' => $offer->capacity->user, 'provider_pool' => $offer->capacity->providerCustomer,
+                'capacity_bindings' => array_map(
+                    static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
+                    $capacityBindings,
+                ),
                 'seconds' => $offer->reservationSeconds,
             ], $reason);
             $subscriptions = new CommercialSubscriptionStore($this->authority);
@@ -229,11 +236,12 @@ final readonly class CommercialInitialProvisioning
         return $capacity;
     }
 
+    /** @return array{CommercialProductDefinition,list<CommercialCapacityVersionBinding>} */
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,
         ?CanonicalIdentifier $provider,
-    ): CommercialProductDefinition {
+    ): array {
         $product = DB::table('commercial_catalogue_versions as versions')
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
@@ -259,6 +267,7 @@ final readonly class CommercialInitialProvisioning
         }
 
         $matches = 0;
+        $capacityBindings = [];
         foreach ($definition->capacityReferences as $reference) {
             $row = DB::table('commercial_catalogue_versions as versions')
                 ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
@@ -267,7 +276,7 @@ final readonly class CommercialInitialProvisioning
                 ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
                 ->orderByDesc('versions.version')
-                ->sharedLock()->first(['versions.definition']);
+                ->sharedLock()->first(['versions.version', 'versions.definition']);
             if ($row === null || ! is_string($row->definition)) {
                 continue;
             }
@@ -282,6 +291,15 @@ final readonly class CommercialInitialProvisioning
                 && $capacityDefinition->reservationReference === $capacity->user) {
                 $matches++;
             }
+            $capacityBindings[] = new CommercialCapacityVersionBinding(
+                $subscription->productReference,
+                $subscription->productVersion,
+                $reference,
+                $this->versionNumber($row->version),
+                $capacityDefinition->kind,
+                $capacityDefinition->reservationReference,
+                hash('sha256', $row->definition),
+            );
         }
         if ($matches !== 1) {
             throw new InvalidArgumentException('Initial commercial capacity is not uniquely included in the published product.');
@@ -294,11 +312,27 @@ final readonly class CommercialInitialProvisioning
             $providerSubscription = $reservations->currentSubscription(
                 CommercialSubscriptionFamily::ServiceProvider, $provider->value,
             );
-            $reservations->definitionForReservationPool($providerSubscription, $capacity->providerCustomer,
-                $provider->value);
+            $capacityBindings[] = $reservations->versionBindingForReservationPool($providerSubscription,
+                $capacity->providerCustomer, $provider->value);
         }
 
-        return $definition;
+        usort($capacityBindings, static fn (CommercialCapacityVersionBinding $left,
+            CommercialCapacityVersionBinding $right): int => [$left->productReference, $left->capacityReference]
+                <=> [$right->productReference, $right->capacityReference]);
+
+        return [$definition, $capacityBindings];
+    }
+
+    private function versionNumber(mixed $value): int
+    {
+        if (is_int($value) && $value > 0) {
+            return $value;
+        }
+        if (is_string($value) && ctype_digit($value) && (int) $value > 0) {
+            return (int) $value;
+        }
+
+        throw new InvalidArgumentException('Initial commercial Capacity version is unavailable.');
     }
 
     /** @return array<string,mixed> */
