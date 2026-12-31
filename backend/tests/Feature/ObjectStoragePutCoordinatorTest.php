@@ -107,6 +107,24 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame(0, $adapter->putCalls);
     }
 
+    public function test_put_rejects_unbound_passed_scan_evidence(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter($this->operationResult(ObjectStorageOperationState::Committed, $reference));
+        $scanner = new PutScanner($this->passedScan(), bindResult: false);
+
+        try {
+            $this->coordinator($adapter, $scanner)->put(
+                $this->accessRequest($reference), $this->request($reference), $this->content(),
+                ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+            );
+            self::fail('An unbound passed scan result was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage scan evidence does not match the write request.', $exception->getMessage());
+        }
+        self::assertSame(0, $adapter->putCalls);
+    }
+
     public function test_metadata_must_match_the_exact_rewindable_content_before_scan_or_write(): void
     {
         $reference = $this->reference();
@@ -302,7 +320,10 @@ final class PutScanner implements ObjectStorageContentScanner
 
     public ?string $contentSha256 = null;
 
-    public function __construct(private readonly ObjectStorageContentScanResult $result) {}
+    public function __construct(
+        private readonly ObjectStorageContentScanResult $result,
+        private readonly bool $bindResult = true,
+    ) {}
 
     public function scan(
         ObjectStorageReference $reference,
@@ -319,6 +340,10 @@ final class PutScanner implements ObjectStorageContentScanner
             $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
         } finally {
             fclose($stream);
+        }
+
+        if (! $this->bindResult) {
+            return $this->result;
         }
 
         return ObjectStorageContentScanResult::forRequest(
