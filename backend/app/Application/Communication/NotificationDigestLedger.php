@@ -86,6 +86,21 @@ final class NotificationDigestLedger
         if ($row === null || DatabaseRow::string($row, 'state') !== NotificationDigestCollectionState::Open->value) {
             throw new InvalidArgumentException('Open notification digest collection is unavailable.');
         }
+        $event = DB::table('communication_event_occurrences')->where('id', $eventOccurrence->value)
+            ->sharedLock()->first(['occurred_at']);
+        if ($event === null) {
+            throw new InvalidArgumentException('Notification digest event occurrence is unavailable.');
+        }
+        try {
+            $occurredAt = CarbonImmutable::parse(DatabaseRow::string($event, 'occurred_at'))->utc();
+            $windowStart = CarbonImmutable::parse(DatabaseRow::string($row, 'window_start'))->utc();
+            $windowEnd = CarbonImmutable::parse(DatabaseRow::string($row, 'window_end'))->utc();
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Notification digest collection window is unavailable.', previous: $exception);
+        }
+        if ($occurredAt->lessThan($windowStart) || $occurredAt->greaterThanOrEqualTo($windowEnd)) {
+            throw new InvalidArgumentException('Notification digest event is outside its collection window.');
+        }
         $existing = DB::table('communication_notification_digest_items')
             ->where('collection_id', $collection->value)->where('membership_key', $membershipKey)
             ->lockForUpdate()->first();

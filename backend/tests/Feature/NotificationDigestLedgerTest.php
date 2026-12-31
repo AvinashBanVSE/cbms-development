@@ -48,8 +48,12 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $intent = CanonicalIdentifier::generate();
         $policy = CanonicalIdentifier::generate();
         $event = CanonicalIdentifier::generate();
+        $outOfWindowEvent = CanonicalIdentifier::generate();
+        $eventDefinition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
-        DB::transaction(function () use ($ledger, $collection, $occurrence, $intent, $policy, $event, $actor): void {
+        DB::transaction(function () use (
+            $ledger, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent, $eventDefinition, $actor,
+        ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
                 'id' => $occurrence->value, 'policy_version_id' => $policy->value,
                 'idempotency_key' => 'digest-source-schedule', 'scheduled_for' => CarbonImmutable::now()->subMinute(),
@@ -65,6 +69,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             ]);
             $start = CarbonImmutable::now()->subHour();
             $end = CarbonImmutable::now()->addHour();
+            $this->insertEventOccurrence($event, $eventDefinition, $start, $actor, 'digest.event.in-window');
+            $this->insertEventOccurrence($outOfWindowEvent, $eventDefinition, $end, $actor, 'digest.event.outside-window');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
                 'digest-key-1', $actor, 'open digest collection');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
@@ -73,6 +79,13 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 'add digest item');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'replay digest item');
+            try {
+                $ledger->addItem($collection, $outOfWindowEvent, 'out-of-window-item', 'out-of-window-membership',
+                    $actor, 'reject event at exclusive window end');
+                self::fail('An event at the exclusive digest window end was admitted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event is outside its collection window.', $exception->getMessage());
+            }
             try {
                 $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-2', $actor,
                     'reject duplicate event under another key');
@@ -286,5 +299,30 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $actor, 'activate digest test channel');
 
         return (new DatabaseNotificationPolicyChannelBindingResolver)->current($catalogue);
+    }
+
+    private function insertEventOccurrence(
+        CanonicalIdentifier $occurrence,
+        CanonicalIdentifier $definition,
+        CarbonImmutable $occurredAt,
+        CanonicalIdentifier $actor,
+        string $code,
+    ): void {
+        if (! DB::table('communication_event_definitions')->where('id', $definition->value)->exists()) {
+            DB::table('communication_event_definitions')->insert([
+                'id' => $definition->value, 'code' => 'digest.test.event', 'friendly_name' => 'Digest test event',
+                'description' => 'Synthetic digest event fixture.', 'definition' => '{}', 'state' => 'draft',
+                'revision' => 1, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('communication_event_occurrences')->insert([
+            'id' => $occurrence->value, 'definition_id' => $definition->value, 'definition_revision' => 1,
+            'code' => $code, 'source' => 'digest.test', 'producer' => 'digest.test', 'purpose' => 'account.security',
+            'context' => '{}', 'payload' => '{}', 'occurred_at' => $occurredAt, 'outcome' => 'success',
+            'related_record_reference' => null, 'correlation_reference' => null, 'causation_reference' => null,
+            'operation_reference' => null, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',
+            'recorded_at' => now(),
+        ]);
     }
 }
