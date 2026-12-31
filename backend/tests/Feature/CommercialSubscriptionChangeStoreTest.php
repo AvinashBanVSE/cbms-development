@@ -138,6 +138,28 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         }
     }
 
+    public function test_rejects_changed_source_terms_before_creating_a_change_order(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['price_reference' => 'unaccepted.price'], JSON_THROW_ON_ERROR),
+        ]);
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Upgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:tampered-terms',
+            ), $actor, 'reject change from altered source terms');
+            self::fail('A change order was created from altered subscription terms.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription accepted terms integrity check failed.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_orders')->where('operation_reference', 'subscription.upgrade')->count());
+    }
+
     public function test_rejects_cancellation_before_the_current_term_end(): void
     {
         [$actor, $active] = $this->activeSubscription();

@@ -8,6 +8,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use JsonException;
 
 /**
  * Binds an approved subscription change to the existing Order lifecycle.
@@ -29,6 +30,7 @@ final readonly class CommercialSubscriptionChangeStore
             if ($subscription === null) {
                 throw new InvalidArgumentException('Commercial subscription change source is unavailable.');
             }
+            $this->assertAcceptedTermsIntegrity($subscription);
             $state = $this->stringValue($this->rowValue($subscription, 'state'), 'Commercial subscription state');
             if (CommercialSubscriptionState::from($state)->isTerminal()) {
                 throw new InvalidArgumentException('Terminal commercial subscription cannot be changed.');
@@ -74,6 +76,58 @@ final readonly class CommercialSubscriptionChangeStore
     private function rowValue(object $row, string $field): mixed
     {
         return get_object_vars($row)[$field] ?? null;
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Commercial subscription terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Commercial subscription terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms) || array_is_list($terms)) {
+            throw new InvalidArgumentException('Commercial subscription terms are unavailable.');
+        }
+
+        $effectiveUntilValue = $this->rowValue($row, 'effective_until');
+        if (! is_string($this->rowValue($row, 'family'))
+            || CommercialSubscriptionFamily::tryFrom($this->rowValue($row, 'family')) === null
+            || ! is_string($this->rowValue($row, 'effective_from'))
+            || ($effectiveUntilValue !== null && ! is_string($effectiveUntilValue))) {
+            throw new InvalidArgumentException('Commercial subscription terms are unavailable.');
+        }
+        try {
+            $definition = new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'), 'Subscription family')),
+                $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
+                $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Subscription account'),
+                $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product'),
+                $this->integerValue($this->rowValue($row, 'product_version')),
+                $terms,
+                new \DateTimeImmutable($this->stringValue($this->rowValue($row, 'effective_from'), 'Subscription start')),
+                $effectiveUntilValue === null ? null : new \DateTimeImmutable($effectiveUntilValue),
+            );
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial subscription terms are unavailable.', previous: $exception);
+        }
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Commercial subscription terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Commercial subscription accepted terms integrity check failed.');
+        }
+    }
+
+    private function integerValue(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && ctype_digit($value)) {
+            return (int) $value;
+        }
+
+        return 0;
     }
 
     private function stringValue(mixed $value, string $label): string
