@@ -19,6 +19,7 @@ use App\Application\Support\SupportTicketState;
 use App\Application\Support\SupportTicketTriageAssessment;
 use App\Application\Support\SupportTicketUrgency;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -50,6 +51,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->calls[] = compact('operation', 'before', 'after');
             }
         };

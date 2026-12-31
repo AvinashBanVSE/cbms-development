@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use InvalidArgumentException;
 
 /** Applies central authority and exact Support record binding before durable ticket mutation. */
@@ -62,6 +63,7 @@ final readonly class AuthorizedSupportTicketOperations
                 $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
                 $reportedImpact, $reportedUrgency,
             ): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $this->authority->verify('support_tickets.create', $actor, [], [
                     'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
                     'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
@@ -119,6 +121,7 @@ final readonly class AuthorizedSupportTicketOperations
             'support', 'support.ticket.transition', $ticket->value, $requestKey,
             $fingerprint, $actor->value,
             function (string $attempt) use ($ticket, $expectedRevision, $next, $actor, $reason): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $before = $this->ledger->snapshot($ticket);
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
@@ -192,6 +195,7 @@ final readonly class AuthorizedSupportTicketOperations
         $outcome = $this->execution->execute(
             'support', 'support.ticket.triage', $ticket->value, $requestKey, $fingerprint, $actor->value,
             function () use ($ticket, $expectedRevision, $assessment, $actor, $reason): ExecutionOutcome {
+                SecurityChangeFence::acquire();
                 $before = $this->ledger->snapshot($ticket);
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support ticket is unavailable or stale.');
