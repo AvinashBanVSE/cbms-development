@@ -34,7 +34,9 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
     {
         SecurityChangeFence::assertHeld();
         if ($this->deniedOperation === $operation) {
-            throw new InvalidArgumentException('Commercial payment initiation denied.');
+            throw new InvalidArgumentException($operation === 'commercial_payment_attempts.outcome'
+                ? 'Commercial payment outcome denied.'
+                : 'Commercial payment initiation denied.');
         }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
@@ -72,6 +74,45 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         ), $actor, 'record verified payment outcome'));
         self::assertSame('successful', $store->snapshot($attempt)['state']);
         self::assertSame('open', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+    }
+
+    public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $store->initiate(new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice,
+            'method:manual', 1500, 'INR', 'payment:key-outcome-replay'), $actor,
+            'prepare payment callback replay');
+        $evidence = new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:replayed-payment', 1500, 'INR',
+            'evidence:replayed-payment',
+        );
+
+        self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'record payment callback'));
+        self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'replay payment callback'));
+        self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+
+        $this->deniedOperation = 'commercial_payment_attempts.outcome';
+        try {
+            $store->recordOutcome($attempt, 1, $evidence, $actor, 'deny payment callback replay');
+            self::fail('An unauthorized exact outcome replay returned the committed revision.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment outcome denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+
+        try {
+            $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+                CommercialPaymentAttemptState::Successful, 'provider:replayed-payment', 1500, 'INR',
+                'evidence:substituted-payment',
+            ), $actor, 'reject substituted payment evidence');
+            self::fail('A different evidence reference replayed a committed payment outcome.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment outcome is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+        self::assertSame('successful', $store->snapshot($attempt)['state']);
     }
 
     public function test_rejects_mismatched_outcome_evidence_and_conflicting_idempotency(): void

@@ -84,6 +84,16 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         ), $actor, 'confirm remaining refund');
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        try {
+            (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))
+                ->recordOutcome($payment, 1, new CommercialPaymentOutcomeEvidence(
+                    CommercialPaymentAttemptState::Successful, 'provider:refund-payment', 1500, 'INR',
+                    'evidence:refund-payment',
+                ), $actor, 'reject original callback after full refund');
+            self::fail('The original payment outcome replay concealed a later full refund.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment outcome is unavailable.', $exception->getMessage());
+        }
         $this->deniedOperation = 'commercial_refund_executions.initiate';
         try {
             $refunds->initiate($fullDefinition, $actor, 'deny completed refund replay');
