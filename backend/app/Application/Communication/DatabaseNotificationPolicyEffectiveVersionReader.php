@@ -53,7 +53,8 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
             if ($configuration->eventDefinition->value !== DatabaseRow::string($logical, 'event_definition_id')
                 || $configuration->eventDefinitionRevision !== DatabaseRow::integer($logical, 'event_definition_revision')
                 || $configuration->purpose !== DatabaseRow::string($logical, 'purpose')
-                || $configuration->applicability !== $this->object(DatabaseRow::value($logical, 'applicability'))
+                || ! hash_equals($this->canonicalJson($configuration->applicability),
+                    $this->canonicalJson($this->object(DatabaseRow::value($logical, 'applicability'))))
                 || $configuration->governanceMode !== DatabaseRow::string($logical, 'governance_mode')
                 || ! in_array($configuration->purpose, $eventDefinition->purposes, true)
                 || ! in_array($configuration->recipientCapability, $eventDefinition->recipientCapabilities, true)) {
@@ -70,6 +71,25 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
                 DatabaseRow::integer($effective, 'generation'),
             );
         }, 3);
+    }
+
+    /** @param array<string,mixed> $value */
+    private function canonicalJson(array $value): string
+    {
+        $normalize = function (array $item) use (&$normalize): array {
+            foreach ($item as $key => $child) {
+                if (is_array($child)) {
+                    $item[$key] = $normalize($child);
+                }
+            }
+            if (! array_is_list($item)) {
+                ksort($item, SORT_STRING);
+            }
+
+            return $item;
+        };
+
+        return json_encode($normalize($value), JSON_THROW_ON_ERROR);
     }
 
     /** @return array<string,mixed> */
