@@ -93,6 +93,40 @@ final class SupportMetricsReaderTest extends TestCase
         $reader->snapshot('support-scope-metrics', $from, $from);
     }
 
+    public function test_mean_resolution_uses_the_latest_ticket_state_at_each_measurement(): void
+    {
+        $resolved = CanonicalIdentifier::generate();
+        $reopened = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $this->ticket($resolved, 'question', 'resolved', '2027-01-01T02:00:00Z', 'TKT-MEAN-RESOLVED', $actor);
+        $this->ticket($reopened, 'question', 'in_progress', '2027-01-01T03:00:00Z', 'TKT-MEAN-REOPENED', $actor);
+        DB::table('support_tickets')->where('id', $reopened->value)->update(['revision' => 2]);
+        DB::table('support_ticket_history')->insert([
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $resolved->value, 'revision' => 1,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'resolve first metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T04:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 1,
+                'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
+                'reason' => 'resolve second metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T04:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $reopened->value, 'revision' => 2,
+                'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
+                'reason' => 'reopen second metrics ticket', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T05:00:00Z'],
+        ]);
+        $resolvedMeasurement = $this->sla($resolved, 'resolution', 'met', 120);
+        $resolvedMeasurement['event_at'] = '2027-01-01T04:00:00Z';
+        $reopenedMeasurement = $this->sla($reopened, 'resolution', 'breached', 300);
+        $reopenedMeasurement['event_at'] = '2027-01-01T06:00:00Z';
+        DB::table('support_ticket_sla_measurements')->insert([$resolvedMeasurement, $reopenedMeasurement]);
+
+        $snapshot = (new SupportMetricsReader)->snapshot(
+            'support-scope-metrics', CarbonImmutable::parse('2027-01-01T00:00:00Z'),
+            CarbonImmutable::parse('2027-01-02T00:00:00Z'),
+        );
+
+        self::assertSame(1, $snapshot['mean_resolution']['measured']);
+        self::assertSame(120.0, $snapshot['mean_resolution']['mean_elapsed_seconds']);
+    }
+
     public function test_backlog_uses_ticket_state_at_the_window_cutoff(): void
     {
         $ticket = CanonicalIdentifier::generate();

@@ -217,10 +217,23 @@ final readonly class SupportMetricsReader
             ->whereNotNull('measurement.elapsed_seconds')
             ->whereExists(function (Builder $query): void {
                 $query->select(DB::raw('1'))
-                    ->from('support_ticket_history as history')
-                    ->whereColumn('history.ticket_id', 'measurement.ticket_id')
-                    ->where('history.to_state', SupportTicketState::Resolved->value)
-                    ->whereColumn('history.recorded_at', '<=', 'measurement.event_at');
+                    ->from('support_ticket_history as resolution')
+                    ->whereColumn('resolution.ticket_id', 'measurement.ticket_id')
+                    ->where('resolution.to_state', SupportTicketState::Resolved->value)
+                    ->whereColumn('resolution.recorded_at', '<=', 'measurement.event_at')
+                    ->whereNotExists(function (Builder $later): void {
+                        $later->select(DB::raw('1'))
+                            ->from('support_ticket_history as later')
+                            ->whereColumn('later.ticket_id', 'resolution.ticket_id')
+                            ->whereColumn('later.recorded_at', '<=', 'measurement.event_at')
+                            ->where(function (Builder $ordered): void {
+                                $ordered->whereColumn('later.recorded_at', '>', 'resolution.recorded_at')
+                                    ->orWhere(function (Builder $sameTimestamp): void {
+                                        $sameTimestamp->whereColumn('later.recorded_at', '=', 'resolution.recorded_at')
+                                            ->whereColumn('later.revision', '>', 'resolution.revision');
+                                    });
+                            });
+                    });
             })
             ->pluck('measurement.elapsed_seconds')
             ->map(static fn (mixed $value): int => DatabaseRow::integerValue($value, 'elapsed_seconds'))
