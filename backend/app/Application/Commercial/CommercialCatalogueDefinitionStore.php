@@ -252,6 +252,10 @@ final class CommercialCatalogueDefinitionStore
                 ));
             }
             if ($target === CommercialCatalogueVersionState::Published
+                && $definition->recordType === CommercialCatalogueRecordType::AddonType) {
+                $this->assertAddonReferences($definition);
+            }
+            if ($target === CommercialCatalogueVersionState::Published
                 && $definition->recordType === CommercialCatalogueRecordType::Module) {
                 $this->assertModuleDependencies($definition, $this->stringValue(
                     $this->rowValue($catalogue, 'stable_reference'), 'Commercial module reference',
@@ -410,6 +414,54 @@ final class CommercialCatalogueDefinitionStore
             'Commercial product capacity reference');
         $this->assertCatalogueReferencesHavePublishedVersion(CommercialCatalogueRecordType::Capacity,
             $product->capacityReferences, 'Commercial product capacity reference');
+    }
+
+    private function assertAddonReferences(CommercialCatalogueDefinition $definition): void
+    {
+        $addon = CommercialAddonDefinition::fromArray($definition->definition);
+        foreach ($addon->compatibleProducts as $binding) {
+            $encoded = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+                ->where('catalogues.stable_reference', $binding['product_reference'])
+                ->where('versions.version', $binding['product_version'])
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->sharedLock()->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Commercial add-on Product compatibility has no exact Published version.');
+            }
+            $product = CommercialProductDefinition::fromArray($this->decode($encoded));
+            if (! in_array($product->family, $addon->eligibleFamilies, true)
+                || ! in_array($addon->type->value, $product->allowedAddonTypes, true)) {
+                throw new InvalidArgumentException('Commercial add-on Product compatibility is unavailable.');
+            }
+        }
+        foreach ($addon->entitlementBindings as $binding) {
+            $encoded = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
+                ->where('catalogues.stable_reference', $binding['entitlement_reference'])
+                ->where('versions.version', $binding['entitlement_version'])
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->sharedLock()->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Commercial add-on Entitlement binding has no exact Published version.');
+            }
+            CommercialEntitlementDefinition::fromArray($this->decode($encoded));
+        }
+        foreach ($addon->capacityBindings as $binding) {
+            $encoded = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                ->where('catalogues.stable_reference', $binding['capacity_reference'])
+                ->where('versions.version', $binding['capacity_version'])
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->sharedLock()->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Commercial add-on Capacity binding has no exact Published version.');
+            }
+            CommercialCapacityDefinition::fromArray($this->decode($encoded));
+        }
     }
 
     private function assertProductModuleApplicability(CommercialProductDefinition $product): void

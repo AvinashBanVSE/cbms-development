@@ -241,17 +241,52 @@ final readonly class CommercialPurchasedAddonStore
 
     private function assertActivePublishedAddon(CommercialPurchasedAddonDefinition $definition): void
     {
-        $eligible = DB::table('commercial_catalogues as catalogues')
+        $row = DB::table('commercial_catalogues as catalogues')
             ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::AddonType->value)
             ->where('catalogues.stable_reference', $definition->addonReference)
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $definition->addonVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->whereRaw("versions.definition->>'addon_type' = ?", [$definition->type->value])
-            ->exists();
-        if (! $eligible) {
+            ->first(['versions.definition']);
+        if ($row === null || ! is_string($row->definition)) {
             throw new InvalidArgumentException('Purchased add-on catalogue definition is not eligible.');
+        }
+        try {
+            $decoded = json_decode($row->definition, true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($decoded)) {
+                throw new InvalidArgumentException('Commercial add-on definition is unavailable.');
+            }
+            $addon = CommercialAddonDefinition::fromArray($this->mapValue($decoded,
+                'Commercial add-on definition'));
+        } catch (JsonException|InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Purchased add-on catalogue definition is not eligible.', previous: $exception);
+        }
+        if ($addon->type !== $definition->type) {
+            throw new InvalidArgumentException('Purchased add-on catalogue definition is not eligible.');
+        }
+        if ($definition->baseSubscription === null) {
+            if (! $addon->independentServiceEligible || $addon->type !== CommercialAddonType::Service) {
+                throw new InvalidArgumentException('Purchased add-on independent service is not eligible.');
+            }
+
+            return;
+        }
+        $subscription = DB::table('commercial_subscriptions')->where('id', $definition->baseSubscription->value)
+            ->first(['family', 'product_reference', 'product_version']);
+        if ($subscription === null) {
+            throw new InvalidArgumentException('Purchased add-on Product compatibility is unavailable.');
+        }
+        try {
+            $family = CommercialSubscriptionFamily::from($this->stringValue(
+                $this->rowValue($subscription, 'family'), 'Commercial subscription family'));
+        } catch (\ValueError $exception) {
+            throw new InvalidArgumentException('Purchased add-on Product compatibility is unavailable.', previous: $exception);
+        }
+        if (! $addon->appliesTo($family,
+            $this->stringValue($this->rowValue($subscription, 'product_reference'), 'Commercial subscription Product'),
+            $this->integerValue($this->rowValue($subscription, 'product_version')))) {
+            throw new InvalidArgumentException('Purchased add-on is incompatible with the base Product version.');
         }
     }
 
@@ -584,6 +619,22 @@ final readonly class CommercialPurchasedAddonStore
     {
         return $value === null ? null : CanonicalIdentifier::fromString($this->stringValue($value,
             'Purchased add-on subscription identity'));
+    }
+
+    /** @param array<array-key,mixed> $value
+     * @return array<string,mixed>
+     */
+    private function mapValue(array $value, string $label): array
+    {
+        $result = [];
+        foreach ($value as $key => $item) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException($label.' is unavailable.');
+            }
+            $result[$key] = $item;
+        }
+
+        return $result;
     }
 
     private function integerValue(mixed $value): int

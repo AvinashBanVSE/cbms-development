@@ -55,10 +55,7 @@ final readonly class CommercialCatalogueDefinition
             CommercialCapacityDefinition::fromArray($definition);
         }
         if ($recordType === CommercialCatalogueRecordType::AddonType) {
-            $addonType = $definition['addon_type'] ?? null;
-            if (! is_string($addonType) || CommercialAddonType::tryFrom($addonType) === null) {
-                throw new InvalidArgumentException('Commercial catalogue add-on type is unavailable.');
-            }
+            CommercialAddonDefinition::fromArray($definition);
         }
         if ($recordType === CommercialCatalogueRecordType::Module) {
             CommercialModuleDefinition::fromArray($definition);

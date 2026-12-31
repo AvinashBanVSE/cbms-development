@@ -300,7 +300,14 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             'Commercial price book identity cannot change.',
         );
         $this->assertStableIdentityRejected(CommercialCatalogueRecordType::AddonType, 'stable.addon',
-            ['addon_type' => 'feature'], ['addon_type' => 'capacity'],
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.product', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
+            ['addon_type' => 'capacity', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.product', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.audit', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
             'Commercial add-on identity cannot change.');
         $this->assertStableIdentityRejected(CommercialCatalogueRecordType::Entitlement, 'stable.entitlement',
             ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],

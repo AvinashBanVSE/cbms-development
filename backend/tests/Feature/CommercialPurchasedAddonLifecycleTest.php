@@ -521,6 +521,38 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
     }
 
+    public function test_addon_publication_requires_exact_published_product_and_entitlement_versions(): void
+    {
+        [$actor] = $this->fixtures();
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        foreach ([
+            ['addon.feature.wrong-product-version', 2,
+                [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
+                'Commercial add-on Product compatibility has no exact Published version.'],
+            ['addon.feature.missing-entitlement', 1,
+                [['entitlement_reference' => 'feature.missing', 'entitlement_version' => 1]],
+                'Commercial add-on Entitlement binding has no exact Published version.'],
+        ] as [$reference, $productVersion, $entitlements, $message]) {
+            $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                CommercialCatalogueRecordType::AddonType, $reference, 1,
+                ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                    'compatible_products' => [['product_reference' => 'customer.base.addon-test',
+                        'product_version' => $productVersion]],
+                    'entitlement_bindings' => $entitlements, 'capacity_bindings' => [],
+                    'independent_service_eligible' => false],
+            ), $actor, 'register Add-on with an unresolved exact binding');
+            try {
+                $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'reject Add-on with an unresolved exact binding');
+                self::fail('An Add-on was published without its exact Published dependency.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame($message, $exception->getMessage());
+            }
+            self::assertSame(CommercialCatalogueVersionState::Draft->value,
+                DB::table('commercial_catalogue_versions')->where('id', $version->value)->value('state'));
+        }
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CommercialPurchasedAddonStore} */
     private function fixtures(): array
     {
@@ -541,13 +573,23 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $catalogue->transitionCatalogue($productId, CommercialCatalogueRecordState::Active, $actor,
             'activate add-on base product');
 
+        $entitlementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.addon-test', 1,
+            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+        ), $actor, 'register add-on fixture entitlement');
+        $catalogue->transitionVersion($entitlementVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish add-on fixture entitlement');
+
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:addon-test', 'main-portal:direct',
         ), $actor, 'register add-on commercial account');
 
         $addonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::AddonType, 'addon.feature.analytics', 1,
-            ['addon_type' => 'feature'],
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
         ), $actor, 'register feature add-on');
         $catalogue->transitionVersion($addonVersion, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish feature add-on');
