@@ -79,6 +79,7 @@ final readonly class CommercialPaymentReconciliationStore
                 ->where('context_reference', $definition->contextReference)
                 ->whereIn('payment_attempt_id', $relatedPaymentIds)->orderBy('id')
                 ->get(['id', 'payment_attempt_id', 'amount_minor', 'state', 'revision'])->all();
+            $confirmedReversalsByAttempt = [];
 
             $allocatedTotal = 0;
             $allocatedByPayment = [];
@@ -100,8 +101,10 @@ final readonly class CommercialPaymentReconciliationStore
 
                     continue;
                 }
-                if ($this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state')
-                    !== CommercialPaymentAttemptState::Successful->value) {
+                if (! in_array($this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state'), [
+                    CommercialPaymentAttemptState::Successful->value,
+                    CommercialPaymentAttemptState::ReversedRefunded->value,
+                ], true)) {
                     $exceptions[] = ['kind' => 'allocation_without_successful_payment', 'allocation_id' => $allocationId,
                         'payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId];
                 }
@@ -118,7 +121,7 @@ final readonly class CommercialPaymentReconciliationStore
             $successfulTotal = 0;
             $unresolved = [];
             $observations = [];
-            $successfulPayments = [];
+            $paymentRecords = [];
             foreach ([
                 ['refund', $refundExecutions],
                 ['chargeback', $chargebackExecutions],
@@ -135,13 +138,21 @@ final readonly class CommercialPaymentReconciliationStore
                     } else {
                         $observations[] = ['kind' => $kind.'_execution_outcome',
                             $kind.'_execution_id' => $executionId, 'state' => $state, 'amount_minor' => $amount];
+                        if ($state === 'successful') {
+                            $attemptId = $this->stringValue($this->rowValue($execution, 'payment_attempt_id'),
+                                'Commercial '.$kind.' payment attempt');
+                            $confirmedReversalsByAttempt[$attemptId] = $this->safeAdd(
+                                $confirmedReversalsByAttempt[$attemptId] ?? 0, $amount,
+                            );
+                        }
                     }
                 }
             }
             foreach ($payments as $payment) {
                 $paymentId = $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity');
                 $state = $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state');
-                if ($state === CommercialPaymentAttemptState::Successful->value) {
+                if (in_array($state, [CommercialPaymentAttemptState::Successful->value,
+                    CommercialPaymentAttemptState::ReversedRefunded->value], true)) {
                     $recordedPaymentId = $this->rowValue($payment, 'commercial_payment_id');
                     if (! is_string($recordedPaymentId) || $recordedPaymentId === '') {
                         $exceptions[] = ['kind' => 'successful_attempt_without_payment',
@@ -155,8 +166,17 @@ final readonly class CommercialPaymentReconciliationStore
                         $exceptions[] = ['kind' => 'payment_amount_binding_mismatch', 'payment_id' => $recordedPaymentId,
                             'payment_attempt_id' => $paymentId];
                     }
-                    $successfulPayments[] = ['payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId,
-                        'state' => $this->rowValue($payment, 'commercial_payment_state'), 'amount_minor' => $amount];
+                    $paymentRecords[] = ['payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId,
+                        'state' => $this->rowValue($payment, 'commercial_payment_state'),
+                        'gross_amount_minor' => $amount,
+                        'reversed_amount_minor' => $confirmedReversalsByAttempt[$paymentId] ?? 0,
+                        'net_amount_minor' => max(0, $amount - ($confirmedReversalsByAttempt[$paymentId] ?? 0))];
+                    if (($confirmedReversalsByAttempt[$paymentId] ?? 0) > $amount) {
+                        $exceptions[] = ['kind' => 'payment_over_reversed', 'payment_id' => $recordedPaymentId,
+                            'payment_attempt_id' => $paymentId,
+                            'reversed_amount_minor' => $confirmedReversalsByAttempt[$paymentId],
+                            'gross_amount_minor' => $amount];
+                    }
                     $allocated = $this->integerValue($totals[$paymentId] ?? 0);
                     $origin = $this->rowValue($payment, 'invoice_id') === $definition->invoice->value;
                     // Attribute residual funds once, to the originating invoice.
@@ -203,7 +223,7 @@ final readonly class CommercialPaymentReconciliationStore
                 : ($unresolved !== [] ? CommercialReconciliationOutcome::Uncertain : CommercialReconciliationOutcome::Matched);
             $report = ['invoice_id' => $definition->invoice->value, 'context_reference' => $definition->contextReference,
                 'invoice_total_minor' => $total, 'successful_payment_total_minor' => $successfulTotal,
-                'successful_payments' => $successfulPayments,
+                'payment_records' => $paymentRecords,
                 'allocated_total_minor' => $allocatedTotal, 'recorded_invoice_state' => $currentState->value,
                 'outcome' => $outcome->value, 'exceptions' => $exceptions, 'unresolved' => $unresolved,
                 'observations' => $observations];

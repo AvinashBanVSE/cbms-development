@@ -69,16 +69,57 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         self::assertSame('matched', $report['outcome']);
         self::assertSame(1500, $report['successful_payment_total_minor']);
         self::assertSame(1500, $report['allocated_total_minor']);
-        $successfulPayments = $report['successful_payments'] ?? null;
-        self::assertIsArray($successfulPayments);
-        self::assertCount(1, $successfulPayments);
-        $successfulPayment = $successfulPayments[0] ?? null;
-        self::assertIsArray($successfulPayment);
-        self::assertIsString($successfulPayment['payment_id'] ?? null);
-        self::assertNotSame($attempt->value, $successfulPayment['payment_id']);
-        self::assertSame($attempt->value, $successfulPayment['payment_attempt_id']);
-        self::assertSame('successful', $successfulPayment['state']);
+        $paymentRecords = $report['payment_records'] ?? null;
+        self::assertIsArray($paymentRecords);
+        self::assertCount(1, $paymentRecords);
+        $paymentRecord = $paymentRecords[0] ?? null;
+        self::assertIsArray($paymentRecord);
+        self::assertIsString($paymentRecord['payment_id'] ?? null);
+        self::assertNotSame($attempt->value, $paymentRecord['payment_id']);
+        self::assertSame($attempt->value, $paymentRecord['payment_attempt_id']);
+        self::assertSame('successful', $paymentRecord['state']);
         self::assertSame([], $report['exceptions']);
+    }
+
+    public function test_full_refund_preserves_gross_payment_and_reports_reversed_and_net_amounts(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $payments->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:reconciliation-full-refund',
+        ), $actor, 'initiate full refund reconciliation payment');
+        $payments->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:reconciliation-full-refund', 1500, 'INR',
+            'evidence:reconciliation-full-refund',
+        ), $actor, 'confirm full refund reconciliation payment');
+        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+            'allocate full refund reconciliation payment');
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $attempt, 1500, 'INR', 'refund:reconciliation-full-refund',
+        ), $actor, 'initiate full reconciliation refund');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:reconciliation-full-refund-outcome', 1500, 'INR',
+            'evidence:reconciliation-full-refund-outcome',
+        ), $actor, 'confirm full reconciliation refund');
+
+        $reconciliations = new CommercialPaymentReconciliationStore($this);
+        $reconciliation = $reconciliations->reconcileInvoice(new CommercialPaymentReconciliationDefinition(
+            'main-portal:direct', $invoice, 'reconciliation:full-refund',
+        ), $actor, 'reconcile fully refunded Payment');
+        $report = $reconciliations->report($reconciliation);
+        self::assertSame('matched', $report['outcome']);
+        self::assertSame(1500, $report['successful_payment_total_minor']);
+        self::assertSame([], $report['exceptions']);
+        $paymentRecords = $report['payment_records'] ?? null;
+        self::assertIsArray($paymentRecords);
+        self::assertCount(1, $paymentRecords);
+        $paymentRecord = $paymentRecords[0] ?? null;
+        self::assertIsArray($paymentRecord);
+        self::assertSame('reversed_refunded', $paymentRecord['state']);
+        self::assertSame(1500, $paymentRecord['gross_amount_minor']);
+        self::assertSame(1500, $paymentRecord['reversed_amount_minor']);
+        self::assertSame(0, $paymentRecord['net_amount_minor']);
     }
 
     public function test_unresolved_payment_is_recorded_as_uncertain_and_replay_is_idempotent(): void
