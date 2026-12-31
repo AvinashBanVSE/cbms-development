@@ -37,7 +37,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         self::assertNotSame('', trim($reason));
     }
 
-    public function test_reservation_requires_current_subscription_and_published_product_capacity(): void
+    public function test_reservation_uses_accepted_product_version_after_product_sale_is_deactivated(): void
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -100,6 +100,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         );
         (new CommercialSubscriptionStore($this))->transition($subscription, 1, CommercialSubscriptionState::Active,
             $actor, 'activate capacity subscription');
+        $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'preserve current contract capacity after sale closure');
         DB::table('capacity_pools')->insert(['pool_key' => 'test-user-pool', 'limit_value' => 1, 'version' => 1]);
 
         $attempt = CanonicalIdentifier::generate();

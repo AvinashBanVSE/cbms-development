@@ -129,7 +129,8 @@ final readonly class CommercialCapacityReservation
                 $this->rowValue($row, 'product_reference'),
                 'Subscription product reference',
             ))
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            // Catalogue sale eligibility does not invalidate an effective contract.
+            // Bind capacity to the exact accepted Product version instead.
             ->where('versions.version', $this->integerValue($this->rowValue($row, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->value('versions.definition');
