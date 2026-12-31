@@ -115,7 +115,7 @@ final class CommercialEntitlementEligibilityResolver
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
             ->where('catalogues.stable_reference', $reference)
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            // New-sale eligibility does not revoke an entitlement in an accepted Product contract.
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->orderByDesc('versions.version')
             ->select(['versions.definition', 'versions.version'])

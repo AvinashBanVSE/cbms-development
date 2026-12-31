@@ -47,13 +47,18 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame(['catalogue:1', 'product:1'], $resolved->sources);
     }
 
-    public function test_existing_subscription_keeps_published_product_entitlement_after_sale_deactivation(): void
+    public function test_existing_subscription_keeps_published_product_entitlement_after_product_and_entitlement_sale_deactivation(): void
     {
         [$actor, $subscription] = $this->subscriptionWithEntitlement();
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
         $productId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.entitled-plan')->value('id');
+        $entitlementId = DB::table('commercial_catalogues')->where('stable_reference', 'feature.portal')->value('id');
         self::assertIsString($productId);
-        (new CommercialCatalogueDefinitionStore($this))->transitionCatalogue(CanonicalIdentifier::fromString($productId),
-            CommercialCatalogueRecordState::Inactive, $actor, 'preserve existing subscription entitlement');
+        self::assertIsString($entitlementId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($productId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'preserve existing subscription Product entitlement');
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($entitlementId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'preserve existing subscription Entitlement contract');
 
         $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
 
