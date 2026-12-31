@@ -67,9 +67,19 @@ final readonly class ObjectStoragePutCoordinator
 
         $result = $this->adapter->put($request, $content);
         $this->assertReference($request, $result);
+        $reconciled = false;
         if ($result->state === ObjectStorageOperationState::Uncertain) {
-            $result = $this->adapter->reconcile($request->reference);
+            if (! $this->adapter instanceof ObjectStoragePutReconciler) {
+                throw new InvalidArgumentException('Object storage write unavailable.');
+            }
+            $result = $this->adapter->reconcilePut($request);
             $this->assertReference($request, $result);
+            $reconciled = true;
+        }
+        if ($reconciled && $result->state === ObjectStorageOperationState::Committed
+            && ($result->versionReference !== 'sha256:'.$request->sha256
+                || $result->integrityReference !== 'sha256:'.$request->sha256)) {
+            throw new InvalidArgumentException('Object storage write evidence mismatch.');
         }
         if ($result->state !== ObjectStorageOperationState::Committed) {
             throw new InvalidArgumentException('Object storage write unavailable.');

@@ -18,6 +18,7 @@ use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutCoordinator;
+use App\Application\Storage\ObjectStoragePutReconciler;
 use App\Application\Storage\ObjectStoragePutRequest;
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -104,6 +105,28 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
 
         self::assertSame(ObjectStorageOperationState::Committed, $result->state);
         self::assertSame(1, $adapter->reconcileCalls);
+        self::assertSame($this->request($reference)->sha256, $adapter->reconciledRequest?->sha256);
+    }
+
+    public function test_uncertain_put_cannot_be_confirmed_by_another_versions_evidence(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter(
+            $this->operationResult(ObjectStorageOperationState::Uncertain, $reference),
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed,
+                $reference,
+                CanonicalIdentifier::generate(),
+                'sha256:'.str_repeat('a', 64),
+                'sha256:'.str_repeat('a', 64),
+            ),
+        );
+
+        $this->expectExceptionMessage('Object storage write evidence mismatch.');
+        $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
+            $this->accessRequest($reference), $this->request($reference), $this->content(),
+            ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+        );
     }
 
     public function test_unresolved_put_outcome_is_rejected(): void
@@ -249,13 +272,15 @@ final class PutScanner implements ObjectStorageContentScanner
     }
 }
 
-final class PutAdapter implements ObjectStorageAdapter
+final class PutAdapter implements ObjectStorageAdapter, ObjectStoragePutReconciler
 {
     public int $putCalls = 0;
 
     public ?string $contentSha256 = null;
 
     public int $reconcileCalls = 0;
+
+    public ?ObjectStoragePutRequest $reconciledRequest = null;
 
     /** @param list<ObjectStorageCapability>|null $capabilities */
     public function __construct(
@@ -307,6 +332,23 @@ final class PutAdapter implements ObjectStorageAdapter
         $this->reconcileCalls++;
 
         return $this->reconciliation ?? $this->putResult;
+    }
+
+    public function reconcilePut(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    {
+        $this->reconcileCalls++;
+        $this->reconciledRequest = $request;
+        if ($this->reconciliation !== null) {
+            return $this->reconciliation;
+        }
+
+        return new ObjectStorageOperationResult(
+            ObjectStorageOperationState::Committed,
+            $request->reference,
+            CanonicalIdentifier::generate(),
+            'sha256:'.$request->sha256,
+            'sha256:'.$request->sha256,
+        );
     }
 
     public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult

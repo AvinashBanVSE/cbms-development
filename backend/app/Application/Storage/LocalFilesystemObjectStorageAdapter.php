@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /** Opt-in local adapter with atomic immutable versions; encryption and retention are not claimed. */
-final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter, ObjectStorageContentReader
+final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter, ObjectStorageContentReader, ObjectStoragePutReconciler
 {
     private readonly string $root;
 
@@ -121,6 +121,47 @@ final class LocalFilesystemObjectStorageAdapter implements ObjectStorageAdapter,
     public function reconcile(ObjectStorageReference $reference): ObjectStorageOperationResult
     {
         return $this->inspect($reference);
+    }
+
+    public function reconcilePut(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    {
+        $directory = $this->objectDirectory($request->reference);
+        if (! is_dir($directory)) {
+            return $this->notFound($request->reference);
+        }
+        $this->assertObjectDirectory($request->reference);
+        $lock = $this->lock($directory, LOCK_SH);
+        try {
+            $version = 'sha256:'.$request->sha256;
+            $path = $this->versionPath($directory, $version);
+            if (! is_file($path) || is_link($path)) {
+                return new ObjectStorageOperationResult(
+                    ObjectStorageOperationState::Uncertain,
+                    $request->reference,
+                    CanonicalIdentifier::generate(),
+                    $version,
+                );
+            }
+            $this->assertFileIntegrity($path, $request->contentLength, $request->sha256);
+            if ($this->currentVersion($directory) !== $version) {
+                return new ObjectStorageOperationResult(
+                    ObjectStorageOperationState::Uncertain,
+                    $request->reference,
+                    CanonicalIdentifier::generate(),
+                    $version,
+                );
+            }
+
+            return new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed,
+                $request->reference,
+                CanonicalIdentifier::generate(),
+                $version,
+                $version,
+            );
+        } finally {
+            $this->unlock($lock);
+        }
     }
 
     public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult

@@ -69,6 +69,22 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
         self::assertSame('second approved bytes', $this->read($adapter, $reference, $second->versionReference));
     }
 
+    public function test_put_reconciliation_requires_the_exact_request_to_be_current(): void
+    {
+        $adapter = new LocalFilesystemObjectStorageAdapter($this->root);
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:reconcile');
+        $firstContent = ObjectStoragePutContent::fromBytes('first version');
+        $firstRequest = $this->request($reference, $firstContent);
+        $adapter->put($firstRequest, $firstContent);
+        self::assertSame(ObjectStorageOperationState::Committed, $adapter->reconcilePut($firstRequest)->state);
+
+        $secondContent = ObjectStoragePutContent::fromBytes('second version');
+        $adapter->put($this->request($reference, $secondContent), $secondContent);
+        $stale = $adapter->reconcilePut($firstRequest);
+        self::assertSame(ObjectStorageOperationState::Uncertain, $stale->state);
+        self::assertSame($firstRequest->sha256, substr((string) $stale->versionReference, strlen('sha256:')));
+    }
+
     public function test_metadata_mismatch_and_encrypted_write_fail_closed(): void
     {
         $adapter = new LocalFilesystemObjectStorageAdapter($this->root);
