@@ -58,7 +58,11 @@ final readonly class NotificationPolicyConfiguration
     /** @param array<array-key,mixed> $value */
     public static function fromArray(array $value): self
     {
-        if (! is_string($value['event_definition_id'] ?? null)
+        if (array_diff(array_keys($value), [
+            'event_definition_id', 'event_definition_revision', 'purpose', 'applicability', 'governance_mode',
+            'recipient_capability', 'condition', 'channel_catalogue_id', 'message_template_id', 'timing',
+        ]) !== []
+            || ! is_string($value['event_definition_id'] ?? null)
             || ! is_string($value['channel_catalogue_id'] ?? null)
             || ! is_string($value['message_template_id'] ?? null)) {
             throw new InvalidArgumentException('Notification policy configuration is unavailable.');

@@ -93,6 +93,16 @@ final class NotificationEventContractBoundaryTest extends TestCase
         ]);
     }
 
+    public function test_event_contract_deserialization_rejects_unregistered_fields(): void
+    {
+        $this->expectExceptionMessage('Event definition contract is unavailable.');
+
+        NotificationEventDefinitionContract::fromArray([
+            ...$this->event()->toArray(),
+            'unregistered_fallback' => true,
+        ]);
+    }
+
     private function event(): NotificationEventDefinitionContract
     {
         return new NotificationEventDefinitionContract(

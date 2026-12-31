@@ -44,6 +44,18 @@ final class NotificationPolicyConfigurationTest extends TestCase
         }
     }
 
+    public function test_policy_configuration_deserialization_rejects_unregistered_fields(): void
+    {
+        $configuration = $this->configuration(['mode' => 'self']);
+
+        $this->expectExceptionMessage('Notification policy configuration is unavailable.');
+
+        NotificationPolicyConfiguration::fromArray([
+            ...$configuration->toArray(),
+            'unregistered_fallback' => true,
+        ]);
+    }
+
     public function test_unconditional_policy_cannot_carry_an_expression_or_secret_reference(): void
     {
         try {

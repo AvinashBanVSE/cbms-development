@@ -146,6 +146,13 @@ final readonly class NotificationEventDefinitionContract
     /** @param array<string,mixed> $value */
     public static function fromArray(array $value): self
     {
+        if (array_diff(array_keys($value), [
+            'source', 'producer', 'contexts', 'fields', 'condition_fields', 'recipient_capabilities',
+            'template_fields', 'consumers', 'purposes', 'classification', 'recipient_capability_inventory',
+        ]) !== []) {
+            throw new InvalidArgumentException('Event definition contract is unavailable.');
+        }
+
         return new self(
             self::string($value['source'] ?? null),
             self::string($value['producer'] ?? null),
