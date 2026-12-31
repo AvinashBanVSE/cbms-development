@@ -38,6 +38,7 @@ use App\Application\Communication\ProviderChannel;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -195,6 +196,52 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
                 ->where('id', $occurrence->value)->value('state'));
             self::assertFalse(DB::table('communication_notification_deliveries')->where('source_intent_id', $intent->value)->exists());
         });
+    }
+
+    public function test_claimed_intent_that_expires_during_selection_is_terminally_expired_without_delivery(): void
+    {
+        $startedAt = CarbonImmutable::now();
+        $worker = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $version = CanonicalIdentifier::generate();
+        $recipient = CanonicalIdentifier::generate();
+        $catalogue = $this->qualifiedEmailCatalogue();
+        $timing = new NotificationTimingLedger;
+
+        Carbon::setTestNow($startedAt);
+        CarbonImmutable::setTestNow($startedAt);
+        try {
+            DB::transaction(function () use ($startedAt, $worker, $occurrence, $intent, $version, $recipient, $catalogue, $timing): void {
+                $timing->materializeOccurrence($occurrence, $version, 'expiring-plan-occurrence',
+                    $startedAt->subMinute(), $startedAt->addSeconds(5), $worker,
+                    'materialize expiring delivery-plan occurrence');
+                $timing->claimOccurrence($occurrence, $worker, $startedAt->addMinute(), 'claim occurrence');
+                $timing->materializeIntent($intent, $occurrence, $version, 'account.security', 'expiring-plan-intent',
+                    $worker, 'materialize expiring delivery-plan intent');
+                $timing->claimIntent($intent, $worker, $startedAt->addMinute(), 'claim intent');
+
+                Carbon::setTestNow($startedAt->addSeconds(6));
+                CarbonImmutable::setTestNow($startedAt->addSeconds(6));
+                $selection = new NotificationIntentRecipientSelectionWorkflow(
+                    $this->selectionService($occurrence, $version, $recipient, $catalogue),
+                    new DatabaseNotificationPolicyChannelBindingResolver,
+                );
+                $execution = new NotificationIntentDeliveryPlanExecution($selection,
+                    new NotificationDeliveryLedger, $timing);
+
+                self::assertSame([], $execution->execute($intent, $worker, 'expire plan before delivery'));
+                self::assertSame('expired', DB::table('communication_notification_intents')
+                    ->where('id', $intent->value)->value('state'));
+                self::assertSame('expired', DB::table('communication_notification_schedule_occurrences')
+                    ->where('id', $occurrence->value)->value('state'));
+                self::assertFalse(DB::table('communication_notification_deliveries')
+                    ->where('source_intent_id', $intent->value)->exists());
+            });
+        } finally {
+            Carbon::setTestNow();
+            CarbonImmutable::setTestNow();
+        }
     }
 
     public function test_database_channel_binding_resolver_rejects_missing_catalogue_inside_transaction(): void

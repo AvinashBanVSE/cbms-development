@@ -53,7 +53,16 @@ final readonly class NotificationIntentDeliveryPlanExecution
         $validUntilValue = DatabaseRow::nullableString($occurrenceRow, 'valid_until');
         $validUntil = $validUntilValue === null ? null : CarbonImmutable::parse($validUntilValue);
         if ($validUntil !== null && $validUntil->lessThanOrEqualTo(CarbonImmutable::now())) {
-            throw new InvalidArgumentException('Notification delivery plan validity has elapsed.');
+            $this->timing->transitionIntent(
+                $intent, DatabaseRow::integer($intentRow, 'revision'), NotificationIntentState::Expired,
+                $worker, $reason,
+            );
+            $this->timing->transitionOccurrence(
+                $resolved->occurrence, DatabaseRow::integer($occurrenceRow, 'revision'),
+                NotificationScheduleOccurrenceState::Expired, $worker, $reason,
+            );
+
+            return [];
         }
         $deliveryIds = [];
         foreach ($resolved->recipients->recipients as $recipient) {
