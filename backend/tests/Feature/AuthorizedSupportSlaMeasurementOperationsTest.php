@@ -67,11 +67,14 @@ final class AuthorizedSupportSlaMeasurementOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_ticket_sla_measurement'
                     || ($after['ticket_id'] ?? null) === null
@@ -123,5 +126,6 @@ final class AuthorizedSupportSlaMeasurementOperationsTest extends TestCase
         self::assertSame(1, DB::table('support_ticket_sla_measurement_interval_evidence')
             ->where('measurement_id', $measurement->value)->count());
         self::assertSame(['support_sla_measurements.record'], $guard->operations);
+        self::assertSame([4], $guard->transactionLevels);
     }
 }

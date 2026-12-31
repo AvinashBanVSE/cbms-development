@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /** Applies central authority and exact ticket binding before SLA evidence is recorded. */
@@ -46,23 +47,29 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
-        $end = CarbonImmutable::instance($eventAt);
-        $calculator = $this->intervalCalculator ?? new SupportSlaCountableIntervalCalculator;
-        $intervalEvidence = $calculator->intervalEvidence($start, $end, $countableIntervals, $customerWaitIntervals);
-        $elapsedSeconds = $calculator->secondsForEvidence($intervalEvidence, $policy->customerWaitPauses);
-        if (($outcome === SupportSlaMeasurementOutcome::Breached && ! $policy->isBreached($elapsedSeconds))
-            || ($outcome === SupportSlaMeasurementOutcome::Met && $policy->isBreached($elapsedSeconds))) {
-            throw new InvalidArgumentException('Support SLA measurement outcome conflicts with policy target.');
-        }
+        return DB::transaction(function () use (
+            $measurement, $ticket, $ticketRevision, $cycleReference, $policy, $policyReference, $policyVersion,
+            $calendarReference, $calendarVersion, $calendarTimezone, $start, $eventAt, $countableIntervals,
+            $customerWaitIntervals, $outcome, $idempotencyKey, $actor, $reason,
+        ): CanonicalIdentifier {
+            $end = CarbonImmutable::instance($eventAt);
+            $calculator = $this->intervalCalculator ?? new SupportSlaCountableIntervalCalculator;
+            $intervalEvidence = $calculator->intervalEvidence($start, $end, $countableIntervals, $customerWaitIntervals);
+            $elapsedSeconds = $calculator->secondsForEvidence($intervalEvidence, $policy->customerWaitPauses);
+            if (($outcome === SupportSlaMeasurementOutcome::Breached && ! $policy->isBreached($elapsedSeconds))
+                || ($outcome === SupportSlaMeasurementOutcome::Met && $policy->isBreached($elapsedSeconds))) {
+                throw new InvalidArgumentException('Support SLA measurement outcome conflicts with policy target.');
+            }
 
-        $recorded = $this->record(
-            $measurement, $ticket, $ticketRevision, $cycleReference, $policy->cycleType, $outcome,
-            $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
-            $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
-        );
-        $this->ledger->recordIntervalEvidence($recorded, $intervalEvidence);
+            $recorded = $this->record(
+                $measurement, $ticket, $ticketRevision, $cycleReference, $policy->cycleType, $outcome,
+                $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
+                $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
+            );
+            $this->ledger->recordIntervalEvidence($recorded, $intervalEvidence);
 
-        return $recorded;
+            return $recorded;
+        });
     }
 
     public function record(
@@ -83,23 +90,29 @@ final readonly class AuthorizedSupportSlaMeasurementOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
-        $before = $this->tickets->snapshot($ticket);
-        $this->authority->verify('support_sla_measurements.record', $actor, $before, [
-            ...$before,
-            'record_family' => 'support', 'record_type' => 'support_ticket_sla_measurement',
-            'record_id' => $measurement->value, 'ticket_id' => $ticket->value,
-            'ticket_revision' => $ticketRevision, 'cycle_reference' => $cycleReference,
-            'cycle_type' => $cycleType->value, 'outcome' => $outcome->value,
-            'policy_reference' => $policyReference, 'policy_version' => $policyVersion,
-            'calendar_reference' => $calendarReference, 'calendar_version' => $calendarVersion,
-            'calendar_timezone' => $calendarTimezone, 'event_at' => $eventAt->format(DATE_ATOM),
-            'elapsed_seconds' => $elapsedSeconds,
-        ], $reason);
-
-        return $this->ledger->record(
+        return DB::transaction(function () use (
             $measurement, $ticket, $ticketRevision, $cycleReference, $cycleType, $outcome,
             $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
             $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
-        );
+        ): CanonicalIdentifier {
+            $before = $this->tickets->snapshot($ticket);
+            $this->authority->verify('support_sla_measurements.record', $actor, $before, [
+                ...$before,
+                'record_family' => 'support', 'record_type' => 'support_ticket_sla_measurement',
+                'record_id' => $measurement->value, 'ticket_id' => $ticket->value,
+                'ticket_revision' => $ticketRevision, 'cycle_reference' => $cycleReference,
+                'cycle_type' => $cycleType->value, 'outcome' => $outcome->value,
+                'policy_reference' => $policyReference, 'policy_version' => $policyVersion,
+                'calendar_reference' => $calendarReference, 'calendar_version' => $calendarVersion,
+                'calendar_timezone' => $calendarTimezone, 'event_at' => $eventAt->format(DATE_ATOM),
+                'elapsed_seconds' => $elapsedSeconds,
+            ], $reason);
+
+            return $this->ledger->record(
+                $measurement, $ticket, $ticketRevision, $cycleReference, $cycleType, $outcome,
+                $policyReference, $policyVersion, $calendarReference, $calendarVersion, $calendarTimezone,
+                $eventAt, $elapsedSeconds, $idempotencyKey, $actor, $reason,
+            );
+        });
     }
 }
