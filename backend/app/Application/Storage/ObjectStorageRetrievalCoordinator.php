@@ -115,6 +115,8 @@ final readonly class ObjectStorageRetrievalCoordinator
                 || $currentVersion->versionReference !== $version->versionReference
                 || $currentVersion->contentLength !== $version->contentLength
                 || ! hash_equals($currentVersion->sha256, $version->sha256)
+                || $currentVersion->scannerReference !== $version->scannerReference
+                || $currentVersion->scannerVersion !== $version->scannerVersion
                 || $currentVersion->operationState !== ObjectStorageOperationState::Committed
                 || $currentVersion->scanState !== ObjectStorageContentScanState::Passed
                 || $currentVersion->scannerReference === null || $currentVersion->scannerVersion === null) {

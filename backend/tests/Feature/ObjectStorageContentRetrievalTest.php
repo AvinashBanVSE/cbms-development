@@ -259,6 +259,36 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $coordinator->retrieveContent($this->request($reference, $context), 'reject superseded content');
     }
 
+    public function test_content_is_not_exposed_when_scanner_evidence_changes_during_retrieval(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $version = $this->version($bytes, 'provider-version:01JCONTENT');
+        $changedEvidence = $this->version(
+            $bytes, 'provider-version:01JCONTENT', scannerReference: 'scanner:replacement', scannerVersion: 'v2',
+        );
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version, $changedEvidence),
+        );
+
+        try {
+            $coordinator->retrieveContent($this->request($reference, $context), 'reject changed scanner evidence');
+            self::fail('Content with changed scanner evidence was released.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage content version changed during retrieval.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $adapter->readCalls);
+    }
+
     public function test_content_is_not_exposed_when_access_is_revoked_after_provider_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
