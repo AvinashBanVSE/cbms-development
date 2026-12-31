@@ -175,6 +175,47 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         DB::statement('SET CONSTRAINTS commercial_payout_parent_allocation_alignment IMMEDIATE');
     }
 
+    public function test_database_rejects_allocations_that_exceed_the_settlement_obligation(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligation = $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:capacity-guard', 'provider:one', 1000, 'INR',
+        ), $actor, 'register payout capacity guard obligation');
+        $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:capacity-guard', 'amount_minor' => 600]], 'payout:key:capacity-first',
+        ), $actor, 'reserve first payout capacity');
+
+        $payout = CanonicalIdentifier::generate();
+        DB::table('commercial_payouts')->insert([
+            'id' => $payout->value,
+            'context_reference' => 'commercial-account:settlement-1',
+            'beneficiary_reference' => 'provider:one',
+            'method_reference' => 'bank:test',
+            'amount_minor' => 500,
+            'currency' => 'INR',
+            'idempotency_key' => 'payout:key:capacity-second',
+            'state' => CommercialPayoutState::Pending->value,
+            'revision' => 1,
+            'snapshot' => json_encode(['payout_id' => $payout->value, 'state' => 'pending'], JSON_THROW_ON_ERROR),
+            'actor_reference' => $actor->value,
+            'reason' => 'create over-allocated payout fixture',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('commercial_payout_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'payout_id' => $payout->value,
+            'obligation_id' => $obligation->value,
+            'amount_minor' => 500,
+            'currency' => 'INR',
+            'created_at' => now(),
+        ]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_allocation_obligation_capacity_guard IMMEDIATE');
+    }
+
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();
