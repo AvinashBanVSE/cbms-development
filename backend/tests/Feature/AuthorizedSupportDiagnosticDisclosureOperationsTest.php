@@ -25,11 +25,14 @@ final class AuthorizedSupportDiagnosticDisclosureOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_diagnostic_disclosure'
                     || ($after['projection_reference'] ?? null) === null) {
@@ -61,10 +64,13 @@ final class AuthorizedSupportDiagnosticDisclosureOperationsTest extends TestCase
                 $disclosure, $ticket, 'recipient-72', 'service.diagnostic', 'projection-72',
                 $actor, 'revalidate diagnostic projection',
             );
+            self::assertSame(2, $operations->revoke($disclosure, 1, $actor, 'revoke diagnostic disclosure'));
         });
 
         self::assertSame([
             'support_diagnostic_disclosures.grant', 'support_diagnostic_disclosures.read',
+            'support_diagnostic_disclosures.revoke',
         ], $guard->operations);
+        self::assertSame([2, 2, 2], $guard->transactionLevels);
     }
 }

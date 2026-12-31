@@ -25,11 +25,14 @@ final class AuthorizedSupportCommunicationMandateOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<int> */
+            public array $transactionLevels = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_communication_mandate'
                     || ($after['sender_identity_reference'] ?? null) === null) {
@@ -62,10 +65,13 @@ final class AuthorizedSupportCommunicationMandateOperationsTest extends TestCase
                 'service.communication', 'sender-identity-81', 'template-81', $actor,
                 'revalidate authorized mandate',
             );
+            self::assertSame(2, $operations->revoke($mandate, 1, $actor, 'revoke authorized mandate'));
         });
 
         self::assertSame([
             'support_communication_mandates.grant', 'support_communication_mandates.use',
+            'support_communication_mandates.revoke',
         ], $guard->operations);
+        self::assertSame([2, 2, 2], $guard->transactionLevels);
     }
 }
