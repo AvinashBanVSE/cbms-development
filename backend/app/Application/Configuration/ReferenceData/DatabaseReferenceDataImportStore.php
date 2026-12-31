@@ -56,7 +56,8 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
             }
             if ($existing->source_reference !== $values['source_reference']
                 || $existing->source_digest !== $values['source_digest']
-                || $existing->batch_digest !== $values['batch_digest']) {
+                || $existing->batch_digest !== $values['batch_digest']
+                || ! $this->snapshotMatches($existing->batch_snapshot ?? null, $values['batch_snapshot'])) {
                 throw new InvalidArgumentException('Reference-data dataset version already has different staged content.');
             }
             if ($existing->state !== 'staged') {
@@ -65,5 +66,40 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
 
             return $existing->id;
         });
+    }
+
+    private function snapshotMatches(mixed $stored, string $expected): bool
+    {
+        if (! is_string($stored)) {
+            return false;
+        }
+        try {
+            $storedValue = json_decode($stored, true, flags: JSON_THROW_ON_ERROR);
+            $expectedValue = json_decode($expected, true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
+        if (! is_array($storedValue) || ! is_array($expectedValue)) {
+            return false;
+        }
+
+        return $this->sortSnapshot($storedValue) === $this->sortSnapshot($expectedValue);
+    }
+
+    /** @param array<array-key,mixed> $value
+     * @return array<array-key,mixed>
+     */
+    private function sortSnapshot(array $value): array
+    {
+        foreach ($value as $key => $nested) {
+            if (is_array($nested)) {
+                $value[$key] = $this->sortSnapshot($nested);
+            }
+        }
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return $value;
     }
 }

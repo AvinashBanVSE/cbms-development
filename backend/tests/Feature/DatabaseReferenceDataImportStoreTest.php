@@ -65,6 +65,27 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
         $this->stage($store, $conflict, 'reject conflicting version');
     }
 
+    public function test_idempotent_stage_rejects_a_persisted_snapshot_that_does_not_match_its_digest(): void
+    {
+        $batch = $this->batch();
+        $snapshot = $batch->toArray();
+        $snapshot['records'][0]['label'] = 'Changed persisted label';
+        DB::table('platform_reference_data_import_batches')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'dataset' => $batch->dataset,
+            'version' => $batch->version,
+            'source_reference' => $batch->sourceReference,
+            'source_digest' => $batch->sourceDigest,
+            'batch_digest' => $batch->canonicalDigest(),
+            'batch_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+            'state' => 'staged',
+            'staged_at' => now('UTC'),
+        ]);
+
+        $this->expectExceptionMessage('Reference-data dataset version already has different staged content.');
+        $this->stage($this->store(), $batch, 'reject changed persisted snapshot');
+    }
+
     public function test_untrusted_batch_snapshot_cannot_be_changed_after_staging(): void
     {
         $store = $this->store();
