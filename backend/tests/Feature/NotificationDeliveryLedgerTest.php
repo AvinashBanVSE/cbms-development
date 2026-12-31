@@ -101,6 +101,24 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         });
     }
 
+    public function test_delivery_replay_rejects_changed_recipient_eligibility_context(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $validUntil = CarbonImmutable::now()->addHour();
+
+        $this->expectExceptionMessage('Notification delivery idempotency binding conflicts.');
+        DB::transaction(function () use ($ledger, $delivery, $actor, $validUntil): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'delivery-context-binding-key', $validUntil, $actor, 'materialize bound delivery',
+                null, null, 'eligibility.fixture', 'main', 'portal.fixture');
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'delivery-context-binding-key', $validUntil, $actor, 'reject changed context replay',
+                null, null, 'eligibility.fixture', 'main', 'different.portal.fixture');
+        });
+    }
+
     public function test_pending_delivery_suppression_persists_reason_and_history_atomically(): void
     {
         $ledger = new NotificationDeliveryLedger;
@@ -186,7 +204,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         DB::transaction(function () use ($ledger, $delivery, $actor, $contextId, $connectionId, $route): void {
             $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
                 'email', 'snapshot-bindings-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize snapshot bindings');
+                'materialize snapshot bindings', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim snapshot bindings');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare snapshot bindings', $route);
@@ -196,7 +214,11 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
                 'attempt_reference' => 'notification-attempt.'.$attempt->value,
                 'idempotency_key' => 'notification_delivery_'.$delivery->value.'_1',
                 'delivery_id' => $delivery->value, 'channel' => 'email', 'purpose' => 'account.security',
-                'recipient_reference' => 'recipient-reference', 'route_reference' => $route->route->value,
+                'recipient_reference' => 'recipient-reference',
+                'recipient_endpoint_reference' => null,
+                'recipient_eligibility_evidence_reference' => 'eligibility.fixture',
+                'recipient_context_kind' => 'main', 'recipient_context_reference' => 'portal.fixture',
+                'route_reference' => $route->route->value,
                 'route_version' => 3, 'route_context_kind' => 'main', 'route_context_id' => $contextId->value,
                 'connection_reference' => $connectionId->value, 'connection_version' => 4,
                 'credential_reference' => 'credential.reference', 'credential_generation' => 5,
@@ -952,7 +974,7 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         DB::transaction(function () use ($ledger, $delivery, $actor, $route): void {
             $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
                 'email', 'route-delivery-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize route delivery');
+                'materialize route delivery', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim route delivery');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare admitted route attempt', $route);
@@ -971,6 +993,9 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
             $ledger->beginAttempt($attempt, 1, $actor, 'begin route snapshot attempt');
             $snapshot = $ledger->providerDispatchSnapshot($attempt, 2, 2, $actor);
             self::assertSame('notification-attempt.'.$attempt->value, $snapshot['attempt_reference']);
+            self::assertSame('eligibility.fixture', $snapshot['recipient_eligibility_evidence_reference']);
+            self::assertSame('main', $snapshot['recipient_context_kind']);
+            self::assertSame('portal.fixture', $snapshot['recipient_context_reference']);
             self::assertSame($route->route->value, $snapshot['route_reference']);
             self::assertSame($route->routeVersion, $snapshot['route_version']);
             self::assertSame($route->connectionId?->value, $snapshot['connection_reference']);

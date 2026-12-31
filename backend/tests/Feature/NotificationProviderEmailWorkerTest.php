@@ -132,7 +132,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         $attempt = DB::transaction(function () use ($ledger, $delivery, $actor, $route): CanonicalIdentifier {
             $ledger->materializePending($delivery, null, null, 'account-recipient', 'account.security',
                 'email', 'generic-dispatch-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize generic notification');
+                'materialize generic notification', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim generic notification');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare generic notification', $route);
@@ -213,7 +213,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         $attempt = DB::transaction(function () use ($ledger, $delivery, $actor, $route): CanonicalIdentifier {
             $ledger->materializePending($delivery, null, null, 'account-recipient', 'account.security',
                 'email', 'generic-dispatch-binding-key', CarbonImmutable::now()->addHour(), $actor,
-                'materialize generic binding');
+                'materialize generic binding', null, null, 'eligibility.fixture', 'main', 'portal.fixture');
             $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
                 'claim generic binding');
             $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare generic binding', $route);

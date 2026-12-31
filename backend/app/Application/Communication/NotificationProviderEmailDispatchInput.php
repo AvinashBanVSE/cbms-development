@@ -47,6 +47,9 @@ final readonly class NotificationProviderEmailDispatchInput
         if ($recipientEndpoint->channel !== ProviderChannel::Email->value
             || $recipientEndpoint->recipientReference !== $recipientCandidate->reference
             || $deliveryEligibility->candidate->reference !== $recipientCandidate->reference
+            || $deliveryEligibility->candidate->context !== $recipientCandidate->context
+            || $deliveryEligibility->candidate->contextReference !== $recipientCandidate->contextReference
+            || $deliveryEligibility->candidate->eligibilityEvidenceReference !== $recipientCandidate->eligibilityEvidenceReference
             || $deliveryEligibility->consentScope->recipientAccountReference !== $recipientCandidate->reference
             || $deliveryEligibility->consentScope->endpointReference !== $recipientEndpoint->endpointReference
             || $deliveryEligibility->consentScope->channel !== ProviderChannel::Email->value

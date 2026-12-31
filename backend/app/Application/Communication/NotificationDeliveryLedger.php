@@ -28,6 +28,8 @@ final class NotificationDeliveryLedger
         ?CanonicalIdentifier $intent = null,
         ?NotificationPolicyChannelBinding $channelBinding = null,
         ?string $recipientEligibilityEvidenceReference = null,
+        ?string $recipientContextKind = null,
+        ?string $recipientContextReference = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($recipientReference, 150, 'Notification delivery recipient is unavailable.');
@@ -45,6 +47,13 @@ final class NotificationDeliveryLedger
             && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $recipientEligibilityEvidenceReference) !== 1) {
             throw new InvalidArgumentException('Notification delivery eligibility evidence is unavailable.');
         }
+        if (($recipientContextKind === null) !== ($recipientContextReference === null)
+            || ($recipientContextKind !== null
+                && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientContextKind) !== 1)
+            || ($recipientContextReference !== null
+                && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientContextReference) !== 1)) {
+            throw new InvalidArgumentException('Notification delivery recipient context is unavailable.');
+        }
         $existing = DB::table('communication_notification_deliveries')
             ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
         if ($existing !== null) {
@@ -61,6 +70,8 @@ final class NotificationDeliveryLedger
                 || DatabaseRow::nullableInteger($existing, 'channel_contract_revision') !== $channelBinding?->contractRevision
                 || DatabaseRow::nullableInteger($existing, 'channel_contract_generation') !== $channelBinding?->generation
                 || DatabaseRow::nullableString($existing, 'recipient_eligibility_evidence_reference') !== $recipientEligibilityEvidenceReference
+                || DatabaseRow::nullableString($existing, 'recipient_context_kind') !== $recipientContextKind
+                || DatabaseRow::nullableString($existing, 'recipient_context_reference') !== $recipientContextReference
                 || ! (($existingValidUntil === null && $validUntil === null)
                     || ($existingValidUntil !== null && $validUntil !== null
                         && DatabaseRow::sameTimestamp($existingValidUntil, $validUntil)))) {
@@ -82,6 +93,8 @@ final class NotificationDeliveryLedger
             'channel_contract_revision' => $channelBinding?->contractRevision,
             'channel_contract_generation' => $channelBinding?->generation,
             'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
             'recipient_reference' => $recipientReference,
             'purpose' => $purpose, 'channel' => $channel, 'state' => NotificationDeliveryState::Pending->value,
             'idempotency_key' => $idempotencyKey, 'revision' => 1, 'suppression_reason' => null,
@@ -91,7 +104,8 @@ final class NotificationDeliveryLedger
         $this->deliveryHistory($delivery->value, 1, null, NotificationDeliveryState::Pending->value,
             $actor, $reason, $this->deliverySnapshot($delivery->value, $occurrence?->value, $policyVersion?->value,
                 $intent?->value, $recipientReference, $purpose, $channel,
-                NotificationDeliveryState::Pending->value, 1, $channelBinding, $recipientEligibilityEvidenceReference));
+                NotificationDeliveryState::Pending->value, 1, $channelBinding, $recipientEligibilityEvidenceReference,
+                $recipientContextKind, $recipientContextReference));
     }
 
     /** Marks a pending delivery expired only after its immutable validity boundary has passed. */
@@ -412,7 +426,13 @@ final class NotificationDeliveryLedger
      * external provider boundary. The caller must keep the owning transaction
      * open; credentials and recipient addresses are intentionally excluded.
      *
-     * @return array{attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,recipient_reference:string,recipient_endpoint_reference:?string,route_reference:string,route_version:int,route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,credential_reference:string,credential_generation:int,sender_identity_reference:string}
+     * @return array{
+     *     attempt_reference:string,idempotency_key:string,delivery_id:string,channel:string,purpose:string,
+     *     recipient_reference:string,recipient_endpoint_reference:?string,recipient_eligibility_evidence_reference:string,
+     *     recipient_context_kind:string,recipient_context_reference:string,route_reference:string,route_version:int,
+     *     route_context_kind:string,route_context_id:string,connection_reference:string,connection_version:int,
+     *     credential_reference:string,credential_generation:int,sender_identity_reference:string
+     * }
      */
     public function providerDispatchSnapshot(
         CanonicalIdentifier $attempt,
@@ -455,6 +475,12 @@ final class NotificationDeliveryLedger
         $channel = DatabaseRow::string($delivery, 'channel');
         $purpose = DatabaseRow::string($delivery, 'purpose');
         $recipientReference = DatabaseRow::string($delivery, 'recipient_reference');
+        $recipientEligibilityEvidenceReference = DatabaseRow::nullableString($delivery, 'recipient_eligibility_evidence_reference');
+        $recipientContextKind = DatabaseRow::nullableString($delivery, 'recipient_context_kind');
+        $recipientContextReference = DatabaseRow::nullableString($delivery, 'recipient_context_reference');
+        if ($recipientEligibilityEvidenceReference === null || $recipientContextKind === null || $recipientContextReference === null) {
+            throw new InvalidArgumentException('Notification provider dispatch eligibility binding is unavailable.');
+        }
         $routeReference = DatabaseRow::string($row, 'route_reference');
         $routeContextKind = DatabaseRow::string($row, 'route_context_kind');
         $routeContextId = DatabaseRow::string($row, 'route_context_id');
@@ -499,6 +525,9 @@ final class NotificationDeliveryLedger
             'recipient_reference' => $recipientReference,
             'recipient_endpoint_reference' => $endpointBinding === null
                 ? null : DatabaseRow::string($endpointBinding, 'endpoint_reference'),
+            'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
             'route_reference' => $routeReference,
             'route_version' => $routeVersion,
             'route_context_kind' => $routeContextKind,
@@ -1083,6 +1112,8 @@ final class NotificationDeliveryLedger
             'channel_contract_revision' => DatabaseRow::nullableInteger($row, 'channel_contract_revision'),
             'channel_contract_generation' => DatabaseRow::nullableInteger($row, 'channel_contract_generation'),
             'recipient_eligibility_evidence_reference' => DatabaseRow::nullableString($row, 'recipient_eligibility_evidence_reference'),
+            'recipient_context_kind' => DatabaseRow::nullableString($row, 'recipient_context_kind'),
+            'recipient_context_reference' => DatabaseRow::nullableString($row, 'recipient_context_reference'),
             'state' => $state, 'suppression_reason' => DatabaseRow::nullableString($row, 'suppression_reason'),
             'idempotency_key' => DatabaseRow::string($row, 'idempotency_key'),
             'revision' => $revision];
@@ -1092,7 +1123,9 @@ final class NotificationDeliveryLedger
     private function deliverySnapshot(string $id, ?string $occurrence, ?string $policyVersion, ?string $intent,
         string $recipient, string $purpose, string $channel, string $state, int $revision,
         ?NotificationPolicyChannelBinding $channelBinding = null,
-        ?string $recipientEligibilityEvidenceReference = null): array
+        ?string $recipientEligibilityEvidenceReference = null,
+        ?string $recipientContextKind = null,
+        ?string $recipientContextReference = null): array
     {
         return ['id' => $id, 'source_occurrence_id' => $occurrence, 'policy_version_id' => $policyVersion,
             'source_intent_id' => $intent, 'recipient_reference' => $recipient, 'purpose' => $purpose,
@@ -1101,6 +1134,8 @@ final class NotificationDeliveryLedger
             'channel_contract_revision' => $channelBinding?->contractRevision,
             'channel_contract_generation' => $channelBinding?->generation,
             'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
             'channel' => $channel,
             'state' => $state, 'revision' => $revision];
     }

@@ -167,20 +167,28 @@ final readonly class NotificationProviderEmailWorker
         }
     }
 
-    /** @param array{purpose:string,route_context_id:string,sender_identity_reference:string} $snapshot */
+    /**
+     * @param array{
+     *     purpose:string,route_context_id:string,sender_identity_reference:string,recipient_context_kind:string,
+     *     recipient_context_reference:string,recipient_eligibility_evidence_reference:string
+     * } $snapshot
+     */
     private function assertCurrentEligibility(array $snapshot, NotificationProviderEmailDispatchInput $input): void
     {
+        $consentScope = $input->deliveryEligibility->consentScope;
+        if ($consentScope->purpose !== $snapshot['purpose']
+            || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
+            || $consentScope->businessContextReference !== $snapshot['route_context_id']
+            || $input->recipientCandidate->context !== $snapshot['recipient_context_kind']
+            || $input->recipientCandidate->contextReference !== $snapshot['recipient_context_reference']
+            || $input->recipientCandidate->eligibilityEvidenceReference !== $snapshot['recipient_eligibility_evidence_reference']) {
+            throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
+        }
         $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
         if ($currentEndpoint === null
             || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
             || $currentEndpoint->destination !== $input->submission->recipientAddress) {
             throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
-        }
-        $consentScope = $input->deliveryEligibility->consentScope;
-        if ($consentScope->purpose !== $snapshot['purpose']
-            || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
-            || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
-            throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
         }
         $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
             $input->recipientCandidate,

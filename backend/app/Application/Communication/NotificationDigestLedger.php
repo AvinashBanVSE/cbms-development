@@ -25,11 +25,22 @@ final class NotificationDigestLedger
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $recipientEligibilityEvidenceReference = null,
+        ?string $recipientContextKind = null,
+        ?string $recipientContextReference = null,
     ): void {
         $this->requireTransaction();
         $this->requireReference($recipientReference, 150, 'Notification digest recipient is unavailable.');
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
+        if (($recipientEligibilityEvidenceReference !== null
+                && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientEligibilityEvidenceReference) !== 1)
+            || (($recipientContextKind === null) !== ($recipientContextReference === null))
+            || ($recipientContextKind !== null && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $recipientContextKind) !== 1)
+            || ($recipientContextReference !== null
+                && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientContextReference) !== 1)) {
+            throw new InvalidArgumentException('Notification digest recipient eligibility binding is unavailable.');
+        }
         if ($windowEnd->lessThanOrEqualTo($windowStart)) {
             throw new InvalidArgumentException('Notification digest window is unavailable.');
         }
@@ -40,6 +51,9 @@ final class NotificationDigestLedger
                 || DatabaseRow::string($existing, 'source_intent_id') !== $intent->value
                 || DatabaseRow::string($existing, 'policy_version_id') !== $policyVersion->value
                 || DatabaseRow::string($existing, 'recipient_reference') !== $recipientReference
+                || DatabaseRow::nullableString($existing, 'recipient_eligibility_evidence_reference') !== $recipientEligibilityEvidenceReference
+                || DatabaseRow::nullableString($existing, 'recipient_context_kind') !== $recipientContextKind
+                || DatabaseRow::nullableString($existing, 'recipient_context_reference') !== $recipientContextReference
                 || ! DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'window_start'), $windowStart)
                 || ! DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'window_end'), $windowEnd)) {
                 throw new InvalidArgumentException('Notification digest idempotency binding conflicts.');
@@ -56,6 +70,9 @@ final class NotificationDigestLedger
             'id' => $collection->value, 'occurrence_id' => $occurrence->value,
             'source_intent_id' => $intent->value,
             'policy_version_id' => $policyVersion->value, 'recipient_reference' => $recipientReference,
+            'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+            'recipient_context_kind' => $recipientContextKind,
+            'recipient_context_reference' => $recipientContextReference,
             'window_start' => $windowStart, 'window_end' => $windowEnd,
             'idempotency_key' => $idempotencyKey, 'state' => NotificationDigestCollectionState::Open->value,
             'revision' => 1, 'actor_reference' => $actor->value, 'reason' => $reason,
@@ -65,6 +82,9 @@ final class NotificationDigestLedger
             $actor, $reason, ['id' => $collection->value, 'occurrence_id' => $occurrence->value,
                 'source_intent_id' => $intent->value,
                 'policy_version_id' => $policyVersion->value, 'recipient_reference' => $recipientReference,
+                'recipient_eligibility_evidence_reference' => $recipientEligibilityEvidenceReference,
+                'recipient_context_kind' => $recipientContextKind,
+                'recipient_context_reference' => $recipientContextReference,
                 'window_start' => $windowStart->toIso8601String(), 'window_end' => $windowEnd->toIso8601String(),
                 'state' => NotificationDigestCollectionState::Open->value, 'revision' => 1]);
     }
@@ -173,6 +193,9 @@ final class NotificationDigestLedger
         $rowIntent = DatabaseRow::string($row, 'source_intent_id');
         $rowPolicyVersion = DatabaseRow::string($row, 'policy_version_id');
         $rowRecipient = DatabaseRow::string($row, 'recipient_reference');
+        $rowEligibilityEvidence = DatabaseRow::nullableString($row, 'recipient_eligibility_evidence_reference');
+        $rowRecipientContext = DatabaseRow::nullableString($row, 'recipient_context_kind');
+        $rowRecipientContextReference = DatabaseRow::nullableString($row, 'recipient_context_reference');
         $rowWindowStart = DatabaseRow::string($row, 'window_start');
         $rowWindowEnd = DatabaseRow::string($row, 'window_end');
         $current = NotificationDigestCollectionState::from(DatabaseRow::string($row, 'state'));
@@ -184,6 +207,9 @@ final class NotificationDigestLedger
             ['id' => $rowId, 'occurrence_id' => $rowOccurrence,
                 'source_intent_id' => $rowIntent,
                 'policy_version_id' => $rowPolicyVersion, 'recipient_reference' => $rowRecipient,
+                'recipient_eligibility_evidence_reference' => $rowEligibilityEvidence,
+                'recipient_context_kind' => $rowRecipientContext,
+                'recipient_context_reference' => $rowRecipientContextReference,
                 'window_start' => $rowWindowStart, 'window_end' => $rowWindowEnd,
                 'state' => $next->value, 'revision' => $revision]);
         DB::table('communication_notification_digest_collections')->where('id', $rowId)->update([

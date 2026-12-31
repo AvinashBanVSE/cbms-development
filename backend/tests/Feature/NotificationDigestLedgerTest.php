@@ -307,7 +307,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $windowStart = CarbonImmutable::now()->subHour();
             $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
                 $windowStart, CarbonImmutable::now()->addHour(),
-                'digest-execution-key', $actor, 'open executable digest');
+                'digest-execution-key', $actor, 'open executable digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $this->insertEventOccurrence($event, $eventDefinition, $windowStart, $actor, 'digest.execution.item');
             $digest->addItem($collection, $event, 'digest-execution-item', 'digest-execution-membership', $actor,
                 'add executable digest item');
@@ -327,6 +328,10 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 $validUntil, $actor, 'replay executable digest');
             self::assertSame('pending', DB::table('communication_notification_deliveries')
                 ->where('id', $delivery->value)->value('state'));
+            $deliveryRow = DB::table('communication_notification_deliveries')->where('id', $delivery->value)->first();
+            self::assertSame('eligibility.fixture', $deliveryRow->recipient_eligibility_evidence_reference);
+            self::assertSame('main', $deliveryRow->recipient_context_kind);
+            self::assertSame('portal.fixture', $deliveryRow->recipient_context_reference);
             self::assertSame('completed', DB::table('communication_notification_intents')
                 ->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
@@ -410,7 +415,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             ]);
             $digest->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
                 CarbonImmutable::now()->subHour(), CarbonImmutable::now()->addHour(),
-                'digest-replay-binding-key', $actor, 'open replay binding digest');
+                'digest-replay-binding-key', $actor, 'open replay binding digest',
+                'eligibility.fixture', 'main', 'portal.fixture');
             $digest->closeCollection($collection, 1, $actor, 'close replay binding digest');
             $validUntil = CarbonImmutable::now()->addHour();
             $binding = $this->channelBinding();

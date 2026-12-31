@@ -47,6 +47,11 @@ final class NotificationDigestExecution
         $collectionOccurrence = DatabaseRow::string($collectionRow, 'occurrence_id');
         $collectionPolicyVersion = DatabaseRow::string($collectionRow, 'policy_version_id');
         $collectionRecipient = DatabaseRow::string($collectionRow, 'recipient_reference');
+        $recipientEligibilityEvidenceReference = DatabaseRow::nullableString(
+            $collectionRow, 'recipient_eligibility_evidence_reference',
+        );
+        $recipientContextKind = DatabaseRow::nullableString($collectionRow, 'recipient_context_kind');
+        $recipientContextReference = DatabaseRow::nullableString($collectionRow, 'recipient_context_reference');
         $intentRow = DB::table('communication_notification_intents')->where('id', $collectionSourceIntent)
             ->lockForUpdate()->first();
         if ($intentRow === null || DatabaseRow::string($intentRow, 'occurrence_id') !== $collectionOccurrence
@@ -64,6 +69,9 @@ final class NotificationDigestExecution
                 && DatabaseRow::string($existing, 'source_occurrence_id') === $collectionOccurrence
                 && DatabaseRow::string($existing, 'policy_version_id') === $collectionPolicyVersion
                 && DatabaseRow::string($existing, 'recipient_reference') === $collectionRecipient
+                && DatabaseRow::nullableString($existing, 'recipient_eligibility_evidence_reference') === $recipientEligibilityEvidenceReference
+                && DatabaseRow::nullableString($existing, 'recipient_context_kind') === $recipientContextKind
+                && DatabaseRow::nullableString($existing, 'recipient_context_reference') === $recipientContextReference
                 && DatabaseRow::string($existing, 'purpose') === $intentPurpose
                 && DatabaseRow::string($existing, 'channel') === $channel
                 && DatabaseRow::nullableString($existing, 'channel_catalogue_id') === $channelBinding->catalogue->value
@@ -104,6 +112,9 @@ final class NotificationDigestExecution
 
             return;
         }
+        if ($recipientEligibilityEvidenceReference === null || $recipientContextKind === null || $recipientContextReference === null) {
+            throw new InvalidArgumentException('Notification digest recipient eligibility binding is unavailable.');
+        }
         $this->deliveries->materializePending(
             $delivery,
             CanonicalIdentifier::fromString($collectionOccurrence),
@@ -117,6 +128,9 @@ final class NotificationDigestExecution
             $reason,
             CanonicalIdentifier::fromString($intentId),
             $channelBinding,
+            $recipientEligibilityEvidenceReference,
+            $recipientContextKind,
+            $recipientContextReference,
         );
         $this->timing->transitionIntent(
             CanonicalIdentifier::fromString($intentId), DatabaseRow::integer($intentRow, 'revision'),
