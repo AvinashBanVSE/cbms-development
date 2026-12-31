@@ -53,6 +53,7 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         ), $actor, 'reconcile matched invoice');
         $report = $reconciliations->report($reconciliation);
         self::assertSame('matched', $report['outcome']);
+        self::assertSame(1500, $report['successful_payment_total_minor']);
         self::assertSame(1500, $report['allocated_total_minor']);
         self::assertSame([], $report['exceptions']);
     }

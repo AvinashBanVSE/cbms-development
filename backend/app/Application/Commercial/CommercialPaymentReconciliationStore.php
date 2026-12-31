@@ -37,23 +37,33 @@ final readonly class CommercialPaymentReconciliationStore
 
             $allocations = DB::table('commercial_payment_allocations')
                 ->where('invoice_id', $definition->invoice->value)->orderBy('id')->get();
-            $payments = DB::table('commercial_payment_attempts')
-                ->where('context_reference', $definition->contextReference)
-                ->whereIn('invoice_id', DB::table('commercial_invoices')->select('id')
+            $paymentIds = $allocations->pluck('payment_attempt_id')->unique()->values()->all();
+            // Payment state and every allocation total share one MVCC snapshot.
+            // Target-invoice allocations remain stable because this transaction
+            // holds the invoice row lock and allocation writers lock it too.
+            $payments = DB::table('commercial_payment_attempts as payments')
+                ->where('payments.context_reference', $definition->contextReference)
+                ->whereIn('payments.invoice_id', DB::table('commercial_invoices')->select('id')
                     ->where('context_reference', $definition->contextReference)
                     ->where('commercial_account_reference', $invoice->commercial_account_reference))
-                ->where(function (Builder $query) use ($definition, $allocations): void {
-                    $query->where('invoice_id', $definition->invoice->value)
-                        ->orWhereIn('id', $allocations->pluck('payment_attempt_id'));
-                })->orderBy('id')->get();
-            $totals = DB::table('commercial_payment_allocations')
-                ->whereIn('payment_attempt_id', $payments->pluck('id'))
-                ->groupBy('payment_attempt_id')->selectRaw('payment_attempt_id, sum(amount_minor) as allocated')
-                ->pluck('allocated', 'payment_attempt_id');
+                ->where(function (Builder $query) use ($definition, $paymentIds): void {
+                    $query->where('payments.invoice_id', $definition->invoice->value);
+                    if ($paymentIds !== []) {
+                        $query->orWhereIn('payments.id', $paymentIds);
+                    }
+                })
+                ->select(['payments.id', 'payments.context_reference', 'payments.invoice_id', 'payments.state',
+                    'payments.amount_minor', 'payments.revision'])
+                ->selectSub(DB::table('commercial_payment_allocations as all_allocations')
+                    ->selectRaw('COALESCE(SUM(all_allocations.amount_minor), 0)')
+                    ->whereColumn('all_allocations.payment_attempt_id', 'payments.id'), 'total_allocated')
+                ->orderBy('payments.id')->get();
+            $totals = [];
             $paymentById = [];
             foreach ($payments as $payment) {
                 $paymentId = $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity');
                 $paymentById[$paymentId] = $payment;
+                $totals[$paymentId] = $this->rowValue($payment, 'total_allocated');
             }
 
             $allocatedTotal = 0;
@@ -93,8 +103,8 @@ final readonly class CommercialPaymentReconciliationStore
                 $state = $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state');
                 if ($state === CommercialPaymentAttemptState::Successful->value) {
                     $amount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
-                    $allocated = $this->integerValue($totals->get($paymentId, 0));
-                    $origin = $payment->invoice_id === $definition->invoice->value;
+                    $allocated = $this->integerValue($totals[$paymentId] ?? 0);
+                    $origin = $this->rowValue($payment, 'invoice_id') === $definition->invoice->value;
                     // Attribute residual funds once, to the originating invoice.
                     $share = $allocatedByPayment[$paymentId] ?? 0;
                     if ($allocated > $amount) {
@@ -141,7 +151,7 @@ final readonly class CommercialPaymentReconciliationStore
                 'outcome' => $outcome->value, 'exceptions' => $exceptions, 'unresolved' => $unresolved,
                 'observations' => $observations];
             $sourceFingerprint = hash('sha256', $this->encode([
-                'allocation_totals' => $totals->sortKeys()->all(),
+                'allocation_totals' => $this->sortedTotals($totals),
                 'invoice_revision' => $this->integerValue($this->rowValue($invoice, 'revision')),
                 'payments' => array_map(fn (object $payment): array => [
                     'id' => $this->rowValue($payment, 'id'), 'revision' => $this->rowValue($payment, 'revision'),
@@ -283,5 +293,15 @@ final readonly class CommercialPaymentReconciliationStore
         }
 
         return $left + $right;
+    }
+
+    /** @param array<string,mixed> $totals
+     * @return array<string,mixed>
+     */
+    private function sortedTotals(array $totals): array
+    {
+        ksort($totals);
+
+        return $totals;
     }
 }
