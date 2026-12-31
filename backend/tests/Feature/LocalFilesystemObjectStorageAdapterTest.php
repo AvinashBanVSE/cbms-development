@@ -76,7 +76,7 @@ final class LocalFilesystemObjectStorageAdapterTest extends TestCase
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:reconcile');
         $firstContent = ObjectStoragePutContent::fromBytes('first version');
         $firstRequest = $this->request($reference, $firstContent);
-        $adapter->put($firstRequest, $firstContent);
+        $first = $adapter->put($firstRequest, $firstContent);
         self::assertSame(ObjectStorageOperationState::Committed, $adapter->reconcilePut($firstRequest)->state);
 
         $secondContent = ObjectStoragePutContent::fromBytes('second version');

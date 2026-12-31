@@ -26,6 +26,7 @@ use App\Application\Storage\ObjectStorageWriteWorkflow;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class ObjectStorageWriteWorkflowTest extends TestCase
 {
@@ -100,6 +101,51 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         );
     }
 
+    public function test_metadata_failure_can_be_retried_with_the_same_idempotent_provider_operation(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:workflow-recovery');
+        $actor = CanonicalIdentifier::generate();
+        $context = CanonicalIdentifier::generate();
+        $content = ObjectStoragePutContent::fromBytes('retry the metadata commit');
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, $content->contentLength,
+            $content->sha256, 'object.v1', false,
+        );
+        $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:recovery', 'clean');
+        $adapter = new WorkflowStorageAdapter;
+        $metadata = $this->createMock(ObjectStorageMetadataRepository::class);
+        $appendCalls = 0;
+        $metadata->expects(self::exactly(2))->method('appendVersion')->willReturnCallback(
+            function () use (&$appendCalls): int {
+                $appendCalls++;
+                if ($appendCalls === 1) {
+                    throw new RuntimeException('metadata commit interrupted');
+                }
+
+                return 1;
+            },
+        );
+        $workflow = $this->workflow($adapter, $scan, $metadata);
+        $access = new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create');
+        $arguments = [
+            $access, $request, $content, ObjectStorageFileName::fromString('recovery.pdf'),
+            'application/pdf', 'retry metadata commit with stable operation identity',
+        ];
+
+        try {
+            $workflow->write(...$arguments);
+            self::fail('The interrupted metadata write was reported as committed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('metadata commit interrupted', $exception->getMessage());
+        }
+
+        $result = $workflow->write(...$arguments);
+
+        self::assertSame(1, $result->version);
+        self::assertSame(2, $adapter->putCalls);
+        self::assertSame([$request->operationId->value, $request->operationId->value], $adapter->operationIds);
+    }
+
     private function workflow(
         WorkflowStorageAdapter $adapter,
         ObjectStorageContentScanResult $scan,
@@ -136,6 +182,9 @@ final class WorkflowStorageAdapter implements ObjectStorageAdapter
 {
     public int $putCalls = 0;
 
+    /** @var list<string> */
+    public array $operationIds = [];
+
     public function definition(): ObjectStorageAdapterDefinition
     {
         return new ObjectStorageAdapterDefinition('storage.workflow-test', 1, [
@@ -148,6 +197,7 @@ final class WorkflowStorageAdapter implements ObjectStorageAdapter
     public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         $this->putCalls++;
+        $this->operationIds[] = $request->operationId->value;
 
         return new ObjectStorageOperationResult(
             ObjectStorageOperationState::Committed,
