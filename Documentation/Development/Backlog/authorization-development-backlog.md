@@ -19088,15 +19088,16 @@ The following structured block is part of this sole Status Register; it is not a
           "source_refs": [
             "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07F",
             "backend/app/Application/Commercial/CommercialSupportEntitlementResolver.php",
+            "backend/app/Application/Commercial/CommercialProviderAgreementResolver.php",
             "backend/app/Application/Commercial/CommercialSupportPurpose.php"
           ],
           "test_refs": [
             "backend/tests/Feature/Commercial/CommercialSupportIntersectionTest.php",
             "backend/tests/Feature/CommercialSupportEntitlementResolverTest.php"
           ],
-          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Regression source now exercises all defined Subscription, Account and Business Entity states against every registered support purpose, plus independent authority and restricted-route denial gates; test execution is deferred. Internal only.",
+          "integration": "SUP.R039–040 purpose intersection and premium eligibility filter. Regression source now exercises all defined Subscription, Account and Business Entity states against every registered support purpose, plus independent authority and restricted-route denial gates; test execution is deferred. Premium SLA resolution uses the exact Provider Agreement reference/version and immutable snapshot bound in accepted subscription terms, preserving a current contract when an agreement is no longer offered for new sales; targeted regression source is present and unexecuted. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Authoritative purpose and support route binding, accepted SLA terms, calendar and representative integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Authoritative purpose and support route binding, registered calendar validation and representative integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "GF-06E, GF-07E",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Map all applicable Roadmap §4 GF-07F obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",

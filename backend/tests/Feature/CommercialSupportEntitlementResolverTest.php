@@ -195,6 +195,50 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         ));
     }
 
+    public function test_premium_sla_uses_the_exact_agreement_version_bound_to_accepted_subscription_terms(): void
+    {
+        $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.pinned-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.pinned-calendar', 'calendar_version' => 'v1',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $oldAgreementId = $this->stringValue(DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.support-provider')->value('id'));
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($oldAgreementId),
+            CommercialCatalogueRecordState::Inactive, $actor, 'retire agreement from new sale');
+        $currentAgreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['customer.support-plan'], ['terms.support.v1'],
+            'portal.current-seller', 'portal.current-issuer', 'portal.current-collector',
+            'provider.current-beneficiary', 'INR', $start->subYears(1)->toDateTimeImmutable(),
+            $start->addYears(2)->toDateTimeImmutable(),
+        );
+        $currentVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.support-provider-current', 1,
+            $currentAgreement->toArray(),
+        ), $actor, 'register current agreement for future offers');
+        $catalogue->transitionVersion($currentVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish current agreement for future offers');
+        $currentAgreementId = $this->stringValue(DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.support-provider-current')->value('id'));
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($currentAgreementId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate current agreement for future offers');
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.pinned-policy', 'v1',
+            $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted SLA fixture policy');
+
+        $sla = (new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        );
+
+        self::assertNotNull($sla);
+        self::assertSame('agreement.support-provider', $sla->providerAgreementReference);
+        self::assertSame(1, $sla->providerAgreementVersion);
+    }
+
     public function test_premium_measurement_requires_matching_contract_cycle_subject_and_calendar(): void
     {
         $start = CarbonImmutable::parse('2028-01-01T00:00:00Z');
@@ -335,9 +379,18 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'commercial-account:support-1', 'provider.main',
         ), $actor, 'register support commercial account');
         $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $acceptedTerms = [
+            'terms_reference' => 'terms.support.v1',
+            'provider_agreement_reference' => 'agreement.support-provider',
+            'provider_agreement_version' => 1,
+            'provider_agreement' => $agreement->toArray(),
+        ];
+        if ($sla !== []) {
+            $acceptedTerms['support_sla'] = $sla;
+        }
         $subscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:support-1', 'commercial-account:support-1',
-            'customer.support-plan', 1, ['terms_reference' => 'terms.support.v1'] + ($sla === [] ? [] : ['support_sla' => $sla]),
+            'customer.support-plan', 1, $acceptedTerms,
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'), new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
         ), $actor, 'create support subscription');
         CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,

@@ -78,9 +78,24 @@ final readonly class CommercialSupportEntitlementResolver
             if (! is_string($providerContext)) {
                 throw new InvalidArgumentException('Support agreement is unavailable.');
             }
-            $agreement = (new CommercialProviderAgreementResolver)->resolve(
-                $providerContext, DatabaseRow::string($row, 'product_reference'), $now,
+            $agreementReference = $terms['provider_agreement_reference'] ?? null;
+            $agreementVersion = $terms['provider_agreement_version'] ?? null;
+            $agreementSnapshot = $terms['provider_agreement'] ?? null;
+            if (! is_string($agreementReference) || ! is_int($agreementVersion) || ! is_array($agreementSnapshot)) {
+                return null;
+            }
+            $agreement = (new CommercialProviderAgreementResolver)->resolveAccepted(
+                $agreementReference, $agreementVersion, $providerContext,
+                DatabaseRow::string($row, 'product_reference'),
             );
+            try {
+                $acceptedAgreement = CommercialProviderAgreementDefinition::fromArray($agreementSnapshot);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Support agreement integrity check failed.', previous: $exception);
+            }
+            if ($agreement->definition->toArray() !== $acceptedAgreement->toArray()) {
+                throw new InvalidArgumentException('Support agreement integrity check failed.');
+            }
             if (! in_array($termsReference, $agreement->definition->termReferences, true)) {
                 return null;
             }
