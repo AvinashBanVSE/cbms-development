@@ -36,10 +36,12 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
 
     public function test_registered_consumer_receives_occurrence_bound_to_historical_contract(): void
     {
-        [, $occurrenceId] = $this->recordOccurrence();
+        [, $occurrenceId, $occurredAt] = $this->recordOccurrence();
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new class implements NotificationRecipientSelector
+        $selector = new class implements NotificationRecipientSelector
         {
+            public ?CarbonImmutable $occurredAt = null;
+
             public function family(): string
             {
                 return 'specific_user';
@@ -47,17 +49,21 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
 
             public function resolve(NotificationRecipientSelectionRequest $request): array
             {
+                $this->occurredAt = $request->occurredAt;
+
                 return [new NotificationRecipientCandidate(
                     'synthetic:user:01', 'main', $request->context['reference'], 'synthetic:owner-membership:01',
                 )];
             }
-        });
+        };
+        $registry->register($selector);
         $selection = (new NotificationRecipientSelectionService(
             new DatabaseNotificationEventOccurrenceReader(), $registry, 'notification.worker',
         ))->select($occurrenceId, $this->capability());
 
         self::assertSame('account.owner.recipient', $selection->capability);
         self::assertSame('account.security', $selection->purpose);
+        self::assertEquals($occurredAt, $selector->occurredAt);
         self::assertSame(['synthetic:user:01'], array_map(
             static fn (NotificationRecipientCandidate $candidate): string => $candidate->reference,
             $selection->recipients,
@@ -105,6 +111,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
         $catalogue->transition($event, 1, NotificationEventDefinitionState::Active,
             ['review' => 'event contract reviewed'], $actor, 'activate reviewed owner event');
         $occurrence = CanonicalIdentifier::generate();
+        $occurredAt = CarbonImmutable::now()->utc()->addSeconds(5);
         (new NotificationEventOccurrenceStore($this))->recordCommitted(
             $occurrence,
             $event,
@@ -112,7 +119,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             'account.security',
             ['type' => 'main', 'reference' => CanonicalIdentifier::generate()->value],
             ['owner_id' => CanonicalIdentifier::generate()->value],
-            CarbonImmutable::now()->addSeconds(5),
+            $occurredAt,
             'success',
             null,
             null,
@@ -122,7 +129,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             'record committed owner event',
         );
 
-        return [$event, $occurrence];
+        return [$event, $occurrence, $occurredAt];
     }
 
     private function capability(): NotificationRecipientCapabilityContract

@@ -22,7 +22,8 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
     public function test_registered_consumer_occurrence_flows_through_the_matching_selector(): void
     {
         $occurrenceId = CanonicalIdentifier::generate();
-        $reader = new class($occurrenceId, $this->occurrence()) implements NotificationEventOccurrenceReader
+        $occurrence = $this->occurrence();
+        $reader = new class($occurrenceId, $occurrence) implements NotificationEventOccurrenceReader
         {
             public ?string $consumer = null;
 
@@ -69,6 +70,7 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         self::assertSame('notification.worker', $reader->consumer);
         self::assertSame('account.owner.recipient', $selector->request?->capability->code);
         self::assertSame('owner:01', $selector->request?->payload['owner_id']);
+        self::assertSame($occurrence->occurredAt, $selector->request?->occurredAt);
         self::assertSame(['user:01'], array_map(static fn (NotificationRecipientCandidate $candidate): string =>
             $candidate->reference, $selection->recipients));
     }

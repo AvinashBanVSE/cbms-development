@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /** Trusted event/policy facts passed from the notification owner to a registered selector. */
@@ -24,6 +25,7 @@ final readonly class NotificationRecipientSelectionRequest
         public ?string $workflowReference = null,
         public ?string $workflowStageReference = null,
         public ?int $workflowStageVersion = null,
+        public ?CarbonImmutable $occurredAt = null,
     ) {
         $registeredCapability = $this->event->recipientCapabilityInventory[$this->capability->code] ?? null;
         if ($registeredCapability === null || $registeredCapability !== $this->capability->toArray()) {

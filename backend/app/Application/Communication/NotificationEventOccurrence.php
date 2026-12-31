@@ -51,6 +51,7 @@ final readonly class NotificationEventOccurrence
             $workflowReference,
             $workflowStageReference,
             $workflowStageVersion,
+            $this->occurredAt,
         );
     }
 }
