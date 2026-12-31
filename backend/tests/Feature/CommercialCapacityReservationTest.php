@@ -15,6 +15,7 @@ use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -115,11 +116,30 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         );
         $catalogue->transitionVersion($nextCapacityVersion, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish next capacity version');
-        self::assertSame(1, (int) DB::table('commercial_subscription_capacity_bindings')
+        self::assertEquals(1, DB::table('commercial_subscription_capacity_bindings')
             ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
             ->value('capacity_version'));
         self::assertSame('test-user-pool', DB::table('commercial_subscription_capacity_bindings')
             ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
+            ->value('reservation_reference'));
+        $renewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $subscription,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer,
+                'organization:capacity-1',
+                'commercial-account:capacity-1',
+                'customer.capacity-plan',
+                1,
+                ['terms_reference' => 'approved.terms.v2'],
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2040-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'schedule capacity-bound renewal');
+        self::assertEquals(2, DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
+            ->value('capacity_version'));
+        self::assertSame('test-user-pool-v2', DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $renewal->value)->where('capacity_reference', 'capacity.users')
             ->value('reservation_reference'));
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');
