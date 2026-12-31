@@ -331,6 +331,47 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame(5, DB::table('commercial_subscription_history')->where('subscription_id', $id->value)->count());
     }
 
+    public function test_suspended_trial_cannot_restore_as_active(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create suspended Trial');
+        $store->transition($id, 1, CommercialSubscriptionState::Trial, $actor, 'start Trial');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend Trial');
+
+        $this->expectExceptionMessage('restoration must retain its prior state');
+        $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'reject Trial restoration as Active');
+    }
+
+    public function test_suspended_active_subscription_restores_in_its_original_valid_term(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create restorable subscription');
+        $store->transition($id, 1, CommercialSubscriptionState::Active, $actor, 'activate subscription');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription');
+
+        self::assertSame(4, $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'restore Active before its term ends'));
+    }
+
+    public function test_suspended_active_subscription_cannot_restore_after_its_term(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $id = $store->createPending($this->definition(), $actor, 'create suspended subscription');
+        $store->transition($id, 1, CommercialSubscriptionState::Active, $actor, 'activate subscription');
+        $store->transition($id, 2, CommercialSubscriptionState::Suspended, $actor, 'suspend subscription');
+        DB::table('commercial_subscriptions')->where('id', $id->value)->update([
+            'effective_until' => '2028-05-01T00:00:00Z',
+        ]);
+
+        $this->expectExceptionMessage('term is unavailable for restoration');
+        $store->transition($id, 3, CommercialSubscriptionState::Active, $actor,
+            'reject expired Active restoration');
+    }
+
     public function test_open_ended_term_cannot_become_a_trial(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();

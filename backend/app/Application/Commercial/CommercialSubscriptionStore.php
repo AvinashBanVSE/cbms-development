@@ -98,15 +98,23 @@ final readonly class CommercialSubscriptionStore
                 throw new InvalidArgumentException('Commercial subscription transition is unavailable.');
             }
             $rowId = $this->stringValue($this->rowValue($row, 'id'), 'Commercial subscription identity');
+            $suspendedFrom = null;
+            if ($from === CommercialSubscriptionState::Suspended
+                && in_array($target, [CommercialSubscriptionState::Trial, CommercialSubscriptionState::Active,
+                    CommercialSubscriptionState::GracePeriod], true)) {
+                $previous = DB::table('commercial_subscription_history')->where('subscription_id', $rowId)
+                    ->where('revision', $expectedRevision)->where('to_state', CommercialSubscriptionState::Suspended->value)
+                    ->value('from_state');
+                $suspendedFrom = is_string($previous) ? CommercialSubscriptionState::tryFrom($previous) : null;
+                if ($suspendedFrom !== $target) {
+                    throw new InvalidArgumentException('Commercial subscription restoration must retain its prior state.');
+                }
+            }
             if ($target === CommercialSubscriptionState::Trial) {
                 CommercialSubscriptionEntitlementPolicy::requireReferences($acceptedTerms, 'trial_entitlement_references');
                 // 11.07–08: restoration resumes the same finite Trial, never a new award.
                 if ($from === CommercialSubscriptionState::Suspended) {
-                    $wasTrial = DB::table('commercial_subscription_history')
-                        ->where('subscription_id', $rowId)->where('revision', $expectedRevision)
-                        ->where('from_state', CommercialSubscriptionState::Trial->value)
-                        ->where('to_state', CommercialSubscriptionState::Suspended->value)->exists();
-                    if (! $wasTrial) {
+                    if ($suspendedFrom !== CommercialSubscriptionState::Trial) {
                         throw new InvalidArgumentException('Commercial trial restoration is unavailable.');
                     }
                 } else {
@@ -124,6 +132,15 @@ final readonly class CommercialSubscriptionStore
                 if (! is_string($start) || ! is_string($end)
                     || $now->lt(CarbonImmutable::parse($start)) || $now->gte(CarbonImmutable::parse($end))) {
                     throw new InvalidArgumentException('Commercial trial term is unavailable.');
+                }
+            }
+            if ($from === CommercialSubscriptionState::Suspended && $target === CommercialSubscriptionState::Active) {
+                $start = $this->rowValue($row, 'effective_from');
+                $end = $this->rowValue($row, 'effective_until');
+                $now = CarbonImmutable::now();
+                if (! is_string($start) || $now->lt(CarbonImmutable::parse($start))
+                    || (is_string($end) && $now->gte(CarbonImmutable::parse($end))) || ($end !== null && ! is_string($end))) {
+                    throw new InvalidArgumentException('Commercial subscription term is unavailable for restoration.');
                 }
             }
             if ($target === CommercialSubscriptionState::GracePeriod) {
