@@ -298,16 +298,21 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         }
         $catalogue->update(['state' => CommercialCatalogueRecordState::Active->value]);
 
-        $product->update(['state' => CommercialCatalogueRecordState::Inactive->value]);
-        try {
-            $addons->createPending($definition, $actor, 'reject inactive base product');
-            self::fail('An add-on was accepted against an inactive base product.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Purchased add-on product compatibility is unavailable.', $exception->getMessage());
-        }
-        $product->update(['state' => CommercialCatalogueRecordState::Active->value]);
-
         $productId = $product->value('id');
+        self::assertIsString($productId);
+        $catalogueStore = new CommercialCatalogueDefinitionStore($this);
+        $productIdentifier = CanonicalIdentifier::fromString($productId);
+        $catalogueStore->transitionCatalogue($productIdentifier, CommercialCatalogueRecordState::Inactive, $actor,
+            'preserve base contract add-on compatibility after sale closure');
+        $acceptedAgainstInactiveProduct = $addons->createPending($definition, $actor,
+            'accept compatible add-on for existing base contract');
+        $addons->transition($acceptedAgainstInactiveProduct, 1, CommercialAddonState::Active, $actor,
+            'activate compatible add-on for existing base contract');
+        self::assertSame(CommercialAddonState::Active->value, DB::table('commercial_purchased_addons')
+            ->where('id', $acceptedAgainstInactiveProduct->value)->value('state'));
+        $catalogueStore->transitionCatalogue($productIdentifier, CommercialCatalogueRecordState::Active, $actor,
+            'restore base product sale eligibility fixture');
+
         DB::table('commercial_catalogue_versions')->where('catalogue_id', $productId)->update([
             'definition' => json_encode([
                 'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],

@@ -304,7 +304,8 @@ final readonly class CommercialPurchasedAddonStore
             ->where('catalogues.stable_reference', $this->stringValue(
                 $this->rowValue($subscription, 'product_reference'), 'Subscription product reference',
             ))
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            // The base contract binds a published Product version. Its current
+            // new-sale state does not change compatibility for that contract.
             ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->value('versions.definition');
