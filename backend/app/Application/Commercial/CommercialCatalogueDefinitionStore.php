@@ -408,28 +408,48 @@ final class CommercialCatalogueDefinitionStore
 
     private function assertProductModuleApplicability(CommercialProductDefinition $product): void
     {
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['commercial-module-dependency-graph']);
         $supportedEntityTypes = match ($product->family) {
             CommercialSubscriptionFamily::ServiceProvider => ['provider'],
             CommercialSubscriptionFamily::Customer => ['organization', 'distributor', 'shop'],
         };
 
-        foreach ($product->moduleReferences as $reference) {
+        $visiting = [];
+        $visited = [];
+        $visit = function (string $reference) use (&$visit, &$visiting, &$visited, $supportedEntityTypes): void {
+            if (isset($visiting[$reference])) {
+                throw new InvalidArgumentException('Commercial product module dependency cycle is unavailable.');
+            }
+            if (isset($visited[$reference])) {
+                return;
+            }
+
             $version = DB::table('commercial_catalogues as catalogues')
                 ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
                 ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
                 ->where('catalogues.stable_reference', $reference)
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
                 ->orderByDesc('versions.version')
-                ->first(['versions.definition']);
+                ->sharedLock()->first(['versions.definition']);
 
             if ($version === null || ! is_string($version->definition)) {
-                throw new InvalidArgumentException('Commercial product module applicability is unavailable.');
+                throw new InvalidArgumentException('Commercial product module dependency has no published version.');
             }
 
             $module = CommercialModuleDefinition::fromArray($this->decode($version->definition));
             if (array_intersect($module->supportedEntityTypes, $supportedEntityTypes) === []) {
                 throw new InvalidArgumentException('Commercial product module is not applicable to its family.');
             }
+            $visiting[$reference] = true;
+            foreach ($module->dependencyReferences as $dependency) {
+                $visit($dependency);
+            }
+            unset($visiting[$reference]);
+            $visited[$reference] = true;
+        };
+
+        foreach ($product->moduleReferences as $reference) {
+            $visit($reference);
         }
     }
 

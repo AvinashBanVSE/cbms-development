@@ -875,6 +875,78 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'publish customer product with covered unit module'));
     }
 
+    public function test_customer_product_accepts_a_transitive_module_dependency_for_a_covered_business_unit(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $entityTypes, array $dependencies = []): array => [
+            'module_id' => CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => $entityTypes, 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $unit = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.shop', 1, $module(['shop']),
+        ), $actor, 'register transitive unit module');
+        $store->transitionVersion($unit, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish transitive unit module');
+        $organization = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.organization', 1,
+            $module(['organization'], ['module.transitive.shop']),
+        ), $actor, 'register organization module dependency');
+        $store->transitionVersion($organization, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish organization module dependency');
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.transitive.customer', 1, [
+                'family' => 'customer', 'module_references' => ['module.transitive.organization'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with transitive unit dependency');
+
+        self::assertSame(2, $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish customer product with transitive unit dependency'));
+    }
+
+    public function test_customer_product_rejects_a_transitive_module_dependency_outside_its_family(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $module = static fn (array $entityTypes, array $dependencies = []): array => [
+            'module_id' => CanonicalIdentifier::generate()->value,
+            'supported_entity_types' => $entityTypes, 'resources' => ['module.settings'],
+            'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            'dependency_references' => $dependencies,
+        ];
+        $provider = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.provider', 1, $module(['provider']),
+        ), $actor, 'register transitive Provider module');
+        $store->transitionVersion($provider, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish transitive Provider module');
+        $organization = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.transitive.customer', 1,
+            $module(['organization'], ['module.transitive.provider']),
+        ), $actor, 'register Customer module with Provider dependency');
+        $store->transitionVersion($organization, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Customer module with Provider dependency');
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.transitive.customer.invalid', 1, [
+                'family' => 'customer', 'module_references' => ['module.transitive.customer'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register customer product with Provider-only dependency');
+
+        try {
+            $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject customer product with Provider-only dependency');
+            self::fail('A Customer product published a transitive Provider-only module dependency.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial product module is not applicable to its family.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')->where('id', $product->value)->value('state'));
+    }
+
     public function test_module_publication_requires_registered_dependencies_and_rejects_cycles(): void
     {
         $actor = CanonicalIdentifier::generate();
