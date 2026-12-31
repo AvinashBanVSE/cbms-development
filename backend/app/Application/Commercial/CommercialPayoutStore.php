@@ -154,6 +154,9 @@ final readonly class CommercialPayoutStore
         if ($observed === null) {
             throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
         }
+        if ($this->isExactRecordedOutcome($observed, $expectedRevision, $evidence)) {
+            return $this->replayRecordedOutcome($payout, $expectedRevision, $evidence, $actor, $reason);
+        }
         $binding = $this->outcomeBinding($observed);
         if (! in_array($binding->state, [CommercialPayoutState::Pending->value,
             CommercialPayoutState::Processing->value], true)
@@ -167,7 +170,16 @@ final readonly class CommercialPayoutStore
 
         return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             SecurityChangeFence::acquire();
-            $row = $this->lockPayout($payout, $expectedRevision);
+            $row = DB::table('commercial_payouts')->where('id', $payout->value)->lockForUpdate()->first();
+            if ($row === null) {
+                throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
+            }
+            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+            }
+            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial payout is unavailable for transition.');
+            }
             if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
                 throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
             }
@@ -210,6 +222,44 @@ final readonly class CommercialPayoutStore
 
             return $next;
         }, 3);
+    }
+
+    private function isExactRecordedOutcome(object $row, int $expectedRevision,
+        CommercialPayoutOutcomeEvidence $evidence): bool
+    {
+        return (new CommercialExecutionOutcomeReplayGuard)->matches(
+            $row, 'commercial_payout_history', 'payout_id', 'payout_id', $expectedRevision,
+            $evidence->outcome->value, $evidence->providerReference, $evidence->amountMinor,
+            $evidence->currency, $evidence->evidenceReference,
+        );
+    }
+
+    private function replayRecordedOutcome(CanonicalIdentifier $payout, int $expectedRevision,
+        CommercialPayoutOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        return DB::transaction(function () use ($payout, $expectedRevision, $evidence, $actor, $reason): int {
+            SecurityChangeFence::acquire();
+            $row = DB::table('commercial_payouts')->where('id', $payout->value)->lockForUpdate()->first();
+            if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                throw new InvalidArgumentException('Commercial payout outcome replay conflicts.');
+            }
+
+            return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+        }, 3);
+    }
+
+    private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,
+        CommercialPayoutOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
+    {
+        $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payout identity');
+        $revision = $expectedRevision + 1;
+        $snapshot = ['payout_id' => $id, 'provider_reference' => $evidence->providerReference,
+            'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
+            'revision' => $revision, 'replay' => true];
+        $this->authority->verify('commercial_payouts.outcome', $actor,
+            ['payout_id' => $id, 'state' => $evidence->outcome->value, 'revision' => $revision], $snapshot, $reason);
+
+        return $revision;
     }
 
     private function outcomeBinding(object $row): CommercialExecutionOutcomeBinding
