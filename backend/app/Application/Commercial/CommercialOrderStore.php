@@ -205,6 +205,14 @@ final readonly class CommercialOrderStore
                     && $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial order terms')
                         === $evidence->termsFingerprint
                     && $this->rowValue($row, 'terminal_evidence_reference') === $evidence->resultReference) {
+                    $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity');
+                    $this->authority->verify('commercial_orders.transition', $actor,
+                        ['order_id' => $id, 'state' => CommercialOrderState::Completed->value, 'revision' => $revision],
+                        ['order_id' => $id, 'operation_reference' => $evidence->operationReference,
+                            'result_reference' => $evidence->resultReference,
+                            'state' => CommercialOrderState::Completed->value, 'revision' => $revision],
+                        $reason);
+
                     return $revision;
                 }
                 throw new InvalidArgumentException('Commercial order completion replay conflicts.');

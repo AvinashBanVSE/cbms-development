@@ -121,6 +121,14 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         self::assertSame('cancelled', DB::table('commercial_subscription_history')
             ->where('subscription_id', $subscription->value)->where('revision', 3)->value('to_state'));
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        $this->denyCompletion = true;
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'reject unauthorized cancellation replay');
+            self::fail('An unauthorized cancellation replay returned the result.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Order completion denied.', $error->getMessage());
+        }
+        $this->denyCompletion = false;
         self::assertSame(3, $orders->complete($order, 2, $evidence, $actor, 'replay committed cancellation'));
         self::assertSame(3, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
         self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
