@@ -251,6 +251,31 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertSame(CommercialChargebackExecutionState::Processing->value,
             $chargebacks->snapshot($unknown)['state']);
         self::assertSame(1, $uncertainProvider->calls);
+
+        $transport = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'chargeback:worker-transport',
+        ), $actor, 'prepare failed transport chargeback worker');
+        $failingProvider = new class implements CommercialChargebackProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->calls++;
+                throw new \RuntimeException('Provider transport failed after dispatch.');
+            }
+        };
+        $failingWorker = new CommercialChargebackExecutionWorker($chargebacks, $failingProvider);
+
+        self::assertNull($failingWorker->execute($transport, 1, $actor, 'retain transport-unknown chargeback'));
+        self::assertSame(CommercialChargebackExecutionState::Processing->value,
+            $chargebacks->snapshot($transport)['state']);
+        self::assertSame(1, $failingProvider->calls);
     }
 
     public function test_chargeback_reservation_counts_existing_refunds_and_replays_safely(): void
