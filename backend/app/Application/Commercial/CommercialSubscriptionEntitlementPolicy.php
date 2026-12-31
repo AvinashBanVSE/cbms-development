@@ -23,10 +23,15 @@ final class CommercialSubscriptionEntitlementPolicy
             return null;
         }
         $references = [];
+        $seen = [];
         foreach ($terms[$key] as $reference) {
             if (! is_string($reference) || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $reference) !== 1) {
                 return null;
             }
+            if (isset($seen[$reference])) {
+                return null;
+            }
+            $seen[$reference] = true;
             $references[] = $reference;
         }
 
