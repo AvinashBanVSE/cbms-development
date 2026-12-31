@@ -129,6 +129,25 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame('commercial_subscriptions.create', $this->operations[count($this->operations) - 1]);
     }
 
+    public function test_transition_rejects_accepted_terms_changed_without_matching_fingerprint(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create integrity fixture');
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['price_reference' => 'changed.price'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Active, $actor,
+                'reject altered accepted terms');
+            self::fail('Subscription with altered accepted terms was activated.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Subscription accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+    }
+
     public function test_enforces_the_authoritative_subscription_state_graph_and_revision(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));

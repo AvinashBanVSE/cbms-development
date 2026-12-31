@@ -90,6 +90,7 @@ final readonly class CommercialSubscriptionStore
             if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
                 throw new InvalidArgumentException('Commercial subscription is unavailable for transition.');
             }
+            $this->assertAcceptedTermsIntegrity($row);
             $from = CommercialSubscriptionState::from(
                 $this->stringValue($this->rowValue($row, 'state'), 'Commercial subscription state'),
             );
@@ -171,6 +172,7 @@ final readonly class CommercialSubscriptionStore
                         CommercialSubscriptionState::GracePeriod->value, CommercialSubscriptionState::Suspended->value], true)) {
                 throw new InvalidArgumentException('Commercial subscription is unavailable for renewal.');
             }
+            $this->assertAcceptedTermsIntegrity($current);
             $currentUntil = $this->rowValue($current, 'effective_until');
             if (! is_string($currentUntil)
                 || $replacement->effectiveFrom < CarbonImmutable::parse($currentUntil)->toDateTimeImmutable()) {
@@ -242,6 +244,35 @@ final readonly class CommercialSubscriptionStore
     {
         if (! DB::table('commercial_accounts')->where('stable_reference', $reference)->exists()) {
             throw new InvalidArgumentException('Commercial account is unavailable.');
+        }
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Subscription accepted terms');
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Subscription accepted terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms)) {
+            throw new InvalidArgumentException('Subscription accepted terms are unavailable.');
+        }
+        $until = $this->rowValue($row, 'effective_until');
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'), 'Subscription family')),
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $terms,
+            new \DateTimeImmutable($this->stringValue($this->rowValue($row, 'effective_from'), 'Subscription start')),
+            $until === null ? null : new \DateTimeImmutable($this->stringValue($until, 'Subscription end')),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Subscription accepted terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Subscription accepted terms integrity check failed.');
         }
     }
 
