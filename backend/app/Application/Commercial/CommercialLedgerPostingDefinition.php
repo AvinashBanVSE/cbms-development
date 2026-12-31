@@ -29,7 +29,7 @@ final readonly class CommercialLedgerPostingDefinition
     ) {
         self::reference($contextReference, 'Commercial ledger context');
         self::reference($periodReference, 'Commercial ledger period');
-        if (preg_match('/^[A-Z]{3}$/D', $currencyCode) !== 1) {
+        if ($currencyCode !== 'INR') {
             throw new InvalidArgumentException('Commercial ledger currency is unavailable.');
         }
         self::reference($sourceEventReference, 'Commercial ledger source event');

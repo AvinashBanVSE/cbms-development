@@ -528,7 +528,7 @@ final readonly class CommercialLedgerStore
 
     private function currencyCode(string $value): void
     {
-        if (preg_match('/^[A-Z]{3}$/D', $value) !== 1) {
+        if ($value !== 'INR') {
             throw new InvalidArgumentException('Commercial ledger currency is unavailable.');
         }
     }

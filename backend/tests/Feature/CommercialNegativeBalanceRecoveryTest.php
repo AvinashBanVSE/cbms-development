@@ -113,14 +113,14 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
     {
         $actor = CanonicalIdentifier::generate();
         $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
-        $ledger->registerAccount('commercial-account:recovery-1', 'account:receivable', 'XTS', $actor,
+        $ledger->registerAccount('commercial-account:recovery-1', 'account:receivable', 'INR', $actor,
             'register recovery receivable account');
         $ledger->openPeriod('commercial-account:recovery-1', 'period:2028',
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
             $actor, 'open recovery ledger period');
 
         $journal = $ledger->post(new CommercialLedgerPostingDefinition(
-            'commercial-account:recovery-1', 'period:2028', 'XTS', 'event:negative-balance', 'key:negative-balance',
+            'commercial-account:recovery-1', 'period:2028', 'INR', 'event:negative-balance', 'key:negative-balance',
             new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-01-01T00:00:00Z'), [
                 ['line_reference' => 'line:receivable', 'account_reference' => 'account:receivable',
                     'side' => 'debit', 'amount_minor' => 1000],

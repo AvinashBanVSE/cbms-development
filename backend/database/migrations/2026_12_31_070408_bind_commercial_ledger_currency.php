@@ -20,9 +20,9 @@ return new class extends Migration
 
         DB::unprepared(<<<'SQL'
 ALTER TABLE commercial_ledger_accounts ADD CONSTRAINT commercial_ledger_account_currency_shape
-    CHECK (currency_code IS NULL OR currency_code ~ '^[A-Z]{3}$');
+    CHECK (currency_code IS NULL OR currency_code = 'INR');
 ALTER TABLE commercial_ledger_journals ADD CONSTRAINT commercial_ledger_journal_currency_shape
-    CHECK (currency_code IS NULL OR currency_code ~ '^[A-Z]{3}$');
+    CHECK (currency_code IS NULL OR currency_code = 'INR');
 
 CREATE FUNCTION cbms_validate_commercial_ledger_currency() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
