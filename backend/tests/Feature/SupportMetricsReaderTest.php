@@ -20,11 +20,15 @@ final class SupportMetricsReaderTest extends TestCase
     {
         $first = CanonicalIdentifier::generate();
         $second = CanonicalIdentifier::generate();
+        $cancelled = CanonicalIdentifier::generate();
+        $rejected = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $from = CarbonImmutable::parse('2027-01-01T00:00:00Z');
         $to = CarbonImmutable::parse('2027-01-02T00:00:00Z');
         $this->ticket($first, 'complaint', 'in_progress', '2027-01-01T04:00:00Z', 'TKT-METRICS-1', $actor);
         $this->ticket($second, 'question', 'closed', '2027-01-01T05:00:00Z', 'TKT-METRICS-2', $actor);
+        $this->ticket($cancelled, 'question', 'cancelled', '2027-01-01T05:30:00Z', 'TKT-METRICS-CANCELLED', $actor);
+        $this->ticket($rejected, 'question', 'rejected', '2027-01-01T05:45:00Z', 'TKT-METRICS-REJECTED', $actor);
         DB::table('support_ticket_history')->insert([
             ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $first->value, 'revision' => 1,
                 'from_state' => 'resolved', 'to_state' => 'in_progress', 'actor_reference' => $actor->value,
@@ -32,6 +36,12 @@ final class SupportMetricsReaderTest extends TestCase
             ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $second->value, 'revision' => 1,
                 'from_state' => 'in_progress', 'to_state' => 'resolved', 'actor_reference' => $actor->value,
                 'reason' => 'record resolution', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:00:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $cancelled->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'cancelled', 'actor_reference' => $actor->value,
+                'reason' => 'record requester withdrawal', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:10:00Z'],
+            ['id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $rejected->value, 'revision' => 1,
+                'from_state' => 'submitted', 'to_state' => 'rejected', 'actor_reference' => $actor->value,
+                'reason' => 'record rejection', 'snapshot' => '{}', 'recorded_at' => '2027-01-01T06:15:00Z'],
         ]);
         DB::table('support_ticket_sla_measurements')->insert([
             $this->sla($first, 'resolution', 'met', 120),
@@ -55,9 +65,11 @@ final class SupportMetricsReaderTest extends TestCase
 
         $snapshot = (new SupportMetricsReader)->snapshot('support-scope-metrics', $from, $to);
 
-        self::assertSame(2, $snapshot['tickets']['submitted']);
-        self::assertSame(1, $snapshot['tickets']['terminal']);
+        self::assertSame(4, $snapshot['tickets']['submitted']);
+        self::assertSame(3, $snapshot['tickets']['terminal']);
         self::assertSame(1, $snapshot['tickets']['complaints']);
+        self::assertSame(1, $snapshot['tickets']['cancelled']);
+        self::assertSame(1, $snapshot['tickets']['rejected']);
         self::assertSame(1, $snapshot['backlog']['open_count']);
         self::assertSame(2, $snapshot['sla']['resolution']['measured']);
         self::assertSame(50.0, $snapshot['sla']['resolution']['compliance_percent']);

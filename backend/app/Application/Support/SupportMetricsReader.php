@@ -31,7 +31,7 @@ final readonly class SupportMetricsReader
      * @return array{
      *     scope_reference:string,
      *     window:array{from:string,to:string,timezone:string},
-     *     tickets:array{submitted:int,terminal:int,unknown_state:int,complaints:int},
+     *     tickets:array{submitted:int,terminal:int,unknown_state:int,complaints:int,cancelled:int,rejected:int},
      *     backlog:array{open_count:int,average_age_seconds:int|float,oldest_age_seconds:int,unknown_state_count:int},
      *     sla:array<string,SlaMetric>,
      *     first_response:SlaMetric,
@@ -84,6 +84,12 @@ final readonly class SupportMetricsReader
                     DatabaseRow::string($ticket, 'id'),
                 ))->count(),
                 'complaints' => $windowTickets->where('ticket_type', 'complaint')->count(),
+                'cancelled' => $windowTickets->filter(fn (object $ticket): bool => $statesAtCutoff->get(
+                    DatabaseRow::string($ticket, 'id'),
+                ) === SupportTicketState::Cancelled->value)->count(),
+                'rejected' => $windowTickets->filter(fn (object $ticket): bool => $statesAtCutoff->get(
+                    DatabaseRow::string($ticket, 'id'),
+                ) === SupportTicketState::Rejected->value)->count(),
             ],
             'backlog' => $this->backlog($allTickets, $statesAtCutoff, $toAt),
             'sla' => $sla,
