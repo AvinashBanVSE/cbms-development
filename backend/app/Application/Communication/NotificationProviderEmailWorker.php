@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Communication;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -41,36 +42,37 @@ final readonly class NotificationProviderEmailWorker
     ): void {
         $this->requireIndependentCommit();
 
-        $snapshot = DB::transaction(fn (): array => $this->deliveries->providerDispatchSnapshot(
-            $attempt,
-            $expectedAttemptRevision,
-            $expectedDeliveryRevision,
-            $worker,
-        ));
-        $this->assertExactBinding($snapshot, $input, $connection);
-        $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
-        if ($currentEndpoint === null
-            || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
-            || $currentEndpoint->destination !== $input->submission->recipientAddress) {
-            throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
-        }
-        $consentScope = $input->deliveryEligibility->consentScope;
-        if ($consentScope->purpose !== $snapshot['purpose']
-            || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
-            || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
-            throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
-        }
-        $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
-            $input->recipientCandidate,
-            $consentScope,
-            $input->deliveryEligibility->applicablePreferenceScopeReferences,
-            CarbonImmutable::now('UTC'),
-        ));
-        if (! $eligibility->eligible) {
-            throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
-        }
         DB::transaction(function () use ($attempt, $expectedAttemptRevision, $expectedDeliveryRevision,
-            $worker, $input, $actor, $reason): void {
+            $worker, $input, $connection, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $snapshot = $this->deliveries->providerDispatchSnapshot(
+                $attempt,
+                $expectedAttemptRevision,
+                $expectedDeliveryRevision,
+                $worker,
+            );
+            $this->assertExactBinding($snapshot, $input, $connection);
+            $currentEndpoint = $this->endpoints->verifiedEmailFor($input->recipientCandidate);
+            if ($currentEndpoint === null
+                || $currentEndpoint->endpointReference !== $input->recipientEndpointReference
+                || $currentEndpoint->destination !== $input->submission->recipientAddress) {
+                throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
+            }
+            $consentScope = $input->deliveryEligibility->consentScope;
+            if ($consentScope->purpose !== $snapshot['purpose']
+                || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
+                || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
+                throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
+            }
+            $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
+                $input->recipientCandidate,
+                $consentScope,
+                $input->deliveryEligibility->applicablePreferenceScopeReferences,
+                CarbonImmutable::now('UTC'),
+            ));
+            if (! $eligibility->eligible) {
+                throw new InvalidArgumentException('Notification provider recipient is not currently eligible for delivery.');
+            }
             $this->deliveries->bindRecipientEndpoint(
                 $attempt,
                 $expectedAttemptRevision,

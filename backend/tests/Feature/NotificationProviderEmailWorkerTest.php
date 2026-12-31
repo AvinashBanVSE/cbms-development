@@ -39,6 +39,7 @@ use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Application\Communication\SmtpEmailConnectionSettings;
 use App\Application\Communication\SmtpEmailTlsMode;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -157,7 +158,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         );
 
         (new NotificationProviderEmailWorker($ledger, $registry, $credentials,
-            $this->endpointReader($recipient, $endpoint), $this->eligibilityService()))->dispatch(
+            $this->endpointReader($recipient, $endpoint), $this->eligibilityService(assertAdmissionFence: true)))->dispatch(
             $attempt, 2, 2, $actor, $input, $connection, $actor,
             CarbonImmutable::now(), 'submit generic notification',
         );
@@ -268,7 +269,7 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         );
     }
 
-    private function eligibilityService(): NotificationRecipientDeliveryEligibilityService
+    private function eligibilityService(bool $assertAdmissionFence = false): NotificationRecipientDeliveryEligibilityService
     {
         $consentFacts = new class implements NotificationConsentFactStore
         {
@@ -279,8 +280,10 @@ final class NotificationProviderEmailWorkerTest extends TestCase
                 return [];
             }
         };
-        $preferenceFacts = new class implements NotificationPreferenceFactStore
+        $preferenceFacts = new class($assertAdmissionFence) implements NotificationPreferenceFactStore
         {
+            public function __construct(private bool $assertAdmissionFence) {}
+
             public function append(NotificationPreferenceFact $fact, CanonicalIdentifier $actor, string $reason): int
             {
                 throw new InvalidArgumentException('Preference writes are outside the dispatch test.');
@@ -288,6 +291,10 @@ final class NotificationProviderEmailWorkerTest extends TestCase
 
             public function currentForAccountContext(string $recipientAccountReference, string $accountContextReference): array
             {
+                if ($this->assertAdmissionFence) {
+                    SecurityChangeFence::assertHeld();
+                }
+
                 return [];
             }
         };

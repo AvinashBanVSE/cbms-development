@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Communication;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -39,6 +40,7 @@ final class DatabaseNotificationConsentFactStore implements NotificationConsentF
         ];
 
         DB::transaction(function () use ($identity, $values): void {
+            SecurityChangeFence::acquire();
             DB::table(self::TABLE)->insertOrIgnore($values);
             $existing = DB::table(self::TABLE)->where($identity)->first();
             if ($existing === null) {
