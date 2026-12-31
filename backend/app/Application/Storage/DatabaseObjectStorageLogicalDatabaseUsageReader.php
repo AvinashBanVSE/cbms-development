@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Storage;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
@@ -34,6 +35,9 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
         $measurement = $this->evidence->evidenceForContext($contextKind, $context, $actor, $reason);
         if ($measurement->contextKind !== $contextKind || $measurement->context->value !== $context->value) {
             throw new InvalidArgumentException('Object storage logical database measurement context mismatch.');
+        }
+        if ($measurement->measuredAt->greaterThan(CarbonImmutable::now('UTC'))) {
+            throw new InvalidArgumentException('Object storage logical database measurement time is unavailable.');
         }
         // Authoritative measurement may involve a separate provider. Revalidate
         // the caller's current scope before disclosing the byte count.

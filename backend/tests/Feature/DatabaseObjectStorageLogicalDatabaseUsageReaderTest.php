@@ -128,6 +128,34 @@ final class DatabaseObjectStorageLogicalDatabaseUsageReaderTest extends TestCase
         $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'reject foreign evidence');
     }
 
+    public function test_future_dated_measurement_evidence_is_rejected(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $reader = new DatabaseObjectStorageLogicalDatabaseUsageReader(
+            new class($context) implements ObjectStorageLogicalDatabaseUsageEvidenceProvider
+            {
+                public function __construct(private readonly CanonicalIdentifier $context) {}
+
+                public function evidenceForContext(string $contextKind, CanonicalIdentifier $context,
+                    CanonicalIdentifier $actor, string $reason): ObjectStorageLogicalDatabaseUsageEvidence
+                {
+                    return new ObjectStorageLogicalDatabaseUsageEvidence(
+                        $contextKind, $this->context, CanonicalIdentifier::generate(), 'logical-db.policy', 1, 4096,
+                        'isolated.logical-db.source', CanonicalIdentifier::generate(), CarbonImmutable::now('UTC')->addSecond(),
+                    );
+                }
+            },
+            new class implements ObjectStorageUsageAccessAuthorizer
+            {
+                public function authorize(string $contextKind, CanonicalIdentifier $context,
+                    CanonicalIdentifier $actor, string $reason): void {}
+            },
+        );
+
+        $this->expectExceptionMessage('measurement time is unavailable');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject future measurement');
+    }
+
     public function test_matching_context_identifier_with_wrong_context_kind_fails_closed(): void
     {
         $context = CanonicalIdentifier::generate();
