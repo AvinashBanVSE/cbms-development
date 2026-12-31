@@ -41,6 +41,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $this->coordinator($adapter, $scanner)->put(
             $this->accessRequest($reference),
             $this->request($reference),
+            $this->content(),
             ObjectStorageFileName::fromString('invoice.pdf'),
             'application/pdf',
         );
@@ -58,6 +59,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $result = $coordinator->put(
             $this->accessRequest($reference),
             $this->request($reference),
+            $this->content(),
             ObjectStorageFileName::fromString('invoice.pdf'),
             'application/pdf',
         );
@@ -65,6 +67,23 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame(ObjectStorageOperationState::Committed, $result->state);
         self::assertSame(1, $adapter->putCalls);
         self::assertSame(1, $scanner->scanCalls);
+        self::assertSame(hash('sha256', str_repeat('x', 128)), $scanner->contentSha256);
+        self::assertSame($scanner->contentSha256, $adapter->contentSha256);
+    }
+
+    public function test_metadata_must_match_the_exact_rewindable_content_before_scan_or_write(): void
+    {
+        $reference = $this->reference();
+        $adapter = new PutAdapter($this->operationResult(ObjectStorageOperationState::Committed, $reference));
+        $scanner = new PutScanner($this->passedScan());
+        $request = new ObjectStoragePutRequest($reference, ObjectStorageObjectKind::Original,
+            127, hash('sha256', str_repeat('x', 127)), 'object.v1', false);
+
+        $this->expectExceptionMessage('Object storage content metadata mismatch.');
+        $this->coordinator($adapter, $scanner)->put(
+            $this->accessRequest($reference), $request, $this->content(),
+            ObjectStorageFileName::fromString('invoice.pdf'), 'application/pdf',
+        );
     }
 
     public function test_uncertain_put_is_reconciled_before_success(): void
@@ -78,6 +97,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $result = $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
             $this->accessRequest($reference),
             $this->request($reference),
+            $this->content(),
             ObjectStorageFileName::fromString('invoice.pdf'),
             'application/pdf',
         );
@@ -96,6 +116,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
             $this->accessRequest($reference),
             $this->request($reference),
+            $this->content(),
             ObjectStorageFileName::fromString('invoice.pdf'),
             'application/pdf',
         );
@@ -118,6 +139,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
             $this->accessRequest($reference),
             $this->request($reference, ObjectStorageObjectKind::Archive),
+            $this->content(),
             ObjectStorageFileName::fromString('archive.pdf'),
             'application/pdf',
         );
@@ -134,6 +156,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         $this->coordinator($adapter, new PutScanner($this->passedScan()))->put(
             $this->accessRequest($requested),
             $this->request($other),
+            $this->content(),
             ObjectStorageFileName::fromString('invoice.pdf'),
             'application/pdf',
         );
@@ -170,7 +193,7 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
             $reference,
             $kind,
             128,
-            str_repeat('a', 64),
+            hash('sha256', str_repeat('x', 128)),
             'object.v1',
             false,
         );
@@ -186,6 +209,11 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         return new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:01JPUT', 'clean');
     }
 
+    private function content(): ObjectStoragePutContent
+    {
+        return ObjectStoragePutContent::fromBytes(str_repeat('x', 128));
+    }
+
     private function operationResult(ObjectStorageOperationState $state, ObjectStorageReference $reference): ObjectStorageOperationResult
     {
         return new ObjectStorageOperationResult($state, $reference, CanonicalIdentifier::generate());
@@ -196,6 +224,8 @@ final class PutScanner implements ObjectStorageContentScanner
 {
     public int $scanCalls = 0;
 
+    public ?string $contentSha256 = null;
+
     public function __construct(private readonly ObjectStorageContentScanResult $result) {}
 
     public function scan(
@@ -204,8 +234,11 @@ final class PutScanner implements ObjectStorageContentScanner
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
+        ObjectStoragePutContent $content,
     ): ObjectStorageContentScanResult {
         $this->scanCalls++;
+        $bytes = stream_get_contents($content->stream());
+        $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
 
         return $this->result;
     }
@@ -214,6 +247,8 @@ final class PutScanner implements ObjectStorageContentScanner
 final class PutAdapter implements ObjectStorageAdapter
 {
     public int $putCalls = 0;
+
+    public ?string $contentSha256 = null;
 
     public int $reconcileCalls = 0;
 
@@ -243,9 +278,11 @@ final class PutAdapter implements ObjectStorageAdapter
         return $this->definition;
     }
 
-    public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         $this->putCalls++;
+        $bytes = stream_get_contents($content->stream());
+        $this->contentSha256 = is_string($bytes) ? hash('sha256', $bytes) : null;
 
         return $this->putResult;
     }

@@ -12,7 +12,7 @@ interface ObjectStorageAdapter
 {
     public function definition(): ObjectStorageAdapterDefinition;
 
-    public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult;
+    public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult;
 
     public function inspect(ObjectStorageReference $reference): ObjectStorageOperationResult;
 

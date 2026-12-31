@@ -16,7 +16,7 @@ final class FailClosedObjectStorageAdapter implements ObjectStorageAdapter, Obje
         throw new InvalidArgumentException('Object storage adapter unavailable.');
     }
 
-    public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         throw new InvalidArgumentException('Object storage write unavailable.');
     }

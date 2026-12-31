@@ -23,6 +23,7 @@ use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageOperationResult;
 use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutRequest;
+use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageRetrievalCoordinator;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -254,7 +255,7 @@ final class ContentRetrievalAdapter implements ObjectStorageAdapter, ObjectStora
         ), $stream);
     }
 
-    public function put(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    public function put(ObjectStoragePutRequest $request, ObjectStoragePutContent $content): ObjectStorageOperationResult
     {
         throw new InvalidArgumentException('Not used by content retrieval test adapter.');
     }

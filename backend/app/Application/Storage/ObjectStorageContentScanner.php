@@ -17,5 +17,6 @@ interface ObjectStorageContentScanner
         string $declaredMediaType,
         int $contentLength,
         string $sha256,
+        ObjectStoragePutContent $content,
     ): ObjectStorageContentScanResult;
 }

@@ -23,11 +23,15 @@ final readonly class ObjectStoragePutCoordinator
     public function put(
         ObjectStorageAccessRequest $accessRequest,
         ObjectStoragePutRequest $request,
+        ObjectStoragePutContent $content,
         ObjectStorageFileName $fileName,
         string $declaredMediaType,
     ): ObjectStorageOperationResult {
         if ($accessRequest->reference->key() !== $request->reference->key()) {
             throw new InvalidArgumentException('Object storage write reference mismatch.');
+        }
+        if ($request->contentLength !== $content->contentLength || ! hash_equals($request->sha256, $content->sha256)) {
+            throw new InvalidArgumentException('Object storage content metadata mismatch.');
         }
         if ($declaredMediaType === '' || trim($declaredMediaType) !== $declaredMediaType
             || str_contains($declaredMediaType, "\0") || mb_strlen($declaredMediaType) > 255) {
@@ -55,12 +59,13 @@ final readonly class ObjectStoragePutCoordinator
             $declaredMediaType,
             $request->contentLength,
             $request->sha256,
+            $content,
         );
         if ($scan->state !== ObjectStorageContentScanState::Passed) {
             throw new InvalidArgumentException('Object storage content validation unavailable.');
         }
 
-        $result = $this->adapter->put($request);
+        $result = $this->adapter->put($request, $content);
         $this->assertReference($request, $result);
         if ($result->state === ObjectStorageOperationState::Uncertain) {
             $result = $this->adapter->reconcile($request->reference);
