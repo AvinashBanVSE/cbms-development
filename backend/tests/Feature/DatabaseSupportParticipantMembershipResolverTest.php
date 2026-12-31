@@ -49,6 +49,19 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         \App\Shared\Security\SecurityChangeFence::assertHeld();
     }
 
+    public function test_current_customer_unit_association_is_bound_to_the_exact_unit_scope(): void
+    {
+        [$ticket, $account, $unit] = $this->customerTicket(true);
+
+        $membership = (new DatabaseSupportParticipantMembershipResolver)->resolve(
+            $ticket, $account->value, 'customer', $unit->value, 'support.ticket',
+        );
+
+        self::assertTrue($membership->matches(
+            $ticket, $account->value, 'customer', $unit->value, 'support.ticket',
+        ));
+    }
+
     public function test_customer_membership_rejects_an_unbound_account_and_foreign_scope(): void
     {
         [$ticket, $account, $organization] = $this->customerTicket();
@@ -172,7 +185,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier} */
-    private function customerTicket(): array
+    private function customerTicket(bool $unitScope = false): array
     {
         DB::statement('SET CONSTRAINTS ALL DEFERRED');
         $createdAt = CarbonImmutable::now('UTC')->subMinutes(5);
@@ -185,6 +198,8 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         $professional = CanonicalIdentifier::generate();
         $businessOperation = CanonicalIdentifier::generate();
         $accountOperation = CanonicalIdentifier::generate();
+        $unit = $unitScope ? CanonicalIdentifier::generate() : $organization;
+        $unitProfessional = $unitScope ? CanonicalIdentifier::generate() : null;
 
         DB::table('business_legal_identities')->insert([
             'id' => $legal->value, 'legal_name' => 'Synthetic support customer', 'legal_form' => 'Company',
@@ -204,6 +219,22 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
             'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate customer fixture',
             'lifecycle_effective_at' => $activeAt, 'updated_at' => $activeAt,
         ]);
+        if ($unitScope && $unitProfessional !== null) {
+            DB::table('business_professional_identities')->insert([
+                'id' => $unitProfessional->value, 'trading_name' => 'Synthetic support customer unit',
+                'legal_identity_id' => $legal->value, 'created_at' => $createdAt, 'updated_at' => $createdAt,
+            ]);
+            DB::table('business_entities')->insert([
+                'id' => $unit->value, 'kind' => 'shop', 'parent_organization_id' => $organization->value,
+                'professional_identity_id' => $unitProfessional->value, 'state' => 'Draft', 'version' => 1,
+                'created_at' => $createdAt, 'updated_at' => $createdAt,
+            ]);
+            DB::table('business_entities')->where('id', $unit->value)->update([
+                'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => CanonicalIdentifier::generate()->value,
+                'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate customer unit fixture',
+                'lifecycle_effective_at' => $activeAt, 'updated_at' => $activeAt,
+            ]);
+        }
         DB::table('user_masters')->insert([
             'id' => $account->value, 'email' => $account->value.'@example.test',
             'created_at' => $createdAt, 'updated_at' => $createdAt,
@@ -222,15 +253,27 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
             'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate customer fixture',
             'lifecycle_at' => $activeAt, 'updated_at' => $activeAt,
         ]);
+        if ($unitScope) {
+            $association = CanonicalIdentifier::generate();
+            DB::table('user_business_associations')->insert([
+                'id' => $association->value, 'user_id' => $account->value, 'unit_id' => $unit->value,
+                'created_at' => $activeAt,
+            ]);
+            DB::table('user_business_association_history')->insert([
+                'association_id' => $association->value, 'version' => 1, 'action' => 'establish',
+                'actor_id' => $account->value, 'actor_context_id' => $organization->value,
+                'reason' => 'establish synthetic customer unit fixture', 'recorded_at' => $activeAt,
+            ]);
+        }
         (new SupportTicketLedger)->materializeSubmitted(
             $ticket, 'TKT-'.strtoupper(substr(str_replace('-', '', $ticket->value), 0, 16)),
             'question', 'Synthetic customer participant ticket', 'Synthetic test details.',
-            $account->value, $organization->value, $organization->value, $organization->value,
+            $account->value, $organization->value, $unit->value, $unit->value,
             'provider-fixture', 'provider-fixture', 'support-customer-ticket-'.strtolower(substr($ticket->value, 0, 32)),
             $actor, 'create synthetic customer participant ticket',
         );
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
-        return [$ticket, $account, $organization];
+        return [$ticket, $account, $unit];
     }
 }
