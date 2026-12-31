@@ -110,7 +110,8 @@ final class CommercialEntitlementEligibilityResolver
             ->where('catalogues.stable_reference', $this->stringValue(
                 $this->rowValue($subscription, 'product_reference'), 'Subscription product reference',
             ))
-            ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+            // New-sale eligibility is independent of the accepted Product version
+            // on an existing, effective subscription.
             ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->select(['versions.definition', 'versions.version'])
