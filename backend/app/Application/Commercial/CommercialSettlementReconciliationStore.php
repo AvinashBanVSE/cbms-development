@@ -159,6 +159,12 @@ final readonly class CommercialSettlementReconciliationStore
                     'allocation_currency' => $this->rowValue($allocation, 'allocation_currency'),
                     'allocation_id' => $this->rowValue($allocation, 'allocation_id'),
                 ], $allocations->all()),
+                'payout_history' => array_map(fn (object $history): array => [
+                    'payout_id' => $this->rowValue($history, 'payout_id'),
+                    'revision' => $this->rowValue($history, 'revision'),
+                    'state' => $this->rowValue($history, 'state'),
+                    'snapshot' => $this->rowValue($history, 'snapshot'),
+                ], $payoutHistory),
                 'payout_allocations' => array_map(fn (object $allocation): array => [
                     'id' => $this->rowValue($allocation, 'id'),
                     'payout_id' => $this->rowValue($allocation, 'payout_id'),
@@ -356,7 +362,8 @@ final readonly class CommercialSettlementReconciliationStore
                             !== $this->rowValue($payout, 'outcome_evidence_reference')) {
                         return false;
                     }
-                } elseif (($snapshot['to_state'] ?? null) !== $state) {
+                } elseif (($snapshot['from_state'] ?? null) !== $previousState
+                    || ($snapshot['to_state'] ?? null) !== $state) {
                     return false;
                 }
             }
