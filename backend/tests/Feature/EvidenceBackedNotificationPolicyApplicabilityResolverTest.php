@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Communication\EvidenceBackedNotificationPolicyApplicabilityResolver;
+use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationEventOccurrence;
+use App\Application\Communication\NotificationPolicyApplicabilityEvidence;
+use App\Application\Communication\NotificationPolicyApplicabilityEvidenceReader;
+use App\Application\Communication\NotificationPolicyConfiguration;
+use App\Application\Communication\NotificationPolicyRuntimeSelection;
+use App\Application\Communication\NotificationRecipientCapabilityContract;
+use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends TestCase
+{
+    public function test_exact_authoritative_applicability_evidence_returns_its_decision(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $reader = new class($this->evidence($policy, $occurrence, true)) implements NotificationPolicyApplicabilityEvidenceReader
+        {
+            public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
+
+            public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence): ?NotificationPolicyApplicabilityEvidence
+            {
+                return $this->evidence;
+            }
+        };
+
+        self::assertTrue((new EvidenceBackedNotificationPolicyApplicabilityResolver($reader))
+            ->isApplicable($policy, $occurrence));
+    }
+
+    public function test_authoritative_out_of_scope_decision_returns_false_without_fallback(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $reader = new class($this->evidence($policy, $occurrence, false)) implements NotificationPolicyApplicabilityEvidenceReader
+        {
+            public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
+
+            public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence): ?NotificationPolicyApplicabilityEvidence
+            {
+                return $this->evidence;
+            }
+        };
+
+        self::assertFalse((new EvidenceBackedNotificationPolicyApplicabilityResolver($reader))
+            ->isApplicable($policy, $occurrence));
+    }
+
+    public function test_mismatched_or_missing_membership_evidence_fails_closed(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $reader = new class($this->evidence($policy, $occurrence, true,
+            occurrenceId: CanonicalIdentifier::generate())) implements NotificationPolicyApplicabilityEvidenceReader
+        {
+            public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
+
+            public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence): ?NotificationPolicyApplicabilityEvidence
+            {
+                return $this->evidence;
+            }
+        };
+
+        try {
+            (new EvidenceBackedNotificationPolicyApplicabilityResolver($reader))->isApplicable($policy, $occurrence);
+            self::fail('Evidence for another occurrence must not authorize applicability.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification policy applicability authority is unavailable.', $exception->getMessage());
+        }
+
+        $missing = new class implements NotificationPolicyApplicabilityEvidenceReader
+        {
+            public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence): ?NotificationPolicyApplicabilityEvidence
+            {
+                return null;
+            }
+        };
+        $this->expectExceptionMessage('Notification policy applicability authority is unavailable.');
+        (new EvidenceBackedNotificationPolicyApplicabilityResolver($missing))->isApplicable($policy, $occurrence);
+    }
+
+    /** @return array{NotificationPolicyRuntimeSelection,NotificationEventOccurrence} */
+    private function fixtures(): array
+    {
+        $capability = new NotificationRecipientCapabilityContract(
+            'support.ticket.participant', 'record', 'support.ticket', 'support.update',
+            'current authorized participant', 'current support participation',
+        );
+        $definition = new NotificationEventDefinitionContract('support', 'support.ticket.updated',
+            ['support.ticket'], [], [], [$capability->code], [], ['notification.worker'], ['support.update'],
+            'sensitive', [$capability->code => $capability->toArray()]);
+        $eventId = CanonicalIdentifier::generate();
+        $occurredAt = CarbonImmutable::parse('2027-01-01T00:00:00Z');
+        $occurrence = new NotificationEventOccurrence($eventId, CanonicalIdentifier::generate(), 1,
+            'support.ticket.updated', 'support', 'support.ticket', 'support.update', $definition,
+            ['type' => 'support.ticket', 'reference' => 'ticket:01'], [], $occurredAt, 'success', 'ticket:01', null);
+        $configuration = new NotificationPolicyConfiguration($occurrence->definitionId, 1, $occurrence->purpose,
+            ['mode' => 'selected_entities', 'entity_ids' => ['018f2b1a-9c10-7abc-8def-0123456789ab']], 'independent', $capability->code,
+            ['mode' => 'unconditional'], CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'immediate');
+        $policy = new NotificationPolicyRuntimeSelection(CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            $configuration, $definition, 2, 3, 4);
+
+        return [$policy, $occurrence];
+    }
+
+    private function evidence(NotificationPolicyRuntimeSelection $policy, NotificationEventOccurrence $occurrence,
+        bool $applicable, ?CanonicalIdentifier $occurrenceId = null): NotificationPolicyApplicabilityEvidence
+    {
+        return new NotificationPolicyApplicabilityEvidence($policy->policyId, $policy->versionId,
+            $policy->effectiveGeneration, $occurrenceId ?? $occurrence->id,
+            $occurrence->context['type'], $occurrence->context['reference'], $policy->configuration->applicability,
+            $applicable, 'membership-evidence:01', CarbonImmutable::parse('2027-01-01T00:01:00Z'));
+    }
+}
