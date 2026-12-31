@@ -16,11 +16,14 @@ final readonly class DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier im
 {
     public function verify(CommercialLedgerPeriodGovernanceBinding $binding): string
     {
-        if ($binding->operation !== 'close') {
-            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
-        }
         if (DB::transactionLevel() < 1) {
-            throw new InvalidArgumentException('Commercial financial period validation requires a transaction.');
+            throw new InvalidArgumentException('Commercial financial period governance requires a transaction.');
+        }
+        if ($binding->operation === 'reopen') {
+            return $this->verifyReopeningApproval($binding);
+        }
+        if ($binding->operation !== 'close') {
+            throw new InvalidArgumentException('Commercial financial period governance operation is unavailable.');
         }
 
         $period = DB::table('commercial_ledger_periods')->where('id', $binding->period->value)
@@ -101,6 +104,43 @@ final readonly class DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier im
         return 'financial-validation:sha256:'.hash('sha256', $evidence);
     }
 
+    private function verifyReopeningApproval(CommercialLedgerPeriodGovernanceBinding $binding): string
+    {
+        $requestId = $binding->approvalRequest?->value;
+        if ($requestId === null) {
+            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+        }
+        $period = DB::table('commercial_ledger_periods')->where('id', $binding->period->value)
+            ->where('context_reference', $binding->contextReference)
+            ->where('stable_reference', $binding->periodReference)->where('state', 'closed')
+            ->sharedLock()->first(['starts_at', 'ends_at']);
+        if ($period === null || $this->date($period->starts_at)->format('U.u') !== $binding->startsAt->format('U.u')
+            || $this->date($period->ends_at)->format('U.u') !== $binding->endsAt->format('U.u')) {
+            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+        }
+        $request = DB::table('approval_requests')->where('id', $requestId)
+            ->where('operation', 'commercial_ledger_periods.reopen')
+            ->where('target_reference', $binding->period->value)
+            ->where('business_context', $binding->contextReference)
+            ->where('state', 'approved')->where('execution_control', 'ready')
+            ->whereRaw('valid_from <= clock_timestamp()')
+            ->whereRaw('valid_until > clock_timestamp()')
+            ->sharedLock()->first(['id', 'frozen_payload', 'payload_hash', 'request_fingerprint']);
+        if ($request === null) {
+            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+        }
+        $payload = $this->map($request->frozen_payload);
+        $payloadHash = $this->string($request->payload_hash, 'Commercial approval payload fingerprint');
+        $fingerprint = $this->string($request->request_fingerprint, 'Commercial approval fingerprint');
+        if (preg_match('/^[a-f0-9]{64}$/D', $fingerprint) !== 1
+            || ! hash_equals($payloadHash, hash('sha256', json_encode($binding->toArray(), JSON_THROW_ON_ERROR)))
+            || $this->canonical($payload) !== $this->canonical($binding->toArray())) {
+            throw new InvalidArgumentException('Commercial financial period reopening approval is unavailable.');
+        }
+
+        return 'approval-request:'.$requestId.':sha256:'.$fingerprint;
+    }
+
     /** @return list<array{line_reference:string,account_reference:string,side:string,amount_minor:int}> */
     private function persistedEntries(string $journal, string $context, string $currency): array
     {
@@ -179,6 +219,28 @@ final readonly class DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier im
         }
 
         return $result;
+    }
+
+    /** @param array<string,mixed> $value */
+    private function canonical(array $value): string
+    {
+        $normalize = static function (mixed $item) use (&$normalize): mixed {
+            if (! is_array($item)) {
+                return $item;
+            }
+            if (array_is_list($item)) {
+                return array_map($normalize, $item);
+            }
+            ksort($item);
+            foreach ($item as &$child) {
+                $child = $normalize($child);
+            }
+            unset($child);
+
+            return $item;
+        };
+
+        return json_encode($normalize($value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     private function date(mixed $value): DateTimeImmutable

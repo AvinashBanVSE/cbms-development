@@ -478,11 +478,12 @@ final readonly class CommercialLedgerStore
         string $periodReference,
         CanonicalIdentifier $actor,
         string $reason,
+        ?CanonicalIdentifier $approvalRequest = null,
     ): void {
         $this->reference($contextReference, 'Commercial ledger context');
         $this->reference($periodReference, 'Commercial ledger period');
         $this->requireReason($reason);
-        DB::transaction(function () use ($contextReference, $periodReference, $actor, $reason): void {
+        DB::transaction(function () use ($contextReference, $periodReference, $actor, $reason, $approvalRequest): void {
             SecurityChangeFence::acquire();
             $this->lockPeriodContext($contextReference);
             $period = DB::table('commercial_ledger_periods')
@@ -519,7 +520,7 @@ final readonly class CommercialLedgerStore
                 throw new InvalidArgumentException('Commercial ledger period overlaps an open period.');
             }
             $approval = $this->evidenceReference($this->periodGovernance->verify(
-                $this->periodGovernanceBinding($period, 'reopen', $actor, $reason),
+                $this->periodGovernanceBinding($period, 'reopen', $actor, $reason, $approvalRequest),
             ), 'Commercial financial period reopening approval');
             $this->authority->verify('commercial_ledger_periods.reopen', $actor, [
                 'period_id' => $periodId, 'state' => 'closed',
@@ -662,7 +663,7 @@ final readonly class CommercialLedgerStore
     }
 
     private function periodGovernanceBinding(object $period, string $operation, CanonicalIdentifier $actor,
-        string $reason): CommercialLedgerPeriodGovernanceBinding
+        string $reason, ?CanonicalIdentifier $approvalRequest = null): CommercialLedgerPeriodGovernanceBinding
     {
         return new CommercialLedgerPeriodGovernanceBinding(
             $operation,
@@ -675,6 +676,7 @@ final readonly class CommercialLedgerStore
             $this->periodBoundary($period, 'ends_at'),
             $actor,
             $reason,
+            $approvalRequest,
         );
     }
 

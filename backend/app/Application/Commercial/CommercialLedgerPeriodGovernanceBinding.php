@@ -21,6 +21,8 @@ final readonly class CommercialLedgerPeriodGovernanceBinding
         public DateTimeImmutable $endsAt,
         public CanonicalIdentifier $actor,
         public string $reason,
+        /** Approval identity supplied for reopening; excluded from the frozen payload it verifies. */
+        public ?CanonicalIdentifier $approvalRequest = null,
     ) {
         $expectedState = match ($operation) {
             'close' => 'open',

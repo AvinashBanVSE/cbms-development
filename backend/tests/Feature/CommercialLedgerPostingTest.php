@@ -6,9 +6,12 @@ namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialLedgerCorrectionDefinition;
+use App\Application\Commercial\CommercialLedgerPeriodGovernanceBinding;
 use App\Application\Commercial\CommercialLedgerPostingDefinition;
 use App\Application\Commercial\CommercialLedgerStore;
+use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -373,6 +376,90 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame(['closed', 'opened', 'reopened'], $actions);
         self::assertSame(3, DB::table('commercial_ledger_period_history')->where('period_id', $periodId)->count());
         self::assertSame('commercial_ledger_periods.reopen', $this->lastOperation);
+    }
+
+    public function test_database_period_reopening_verifier_requires_the_exact_current_approval_request(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $store->closePeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'close before exact reopening approval');
+        $period = DB::table('commercial_ledger_periods')
+            ->where('context_reference', 'commercial-account:ledger-1')
+            ->where('stable_reference', 'period:2028')->first();
+        self::assertNotNull($period);
+        $periodId = DatabaseRow::string($period, 'id');
+        $contextReference = DatabaseRow::string($period, 'context_reference');
+        $periodReference = DatabaseRow::string($period, 'stable_reference');
+        $startsAt = new DateTimeImmutable(DatabaseRow::string($period, 'starts_at'));
+        $endsAt = new DateTimeImmutable(DatabaseRow::string($period, 'ends_at'));
+        $approvalRequest = CanonicalIdentifier::generate();
+        $binding = new CommercialLedgerPeriodGovernanceBinding(
+            'reopen', CanonicalIdentifier::fromString($periodId), $contextReference,
+            $periodReference, 'closed', $startsAt, $endsAt, $actor, 'reopen under approved late-posting review',
+            $approvalRequest,
+        );
+        $payload = $binding->toArray();
+        $payloadJson = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        DB::table('approval_requests')->insert([
+            'id' => $approvalRequest->value,
+            'request_key' => hash('sha256', 'ledger-reopen-request:'.$approvalRequest->value),
+            'governing_entity' => $binding->contextReference,
+            'account_context' => $binding->contextReference,
+            'business_context' => $binding->contextReference,
+            'operation' => 'commercial_ledger_periods.reopen',
+            'target_reference' => $binding->period->value,
+            'requester_reference' => $actor->value,
+            'beneficiary_references' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_payload' => $payloadJson,
+            'payload_hash' => hash('sha256', $payloadJson),
+            'request_fingerprint' => hash('sha256', 'ledger-reopen-fingerprint:'.$approvalRequest->value),
+            'current_stage_key' => 'ledger-period-reopen:review',
+            'frozen_requirements' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_candidates' => json_encode([], JSON_THROW_ON_ERROR),
+            'frozen_contract' => json_encode(['identity' => 'commercial_ledger_periods.reopen'], JSON_THROW_ON_ERROR),
+            'valid_from' => now()->subMinute(),
+            'valid_until' => now()->addHour(),
+            'state' => 'approved',
+            'execution_control' => 'ready',
+            'current_stage' => 0,
+            'approved_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $verifier = new DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
+        $evidence = DB::transaction(fn (): string => $verifier->verify($binding));
+        self::assertSame('approval-request:'.$approvalRequest->value.':sha256:'
+            .hash('sha256', 'ledger-reopen-fingerprint:'.$approvalRequest->value), $evidence);
+
+        $mismatch = new CommercialLedgerPeriodGovernanceBinding(
+            'reopen', CanonicalIdentifier::fromString($periodId), $contextReference,
+            $periodReference, 'closed', $startsAt, $endsAt, $actor, 'changed reopening reason', $approvalRequest,
+        );
+        try {
+            DB::transaction(fn (): string => $verifier->verify($mismatch));
+            self::fail('A reopening approval for different frozen terms was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial financial period reopening approval is unavailable.',
+                $exception->getMessage());
+        }
+
+        self::assertNotNull($this->postingContracts);
+        $reopeningStore = new CommercialLedgerStore($this, $this->postingContracts, $verifier);
+        $reopeningStore->reopenPeriod('commercial-account:ledger-1', 'period:2028', $actor,
+            'reopen under approved late-posting review', $approvalRequest);
+        self::assertDatabaseHas('commercial_ledger_periods', [
+            'id' => $binding->period->value,
+            'state' => 'open',
+        ]);
+        $history = DB::table('commercial_ledger_period_history')->where('period_id', $binding->period->value)
+            ->where('action', 'reopened')->first();
+        self::assertNotNull($history);
+        $historySnapshot = json_decode(DatabaseRow::string($history, 'snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        if (! is_array($historySnapshot)) {
+            throw new InvalidArgumentException('Commercial period history snapshot is unavailable.');
+        }
+        self::assertSame($evidence, $historySnapshot['approval_evidence_reference'] ?? null);
     }
 
     public function test_period_close_and_reopen_fail_closed_without_financial_validation_or_approval_evidence(): void
