@@ -27,6 +27,16 @@ final readonly class ObjectStoragePutCoordinator
         ObjectStorageFileName $fileName,
         string $declaredMediaType,
     ): ObjectStorageOperationResult {
+        return $this->execute($accessRequest, $request, $content, $fileName, $declaredMediaType)->operation;
+    }
+
+    public function execute(
+        ObjectStorageAccessRequest $accessRequest,
+        ObjectStoragePutRequest $request,
+        ObjectStoragePutContent $content,
+        ObjectStorageFileName $fileName,
+        string $declaredMediaType,
+    ): ObjectStoragePutExecution {
         if ($accessRequest->reference->key() !== $request->reference->key()) {
             throw new InvalidArgumentException('Object storage write reference mismatch.');
         }
@@ -85,7 +95,7 @@ final readonly class ObjectStoragePutCoordinator
             throw new InvalidArgumentException('Object storage write unavailable.');
         }
 
-        return $result;
+        return new ObjectStoragePutExecution($result, $scan);
     }
 
     private function assertReference(ObjectStoragePutRequest $request, ObjectStorageOperationResult $result): void
