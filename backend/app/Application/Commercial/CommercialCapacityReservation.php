@@ -6,6 +6,7 @@ namespace App\Application\Commercial;
 
 use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -37,14 +38,23 @@ final readonly class CommercialCapacityReservation
             $attempt,
             $seconds,
         ): string {
+            SecurityChangeFence::acquire();
             $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
+            $this->lockAttempt($attempt, $subjectReference);
 
-            return $this->reservations->reserve(
+            $id = $this->reservations->reserve(
                 $capacity->reservationReference,
                 $subjectReference,
                 $attempt,
                 $seconds,
             );
+            // A replay must not return a stale hold while cleanup is delayed.
+            if (! DB::table('capacity_allocations')->where('id', $id)
+                ->whereRaw('expires_at > clock_timestamp()')->exists()) {
+                throw new InvalidArgumentException('Commercial capacity reservation has expired.');
+            }
+
+            return $id;
         }, 3);
     }
 
@@ -62,9 +72,27 @@ final readonly class CommercialCapacityReservation
             $allocation,
             $attempt,
         ): void {
+            SecurityChangeFence::acquire();
             $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
+            $this->lockAttempt($attempt, $subjectReference);
             $this->reservations->convert($capacity->reservationReference, $allocation, $attempt);
+            // The shared converter now holds the allocation lock. Roll the outer
+            // transaction back if the allocation belongs to a different subject.
+            if (! DB::table('capacity_allocations')->where('id', $allocation)
+                ->where('subject_key', $subjectReference)->exists()) {
+                throw new InvalidArgumentException('Commercial capacity allocation binding is unavailable.');
+            }
         }, 3);
+    }
+
+    private function lockAttempt(string $attempt, string $subject): void
+    {
+        $operation = DB::table('execution_attempts')->where('id', $attempt)
+            ->where('owner', 'Commercial')->where('operation', 'commercial.capacity.reserve')
+            ->where('status', 'pending')->where('context_key', $subject)->lockForUpdate()->first(['id']);
+        if ($operation === null) {
+            throw new InvalidArgumentException('Commercial capacity attempt binding is unavailable.');
+        }
     }
 
     private function eligibleCapacity(
@@ -114,7 +142,8 @@ final readonly class CommercialCapacityReservation
             throw new InvalidArgumentException('Commercial subscription product is unavailable.', previous: $exception);
         }
         $productDefinition = is_array($decoded) ? CommercialProductDefinition::fromArray($decoded) : null;
-        if ($productDefinition === null || ! in_array($capacityReference, $productDefinition->capacityReferences, true)) {
+        if ($productDefinition === null || $productDefinition->family->value !== $this->rowValue($row, 'family')
+            || ! in_array($capacityReference, $productDefinition->capacityReferences, true)) {
             throw new InvalidArgumentException('Commercial capacity is not included in the published product.');
         }
 

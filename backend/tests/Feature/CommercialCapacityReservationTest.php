@@ -110,10 +110,26 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'status' => 'pending', 'created_at' => now(),
         ]);
         $reservation = new CommercialCapacityReservation(new CapacityReservation);
+        $other = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $other->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:other', 'request_key' => $other->value,
+            'fingerprint' => hash('sha256', $other->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1', $other->value, 60);
+            self::fail('Cross-context operation acquired capacity.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('attempt binding', $error->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $other->value)->exists());
         $allocation = $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1',
             $attempt->value, 60);
 
         self::assertNotSame('', $allocation);
+        self::assertSame($allocation, $reservation->reserve($subscription, 'capacity.users',
+            'organization:capacity-1', $attempt->value, 60));
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
         $reservation->convert($subscription, 'capacity.users', 'organization:capacity-1', $allocation, $attempt->value);
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
