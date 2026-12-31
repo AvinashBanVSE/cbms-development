@@ -15,7 +15,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
-/** Non-registered composition contract; no live prerequisites adapter or provisioning endpoint exists. */
+/** Internal atomic composition contract; no serving provisioning endpoint is registered. */
 final class AtomicCreationContract
 {
     public function __construct(
