@@ -30,12 +30,14 @@ final readonly class CommercialSubscriptionStore
         private CommercialTrialConversionCapacityEvidenceVerifier $trialConversionCapacityVerifier = new FailClosedCommercialTrialConversionCapacityEvidenceVerifier,
     ) {}
 
+    /** @param list<CommercialCapacityVersionBinding>|null $capacityBindings */
     public function createPending(
         CommercialSubscriptionDefinition $definition,
         CanonicalIdentifier $actor,
         string $reason,
+        ?array $capacityBindings = null,
     ): CanonicalIdentifier {
-        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason, $capacityBindings): CanonicalIdentifier {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $this->lockSubject($definition);
@@ -77,6 +79,7 @@ final readonly class CommercialSubscriptionStore
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($id, $definition, $capacityBindings);
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;
@@ -582,6 +585,7 @@ final readonly class CommercialSubscriptionStore
                 'state' => CommercialSubscriptionState::PendingActivation->value, 'revision' => 1,
                 'actor_reference' => $actor->value, 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($id, $replacement);
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;
@@ -867,6 +871,7 @@ final readonly class CommercialSubscriptionStore
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($paidSubscription, $replacement);
             $this->history($paidSubscription->value, 1, null, CommercialSubscriptionState::PendingActivation,
                 $actor, $reason, $pending);
             $activation = new CommercialSubscriptionActivationBinding(

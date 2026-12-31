@@ -37,7 +37,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         self::assertNotSame('', trim($reason));
     }
 
-    public function test_reservation_uses_accepted_product_version_after_product_sale_is_deactivated(): void
+    public function test_reservation_uses_persisted_capacity_version_after_capacity_catalogue_advances(): void
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -101,6 +101,26 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         );
         CommercialSubscriptionTestSupport::activate($subscriptions, $subscription, 1, $actor,
             'activate capacity subscription');
+        $nextCapacityVersion = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::Capacity,
+            'capacity.users',
+            [
+                'kind' => 'client',
+                'measurement_reference' => 'measurement.users',
+                'reservation_reference' => 'test-user-pool-v2',
+                'restriction_references' => [],
+            ],
+            $actor,
+            'register next capacity version',
+        );
+        $catalogue->transitionVersion($nextCapacityVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish next capacity version');
+        self::assertSame(1, (int) DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
+            ->value('capacity_version'));
+        self::assertSame('test-user-pool', DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
+            ->value('reservation_reference'));
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Inactive, $actor,

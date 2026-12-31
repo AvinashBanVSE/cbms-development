@@ -18598,14 +18598,19 @@ The following structured block is part of this sole Status Register; it is not a
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
             "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
             "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
-            "backend/app/Application/Commercial/CommercialInstant.php"
+            "backend/app/Application/Commercial/CommercialInstant.php",
+            "backend/app/Application/Commercial/CommercialInitialProvisioning.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCapacityBindingStore.php",
+            "backend/database/migrations/2026_12_31_080024_persist_exact_subscription_capacity_bindings.php"
           ],
           "test_refs": [
-            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php",
+            "backend/tests/Feature/CommercialCapacityReservationTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php"
           ],
-          "integration": "11.03 strict price validity and precision. Internal only.",
+          "integration": "11.03 strict price validity and precision. Subscription creation, renewal and Trial conversion now persist immutable bindings to the exact published Product/Capacity version and definition fingerprint; subsequent reservation reads validate and use that accepted version after catalogue advancement. Regression source covers version advancement without reservation-pool drift. Focused source checks only; database-backed tests and migration execution are deferred. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Subscriptions created before exact Capacity binding persistence lack authoritative version evidence and fail closed; do not infer a backfill. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18628,14 +18633,19 @@ The following structured block is part of this sole Status Register; it is not a
             "Documentation/Normative/Groups-01-14/11-Module-Subscription-and-Commercial-Architecture.md",
             "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
             "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
-            "backend/app/Application/Commercial/CommercialInstant.php"
+            "backend/app/Application/Commercial/CommercialInstant.php",
+            "backend/app/Application/Commercial/CommercialInitialProvisioning.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCapacityBindingStore.php",
+            "backend/database/migrations/2026_12_31_080024_persist_exact_subscription_capacity_bindings.php"
           ],
           "test_refs": [
-            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php",
+            "backend/tests/Feature/CommercialCapacityReservationTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php"
           ],
-          "integration": "11.03 strict price validity and precision. Internal only.",
+          "integration": "11.03 strict price validity and precision. Subscription creation, renewal and Trial conversion now persist immutable bindings to the exact published Product/Capacity version and definition fingerprint; subsequent reservation reads validate and use that accepted version after catalogue advancement. Regression source covers version advancement without reservation-pool drift. Focused source checks only; database-backed tests and migration execution are deferred. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Subscriptions created before exact Capacity binding persistence lack authoritative version evidence and fail closed; do not infer a backfill. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18654,14 +18664,19 @@ The following structured block is part of this sole Status Register; it is not a
           "source_refs": [
             "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07A",
             "backend/app/Application/Commercial/CommercialPriceBookDefinition.php",
-            "backend/app/Application/Commercial/CommercialInstant.php"
+            "backend/app/Application/Commercial/CommercialInstant.php",
+            "backend/app/Application/Commercial/CommercialInitialProvisioning.php",
+            "backend/app/Application/Commercial/CommercialSubscriptionCapacityBindingStore.php",
+            "backend/database/migrations/2026_12_31_080024_persist_exact_subscription_capacity_bindings.php"
           ],
           "test_refs": [
-            "backend/tests/Feature/Commercial/CommercialInstantTest.php"
+            "backend/tests/Feature/Commercial/CommercialInstantTest.php",
+            "backend/tests/Feature/CommercialCapacityReservationTest.php",
+            "backend/tests/Feature/CommercialInitialOfferResolverTest.php"
           ],
-          "integration": "11.03 strict price validity and precision. Internal only.",
+          "integration": "11.03 strict price validity and precision. Subscription creation, renewal and Trial conversion now persist immutable bindings to the exact published Product/Capacity version and definition fingerprint; subsequent reservation reads validate and use that accepted version after catalogue advancement. Regression source covers version advancement without reservation-pool drift. Focused source checks only; database-backed tests and migration execution are deferred. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Catalogue authority, module dependencies, entitlement composition and unified storage integration. Subscriptions created before exact Capacity binding persistence lack authoritative version evidence and fail closed; do not infer a backfill. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "GF-04D, GF-06A",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Map all applicable Roadmap §4 GF-07A obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
