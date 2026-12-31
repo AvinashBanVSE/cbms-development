@@ -10,6 +10,9 @@ use App\Application\Communication\NotificationEventCatalogueStore;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventDefinitionState;
 use App\Application\Communication\NotificationEventOccurrenceStore;
+use App\Application\Communication\NotificationPolicyConfiguration;
+use App\Application\Communication\NotificationPolicyEffectiveVersionReader;
+use App\Application\Communication\NotificationPolicyRuntimeSelection;
 use App\Application\Communication\NotificationRecipientCandidate;
 use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
@@ -57,16 +60,54 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             }
         };
         $registry->register($selector);
-        $selection = (new NotificationRecipientSelectionService(
-            new DatabaseNotificationEventOccurrenceReader(), $registry, 'notification.worker',
-        ))->select($occurrenceId, $this->capability());
+        $occurrence = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
+            $occurrenceId, 'notification.worker',
+        );
+        $policy = new NotificationPolicyRuntimeSelection(
+            CanonicalIdentifier::generate(),
+            CanonicalIdentifier::generate(),
+            new NotificationPolicyConfiguration(
+                $occurrence->definitionId,
+                $occurrence->definitionRevision,
+                $occurrence->purpose,
+                ['mode' => 'selected_entities', 'entity_ids' => [$occurrence->context['reference']]],
+                'independent',
+                $this->capability()->code,
+                ['mode' => 'unconditional'],
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                'immediate',
+            ),
+            $occurrence->definition,
+            1,
+            1,
+            1,
+        );
+        $policies = new class($policy) implements NotificationPolicyEffectiveVersionReader
+        {
+            public function __construct(private NotificationPolicyRuntimeSelection $policy) {}
 
-        self::assertSame('account.owner.recipient', $selection->capability);
-        self::assertSame('account.security', $selection->purpose);
+            public function activeForEvent(CanonicalIdentifier $eventDefinition, int $eventDefinitionRevision,
+                string $purpose): array
+            {
+                return [$this->policy];
+            }
+
+            public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
+            {
+                return $this->policy;
+            }
+        };
+        $selection = (new NotificationRecipientSelectionService(
+            new DatabaseNotificationEventOccurrenceReader(), $registry, 'notification.worker', $policies,
+        ))->selectForEvent($occurrenceId)[0];
+
+        self::assertSame('account.owner.recipient', $selection->recipients->capability);
+        self::assertSame('account.security', $selection->recipients->purpose);
         self::assertEquals($occurredAt, $selector->occurredAt);
         self::assertSame(['synthetic:user:01'], array_map(
             static fn (NotificationRecipientCandidate $candidate): string => $candidate->reference,
-            $selection->recipients,
+            $selection->recipients->recipients,
         ));
     }
 

@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Applies an authoritative decision only when it binds the exact policy, version and event context. */
 final readonly class EvidenceBackedNotificationPolicyApplicabilityResolver implements NotificationPolicyApplicabilityResolver
 {
-    public function __construct(private NotificationPolicyApplicabilityEvidenceReader $evidence) {}
+    public function __construct(private ?NotificationPolicyApplicabilityEvidenceReader $evidence = null) {}
 
     public function isApplicable(
         NotificationPolicyRuntimeSelection $policy,
@@ -35,7 +35,7 @@ final readonly class EvidenceBackedNotificationPolicyApplicabilityResolver imple
             return in_array($contextReference, $entityIds, true);
         }
 
-        $evidence = $this->evidence->forPolicyOccurrence($policy, $occurrence);
+        $evidence = $this->evidence?->forPolicyOccurrence($policy, $occurrence);
         if ($evidence === null
             || $evidence->policyId->value !== $policy->policyId->value
             || $evidence->policyVersionId->value !== $policy->versionId->value

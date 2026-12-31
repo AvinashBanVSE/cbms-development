@@ -15,7 +15,7 @@ final readonly class NotificationRecipientSelectionService
         private NotificationRecipientSelectorRegistry $selectors,
         private string $consumerReference,
         private ?NotificationPolicyEffectiveVersionReader $policies = null,
-        private NotificationPolicyApplicabilityResolver $applicability = new FailClosedNotificationPolicyApplicabilityResolver,
+        private NotificationPolicyApplicabilityResolver $applicability = new EvidenceBackedNotificationPolicyApplicabilityResolver,
     ) {}
 
     /** @return list<NotificationPolicyRecipientSelection> */
