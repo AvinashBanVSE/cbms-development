@@ -39,6 +39,7 @@ final readonly class ActorSubjectNotificationRecipientSelector implements Notifi
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if ($candidate === null || $candidate->context !== $request->capability->context
             || $candidate->contextReference !== $request->context['reference']) {

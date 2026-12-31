@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
+
 /** Resolves an occurrence actor or subject only when independently eligible in the exact context. */
 interface NotificationActorSubjectEligibilityReader
 {
@@ -14,5 +16,6 @@ interface NotificationActorSubjectEligibilityReader
         string $contextReference,
         string $purpose,
         string $eventTimeBasis,
+        ?CarbonImmutable $occurredAt,
     ): ?NotificationRecipientCandidate;
 }
