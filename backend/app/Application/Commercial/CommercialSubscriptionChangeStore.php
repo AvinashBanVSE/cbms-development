@@ -92,12 +92,13 @@ final readonly class CommercialSubscriptionChangeStore
                     throw new InvalidArgumentException('Commercial downgrade billing boundary is unavailable.',
                         previous: $exception);
                 }
-                if ($definition->effectiveAt < $nextBillingCycle) {
+                if ($definition->effectiveAt === null || $definition->effectiveAt < $nextBillingCycle) {
                     throw new InvalidArgumentException('Commercial downgrade cannot precede the next billing cycle.');
                 }
             }
             $effectiveUntil = $this->rowValue($subscription, 'effective_until');
             if ($definition->type === CommercialSubscriptionChangeType::Cancellation
+                && $definition->effectiveAt !== null
                 && is_string($effectiveUntil)
                 && $definition->effectiveAt < new \DateTimeImmutable($effectiveUntil)) {
                 throw new InvalidArgumentException('Commercial cancellation cannot precede the current term end.');
@@ -110,7 +111,8 @@ final readonly class CommercialSubscriptionChangeStore
                 'current_subscription_id' => $definition->currentSubscription->value,
                 'accepted_terms' => $definition->acceptedTerms,
                 'replacement_subscription' => $definition->replacementSubscription === null
-                    ? null : $this->subscriptionSnapshot($definition->replacementSubscription),
+                    ? null : $this->subscriptionSnapshot($definition->replacementSubscription,
+                        $definition->type !== CommercialSubscriptionChangeType::Upgrade),
                 'capacity_bindings' => array_map(
                     static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
                     $definition->capacityBindings ?? [],
@@ -132,8 +134,10 @@ final readonly class CommercialSubscriptionChangeStore
     }
 
     /** @return array<string,mixed> */
-    private function subscriptionSnapshot(CommercialSubscriptionDefinition $subscription): array
-    {
+    private function subscriptionSnapshot(
+        CommercialSubscriptionDefinition $subscription,
+        bool $hasAcceptedEffectiveFrom,
+    ): array {
         return [
             'family' => $subscription->family->value,
             'subject_reference' => $subscription->subjectReference,
@@ -141,7 +145,7 @@ final readonly class CommercialSubscriptionChangeStore
             'product_reference' => $subscription->productReference,
             'product_version' => $subscription->productVersion,
             'accepted_terms' => $subscription->acceptedTerms,
-            'effective_from' => CommercialInstant::encode($subscription->effectiveFrom),
+            'effective_from' => $hasAcceptedEffectiveFrom ? CommercialInstant::encode($subscription->effectiveFrom) : null,
             'effective_until' => $subscription->effectiveUntil === null
                 ? null : CommercialInstant::encode($subscription->effectiveUntil),
         ];

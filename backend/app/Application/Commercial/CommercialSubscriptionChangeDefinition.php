@@ -19,7 +19,7 @@ final readonly class CommercialSubscriptionChangeDefinition
         public CanonicalIdentifier $currentSubscription,
         public CommercialSubscriptionChangeType $type,
         public array $acceptedTerms,
-        public DateTimeImmutable $effectiveAt,
+        public ?DateTimeImmutable $effectiveAt,
         public ?DateTimeImmutable $expiresAt,
         public string $idempotencyKey,
         public ?CommercialSubscriptionDefinition $replacementSubscription = null,
@@ -28,7 +28,13 @@ final readonly class CommercialSubscriptionChangeDefinition
         if ($acceptedTerms === []) {
             throw new InvalidArgumentException('Commercial subscription change terms are unavailable.');
         }
-        if ($expiresAt !== null && $expiresAt <= $effectiveAt) {
+        if ($type === CommercialSubscriptionChangeType::Upgrade && $effectiveAt !== null) {
+            throw new InvalidArgumentException('Commercial base upgrade must take effect at execution.');
+        }
+        if ($type !== CommercialSubscriptionChangeType::Upgrade && $effectiveAt === null) {
+            throw new InvalidArgumentException('Commercial subscription change schedule is unavailable.');
+        }
+        if ($expiresAt !== null && $effectiveAt !== null && $expiresAt <= $effectiveAt) {
             throw new InvalidArgumentException('Commercial subscription change schedule is unavailable.');
         }
         if ($idempotencyKey === '' || trim($idempotencyKey) !== $idempotencyKey || mb_strlen($idempotencyKey) > 150
@@ -40,7 +46,8 @@ final readonly class CommercialSubscriptionChangeDefinition
             && ($replacementSubscription === null || $capacityBindings === null)) {
             throw new InvalidArgumentException('Commercial subscription replacement terms are unavailable.');
         }
-        if ($replacementSubscription !== null && $replacementSubscription->effectiveFrom != $effectiveAt) {
+        if ($type === CommercialSubscriptionChangeType::Downgrade
+            && $replacementSubscription->effectiveFrom != $effectiveAt) {
             throw new InvalidArgumentException('Commercial subscription replacement schedule is unavailable.');
         }
     }

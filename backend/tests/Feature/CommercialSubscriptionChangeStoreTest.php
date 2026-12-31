@@ -25,6 +25,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialSubscriptionActivationEvidenceVerifier;
 use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
@@ -44,17 +45,19 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         self::assertNotSame('', trim($reason));
     }
 
-    public function test_binds_upgrade_to_the_existing_order_lifecycle_and_replays_idempotently(): void
+    public function test_executes_an_accepted_immediate_upgrade_and_replays_the_completed_order(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
         [$actor, $subscription] = $this->activeSubscription();
-        $orders = new CommercialOrderStore($this);
+        $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $orders = new CommercialOrderStore($this, activationVerifier: $activationVerifier);
         $changes = new CommercialSubscriptionChangeStore($orders);
+        $replacement = $this->replacementFor($subscription, 'customer.pro', 2,
+            new DateTimeImmutable('2028-07-01T00:00:00Z'));
         $definition = new CommercialSubscriptionChangeDefinition(
             $subscription, CommercialSubscriptionChangeType::Upgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
-            new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:upgrade-1',
-            $this->replacementFor($subscription, 'customer.pro', 2,
-                new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
+            null, null, 'subscription-change:upgrade-1', $replacement,
             [],
         );
 
@@ -72,16 +75,104 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $orders->submit($order, 1, $actor, 'submit pending upgrade');
         $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
         self::assertIsString($fingerprint);
+        $execution = new CommercialOrderExecutionEvidence(
+            'subscription.upgrade', $fingerprint, 'result:upgrade-complete',
+            'condition:accepted-payment', 'evidence:upgrade-payment',
+        );
+        self::assertSame(3, $orders->complete($order, 2, $execution, $actor, 'execute verified immediate upgrade'));
+        self::assertSame(3, $orders->complete($order, 2, $execution, $actor, 'replay verified immediate upgrade'));
+        $replacementRow = DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->first();
+        self::assertNotNull($replacementRow);
+        self::assertSame('customer.pro', $replacementRow->product_reference);
+        self::assertSame('active', $replacementRow->state);
+        self::assertSame($replacement->termsFingerprint(), $replacementRow->accepted_terms_fingerprint);
+        self::assertSame('expired', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertCount(1, $activationVerifier->bindings);
+        self::assertSame($subscription->value,
+            $activationVerifier->bindings[0]->replacementCutover?->sourceSubscription->value);
+        $sourceCutover = DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->where('revision', 2)->first();
+        self::assertNotNull($sourceCutover);
+        $sourceCutoverSnapshot = json_decode($sourceCutover->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('immediate_upgrade_cutover', $sourceCutoverSnapshot['event']);
+        self::assertSame($fingerprint, $sourceCutoverSnapshot['change_order_terms_fingerprint']);
+        self::assertSame($replacementRow->id, $sourceCutoverSnapshot['replacement_subscription_id']);
+    }
+
+    public function test_upgrade_activation_verification_fails_closed_and_rolls_back_the_cutover(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $order = (new CommercialSubscriptionChangeStore($orders))->createDraft(
+            new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Upgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                null, null, 'subscription-change:fail-closed-upgrade',
+                $this->replacementFor($subscription, 'customer.pro', 2,
+                    new DateTimeImmutable('2028-07-01T00:00:00Z')),
+                [],
+            ), $actor, 'create accepted upgrade without activation adapter',
+        );
+        $orders->submit($order, 1, $actor, 'submit accepted upgrade without activation adapter');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+
         try {
             $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
-                'subscription.upgrade', $fingerprint, 'result:upgrade-unimplemented'), $actor,
-                'reject false upgrade completion');
-            self::fail('An upgrade without an execution handler was marked complete.');
+                'subscription.upgrade', $fingerprint, 'result:unverified-upgrade',
+                'condition:accepted-payment', 'evidence:unverified-upgrade',
+            ), $actor, 'reject unverified activation evidence');
+            self::fail('A base upgrade activated without an authoritative verifier.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial order execution handler is unavailable.', $exception->getMessage());
+            self::assertSame('Commercial subscription activation evidence verification is unavailable.',
+                $exception->getMessage());
         }
+
         self::assertSame('pending', $orders->snapshot($order)['state']);
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(0, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->count());
+    }
+
+    public function test_upgrade_rejects_a_stale_source_revision_without_mutating_the_order_or_subscription(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $activationVerifier = new AcceptingCommercialSubscriptionActivationEvidenceVerifier;
+        $orders = new CommercialOrderStore($this, activationVerifier: $activationVerifier);
+        $order = (new CommercialSubscriptionChangeStore($orders))->createDraft(
+            new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Upgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                null, null, 'subscription-change:stale-upgrade-source',
+                $this->replacementFor($subscription, 'customer.pro', 2,
+                    new DateTimeImmutable('2028-07-01T00:00:00Z')),
+                [],
+            ), $actor, 'create upgrade before source revision changes',
+        );
+        $orders->submit($order, 1, $actor, 'submit upgrade before source revision changes');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update(['revision' => 2]);
+
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.upgrade', $fingerprint, 'result:stale-upgrade',
+                'condition:accepted-payment', 'evidence:stale-upgrade',
+            ), $actor, 'reject stale upgrade source');
+            self::fail('An upgrade completed after its bound source revision changed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial upgrade source is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(0, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->count());
+        self::assertCount(0, $activationVerifier->bindings);
     }
 
     public function test_scheduled_cancellation_commits_both_histories_only_at_cutoff(): void
@@ -163,6 +254,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
     public function test_upgrade_and_downgrade_drafts_require_an_active_published_product_in_the_same_family(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
         [$actor, $subscription] = $this->activeSubscription();
         $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
 
@@ -208,8 +300,10 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
             foreach ([CommercialSubscriptionChangeType::Upgrade, CommercialSubscriptionChangeType::Downgrade] as $type) {
                 try {
+                    $effectiveAt = $type === CommercialSubscriptionChangeType::Upgrade
+                        ? null : new DateTimeImmutable('2028-07-01T00:00:00+00:00');
                     $changes->createDraft(new CommercialSubscriptionChangeDefinition(
-                        $subscription, $type, $terms, new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
+                        $subscription, $type, $terms, $effectiveAt, null,
                         'subscription-change:invalid-target:'.$index.':'.$type->value,
                         $this->replacementFor($subscription, $terms['product_reference'],
                             $terms['product_version'],
@@ -230,6 +324,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
     public function test_new_upgrade_draft_locks_its_active_target_product_against_concurrent_deactivation(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
         [$actor, $subscription] = $this->activeSubscription();
         $changes = new CommercialSubscriptionChangeStore(new CommercialOrderStore($this));
 
@@ -239,7 +334,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
                 $subscription, CommercialSubscriptionChangeType::Upgrade,
                 ['product_reference' => 'customer.pro', 'product_version' => 2],
-                new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
+                null, null,
                 'subscription-change:upgrade-lock',
                 $this->replacementFor($subscription, 'customer.pro', 2,
                     new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
@@ -266,6 +361,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
     public function test_rejects_changed_source_terms_before_creating_a_change_order(): void
     {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
         [$actor, $subscription] = $this->activeSubscription();
         DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
             'accepted_terms' => json_encode(['price_reference' => 'unaccepted.price'], JSON_THROW_ON_ERROR),
@@ -277,7 +373,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $changes->createDraft(new CommercialSubscriptionChangeDefinition(
                 $subscription, CommercialSubscriptionChangeType::Upgrade,
                 ['product_reference' => 'customer.pro', 'product_version' => 2],
-                new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:tampered-terms',
+                null, null, 'subscription-change:tampered-terms',
                 $this->replacementFor($subscription, 'customer.pro', 2,
                     new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
                 [],
