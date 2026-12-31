@@ -21,7 +21,10 @@ use JsonException;
  */
 final readonly class CommercialSubscriptionStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialTrialRepeatEligibilityEvidenceVerifier $trialRepeatVerifier = new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
+    ) {}
 
     public function createPending(
         CommercialSubscriptionDefinition $definition,
@@ -119,12 +122,15 @@ final readonly class CommercialSubscriptionStore
                         throw new InvalidArgumentException('Commercial trial restoration is unavailable.');
                     }
                 } else {
-                    (new CommercialTrialEligibilityGuard)->assertCanActivate(
+                    (new CommercialTrialEligibilityGuard($this->trialRepeatVerifier))->assertCanActivate(
                         CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($row, 'family'),
                             'Commercial subscription family')),
                         $this->stringValue($this->rowValue($row, 'subject_reference'),
                             'Commercial subscription subject'),
                         $rowId,
+                        $acceptedTerms,
+                        $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+                            'Commercial subscription terms fingerprint'),
                     );
                 }
                 $start = $this->rowValue($row, 'effective_from');

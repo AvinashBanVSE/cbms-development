@@ -20,6 +20,7 @@ use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
+use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -33,6 +34,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+use Tests\Support\AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialSubscriptionLifecycleTest extends TestCase implements AuthorityChangeGuard
@@ -522,6 +524,73 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $this->expectExceptionMessage('trial eligibility is unavailable');
         $store->transition($second, 1, CommercialSubscriptionState::Trial, $actor,
             'reject repeated trial activation');
+    }
+
+    public function test_authorized_repeat_trial_requires_exact_prior_history_and_current_terms_evidence(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor] = $this->storeWithActiveProduct();
+        $verifier = new AcceptingCommercialTrialRepeatEligibilityEvidenceVerifier;
+        $store = new CommercialSubscriptionStore($this, $verifier);
+        $first = $store->createPending($this->definition(), $actor, 'create original Trial');
+        $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
+        $store->transition($first, 2, CommercialSubscriptionState::Cancelled, $actor, 'end original Trial');
+
+        $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
+        $terms = $this->definition()->acceptedTerms + [
+            'trial_repeat_eligibility_reference' => 'trial-repeat:approved-1',
+            'trial_repeat_activation_evidence' => 'trial-repeat-evidence:approved-1',
+        ];
+        $secondDefinition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $terms,
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        );
+        $second = $store->createPending($secondDefinition, $actor, 'create explicitly eligible repeat Trial');
+        $store->transition($second, 1, CommercialSubscriptionState::Trial, $actor,
+            'activate explicitly eligible repeat Trial');
+
+        self::assertCount(1, $verifier->bindings);
+        self::assertInstanceOf(CommercialTrialRepeatEligibilityBinding::class, $verifier->bindings[0]);
+        self::assertSame(CommercialSubscriptionFamily::Customer, $verifier->bindings[0]->family);
+        self::assertSame('organization:customer-1', $verifier->bindings[0]->subjectReference);
+        self::assertSame($second->value, $verifier->bindings[0]->currentSubscription->value);
+        self::assertSame([$first->value], $verifier->bindings[0]->priorTrialSubscriptionIds);
+        self::assertSame($secondDefinition->termsFingerprint(), $verifier->bindings[0]->acceptedTermsFingerprint);
+    }
+
+    public function test_repeat_trial_evidence_fails_closed_without_a_configured_verifier(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $first = $store->createPending($this->definition(), $actor, 'create original Trial');
+        $store->transition($first, 1, CommercialSubscriptionState::Trial, $actor, 'activate original Trial');
+        $store->transition($first, 2, CommercialSubscriptionState::Cancelled, $actor, 'end original Trial');
+
+        $this->travelTo(new DateTimeImmutable('2030-01-02T00:00:00Z'));
+        $definition = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $this->definition()->acceptedTerms + [
+                'trial_repeat_eligibility_reference' => 'trial-repeat:approved-1',
+                'trial_repeat_activation_evidence' => 'trial-repeat-evidence:approved-1',
+            ],
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        );
+        $second = $store->createPending($definition, $actor, 'create repeat Trial with evidence references');
+
+        $this->expectExceptionMessage('repeat eligibility evidence verification is unavailable');
+        $store->transition($second, 1, CommercialSubscriptionState::Trial, $actor,
+            'reject repeat Trial without production verifier');
     }
 
     public function test_schedules_a_non_overlapping_renewal_as_a_new_logical_subscription(): void
