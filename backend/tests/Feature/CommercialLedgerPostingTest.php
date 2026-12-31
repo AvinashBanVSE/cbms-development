@@ -757,6 +757,9 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame('reversal', DB::table('commercial_ledger_journals')->where('id', $correction->value)
             ->value('journal_kind'));
         self::assertSame(2, DB::table('commercial_ledger_journals')->count());
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)
+            ->whereRaw("payload->>'journal_id' = ?", [$correction->value])->count());
     }
 
     public function test_reversal_requires_exact_inverse_and_allows_only_identical_replay(): void
@@ -810,6 +813,9 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             'close the period after the correction');
         self::assertSame($id->value, $store->postCorrection($valid, $actor,
             'replay correction after period close')->value);
+        self::assertSame(1, DB::table('durable_outbox')
+            ->where('event', CommercialEventContracts::LEDGER_JOURNAL_POSTED)
+            ->whereRaw("payload->>'journal_id' = ?", [$id->value])->count());
     }
 
     /** @return array{CanonicalIdentifier,CommercialLedgerStore} */

@@ -400,7 +400,42 @@ final readonly class CommercialLedgerStore
     ): CanonicalIdentifier {
         $this->requireReason($reason);
 
-        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+        $posting = $definition->posting;
+        $execution = app(ExecutionTransaction::class);
+        $journal = $execution->execute(
+            'commercial',
+            'commercial.ledger.post_correction',
+            'ledger:'.hash('sha256', $posting->contextReference),
+            $posting->idempotencyKey,
+            hash('sha256', $this->canonical($definition->toArray())),
+            $actor->value,
+            function (string $attempt) use ($definition, $actor, $reason, $execution): string {
+                [$journal, $postedNow] = $this->postCorrectionJournal($definition, $actor, $reason);
+                if ($postedNow) {
+                    $execution->recordEvent($attempt, CommercialEventContracts::LEDGER_JOURNAL_POSTED,
+                        'commercial', [
+                            'journal_id' => $journal->value,
+                            'source_event_reference' => $definition->posting->sourceEventReference,
+                        ]);
+                }
+
+                return $journal->value;
+            },
+            onCommittedReplay: function () use ($definition, $actor, $reason): void {
+                $this->assertPostedCorrectionReplay($definition, $actor, $reason);
+            },
+        );
+
+        return CanonicalIdentifier::fromString($journal);
+    }
+
+    /** @return array{CanonicalIdentifier,bool} */
+    private function postCorrectionJournal(
+        CommercialLedgerCorrectionDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): array {
+        return DB::transaction(function () use ($definition, $actor, $reason): array {
             SecurityChangeFence::acquire();
             $posting = $definition->posting;
             $this->lock('commercial-ledger-posting:'.$posting->contextReference.':'.$posting->idempotencyKey);
@@ -425,7 +460,7 @@ final readonly class CommercialLedgerStore
                         'snapshot' => $definition->toArray(), 'replay' => true,
                     ], $reason);
 
-                    return $journal;
+                    return [$journal, false];
                 }
                 if ($state !== 'draft') {
                     throw new InvalidArgumentException('Commercial ledger correction is terminal and cannot be posted.');
@@ -468,8 +503,38 @@ final readonly class CommercialLedgerStore
             }
             $this->finishDraft($id, $definition->toArray(), $actor, $reason);
 
-            return $id;
+            return [$id, true];
         }, 3);
+    }
+
+    private function assertPostedCorrectionReplay(
+        CommercialLedgerCorrectionDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): void {
+        $posting = $definition->posting;
+        SecurityChangeFence::acquire();
+        $this->lock('commercial-ledger-posting:'.$posting->contextReference.':'.$posting->idempotencyKey);
+        $existing = DB::table('commercial_ledger_journals')
+            ->where('context_reference', $posting->contextReference)
+            ->where('idempotency_key', $posting->idempotencyKey)->lockForUpdate()->first();
+        if ($existing === null
+            || $this->canonical($this->decode($this->stringValue($this->rowValue($existing, 'snapshot'),
+                'Commercial ledger correction snapshot'))) !== $this->canonical($definition->toArray())
+            || $this->stringValue($this->rowValue($existing, 'state'), 'Commercial ledger journal state') !== 'posted'
+            || $this->stringValue($this->rowValue($existing, 'journal_kind'), 'Commercial ledger journal kind')
+                !== $definition->journalKind
+            || $this->stringValue($this->rowValue($existing, 'linked_journal_id'),
+                'Commercial ledger linked journal') !== $definition->originalJournal->value) {
+            throw new InvalidArgumentException('Commercial ledger correction replay is unavailable.');
+        }
+        $journal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+            'Commercial ledger correction identity'));
+        $this->authority->verify('commercial_ledger_journals.post_correction', $actor, [], [
+            'journal_id' => $journal->value, 'journal_kind' => $definition->journalKind,
+            'linked_journal_id' => $definition->originalJournal->value, 'state' => 'posted',
+            'snapshot' => $definition->toArray(), 'replay' => true,
+        ], $reason);
     }
 
     public function closePeriod(
