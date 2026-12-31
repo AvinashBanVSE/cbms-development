@@ -79,4 +79,43 @@ final class ReferenceDataImportStagingServiceTest extends TestCase
             self::assertSame(0, $store->calls);
         }
     }
+
+    public function test_source_byte_limit_is_enforced_before_csv_parsing(): void
+    {
+        $this->expectExceptionMessage('Reference-data CSV source is unavailable.');
+        (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 3, 'synthetic-test-source', str_repeat('x', ReferenceDataImportBatch::MAX_SOURCE_BYTES + 1),
+        );
+    }
+
+    public function test_record_limit_is_rejected_before_the_staging_store_is_called(): void
+    {
+        $store = new class implements ReferenceDataImportStore
+        {
+            public int $calls = 0;
+
+            public function stage(ReferenceDataImportBatch $batch, CanonicalIdentifier $actor, string $reason): string
+            {
+                $this->calls++;
+
+                return 'unexpected';
+            }
+        };
+        $service = new ReferenceDataImportStagingService(new IndianReferenceDataImporter, $store);
+        $csv = "code,label\n".implode('', array_map(
+            static fn (int $number): string => 'D'.$number.',Synthetic district'.$number."\n",
+            range(1, ReferenceDataImportBatch::MAX_RECORDS + 1),
+        ));
+
+        try {
+            $service->stageCsv(
+                'india.district', 3, 'synthetic-test-source', $csv,
+                CanonicalIdentifier::generate(), 'reject oversized record batch',
+            );
+            self::fail('An over-limit reference-data batch was staged.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Reference-data import record limit exceeded.', $exception->getMessage());
+            self::assertSame(0, $store->calls);
+        }
+    }
 }

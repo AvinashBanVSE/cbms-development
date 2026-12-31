@@ -16,6 +16,12 @@ use JsonException;
  */
 final readonly class ReferenceDataImportBatch
 {
+    /** Bound untrusted staging work before CSV parsing and snapshot construction. */
+    public const MAX_SOURCE_BYTES = 2_000_000;
+
+    /** Bound record objects and canonical JSON retained for one staged version. */
+    public const MAX_RECORDS = 10_000;
+
     /** @var list<ReferenceDataImportRecord> */
     public array $records;
 
@@ -62,7 +68,7 @@ final readonly class ReferenceDataImportBatch
         string $sourceReference,
         string $contents,
     ): self {
-        if ($contents === '' || ! mb_check_encoding($contents, 'UTF-8')) {
+        if ($contents === '' || strlen($contents) > self::MAX_SOURCE_BYTES || ! mb_check_encoding($contents, 'UTF-8')) {
             throw new InvalidArgumentException('Reference-data CSV source is unavailable.');
         }
         self::assertWellFormedCsv($contents);
@@ -109,6 +115,10 @@ final readonly class ReferenceDataImportBatch
                 $row['parent_code'] = null;
             }
             $rows[] = $row;
+            if (count($rows) > self::MAX_RECORDS) {
+                fclose($stream);
+                throw new InvalidArgumentException('Reference-data import record limit exceeded.');
+            }
         }
         fclose($stream);
 
