@@ -765,6 +765,7 @@ final class NotificationDeliveryLedger
     public function requeueAfterDefiniteOutcome(
         CanonicalIdentifier $delivery,
         int $expectedRevision,
+        NotificationDeliveryRetryPolicy $policy,
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
@@ -781,6 +782,9 @@ final class NotificationDeliveryLedger
             ->where('delivery_id', $delivery->value)->orderByDesc('sequence')->lockForUpdate()->first();
         if ($attempt === null || DatabaseRow::string($attempt, 'state') !== NotificationDeliveryAttemptState::Closed->value) {
             throw new InvalidArgumentException('Notification delivery has no closed attempt for controlled retry.');
+        }
+        if (! $policy->allowsRetryAfterAttempt(DatabaseRow::integer($attempt, 'sequence'))) {
+            throw new InvalidArgumentException('Notification delivery retry policy does not admit another attempt.');
         }
         $outcome = NotificationDeliveryAttemptOutcome::tryFrom(DatabaseRow::string($attempt, 'outcome'));
         if ($outcome === null || ! in_array($outcome, [NotificationDeliveryAttemptOutcome::NotDispatched,
