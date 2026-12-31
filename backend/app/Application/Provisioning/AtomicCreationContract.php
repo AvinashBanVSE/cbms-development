@@ -6,6 +6,7 @@ namespace App\Application\Provisioning;
 
 use App\Application\Authorization\EntityRoles;
 use App\Application\Configuration\ConfigurationInitialization;
+use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\DomainTransactionBoundary;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\TrustedContext;
@@ -22,6 +23,7 @@ final class AtomicCreationContract
         private readonly StructuralRecordValidator $records,
         private readonly CreationPrerequisites $prerequisites,
         private readonly ?EntityRoles $roles = null,
+        private readonly CapacityReservation $reservations = new CapacityReservation,
     ) {}
 
     /**
@@ -63,7 +65,7 @@ final class AtomicCreationContract
                     throw new InvalidArgumentException('Missing exact created identity.');
                 }
                 $this->assertProvider($actor, $plan);
-                $capacity = $this->prerequisites->assertCommercialBeforeAccount($plan, $business, $attempt);
+                $capacity = $this->prerequisites->assertCommercialBeforeAccount($actor, $plan, $business, $attempt);
                 $reserved = $plan->profile === null ? null : $this->allocations($attempt, 'reserved');
                 if ($reserved !== null) {
                     ($capacity ?? throw new InvalidArgumentException('Missing capacity owner.'))->assertReserved($actor, $plan, $reserved);
@@ -83,7 +85,7 @@ final class AtomicCreationContract
                     $roles = $this->roles ?? throw new InvalidArgumentException('Missing initial Role participant.');
                     $facts = $roles->establishInitial($actor, $plan, $account, $attempt);
                 }
-                $this->prerequisites->assertCompleteAuthorityAndCapacity($plan, $business, $account, $attempt);
+                $this->prerequisites->assertCompleteAuthorityAndCapacity($actor, $plan, $business, $account, $attempt);
                 if ($plan->profile !== null && $plan->reuseAccount === null) {
                     $setup = app(ConfigurationInitialization::class);
                     if ($plan->parent === null) {
@@ -93,8 +95,16 @@ final class AtomicCreationContract
                     }
                 }
                 $this->records->assertCurrent($snapshot);
-                if ($reserved !== null && $reserved !== $this->allocations($attempt, 'consumed')) {
-                    throw new InvalidArgumentException('Creation allocations changed.');
+                if ($reserved !== null) {
+                    if ($reserved !== $this->allocations($attempt, 'reserved')) {
+                        throw new InvalidArgumentException('Creation allocations changed.');
+                    }
+                    foreach ($reserved as $allocation) {
+                        $this->reservations->convert($allocation['pool'], $allocation['id'], $attempt);
+                    }
+                    if ($reserved !== $this->allocations($attempt, 'consumed')) {
+                        throw new InvalidArgumentException('Creation allocations changed.');
+                    }
                 }
                 if ($reserved === null && DB::table('capacity_allocations')->where('attempt_id', $attempt)->where('state', '<>', 'consumed')->exists()) {
                     throw new InvalidArgumentException('Creation capacity is not committed.');

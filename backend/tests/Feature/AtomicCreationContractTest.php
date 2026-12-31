@@ -118,6 +118,9 @@ final class AtomicCreationContractTest extends TestCase
         $result = $contract->assemble($plan, $actor, 'sub_portals.provision', 'request-1', str_repeat('a', 64), $writeIdentity, $writeAccount);
         $this->assertSame($business->value, $result->value);
         $this->assertSame(['current', 'identity', 'commercial', 'account', 'authority'], $gate->steps);
+        $this->assertSame([$actor->actor->value, $actor->account->value, $actor->kind, $actor->context->value, $actor->purpose],
+            $gate->commercialActorFacts);
+        $this->assertSame($gate->commercialActorFacts, $gate->completionActorFacts);
         $this->assertSame($business->value, $contract->assemble($plan, $actor, 'sub_portals.provision', 'request-1', str_repeat('a', 64),
             $writeIdentity, $writeAccount)->value);
         $this->assertSame(['current', 'identity', 'commercial', 'account', 'authority', 'current'], $gate->steps);
@@ -379,6 +382,12 @@ final class FixtureCreationPrerequisites implements CreationPrerequisites
     /** @var list<string> */
     public array $steps = [];
 
+    /** @var list<string> */
+    public array $commercialActorFacts = [];
+
+    /** @var list<string> */
+    public array $completionActorFacts = [];
+
     public bool $authorized = true;
 
     public function __construct(private readonly bool $failCommercial) {}
@@ -391,9 +400,10 @@ final class FixtureCreationPrerequisites implements CreationPrerequisites
         }
     }
 
-    public function assertCommercialBeforeAccount(CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
+    public function assertCommercialBeforeAccount(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
     {
         $this->steps[] = 'commercial';
+        $this->commercialActorFacts = [$actor->actor->value, $actor->account->value, $actor->kind, $actor->context->value, $actor->purpose];
         if ($this->failCommercial) {
             throw new InvalidArgumentException('Missing actual eligible Subscription.');
         }
@@ -401,8 +411,9 @@ final class FixtureCreationPrerequisites implements CreationPrerequisites
         return null;
     }
 
-    public function assertCompleteAuthorityAndCapacity(CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
     {
         $this->steps[] = 'authority';
+        $this->completionActorFacts = [$actor->actor->value, $actor->account->value, $actor->kind, $actor->context->value, $actor->purpose];
     }
 }

@@ -7030,7 +7030,7 @@ final class CreationCapacityFixture implements CreationPrerequisites
 
     public function assertCurrentCreator(TrustedContext $actor, CreationPlan $plan): void {}
 
-    public function assertCommercialBeforeAccount(CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
+    public function assertCommercialBeforeAccount(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
     {
         $this->reservations = [];
         $customer = $plan->kind === BusinessKind::Organization && DB::table('service_provider_relationships')
@@ -7053,11 +7053,13 @@ final class CreationCapacityFixture implements CreationPrerequisites
         return $pools;
     }
 
-    public function assertCompleteAuthorityAndCapacity(CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
     {
+        if ($this->reservations !== [] && ! $this->convert) {
+            throw new InvalidArgumentException('Fixture final authority and capacity checks are not enabled.');
+        }
         if ($this->convert) {
-            foreach ($this->reservations as $pool => $reservation) {
-                (new CapacityReservation)->convert($pool, $reservation, $attempt);
+            foreach ($this->reservations as $reservation) {
                 if ($this->substituteSubject) {
                     DB::table('capacity_allocations')->where('id', $reservation)->update(['subject_key' => 'another-target']);
                 }

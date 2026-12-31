@@ -551,12 +551,12 @@ final class ZSessionGatewayTransactionIntegrityTest extends TestCase implements 
                 $this->calls++;
             }
 
-            public function assertCommercialBeforeAccount(CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
+            public function assertCommercialBeforeAccount(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, string $attempt): ?CreationCapacity
             {
                 throw new InvalidArgumentException('Fixture capacity unavailable.');
             }
 
-            public function assertCompleteAuthorityAndCapacity(CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+            public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
             {
                 throw new InvalidArgumentException('Unexpected account.');
             }
