@@ -395,10 +395,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         });
 
         $projector = new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
-        self::assertSame($message->value,
-            $this->projectedValue($projector->projectConversationMessage($message, $actor, 'project customer reply')));
-        self::assertSame($message->value,
-            $this->projectedValue($projector->projectConversationMessage($message, $actor, 'replay customer reply')));
+        $reconciler = new SupportTicketNotificationProjectionReconciler($projector);
+        $batch = $reconciler->reconcileConversationMessages($actor, 'recover customer reply notification');
+        self::assertSame([$message->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->projected));
+        self::assertSame([], $batch->deferred);
+        self::assertSame([], $reconciler->reconcileConversationMessages($actor, 'replay customer reply recovery')->projected);
 
         self::assertSame(1, DB::table('communication_event_occurrences')->count());
         $payload = $this->decodePayload(DB::table('communication_event_occurrences')->value('payload'));

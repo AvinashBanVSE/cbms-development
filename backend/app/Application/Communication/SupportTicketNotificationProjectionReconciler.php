@@ -99,4 +99,53 @@ final readonly class SupportTicketNotificationProjectionReconciler
 
         return new SupportTicketNotificationProjectionBatch($projected, $deferred);
     }
+
+    /** Recover customer-facing replies only while their exact Support participant remains current. */
+    public function reconcileConversationMessages(
+        CanonicalIdentifier $actor,
+        string $reason,
+        int $limit = 100,
+    ): SupportTicketNotificationProjectionBatch {
+        if ($limit < 1 || $limit > 500 || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            throw new InvalidArgumentException('Support ticket notification reconciliation request is unavailable.');
+        }
+
+        $messages = DB::table('support_ticket_messages as message')
+            ->join('support_ticket_participants as participant', 'participant.id', '=', 'message.author_participant_id')
+            ->where('message.projection', 'customer_reply')
+            ->where('participant.purpose', 'support.conversation')->whereNull('participant.revoked_at')
+            ->whereColumn('participant.ticket_id', 'message.ticket_id')
+            ->whereColumn('participant.participant_role', 'message.author_participant_role')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('communication_event_occurrences as occurrence')
+                    ->whereColumn('occurrence.id', 'message.id');
+            })
+            ->orderBy('message.recorded_at')->orderBy('message.id')->limit($limit)->pluck('message.id');
+
+        $projected = [];
+        $deferred = [];
+        foreach ($messages as $messageId) {
+            if (! is_string($messageId)) {
+                throw new InvalidArgumentException('Support conversation notification identity is unavailable.');
+            }
+            $message = CanonicalIdentifier::fromString($messageId);
+            try {
+                $wasProjected = DB::transaction(function () use ($message, $actor, $reason): bool {
+                    SecurityChangeFence::acquire();
+
+                    return $this->projector->projectConversationMessage($message, $actor, $reason) !== null;
+                }, 3);
+                if ($wasProjected) {
+                    $projected[] = $message;
+                } else {
+                    $deferred[] = $message;
+                }
+            } catch (InvalidArgumentException) {
+                $deferred[] = $message;
+            }
+        }
+
+        return new SupportTicketNotificationProjectionBatch($projected, $deferred);
+    }
 }
