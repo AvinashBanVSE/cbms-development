@@ -22,6 +22,7 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
     public function test_exact_authoritative_applicability_evidence_returns_its_decision(): void
     {
         [$policy, $occurrence] = $this->fixtures();
+        $policy = $this->dynamicPolicy($policy);
         $reader = new class($this->evidence($policy, $occurrence, true)) implements NotificationPolicyApplicabilityEvidenceReader
         {
             public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
@@ -40,7 +41,7 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
     public function test_authoritative_out_of_scope_decision_returns_false_without_fallback(): void
     {
         [$policy, $occurrence] = $this->fixtures();
-        $policy = $this->snapshotPolicy($policy);
+        $policy = $this->dynamicPolicy($policy);
         $reader = new class($this->evidence($policy, $occurrence, false)) implements NotificationPolicyApplicabilityEvidenceReader
         {
             public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
@@ -59,7 +60,7 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
     public function test_mismatched_or_missing_membership_evidence_fails_closed(): void
     {
         [$policy, $occurrence] = $this->fixtures();
-        $policy = $this->snapshotPolicy($policy);
+        $policy = $this->dynamicPolicy($policy);
         $reader = new class($this->evidence($policy, $occurrence, true,
             occurrenceId: CanonicalIdentifier::generate())) implements NotificationPolicyApplicabilityEvidenceReader
         {
@@ -91,7 +92,7 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
         (new EvidenceBackedNotificationPolicyApplicabilityResolver($missing))->isApplicable($policy, $occurrence);
     }
 
-    public function test_selected_entity_applies_only_to_its_exact_configured_target(): void
+    public function test_selected_and_snapshot_targets_apply_only_to_exact_configured_entities(): void
     {
         [$policy, $occurrence] = $this->fixtures();
         $entity = '018f2b1a-9c10-7abc-8def-0123456789ab';
@@ -100,7 +101,6 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
             $occurrence->purpose, $occurrence->definition, ['type' => 'support.ticket', 'reference' => $entity],
             $occurrence->payload, $occurrence->occurredAt, $occurrence->outcome,
             $occurrence->relatedRecordReference, $occurrence->actorReference);
-        $policy = $this->selectedEntityPolicy($policy, $entity);
         $reader = new class implements NotificationPolicyApplicabilityEvidenceReader
         {
             public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
@@ -110,15 +110,17 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
             }
         };
         $resolver = new EvidenceBackedNotificationPolicyApplicabilityResolver($reader);
-
-        self::assertTrue($resolver->isApplicable($policy, $occurrence));
-        $outOfScope = new NotificationEventOccurrence($occurrence->id, $occurrence->definitionId,
-            $occurrence->definitionRevision, $occurrence->code, $occurrence->source, $occurrence->producer,
-            $occurrence->purpose, $occurrence->definition, ['type' => 'support.ticket',
-                'reference' => '018f2b1a-9c10-7abc-8def-0123456789ac'], $occurrence->payload,
-            $occurrence->occurredAt, $occurrence->outcome, $occurrence->relatedRecordReference,
-            $occurrence->actorReference);
-        self::assertFalse($resolver->isApplicable($policy, $outOfScope));
+        foreach (['selected_entities', 'current_snapshot'] as $mode) {
+            $configured = $this->configuredEntityPolicy($policy, $entity, $mode);
+            self::assertTrue($resolver->isApplicable($configured, $occurrence));
+            $outOfScope = new NotificationEventOccurrence($occurrence->id, $occurrence->definitionId,
+                $occurrence->definitionRevision, $occurrence->code, $occurrence->source, $occurrence->producer,
+                $occurrence->purpose, $occurrence->definition, ['type' => 'support.ticket',
+                    'reference' => '018f2b1a-9c10-7abc-8def-0123456789ac'], $occurrence->payload,
+                $occurrence->occurredAt, $occurrence->outcome, $occurrence->relatedRecordReference,
+                $occurrence->actorReference);
+            self::assertFalse($resolver->isApplicable($configured, $outOfScope));
+        }
     }
 
     /** @return array{NotificationPolicyRuntimeSelection,NotificationEventOccurrence} */
@@ -147,12 +149,12 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
         return [$policy, $occurrence];
     }
 
-    private function snapshotPolicy(NotificationPolicyRuntimeSelection $policy): NotificationPolicyRuntimeSelection
+    private function dynamicPolicy(NotificationPolicyRuntimeSelection $policy): NotificationPolicyRuntimeSelection
     {
         $configuration = $policy->configuration;
         $configuration = new NotificationPolicyConfiguration($configuration->eventDefinition,
             $configuration->eventDefinitionRevision, $configuration->purpose,
-            ['mode' => 'current_snapshot', 'entity_ids' => ['018f2b1a-9c10-7abc-8def-0123456789ab']],
+            ['mode' => 'current_future_dynamic', 'membership_reference' => '018f2b1a-9c10-7abc-8def-0123456789ab'],
             $configuration->governanceMode, $configuration->recipientCapability, $configuration->condition,
             $configuration->channelCatalogue, $configuration->messageTemplate, $configuration->timing,
             $configuration->maximumDeliveryRetries);
@@ -161,13 +163,15 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
             $policy->eventDefinition, $policy->policyRevision, $policy->policyVersionRevision, $policy->effectiveGeneration);
     }
 
-    private function selectedEntityPolicy(NotificationPolicyRuntimeSelection $policy,
-        string $entity): NotificationPolicyRuntimeSelection
-    {
+    private function configuredEntityPolicy(
+        NotificationPolicyRuntimeSelection $policy,
+        string $entity,
+        string $mode,
+    ): NotificationPolicyRuntimeSelection {
         $configuration = $policy->configuration;
         $configuration = new NotificationPolicyConfiguration($configuration->eventDefinition,
             $configuration->eventDefinitionRevision, $configuration->purpose,
-            ['mode' => 'selected_entities', 'entity_ids' => [$entity]],
+            ['mode' => $mode, 'entity_ids' => [$entity]],
             $configuration->governanceMode, $configuration->recipientCapability, $configuration->condition,
             $configuration->channelCatalogue, $configuration->messageTemplate, $configuration->timing,
             $configuration->maximumDeliveryRetries);
