@@ -314,6 +314,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
 
         self::assertSame(1, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
     }
 
     public function test_content_is_not_exposed_when_scan_record_changes_during_retrieval(): void
@@ -344,6 +345,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         }
 
         self::assertSame(1, $adapter->readCalls);
+        self::assertFalse(is_resource($adapter->lastStream));
     }
 
     public function test_content_is_not_exposed_when_access_is_revoked_after_provider_read(): void
