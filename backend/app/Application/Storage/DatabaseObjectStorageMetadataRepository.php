@@ -6,6 +6,7 @@ namespace App\Application\Storage;
 
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -32,10 +33,11 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             throw new InvalidArgumentException('Object storage operation reference mismatch.');
         }
         $this->assertReason($reason);
-        $this->access->authorize(new ObjectStorageAccessRequest(
-            $reference, $actor, $context, 'storage.metadata.reconcile'));
 
         DB::transaction(function () use ($reference, $version, $result, $context, $actor, $reason): void {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.reconcile'));
             /** @var object{id:string}|null $object */
             $object = DB::table('object_storage_objects')
                 ->where('scope', $reference->scope)
@@ -100,35 +102,38 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         string $reason,
     ): array {
         $this->assertReason($reason);
-        $this->access->authorize(new ObjectStorageAccessRequest(
-            $reference, $actor, $context, 'storage.metadata.history'));
 
-        $object = DB::table('object_storage_objects')
-            ->where('scope', $reference->scope)
-            ->where('stable_reference', $reference->stableId)
-            ->where('context_id', $context->value)
-            ->first(['id', 'current_version']);
-        if ($object === null) {
-            throw new InvalidArgumentException('Object storage metadata is unavailable.');
-        }
+        return DB::transaction(function () use ($reference, $context, $actor): array {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.history'));
+            $object = DB::table('object_storage_objects')
+                ->where('scope', $reference->scope)
+                ->where('stable_reference', $reference->stableId)
+                ->where('context_id', $context->value)
+                ->first(['id', 'current_version']);
+            if ($object === null) {
+                throw new InvalidArgumentException('Object storage metadata is unavailable.');
+            }
 
-        $versions = DB::table('object_storage_versions')
-            ->where('object_id', DatabaseRow::string($object, 'id'))
-            ->orderBy('version')
-            ->get()
-            ->all();
+            $versions = DB::table('object_storage_versions')
+                ->where('object_id', DatabaseRow::string($object, 'id'))
+                ->orderBy('version')
+                ->get()
+                ->all();
 
-        $currentVersion = DatabaseRow::integer($object, 'current_version');
-        $latestVersion = $versions === [] ? 0 : DatabaseRow::integer($versions[count($versions) - 1], 'version');
-        if ($latestVersion !== $currentVersion) {
-            throw new InvalidArgumentException('Object storage version history integrity unavailable.');
-        }
+            $currentVersion = DatabaseRow::integer($object, 'current_version');
+            $latestVersion = $versions === [] ? 0 : DatabaseRow::integer($versions[count($versions) - 1], 'version');
+            if ($latestVersion !== $currentVersion) {
+                throw new InvalidArgumentException('Object storage version history integrity unavailable.');
+            }
 
-        return array_values(array_map(
-            fn (object $version): ObjectStorageMetadataVersion => $this->versionSnapshot(
-                $version, $this->latestReconciliation(DatabaseRow::string($version, 'id'))),
-            $versions,
-        ));
+            return array_values(array_map(
+                fn (object $version): ObjectStorageMetadataVersion => $this->versionSnapshot(
+                    $version, $this->latestReconciliation(DatabaseRow::string($version, 'id'))),
+                $versions,
+            ));
+        }, 3);
     }
 
     public function inspect(
@@ -138,46 +143,49 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         string $reason,
     ): ObjectStorageMetadataSnapshot {
         $this->assertReason($reason);
-        $this->access->authorize(new ObjectStorageAccessRequest(
-            $reference, $actor, $context, 'storage.metadata.inspect'));
 
-        $object = DB::table('object_storage_objects')
-            ->where('scope', $reference->scope)
-            ->where('stable_reference', $reference->stableId)
-            ->where('context_id', $context->value)
-            ->first();
-        if ($object === null) {
-            throw new InvalidArgumentException('Object storage metadata is unavailable.');
-        }
-        $logicalScope = DatabaseRow::nullableString($object, 'logical_scope');
-        $logicalReference = DatabaseRow::nullableString($object, 'logical_reference');
-        if (($logicalScope === null || $logicalReference === null)
-            && DatabaseRow::string($object, 'kind') === ObjectStorageObjectKind::Original->value) {
-            $logicalScope = DatabaseRow::string($object, 'scope');
-            $logicalReference = DatabaseRow::string($object, 'stable_reference');
-        }
-        if ($logicalScope === null || $logicalReference === null) {
-            throw new InvalidArgumentException('Object storage logical attribution unavailable.');
-        }
+        return DB::transaction(function () use ($reference, $context, $actor): ObjectStorageMetadataSnapshot {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.inspect'));
+            $object = DB::table('object_storage_objects')
+                ->where('scope', $reference->scope)
+                ->where('stable_reference', $reference->stableId)
+                ->where('context_id', $context->value)
+                ->first();
+            if ($object === null) {
+                throw new InvalidArgumentException('Object storage metadata is unavailable.');
+            }
+            $logicalScope = DatabaseRow::nullableString($object, 'logical_scope');
+            $logicalReference = DatabaseRow::nullableString($object, 'logical_reference');
+            if (($logicalScope === null || $logicalReference === null)
+                && DatabaseRow::string($object, 'kind') === ObjectStorageObjectKind::Original->value) {
+                $logicalScope = DatabaseRow::string($object, 'scope');
+                $logicalReference = DatabaseRow::string($object, 'stable_reference');
+            }
+            if ($logicalScope === null || $logicalReference === null) {
+                throw new InvalidArgumentException('Object storage logical attribution unavailable.');
+            }
 
-        $version = DB::table('object_storage_versions')
-            ->where('object_id', DatabaseRow::string($object, 'id'))
-            ->where('version', DatabaseRow::integer($object, 'current_version'))
-            ->first();
-        if (DatabaseRow::integer($object, 'current_version') > 0 && $version === null) {
-            throw new InvalidArgumentException('Object storage current version integrity unavailable.');
-        }
+            $version = DB::table('object_storage_versions')
+                ->where('object_id', DatabaseRow::string($object, 'id'))
+                ->where('version', DatabaseRow::integer($object, 'current_version'))
+                ->first();
+            if (DatabaseRow::integer($object, 'current_version') > 0 && $version === null) {
+                throw new InvalidArgumentException('Object storage current version integrity unavailable.');
+            }
 
-        return new ObjectStorageMetadataSnapshot(
-            CanonicalIdentifier::fromString(DatabaseRow::string($object, 'id')),
-            ObjectStorageReference::fromStrings(DatabaseRow::string($object, 'scope'), DatabaseRow::string($object, 'stable_reference')),
-            ObjectStorageLogicalReference::fromStrings($logicalScope, $logicalReference),
-            ObjectStorageObjectKind::from(DatabaseRow::string($object, 'kind')),
-            DatabaseRow::string($object, 'context_kind'),
-            CanonicalIdentifier::fromString(DatabaseRow::string($object, 'context_id')),
-            DatabaseRow::integer($object, 'current_version'),
-            $version === null ? null : $this->versionSnapshot($version, $this->latestReconciliation(DatabaseRow::string($version, 'id'))),
-        );
+            return new ObjectStorageMetadataSnapshot(
+                CanonicalIdentifier::fromString(DatabaseRow::string($object, 'id')),
+                ObjectStorageReference::fromStrings(DatabaseRow::string($object, 'scope'), DatabaseRow::string($object, 'stable_reference')),
+                ObjectStorageLogicalReference::fromStrings($logicalScope, $logicalReference),
+                ObjectStorageObjectKind::from(DatabaseRow::string($object, 'kind')),
+                DatabaseRow::string($object, 'context_kind'),
+                CanonicalIdentifier::fromString(DatabaseRow::string($object, 'context_id')),
+                DatabaseRow::integer($object, 'current_version'),
+                $version === null ? null : $this->versionSnapshot($version, $this->latestReconciliation(DatabaseRow::string($version, 'id'))),
+            );
+        }, 3);
     }
 
     public function registerObject(
@@ -198,10 +206,14 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
         ], true)) {
             throw new InvalidArgumentException('Object storage logical lineage is required for this placement.');
         }
-        $this->access->authorize(new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.metadata.register'));
         $logicalReference ??= ObjectStorageLogicalReference::fromReference($reference);
 
-        return DB::transaction(function () use ($reference, $logicalReference, $kind, $contextKind, $context): CanonicalIdentifier {
+        return DB::transaction(function () use (
+            $reference, $logicalReference, $kind, $contextKind, $context, $actor,
+        ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.register'));
             DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['object-storage:'.$reference->key()]);
             if (DB::table('object_storage_objects')->where('scope', $reference->scope)
                 ->where('stable_reference', $reference->stableId)->exists()) {
@@ -244,8 +256,6 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             throw new InvalidArgumentException('Object storage operation reference mismatch.');
         }
         $this->assertReason($reason);
-        $this->access->authorize(new ObjectStorageAccessRequest(
-            $reference, $actor, $context, 'storage.metadata.append_version'));
 
         // Only a confirmed provider write with a clean scan may enter the
         // ordinary version catalogue. Rejected, quarantined, unavailable, or
@@ -264,7 +274,12 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             throw new InvalidArgumentException('Object storage operation identity mismatch.');
         }
 
-        return DB::transaction(function () use ($reference, $request, $operation, $scan, $fileName, $context): int {
+        return DB::transaction(function () use (
+            $reference, $request, $operation, $scan, $fileName, $context, $actor,
+        ): int {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.append_version'));
             $object = DB::table('object_storage_objects')->where('scope', $reference->scope)
                 ->where('stable_reference', $reference->stableId)
                 ->where('context_id', $context->value)
@@ -345,10 +360,13 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             throw new InvalidArgumentException('Object storage write reservation binding unavailable.');
         }
         $this->assertReason($reason);
-        $this->access->authorize(new ObjectStorageAccessRequest(
-            $reference, $actor, $context, 'storage.metadata.append_version'));
 
-        return DB::transaction(function () use ($reference, $request, $scan, $fileName, $context): int {
+        return DB::transaction(function () use (
+            $reference, $request, $scan, $fileName, $context, $actor,
+        ): int {
+            SecurityChangeFence::acquire();
+            $this->access->authorize(new ObjectStorageAccessRequest(
+                $reference, $actor, $context, 'storage.metadata.append_version'));
             $object = DB::table('object_storage_objects')->where('scope', $reference->scope)
                 ->where('stable_reference', $reference->stableId)->where('context_id', $context->value)
                 ->lockForUpdate()->first();
