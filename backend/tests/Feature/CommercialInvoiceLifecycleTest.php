@@ -99,6 +99,54 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertSame(3, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
     }
 
+    public function test_database_rejects_invoice_state_transitions_that_skip_the_lifecycle(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $invoice = $store->createDraft($this->definition(now()->addDay()->toDateTimeImmutable()),
+            $actor, 'create invoice before transition graph check');
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'state' => 'paid', 'revision' => 2,
+                ]);
+            });
+            self::fail('The database accepted a Draft to Paid transition.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice transition is unavailable', $exception->getMessage());
+        }
+
+        self::assertSame('draft', $store->snapshot($invoice)['state']);
+        self::assertSame(1, $store->snapshot($invoice)['revision']);
+    }
+
+    public function test_database_rejects_transitions_from_paid_invoices_even_with_a_new_revision(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $lines = $this->lines();
+        $lines[0]['amount_minor'] = 0;
+        $invoice = $store->createDraft(new CommercialInvoiceDefinition('main-portal:direct',
+            'commercial-account:invoice-1', 'INR', now()->addDay()->toDateTimeImmutable(), $lines,
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture')),
+            $actor, 'create invoice before terminal transition check');
+        self::assertSame(2, $store->issue($invoice, 1, $actor, 'issue invoice before terminal transition check'));
+        self::assertSame(3, $store->snapshot($invoice)['revision']);
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'state' => 'open', 'revision' => 4,
+                ]);
+            });
+            self::fail('The database accepted a transition from Paid.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice transition is unavailable', $exception->getMessage());
+        }
+
+        self::assertSame('paid', $store->snapshot($invoice)['state']);
+        self::assertSame(3, $store->snapshot($invoice)['revision']);
+    }
+
     public function test_rejects_persisted_invoice_lines_that_do_not_match_the_canonical_snapshot(): void
     {
         [$actor, $store] = $this->fixtures();
