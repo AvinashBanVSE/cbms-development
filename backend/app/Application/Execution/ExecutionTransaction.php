@@ -11,6 +11,8 @@ use InvalidArgumentException;
 /** Durable operation envelope; the owning domain supplies its own validated records and outcome. */
 final class ExecutionTransaction
 {
+    private const MAX_REQUEST_KEY_BYTES = 150;
+
     public function __construct(private readonly EventRegistry $events) {}
 
     /**
@@ -23,7 +25,8 @@ final class ExecutionTransaction
     public function execute(string $owner, string $operation, string $context, string $key, string $fingerprint, string $actor,
         callable $work, ?string $requestBinding = null, bool $controlledRetry = false, ?callable $onCommittedReplay = null): string
     {
-        if ($owner === '' || $operation === '' || $context === '' || $key === '' || $actor === ''
+        if ($owner === '' || $operation === '' || $context === '' || $key === ''
+            || strlen($key) > self::MAX_REQUEST_KEY_BYTES || $actor === ''
             || preg_match('/^[a-f0-9]{64}$/D', $fingerprint) !== 1
             || ($requestBinding !== null && preg_match('/^[a-f0-9]{64}$/D', $requestBinding) !== 1)) {
             throw new InvalidArgumentException('Invalid operation envelope.');
