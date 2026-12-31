@@ -174,6 +174,10 @@ final readonly class CommercialOrderStore
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
 
+            if ($evidence->operationReference === 'subscription.cancellation') {
+                $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            }
+
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
         }, 3);
@@ -227,6 +231,34 @@ final readonly class CommercialOrderStore
         $this->history($id, $next, $target, $actor, $reason, $snapshot);
 
         return $next;
+    }
+
+    /** Group 11.09. Both authority checks and both histories share one transaction. */
+    private function cancelSubscription(object $order, CanonicalIdentifier $actor, string $reason): string
+    {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Cancellation->value
+            || ! is_string($terms['current_subscription_id'] ?? null) || ! is_int($terms['source_revision'] ?? null)
+            || ! is_string($terms['source_terms'] ?? null) || ! is_array($terms['accepted_terms'] ?? null)
+            || $terms['accepted_terms'] === []) {
+            throw new InvalidArgumentException('Commercial cancellation evidence is unavailable.');
+        }
+        $id = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+        $current = DB::table('commercial_subscriptions')->where('id', $id->value)->lockForUpdate()->first();
+        $effective = $this->schedule($order, 'effective_at');
+        if ($current === null || $effective === null || $current->subject_reference !== $this->rowValue($order, 'subject_reference')
+            || $current->commercial_account_reference !== $this->rowValue($order, 'commercial_account_reference')
+            || $current->accepted_terms_fingerprint !== $terms['source_terms']
+            || ($current->effective_until !== null && $effective < $this->schedule($current, 'effective_until'))
+            || ! DB::table('commercial_accounts')->where('stable_reference', $this->rowValue($order, 'commercial_account_reference'))
+                ->where('provider_context_reference', $this->rowValue($order, 'context_reference'))->exists()) {
+            throw new InvalidArgumentException('Commercial cancellation source is unavailable.');
+        }
+        (new CommercialSubscriptionStore($this->authority))->transition($id, $terms['source_revision'],
+            CommercialSubscriptionState::Cancelled, $actor, $reason);
+
+        return $id->value;
     }
 
     private function schedule(object $row, string $field): ?CarbonImmutable

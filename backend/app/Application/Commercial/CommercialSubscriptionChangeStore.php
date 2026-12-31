@@ -50,6 +50,8 @@ final readonly class CommercialSubscriptionChangeStore
 
             $terms = [
                 'change_type' => $definition->type->value,
+                'source_revision' => $subscription->revision,
+                'source_terms' => $subscription->accepted_terms_fingerprint,
                 'current_subscription_id' => $definition->currentSubscription->value,
                 'accepted_terms' => $definition->acceptedTerms,
             ];

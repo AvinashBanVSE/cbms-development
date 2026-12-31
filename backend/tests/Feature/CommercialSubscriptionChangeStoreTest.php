@@ -12,6 +12,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialOrderExecutionEvidence;
 use App\Application\Commercial\CommercialOrderStore;
 use App\Application\Commercial\CommercialSubscriptionChangeDefinition;
 use App\Application\Commercial\CommercialSubscriptionChangeStore;
@@ -32,9 +33,14 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 {
     use DatabaseTransactions;
 
+    private bool $denyCompletion = false;
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
+        if ($this->denyCompletion && $operation === 'commercial_orders.transition') {
+            throw new InvalidArgumentException('Order completion denied.');
+        }
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
     }
@@ -57,6 +63,47 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         self::assertSame($subscription->value, DB::table('commercial_orders')->where('id', $order->value)
             ->value('accepted_terms->current_subscription_id'));
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+    }
+
+    public function test_scheduled_cancellation_commits_both_histories_only_at_cutoff(): void
+    {
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $change = new CommercialSubscriptionChangeStore($orders);
+        $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = $change->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Cancellation, ['terms_reference' => 'accepted'],
+            $cutoff, null, 'subscription-change:scheduled',
+        ), $actor, 'cancel at term end');
+        $orders->submit($order, 1, $actor, 'submit accepted cancellation');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $evidence = new CommercialOrderExecutionEvidence('subscription.cancellation', $fingerprint, 'result:cancel');
+        $this->travelTo($cutoff->modify('-1 second'));
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'reject early execution');
+            self::fail('Subscription cancelled early.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('execution window', $error->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        $this->travelTo($cutoff);
+        $this->denyCompletion = true;
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'deny final order change');
+            self::fail('Order completion bypassed authority.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Order completion denied.', $error->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)->count());
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        $this->denyCompletion = false;
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor, 'execute cancellation'));
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertSame('cancelled', DB::table('commercial_subscription_history')
+            ->where('subscription_id', $subscription->value)->where('revision', 3)->value('to_state'));
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
     }
 
     public function test_rejects_terminal_subscription_sources(): void
