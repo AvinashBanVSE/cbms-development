@@ -564,6 +564,40 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_reconciliation_cannot_replace_evidence_for_the_same_terminal_outcome(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:terminal-evidence-binding');
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original', 1);
+        $operation = CanonicalIdentifier::generate();
+        $this->insertVersion($object, $operation, 'committed');
+        DB::table('object_storage_versions')->where('operation_id', $operation->value)->update([
+            'version_reference' => 'provider-version:terminal',
+            'evidence_reference' => 'provider-evidence:original',
+        ]);
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+
+        $this->expectExceptionMessage('terminal outcome cannot be rewritten');
+
+        $repository->reconcileVersion(
+            $reference,
+            1,
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed,
+                $reference,
+                $operation,
+                'provider-version:terminal',
+                'provider-evidence:replacement',
+            ),
+            $context,
+            CanonicalIdentifier::generate(),
+            'reject replacement terminal evidence',
+        );
+    }
+
     public function test_reconciliation_requires_the_exact_operation_identity(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST');

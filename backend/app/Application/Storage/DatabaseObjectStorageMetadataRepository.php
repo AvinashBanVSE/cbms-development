@@ -51,7 +51,7 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 ->where('object_id', DatabaseRow::string($object, 'id'))
                 ->where('version', $version)
                 ->lockForUpdate()
-                ->first(['id', 'operation_id', 'operation_state']);
+                ->first(['id', 'operation_id', 'operation_state', 'version_reference', 'evidence_reference']);
             if ($storedVersion === null || DatabaseRow::nullableString($storedVersion, 'operation_id') === null
                 || DatabaseRow::nullableString($storedVersion, 'operation_id') !== $result->operationId->value) {
                 throw new InvalidArgumentException('Object storage operation identity unavailable.');
@@ -63,9 +63,18 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 ? DatabaseRow::string($storedVersion, 'operation_state')
                 : DatabaseRow::string($latest, 'operation_state');
             if (! in_array($currentState, [ObjectStorageOperationState::Uncertain->value,
-                ObjectStorageOperationState::Unavailable->value], true)
-                && $currentState !== $result->state->value) {
-                throw new InvalidArgumentException('Object storage terminal outcome cannot be rewritten.');
+                ObjectStorageOperationState::Unavailable->value], true)) {
+                $currentVersionReference = $latest === null
+                    ? DatabaseRow::nullableString($storedVersion, 'version_reference')
+                    : DatabaseRow::nullableString($latest, 'version_reference');
+                $currentEvidenceReference = $latest === null
+                    ? DatabaseRow::nullableString($storedVersion, 'evidence_reference')
+                    : DatabaseRow::nullableString($latest, 'evidence_reference');
+                if ($currentState !== $result->state->value
+                    || $currentVersionReference !== $result->versionReference
+                    || $currentEvidenceReference !== $result->evidenceReference) {
+                    throw new InvalidArgumentException('Object storage terminal outcome cannot be rewritten.');
+                }
             }
 
             DB::table('object_storage_operation_reconciliations')->insert([
