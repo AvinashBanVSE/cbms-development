@@ -411,7 +411,7 @@ final class FixtureCreationPrerequisites implements CreationPrerequisites
         return null;
     }
 
-    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt, ?CreationCapacity $capacity = null): void
     {
         $this->steps[] = 'authority';
         $this->completionActorFacts = [$actor->actor->value, $actor->account->value, $actor->kind, $actor->context->value, $actor->purpose];

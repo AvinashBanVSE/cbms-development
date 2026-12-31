@@ -226,12 +226,17 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
         ]);
 
-        DB::transaction(fn () => (new CommercialInitialProvisioning(
+        $provisioning = new CommercialInitialProvisioning(
             $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
-        ))->establishConfiguredTrial(
-            $trusted, $plan, $attempt,
-            'establish configured onboarding Trial',
-        ));
+        );
+        $capacity = DB::transaction(function () use ($provisioning, $trusted, $plan, $attempt): CreationCapacity {
+            $capacity = $provisioning->establishConfiguredTrial(
+                $trusted, $plan, $attempt, 'establish configured onboarding Trial',
+            );
+            $provisioning->assertEstablished($trusted, $plan, $plan->business, $attempt, $capacity);
+
+            return $capacity;
+        });
 
         self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
             ->value('state'));
@@ -239,6 +244,23 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
+        self::assertNotNull($capacity->initialCommercialReceipt);
+        try {
+            DB::transaction(fn () => $provisioning->assertEstablished($trusted, $plan, $business,
+                CanonicalIdentifier::generate()->value, $capacity));
+            self::fail('A commercial completion receipt was reused for a different creation attempt.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Initial commercial completion binding is unavailable.', $exception->getMessage());
+        }
+        $subscriptionId = $capacity->initialCommercialReceipt->subscription->value;
+        DB::table('commercial_subscriptions')->where('id', $subscriptionId)
+            ->update(['accepted_terms' => '{"terms_reference":"altered.after.acceptance"}']);
+        try {
+            DB::transaction(fn () => $provisioning->assertEstablished($trusted, $plan, $business, $attempt, $capacity));
+            self::fail('Commercial completion accepted altered persisted subscription terms.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Exact initial commercial Subscription is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_selected_regular_offer_is_established_before_the_first_user_reservation(): void
@@ -398,9 +420,16 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
 
         $catalogue->transitionCatalogue($userCapacityCatalogue, CommercialCatalogueRecordState::Active, $actor,
             'restore first-user Capacity for onboarding');
-        DB::transaction(fn () => (new CommercialInitialProvisioning(
+        $provisioning = new CommercialInitialProvisioning(
             $this, new CapacityReservation, $acceptanceVerifier,
-        ))->establish($trusted, $plan, $attempt, $offer, [], 'establish selected regular Plan before first account'));
+        );
+        $capacity = DB::transaction(function () use ($provisioning, $trusted, $plan, $attempt, $offer): CreationCapacity {
+            $capacity = $provisioning->establish($trusted, $plan, $attempt, $offer, [],
+                'establish selected regular Plan before first account');
+            $provisioning->assertEstablished($trusted, $plan, $plan->business, $attempt, $capacity);
+
+            return $capacity;
+        });
 
         self::assertSame('active', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)
             ->value('state'));
@@ -409,6 +438,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
         self::assertSame($selection->snapshot(), $acceptanceVerifier->bindings[0]['regular_offer']);
         self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
+        self::assertNotNull($capacity->initialCommercialReceipt);
     }
 
     public function test_unit_creation_reserves_the_parent_subscription_business_unit_pool_without_a_unit_subscription(): void

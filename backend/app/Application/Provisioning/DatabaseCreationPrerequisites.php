@@ -62,7 +62,8 @@ final readonly class DatabaseCreationPrerequisites implements CreationPrerequisi
     }
 
     public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan,
-        CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+        CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt,
+        ?CreationCapacity $capacity = null): void
     {
         if ($business->value !== $plan->business->value || $plan->profile === null) {
             throw new InvalidArgumentException('Initial authority and capacity are unavailable.');
@@ -126,6 +127,9 @@ final readonly class DatabaseCreationPrerequisites implements CreationPrerequisi
             ->whereRaw('expires_at > clock_timestamp()')->sharedLock()->first(['id']);
         if ($reservation === null) {
             throw new InvalidArgumentException('Initial commercial capacity reservation is unavailable.');
+        }
+        if (in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
+            $this->commercial->assertEstablished($actor, $plan, $business, $attempt, $capacity);
         }
     }
 

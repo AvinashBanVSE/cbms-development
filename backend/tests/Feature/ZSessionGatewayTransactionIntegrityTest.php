@@ -556,7 +556,7 @@ final class ZSessionGatewayTransactionIntegrityTest extends TestCase implements 
                 throw new InvalidArgumentException('Fixture capacity unavailable.');
             }
 
-            public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+            public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt, ?CreationCapacity $capacity = null): void
             {
                 throw new InvalidArgumentException('Unexpected account.');
             }

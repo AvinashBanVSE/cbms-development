@@ -7172,7 +7172,7 @@ final class CreationCapacityFixture implements CreationPrerequisites
         return $pools;
     }
 
-    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt): void
+    public function assertCompleteAuthorityAndCapacity(TrustedContext $actor, CreationPlan $plan, CanonicalIdentifier $business, CanonicalIdentifier $account, string $attempt, ?CreationCapacity $capacity = null): void
     {
         if ($this->reservations !== [] && ! $this->convert) {
             throw new InvalidArgumentException('Fixture final authority and capacity checks are not enabled.');

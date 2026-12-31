@@ -91,9 +91,10 @@ final readonly class CommercialInitialProvisioning
                     ->where('provider_context_reference', $offer->commercialContext)->exists()) {
                 throw new InvalidArgumentException('Initial subscription is unavailable.');
             }
-            $this->acceptanceVerifier->verify(new CommercialInitialOfferAcceptanceBinding(
+            $acceptanceBinding = new CommercialInitialOfferAcceptanceBinding(
                 $attempt, $actor, $plan, $offer, $capacityBindings,
-            ));
+            );
+            $this->acceptanceVerifier->verify($acceptanceBinding);
             $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
                 'attempt' => $attempt, 'subject' => $definition->subjectReference,
                 'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,
@@ -129,8 +130,66 @@ final readonly class CommercialInitialProvisioning
                 $this->reservations->reserve($reservation['pool'], $reservation['subject'], $attempt, $offer->reservationSeconds);
             }
 
-            return $offer->capacity;
+            $receipt = new CommercialInitialProvisioningReceipt($attempt, $id, $acceptanceBinding);
+
+            return new CreationCapacity($offer->capacity->user, $offer->capacity->providerCustomer,
+                $offer->capacity->businessUnit, $receipt);
         });
+    }
+
+    /** Verify the exact initial Subscription after account establishment and before Capacity commit. */
+    public function assertEstablished(
+        TrustedContext $actor,
+        CreationPlan $plan,
+        CanonicalIdentifier $business,
+        string $attempt,
+        ?CreationCapacity $capacity,
+    ): void {
+        if (DB::transactionLevel() < 1 || $business->value !== $plan->business->value
+            || ! in_array($plan->kind, [BusinessKind::Provider, BusinessKind::Organization], true)) {
+            throw new InvalidArgumentException('Initial commercial completion is unavailable.');
+        }
+        $receipt = $capacity?->initialCommercialReceipt;
+        if ($receipt === null || ! $receipt->matches($actor, $plan, $attempt)) {
+            throw new InvalidArgumentException('Initial commercial completion binding is unavailable.');
+        }
+
+        $row = DB::table('commercial_subscriptions')->where('id', $receipt->subscription->value)
+            ->lockForUpdate()->first();
+        $definition = $receipt->acceptanceBinding->offer->subscription;
+        if ($row === null
+            || $this->value($row, 'family') !== $definition->family->value
+            || $this->value($row, 'subject_reference') !== $business->value
+            || $this->value($row, 'commercial_account_reference') !== $definition->commercialAccountReference
+            || $this->value($row, 'product_reference') !== $definition->productReference
+            || $this->integerValue($this->value($row, 'product_version')) !== $definition->productVersion
+            || ! hash_equals($definition->termsFingerprint(), $this->stringValue(
+                $this->value($row, 'accepted_terms_fingerprint'), 'Initial commercial terms fingerprint'))
+            || ! $this->acceptedTermsMatch($row, $definition)
+            || ! $this->sameInstant($this->value($row, 'effective_from'), $definition->effectiveFrom)
+            || ! $this->sameOptionalInstant($this->value($row, 'effective_until'), $definition->effectiveUntil)
+            || $this->value($row, 'state') !== $receipt->acceptanceBinding->offer->activation->value
+            || $this->integerValue($this->value($row, 'revision')) !== 2
+            || $this->value($row, 'actor_reference') !== $actor->account->value) {
+            throw new InvalidArgumentException('Exact initial commercial Subscription is unavailable.');
+        }
+
+        $history = DB::table('commercial_subscription_history')->where('subscription_id', $receipt->subscription->value)
+            ->where('revision', 2)->where('from_state', CommercialSubscriptionState::PendingActivation->value)
+            ->where('to_state', $receipt->acceptanceBinding->offer->activation->value)
+            ->where('actor_reference', $actor->account->value)
+            ->sharedLock()->exists();
+        $open = DB::table('commercial_subscriptions')->where('family', $definition->family->value)
+            ->where('subject_reference', $business->value)->whereIn('state', [
+                CommercialSubscriptionState::PendingActivation->value,
+                CommercialSubscriptionState::Trial->value,
+                CommercialSubscriptionState::Active->value,
+                CommercialSubscriptionState::GracePeriod->value,
+                CommercialSubscriptionState::Suspended->value,
+            ])->sharedLock()->pluck('id')->all();
+        if (! $history || count($open) !== 1 || $open[0] !== $receipt->subscription->value) {
+            throw new InvalidArgumentException('Initial commercial Subscription completion is unavailable.');
+        }
     }
 
     /** Resolve configured AR-01 Trial terms, then run the same atomic establishment path. */
@@ -350,5 +409,78 @@ final readonly class CommercialInitialProvisioning
         }
 
         return $result;
+    }
+
+    private function value(object $row, string $field): mixed
+    {
+        return get_object_vars($row)[$field] ?? null;
+    }
+
+    private function integerValue(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && ctype_digit($value)) {
+            return (int) $value;
+        }
+
+        throw new InvalidArgumentException('Initial commercial Subscription is unavailable.');
+    }
+
+    private function stringValue(mixed $value, string $label): string
+    {
+        if (! is_string($value) || $value === '') {
+            throw new InvalidArgumentException($label.' is unavailable.');
+        }
+
+        return $value;
+    }
+
+    private function acceptedTermsMatch(object $row, CommercialSubscriptionDefinition $expected): bool
+    {
+        $encoded = $this->value($row, 'accepted_terms');
+        if (! is_string($encoded)) {
+            return false;
+        }
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
+        if (! is_array($terms) || array_is_list($terms)) {
+            return false;
+        }
+        try {
+            $actual = new CommercialSubscriptionDefinition($expected->family, $expected->subjectReference,
+                $expected->commercialAccountReference, $expected->productReference, $expected->productVersion,
+                $this->map($terms), $expected->effectiveFrom, $expected->effectiveUntil);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return hash_equals($expected->termsFingerprint(), $actual->termsFingerprint());
+    }
+
+    private function sameOptionalInstant(mixed $value, ?\DateTimeImmutable $expected): bool
+    {
+        return $expected === null ? $value === null : $this->sameInstant($value, $expected);
+    }
+
+    private function sameInstant(mixed $value, \DateTimeImmutable $expected): bool
+    {
+        if ($value instanceof \DateTimeInterface) {
+            $actual = \DateTimeImmutable::createFromInterface($value);
+        } elseif (is_string($value)) {
+            try {
+                $actual = new \DateTimeImmutable($value);
+            } catch (\Throwable) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+
+        return $actual->format('U.u') === $expected->format('U.u');
     }
 }

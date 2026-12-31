@@ -85,7 +85,8 @@ final class AtomicCreationContract
                     $roles = $this->roles ?? throw new InvalidArgumentException('Missing initial Role participant.');
                     $facts = $roles->establishInitial($actor, $plan, $account, $attempt);
                 }
-                $this->prerequisites->assertCompleteAuthorityAndCapacity($actor, $plan, $business, $account, $attempt);
+                $this->prerequisites->assertCompleteAuthorityAndCapacity($actor, $plan, $business, $account,
+                    $attempt, $capacity);
                 if ($plan->profile !== null && $plan->reuseAccount === null) {
                     $setup = app(ConfigurationInitialization::class);
                     if ($plan->parent === null) {
