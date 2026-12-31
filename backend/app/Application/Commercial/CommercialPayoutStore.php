@@ -38,8 +38,25 @@ final readonly class CommercialPayoutStore
                     throw new InvalidArgumentException('Commercial payout idempotency key conflicts.');
                 }
 
-                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
+                $id = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial payout identity'));
+                $stored = DB::table('commercial_payout_allocations as allocations')
+                    ->join('commercial_settlement_obligations as obligations', 'obligations.id', '=', 'allocations.obligation_id')
+                    ->where('allocations.payout_id', $id->value)
+                    ->where('obligations.context_reference', $definition->contextReference)
+                    ->where('obligations.beneficiary_reference', $definition->beneficiaryReference)
+                    ->where('allocations.currency', $definition->currency)
+                    ->pluck('allocations.amount_minor', 'obligations.obligation_reference');
+                if ($stored->count() !== count($definition->allocations)) {
+                    throw new InvalidArgumentException('Commercial payout idempotency key conflicts.');
+                }
+                foreach ($definition->allocations as $allocation) {
+                    if ($this->integerValue($stored->get($allocation['obligation_reference'])) !== $allocation['amount_minor']) {
+                        throw new InvalidArgumentException('Commercial payout idempotency key conflicts.');
+                    }
+                }
+
+                return $id;
             }
 
             $obligations = [];
@@ -138,6 +155,12 @@ final readonly class CommercialPayoutStore
                 || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
                 || $this->stringValue($this->rowValue($row, 'currency'), 'Payout currency') !== $evidence->currency) {
                 throw new InvalidArgumentException('Commercial payout outcome is unavailable.');
+            }
+            // 11.12: one external execution must not settle another instruction.
+            if (DB::table('commercial_payouts')->where('context_reference', $this->rowValue($row, 'context_reference'))
+                ->where('method_reference', $this->rowValue($row, 'method_reference'))
+                ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
+                throw new InvalidArgumentException('Commercial payout execution is already recorded.');
             }
             $next = $expectedRevision + 1;
             $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial payout identity');

@@ -65,6 +65,40 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame(3, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
     }
 
+    public function test_equal_totals_cannot_redirect_payout_or_reuse_provider_execution(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        foreach (['first', 'second'] as $reference) {
+            $obligations->register(new CommercialSettlementObligationDefinition(
+                'commercial-account:settlement-1', $reference, 'provider:one', 500, 'INR',
+            ), $actor, 'register obligation');
+        }
+        $definition = static fn (string $key, int $first) => new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR', [
+                ['obligation_reference' => 'first', 'amount_minor' => $first],
+                ['obligation_reference' => 'second', 'amount_minor' => 500 - $first],
+            ], $key,
+        );
+        $one = $payouts->initiate($definition('key:one', 200), $actor, 'reserve first payout');
+        try {
+            $payouts->initiate($definition('key:one', 300), $actor, 'reject changed allocations');
+            self::fail('Replayed a different distribution.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('idempotency key conflicts', $error->getMessage());
+        }
+        $two = $payouts->initiate($definition('key:two', 300), $actor, 'reserve second payout');
+        $evidence = new CommercialPayoutOutcomeEvidence(CommercialPayoutState::Successful,
+            'provider:single-transfer', 500, 'INR', 'evidence:one');
+        $payouts->recordOutcome($one, 1, $evidence, $actor, 'record first transfer');
+        try {
+            $payouts->recordOutcome($two, 1, $evidence, $actor, 'reject duplicate transfer');
+            self::fail('Single transfer settled two payouts.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('already recorded', $error->getMessage());
+        }
+        self::assertSame('pending', $payouts->snapshot($two)['state']);
+    }
+
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();
