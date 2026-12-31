@@ -212,7 +212,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             }
         });
 
-        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry"] as $reason) {
+        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry", "read\x01forged-entry", "read\x7Fforged-entry"] as $reason) {
             try {
                 $repository->inspect(
                     ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST'),
