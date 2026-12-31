@@ -198,6 +198,31 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->where('id', $renewal->value)->value('replaces_addon_id'));
     }
 
+    public function test_addon_renewal_rejects_changed_current_terms(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $current = $addons->createPending($this->definition($subscription), $actor, 'create current add-on term');
+        $addons->transition($current, 1, CommercialAddonState::Active, $actor, 'activate current add-on term');
+        DB::table('commercial_purchased_addons')->where('id', $current->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.addon.terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        try {
+            $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition($current,
+                new CommercialPurchasedAddonDefinition(
+                    CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
+                    'addon.feature.analytics', 1, $subscription, null,
+                    ['terms_reference' => 'approved.addon.terms.v2'],
+                    new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                    new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+                )), $actor, 'reject renewal from altered current terms');
+            self::fail('Purchased add-on with altered terms was renewed.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Purchased add-on accepted terms integrity check failed.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_purchased_addons')->where('replaces_addon_id', $current->value)->exists());
+    }
+
     public function test_rejects_an_addon_renewal_that_overlaps_the_current_term(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));

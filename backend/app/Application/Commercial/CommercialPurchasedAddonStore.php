@@ -88,6 +88,7 @@ final readonly class CommercialPurchasedAddonStore
                     [CommercialAddonState::Active->value, CommercialAddonState::Suspended->value], true)) {
                 throw new InvalidArgumentException('Purchased add-on is unavailable for renewal.');
             }
+            $this->definitionFromRow($current);
             $currentUntil = $this->rowValue($current, 'effective_until');
             if (! is_string($currentUntil)
                 || $replacement->effectiveFrom < CarbonImmutable::parse($currentUntil)->toDateTimeImmutable()) {
