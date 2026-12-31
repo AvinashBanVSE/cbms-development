@@ -53,7 +53,10 @@ final readonly class CommercialInitialProvisioning
             || ($offer->capacity->providerCustomer !== null) !== ($provider !== null)) {
             throw new InvalidArgumentException('Initial commercial offering does not match the creation plan.');
         }
-        $this->assertPublishedCapacityBindings($definition, $offer->capacity);
+        $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity);
+        if ($target === CommercialSubscriptionState::Trial) {
+            $this->assertPublishedTrialEntitlements($definition->acceptedTerms, $product);
+        }
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
@@ -112,7 +115,7 @@ final readonly class CommercialInitialProvisioning
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,
-    ): void {
+    ): CommercialProductDefinition {
         $product = DB::table('commercial_catalogue_versions as versions')
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
@@ -169,6 +172,44 @@ final readonly class CommercialInitialProvisioning
             if ($matches !== 1) {
                 throw new InvalidArgumentException('Initial commercial capacity is not uniquely included in the published product.');
             }
+        }
+
+        return $definition;
+    }
+
+    /** @param array<array-key,mixed> $acceptedTerms */
+    private function assertPublishedTrialEntitlements(
+        array $acceptedTerms,
+        CommercialProductDefinition $product,
+    ): void {
+        $references = CommercialSubscriptionEntitlementPolicy::requireReferences(
+            $acceptedTerms,
+            'trial_entitlement_references',
+        );
+        if (count($references) !== count(array_unique($references))) {
+            throw new InvalidArgumentException('Initial Trial entitlement selection is unavailable.');
+        }
+        foreach ($references as $reference) {
+            if (! in_array($reference, $product->entitlementReferences, true)) {
+                throw new InvalidArgumentException('Initial Trial entitlement is not included in the published product.');
+            }
+            $encoded = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')
+                ->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Initial Trial entitlement is unavailable.');
+            }
+            try {
+                $decoded = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $exception) {
+                throw new InvalidArgumentException('Initial Trial entitlement is unavailable.', previous: $exception);
+            }
+            CommercialEntitlementDefinition::fromArray($this->map($decoded));
         }
     }
 

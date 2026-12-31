@@ -98,6 +98,22 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
                 $error->getMessage());
         }
         self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        $unlistedEntitlement = new CommercialInitialOffer(
+            new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+                'commercial-account:customer-1', 'customer.base', 1,
+                ['terms_reference' => 'test.trial', 'trial_entitlement_references' => ['feature.unlisted']],
+                new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z')),
+            CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture',
+        );
+        try {
+            $commercial->establish($trusted, $plan, $attempt, null, [$unlistedEntitlement],
+                'reject entitlement outside published product');
+            self::fail('Initial Trial accepted an entitlement outside its published product.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Initial Trial entitlement is not included in the published product.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
         foreach ([[], [$offer, $offer], [$offer]] as $candidates) {
             try {
                 $commercial->establish($trusted, $plan, $attempt, null, $candidates, 'deny incomplete activation');
