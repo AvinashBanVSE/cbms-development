@@ -14,12 +14,12 @@ final readonly class SupportResolutionReminderCandidateReader
 {
     public function __construct(private SupportResolutionReminderSchedule $schedule = new SupportResolutionReminderSchedule) {}
 
-    /** @return list<array{day:int,due_at:CarbonImmutable,valid_until:CarbonImmutable,idempotency_key:string,resolution_revision:int,materialized:bool}> */
+    /** @return list<array{day:int,due_at:CarbonImmutable,valid_until:CarbonImmutable,idempotency_key:string,resolution_revision:int,ticket_revision:int,scope_reference:string,materialized:bool}> */
     public function scheduled(CanonicalIdentifier $ticket): array
     {
         return DB::transaction(function () use ($ticket): array {
             $row = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first([
-                'state', 'revision',
+                'state', 'revision', 'scope_reference',
             ]);
             if ($row === null || ! is_numeric($row->revision ?? null)) {
                 throw new InvalidArgumentException('Support ticket is unavailable for reminder planning.');
@@ -59,6 +59,8 @@ final readonly class SupportResolutionReminderCandidateReader
                 $candidates[] = [
                     'day' => $reminder['day'], 'due_at' => $reminder['due_at'], 'valid_until' => $reminder['valid_until'],
                     'idempotency_key' => $idempotencyKey, 'resolution_revision' => (int) $resolution->revision,
+                    'ticket_revision' => (int) $row->revision,
+                    'scope_reference' => DatabaseRow::string($row, 'scope_reference'),
                     'materialized' => DB::table('communication_notification_schedule_occurrences')
                         ->where('idempotency_key', $idempotencyKey)->exists(),
                 ];
@@ -68,7 +70,7 @@ final readonly class SupportResolutionReminderCandidateReader
         }, 3);
     }
 
-    /** @return list<array{day:int,due_at:CarbonImmutable,valid_until:CarbonImmutable,idempotency_key:string,resolution_revision:int,materialized:bool}> */
+    /** @return list<array{day:int,due_at:CarbonImmutable,valid_until:CarbonImmutable,idempotency_key:string,resolution_revision:int,ticket_revision:int,scope_reference:string,materialized:bool}> */
     public function due(CanonicalIdentifier $ticket, CarbonImmutable $now): array
     {
         $currentTime = $now->utc();
