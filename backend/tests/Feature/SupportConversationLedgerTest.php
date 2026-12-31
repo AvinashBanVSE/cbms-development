@@ -64,16 +64,17 @@ final class SupportConversationLedgerTest extends TestCase
         $third = CanonicalIdentifier::generate();
         $participant = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
+        $participantLedger = new SupportParticipantLedger;
 
         DB::transaction(function () use (
-            $tickets, $messages, $ticket, $first, $second, $third, $participant, $actor,
+            $tickets, $messages, $ticket, $first, $second, $third, $participant, $actor, $participantLedger,
         ): void {
             $tickets->materializeSubmitted(
                 $ticket, 'TKT-000040', 'question', 'Conversation ticket', 'Conversation details.',
                 'requester-40', 'account-40', 'organization-40', 'unit-40', 'provider-40', 'provider-40',
                 'support-ticket-key-40', $actor, 'materialize conversation ticket',
             );
-            (new SupportParticipantLedger)->add(
+            $participantLedger->add(
                 $participant, $ticket, 'customer-40', 'customer', 'account-40',
                 'support.conversation', 'synthetic-membership:40', 'normal', 'support-participant-key-40', $actor,
                 'grant customer conversation participant',
@@ -111,6 +112,17 @@ final class SupportConversationLedgerTest extends TestCase
             self::assertSame([1, 2, 3], DB::table('support_ticket_messages')->where('ticket_id', $ticket->value)
                 ->orderBy('sequence')->pluck('sequence')
                 ->map(static fn (mixed $value): int => DatabaseRow::integerValue($value, 'sequence'))->all());
+
+            $participantLedger->revoke($participant, 1, $actor, 'revoke participant after message');
+            $tickets->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'start after message');
+            $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve after message');
+            $tickets->transition($ticket, 3, SupportTicketState::Closed, $actor, 'close after message');
+            self::assertSame($first->value, $messages->append(
+                $first, $ticket, 1, 'MSG-000001', SupportConversationProjection::CustomerReply,
+                'provider-40', null, $participant, 'Customer reply.', 'support-message-key-40', $actor,
+                'replay after participant revocation and ticket closure', $participant, 'customer',
+            )->value);
+            self::assertSame(3, DB::table('support_ticket_messages')->where('ticket_id', $ticket->value)->count());
         });
     }
 

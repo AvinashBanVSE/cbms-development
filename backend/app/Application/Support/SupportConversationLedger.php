@@ -59,7 +59,25 @@ final readonly class SupportConversationLedger
         $this->requireIdempotencyKey($idempotencyKey);
         $this->requireReason($reason);
         $ticketRow = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first();
-        if ($ticketRow === null || DatabaseRow::integer($ticketRow, 'revision') !== $ticketRevision
+        if ($ticketRow === null) {
+            throw new InvalidArgumentException('Support message requires an exact nonterminal ticket revision.');
+        }
+        $existing = DB::table('support_ticket_messages')->where('idempotency_key', $idempotencyKey)
+            ->lockForUpdate()->first();
+        if ($existing !== null) {
+            if ($existing->id !== $message->value || $existing->ticket_id !== $ticket->value
+                || DatabaseRow::integer($existing, 'ticket_revision') !== $ticketRevision || $existing->message_reference !== $messageReference
+                || $existing->projection !== $projection->value || $existing->visibility_context_reference !== $visibilityContextReference
+                || $existing->recipient_reference !== $recipientReference || $existing->author_reference !== $author->value
+                || $existing->body !== $body
+                || ($existing->author_participant_id ?? null) !== $authorParticipant?->value
+                || ($existing->author_participant_role ?? null) !== $authorParticipantRole) {
+                throw new InvalidArgumentException('Support message idempotency binding conflicts.');
+            }
+
+            return $message;
+        }
+        if (DatabaseRow::integer($ticketRow, 'revision') !== $ticketRevision
             || ! in_array(DatabaseRow::string($ticketRow, 'state'), [
                 SupportTicketState::Submitted->value, SupportTicketState::InProgress->value,
                 SupportTicketState::AwaitingCustomer->value, SupportTicketState::AwaitingExternal->value,
@@ -76,21 +94,6 @@ final readonly class SupportConversationLedger
                 || DatabaseRow::value($participantRow, 'revoked_at') !== null) {
                 throw new InvalidArgumentException('Support message author participant is unavailable or revoked.');
             }
-        }
-        $existing = DB::table('support_ticket_messages')->where('idempotency_key', $idempotencyKey)
-            ->lockForUpdate()->first();
-        if ($existing !== null) {
-            if ($existing->id !== $message->value || $existing->ticket_id !== $ticket->value
-                || DatabaseRow::integer($existing, 'ticket_revision') !== $ticketRevision || $existing->message_reference !== $messageReference
-                || $existing->projection !== $projection->value || $existing->visibility_context_reference !== $visibilityContextReference
-                || $existing->recipient_reference !== $recipientReference || $existing->author_reference !== $author->value
-                || $existing->body !== $body
-                || ($existing->author_participant_id ?? null) !== $authorParticipant?->value
-                || ($existing->author_participant_role ?? null) !== $authorParticipantRole) {
-                throw new InvalidArgumentException('Support message idempotency binding conflicts.');
-            }
-
-            return $message;
         }
         if (DB::table('support_ticket_messages')->where('id', $message->value)->exists()
             || DB::table('support_ticket_messages')->where('message_reference', $messageReference)->exists()) {
