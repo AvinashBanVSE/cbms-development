@@ -253,6 +253,36 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
     }
 
+    public function test_reconciliation_transport_failure_keeps_payout_processing(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:reconcile-failure', 'obligation:reconcile-failure', 'provider:reconcile', 400, 'INR',
+        ), $actor, 'register reconciliation failure obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:reconcile-failure', 'provider:reconcile', 'bank:reconcile', 'INR',
+            [['obligation_reference' => 'obligation:reconcile-failure', 'amount_minor' => 400]],
+            'payout:reconcile-failure',
+        ), $actor, 'prepare payout status inquiry failure');
+        $payouts->process($payout, 1, $actor, 'persist payout Processing before status inquiry');
+        $provider = new class implements CommercialPayoutOutcomeInquiryAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'bank:reconcile';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                throw new \RuntimeException('Synthetic inquiry transport failure.');
+            }
+        };
+
+        self::assertNull((new CommercialPayoutExecutionReconciliationWorker($payouts, $provider))
+            ->reconcile($payout, 2, $actor, 'retain unresolved payout after inquiry failure'));
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+    }
+
     public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();

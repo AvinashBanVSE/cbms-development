@@ -242,6 +242,32 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialPaymentAttemptState::Successful->value, $attempts->snapshot($attempt)['state']);
     }
 
+    public function test_reconciliation_transport_failure_keeps_payment_processing(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 400, 'INR', 'payment:reconcile-transport-failure',
+        ), $actor, 'prepare payment status inquiry failure');
+        $attempts->markProcessing($attempt, 1, $actor, 'persist Processing before status inquiry');
+        $provider = new class implements CommercialPaymentOutcomeInquiryAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                throw new \RuntimeException('Synthetic inquiry transport failure.');
+            }
+        };
+
+        self::assertNull((new CommercialPaymentExecutionReconciliationWorker($attempts, $provider))
+            ->reconcile($attempt, 2, $actor, 'retain unresolved payment after inquiry failure'));
+        self::assertSame(CommercialPaymentAttemptState::Processing->value, $attempts->snapshot($attempt)['state']);
+    }
+
     public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
     {
         [$actor, $invoice] = $this->fixtures();

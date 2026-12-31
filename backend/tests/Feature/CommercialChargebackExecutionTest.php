@@ -316,6 +316,34 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
             $chargebacks->snapshot($chargeback)['state']);
     }
 
+    public function test_reconciliation_transport_failure_keeps_chargeback_processing(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'chargeback:reconcile-transport-failure',
+        ), $actor, 'prepare chargeback status inquiry failure');
+        $chargebacks->process($chargeback, 1, $actor, 'persist Processing before status inquiry');
+        $provider = new class implements CommercialChargebackOutcomeInquiryAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function inquire(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                throw new \RuntimeException('Synthetic inquiry transport failure.');
+            }
+        };
+
+        self::assertNull((new CommercialChargebackExecutionReconciliationWorker($chargebacks, $provider))
+            ->reconcile($chargeback, 2, $actor, 'retain unresolved chargeback after inquiry failure'));
+        self::assertSame(CommercialChargebackExecutionState::Processing->value,
+            $chargebacks->snapshot($chargeback)['state']);
+    }
+
     public function test_chargeback_reservation_counts_existing_refunds_and_replays_safely(): void
     {
         [$actor, $payment] = $this->fixtures();
