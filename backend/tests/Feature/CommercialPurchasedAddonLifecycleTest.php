@@ -111,6 +111,57 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
     }
 
+    public function test_feature_addon_rejects_an_overlapping_boolean_grant_from_another_addon(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addons->createPending($this->definition($subscription), $actor, 'create first boolean add-on grant');
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.feature.analytics-alternate', 1,
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.base.addon-test', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.addon-test', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false],
+        ), $actor, 'register alternate add-on with duplicate boolean entitlement');
+        $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish alternate add-on with duplicate boolean entitlement');
+        $id = DB::table('commercial_catalogues')->where('stable_reference', 'addon.feature.analytics-alternate')->value('id');
+        self::assertIsString($id);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($id), CommercialCatalogueRecordState::Active,
+            $actor, 'activate alternate add-on');
+
+        $definition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.feature.analytics-alternate', 1, 'addon:purchase:alternate-boolean', $subscription, null,
+            ['terms_reference' => 'approved.addon.terms.v1'],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        try {
+            $addons->createPending($definition, $actor, 'reject overlapping boolean grant');
+            self::fail('An overlapping duplicate Boolean entitlement grant was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on duplicates an overlapping Boolean entitlement grant.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_purchased_addons')->count());
+    }
+
+    public function test_feature_addon_rejects_a_boolean_entitlement_already_in_its_base_product(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures(productIncludesAddonEntitlement: true);
+
+        try {
+            $addons->createPending($this->definition($subscription), $actor,
+                'reject feature already included in base product');
+            self::fail('An add-on duplicating a Boolean entitlement included in its base Product was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on duplicates a Boolean entitlement included in its base Product.',
+                $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_purchased_addons')->count());
+    }
+
     public function test_addon_creation_rejects_changed_terms_under_the_same_idempotency_key(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures();
@@ -571,7 +622,8 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ], JSON_THROW_ON_ERROR),
         ]);
         try {
-            $addons->createPending($definition, $actor, 'reject incompatible addon product');
+            $addons->createPending($this->withIdempotencyKey($definition, 'addon:incompatible-product'), $actor,
+                'reject incompatible addon product');
             self::fail('An add-on incompatible with the base product was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on is incompatible with the base product.', $exception->getMessage());
@@ -588,7 +640,8 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             'state' => CommercialSubscriptionState::Cancelled->value,
         ]);
         try {
-            $addons->createPending($definition, $actor, 'reject cancelled base subscription');
+            $addons->createPending($this->withIdempotencyKey($definition, 'addon:cancelled-subscription'), $actor,
+                'reject cancelled base subscription');
             self::fail('A cancelled base subscription accepted an add-on.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on base subscription is not eligible.', $exception->getMessage());
@@ -632,13 +685,20 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CommercialPurchasedAddonStore} */
-    private function fixtures(): array
+    private function fixtures(bool $productIncludesAddonEntitlement = false): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $entitlementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.addon-test', 1,
+            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+        ), $actor, 'register add-on fixture entitlement');
+        $catalogue->transitionVersion($entitlementVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish add-on fixture entitlement');
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'customer.base.addon-test', 1,
-            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+            ['family' => 'customer', 'module_references' => [],
+                'entitlement_references' => $productIncludesAddonEntitlement ? ['feature.addon-test'] : [],
                 'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => ['feature'],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register add-on base product');
@@ -650,13 +710,6 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $productId = CanonicalIdentifier::fromString($productIdValue);
         $catalogue->transitionCatalogue($productId, CommercialCatalogueRecordState::Active, $actor,
             'activate add-on base product');
-
-        $entitlementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
-            CommercialCatalogueRecordType::Entitlement, 'feature.addon-test', 1,
-            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
-        ), $actor, 'register add-on fixture entitlement');
-        $catalogue->transitionVersion($entitlementVersion, 1, CommercialCatalogueVersionState::Published,
-            $actor, 'publish add-on fixture entitlement');
 
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:addon-test', 'main-portal:direct',
@@ -698,6 +751,25 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             'addon.feature.analytics', 1, 'addon:purchase:fixture', $subscription, null,
             ['terms_reference' => 'approved.addon.terms.v1'],
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'), new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+    }
+
+    private function withIdempotencyKey(
+        CommercialPurchasedAddonDefinition $definition,
+        string $idempotencyKey,
+    ): CommercialPurchasedAddonDefinition {
+        return new CommercialPurchasedAddonDefinition(
+            $definition->type,
+            $definition->subjectReference,
+            $definition->commercialAccountReference,
+            $definition->addonReference,
+            $definition->addonVersion,
+            $idempotencyKey,
+            $definition->baseSubscription,
+            $definition->independentServiceReference,
+            $definition->acceptedTerms,
+            $definition->effectiveFrom,
+            $definition->effectiveUntil,
         );
     }
 }

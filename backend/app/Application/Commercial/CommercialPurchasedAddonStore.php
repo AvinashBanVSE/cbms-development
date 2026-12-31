@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -30,6 +31,8 @@ final readonly class CommercialPurchasedAddonStore
             SecurityChangeFence::acquire();
 
             $this->lockIdempotency($definition);
+            $this->lockEntitlementScope($definition);
+            $this->lockIdentity($definition);
             $existing = DB::table('commercial_purchased_addons')
                 ->where('subject_reference', $definition->subjectReference)
                 ->where('commercial_account_reference', $definition->commercialAccountReference)
@@ -53,10 +56,9 @@ final readonly class CommercialPurchasedAddonStore
             }
 
             $this->assertCommercialAccount($definition->commercialAccountReference);
-            $this->assertActivePublishedAddon($definition);
+            $addonDefinition = $this->assertActivePublishedAddon($definition);
             $this->assertBaseSubscriptionBinding($definition, false);
-
-            $this->lockIdentity($definition);
+            $this->assertNoDuplicateBooleanEntitlement($definition, $addonDefinition);
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->definitionSnapshot($id->value, $definition, CommercialAddonState::PendingActivation, 1);
             $this->authority->verify('commercial_purchased_addons.create', $actor, [], $snapshot, $reason);
@@ -98,6 +100,7 @@ final readonly class CommercialPurchasedAddonStore
             SecurityChangeFence::acquire();
             $replacement = $definition->replacement;
             $this->lockIdempotency($replacement);
+            $this->lockEntitlementScope($replacement);
             $this->lockIdentity($replacement);
             $current = DB::table('commercial_purchased_addons')->where('id', $definition->currentAddon->value)
                 ->lockForUpdate()->first();
@@ -153,8 +156,9 @@ final readonly class CommercialPurchasedAddonStore
                 throw new InvalidArgumentException('Purchased add-on renewal would overlap the current term.');
             }
             $this->assertRenewalBinding($current, $replacement);
-            $this->assertActivePublishedAddon($replacement);
+            $addonDefinition = $this->assertActivePublishedAddon($replacement);
             $this->assertBaseSubscriptionBinding($replacement, false);
+            $this->assertNoDuplicateBooleanEntitlement($replacement, $addonDefinition);
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->definitionSnapshot($id->value, $replacement, CommercialAddonState::PendingActivation, 1,
                 $definition->currentAddon->value);
@@ -282,7 +286,7 @@ final readonly class CommercialPurchasedAddonStore
         );
     }
 
-    private function assertActivePublishedAddon(CommercialPurchasedAddonDefinition $definition): void
+    private function assertActivePublishedAddon(CommercialPurchasedAddonDefinition $definition): CommercialAddonDefinition
     {
         $row = DB::table('commercial_catalogues as catalogues')
             ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
@@ -313,7 +317,7 @@ final readonly class CommercialPurchasedAddonStore
                 throw new InvalidArgumentException('Purchased add-on independent service is not eligible.');
             }
 
-            return;
+            return $addon;
         }
         $subscription = DB::table('commercial_subscriptions')->where('id', $definition->baseSubscription->value)
             ->first(['family', 'product_reference', 'product_version']);
@@ -331,6 +335,122 @@ final readonly class CommercialPurchasedAddonStore
             $this->integerValue($this->rowValue($subscription, 'product_version')))) {
             throw new InvalidArgumentException('Purchased add-on is incompatible with the base Product version.');
         }
+
+        return $addon;
+    }
+
+    private function assertNoDuplicateBooleanEntitlement(
+        CommercialPurchasedAddonDefinition $definition,
+        CommercialAddonDefinition $addon,
+    ): void {
+        $references = $this->booleanEntitlementReferences($addon);
+        if ($references === []) {
+            return;
+        }
+
+        if ($definition->baseSubscription !== null) {
+            $subscription = DB::table('commercial_subscriptions')->where('id', $definition->baseSubscription->value)
+                ->first(['product_reference', 'product_version']);
+            if ($subscription === null) {
+                throw new InvalidArgumentException('Purchased add-on Product compatibility is unavailable.');
+            }
+            $productDefinition = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+                ->where('catalogues.stable_reference', $this->stringValue(
+                    $this->rowValue($subscription, 'product_reference'), 'Commercial subscription Product'))
+                ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($productDefinition)) {
+                throw new InvalidArgumentException('Purchased add-on Product compatibility is unavailable.');
+            }
+            try {
+                $decodedProduct = json_decode($productDefinition, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($decodedProduct)) {
+                    throw new InvalidArgumentException('Commercial Product definition is unavailable.');
+                }
+                $product = CommercialProductDefinition::fromArray($this->mapValue($decodedProduct,
+                    'Commercial Product definition'));
+            } catch (JsonException|InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Purchased add-on Product compatibility is unavailable.', previous: $exception);
+            }
+            if (array_intersect($references, $product->entitlementReferences) !== []) {
+                throw new InvalidArgumentException('Purchased add-on duplicates a Boolean entitlement included in its base Product.');
+            }
+        }
+
+        $overlapping = DB::table('commercial_purchased_addons')
+            ->where('subject_reference', $definition->subjectReference)
+            ->where('commercial_account_reference', $definition->commercialAccountReference)
+            ->whereIn('state', [CommercialAddonState::PendingActivation->value, CommercialAddonState::Active->value,
+                CommercialAddonState::Suspended->value]);
+        if ($definition->effectiveUntil !== null) {
+            $overlapping->where('effective_from', '<', $definition->effectiveUntil);
+        }
+        $overlapping->where(static function (Builder $query) use ($definition): void {
+            $query->whereNull('effective_until')->orWhere('effective_until', '>', $definition->effectiveFrom);
+        });
+        $existingAddons = $overlapping->get(['addon_reference', 'addon_version']);
+        foreach ($existingAddons as $row) {
+            $encodedAddon = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::AddonType->value)
+                ->where('catalogues.stable_reference', $this->stringValue(
+                    $this->rowValue($row, 'addon_reference'), 'Purchased add-on reference'))
+                ->where('versions.version', $this->integerValue($this->rowValue($row, 'addon_version')))
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($encodedAddon)) {
+                throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.');
+            }
+            try {
+                $decodedAddon = json_decode($encodedAddon, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($decodedAddon)) {
+                    throw new InvalidArgumentException('Commercial add-on definition is unavailable.');
+                }
+                $existingAddon = CommercialAddonDefinition::fromArray($this->mapValue($decodedAddon,
+                    'Commercial add-on definition'));
+            } catch (JsonException|InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.', previous: $exception);
+            }
+            if (array_intersect($references, $this->booleanEntitlementReferences($existingAddon)) !== []) {
+                throw new InvalidArgumentException('Purchased add-on duplicates an overlapping Boolean entitlement grant.');
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function booleanEntitlementReferences(CommercialAddonDefinition $addon): array
+    {
+        $references = [];
+        foreach ($addon->entitlementBindings as $binding) {
+            $encoded = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
+                ->where('catalogues.stable_reference', $binding['entitlement_reference'])
+                ->where('versions.version', $binding['entitlement_version'])
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Purchased add-on entitlement binding is unavailable.');
+            }
+            try {
+                $decoded = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($decoded)) {
+                    throw new InvalidArgumentException('Commercial entitlement definition is unavailable.');
+                }
+                $entitlement = CommercialEntitlementDefinition::fromArray($this->mapValue($decoded,
+                    'Commercial entitlement definition'));
+            } catch (JsonException|InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Purchased add-on entitlement binding is unavailable.', previous: $exception);
+            }
+            if ($entitlement->valueType === 'boolean') {
+                $references[] = $binding['entitlement_reference'];
+            }
+        }
+
+        return array_values(array_unique($references));
     }
 
     private function assertCommercialAccount(string $reference): void
@@ -614,6 +734,16 @@ final readonly class CommercialPurchasedAddonStore
                 $definition->subjectReference,
                 $definition->commercialAccountReference,
                 $definition->idempotencyKey,
+            ]),
+        ]);
+    }
+
+    private function lockEntitlementScope(CommercialPurchasedAddonDefinition $definition): void
+    {
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+            'commercial-purchased-addon-entitlements:'.implode("\0", [
+                $definition->subjectReference,
+                $definition->commercialAccountReference,
             ]),
         ]);
     }
