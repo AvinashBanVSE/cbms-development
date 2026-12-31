@@ -89,7 +89,7 @@ final readonly class SupportMetricsReader
             'sla' => $sla,
             'first_response' => $this->firstResponse($sla),
             'mean_resolution' => $this->meanResolution($scopeReference, $fromAt, $toAt),
-            'reopen_rate' => $this->reopenRate($windowTicketIds, $fromAt, $toAt),
+            'reopen_rate' => $this->reopenRate($scopeReference, $fromAt, $toAt),
             'escalation_rate' => $this->escalationRate($windowTicketIds, $fromAt, $toAt, $submitted),
             'satisfaction' => $this->satisfaction($windowTicketIds, $fromAt, $toAt),
         ];
@@ -228,19 +228,22 @@ final readonly class SupportMetricsReader
         ];
     }
 
-    /** @param list<string> $ticketIds
-     * @return array{numerator:int,denominator:int,percent:float|null}
+    /** @return array{numerator:int,denominator:int,percent:float|null}
      */
-    private function reopenRate(array $ticketIds, CarbonImmutable $from, CarbonImmutable $to): array
+    private function reopenRate(string $scopeReference, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        if ($ticketIds === []) {
-            return ['numerator' => 0, 'denominator' => 0, 'percent' => null];
-        }
-        $history = DB::table('support_ticket_history')->whereIn('ticket_id', $ticketIds)
-            ->whereBetween('recorded_at', [$from, $to])->get(['from_state', 'to_state']);
-        $numerator = $history->where('from_state', SupportTicketState::Resolved->value)
-            ->where('to_state', SupportTicketState::InProgress->value)->count();
-        $denominator = $history->where('to_state', SupportTicketState::Resolved->value)->count();
+        $history = DB::table('support_ticket_history as history')
+            ->join('support_tickets as ticket', 'ticket.id', '=', 'history.ticket_id')
+            ->where('ticket.scope_reference', $scopeReference)
+            ->whereBetween('history.recorded_at', [$from, $to])
+            ->get(['history.ticket_id', 'history.from_state', 'history.to_state']);
+        $resolvedTickets = $history->where('to_state', SupportTicketState::Resolved->value)
+            ->pluck('ticket_id')->unique();
+        $reopenedTickets = $history->where('from_state', SupportTicketState::Resolved->value)
+            ->where('to_state', SupportTicketState::InProgress->value)
+            ->pluck('ticket_id')->unique()->intersect($resolvedTickets);
+        $numerator = $reopenedTickets->count();
+        $denominator = $resolvedTickets->count();
 
         return ['numerator' => $numerator, 'denominator' => $denominator,
             'percent' => $denominator === 0 ? null : round($numerator / $denominator * 100, 2)];
