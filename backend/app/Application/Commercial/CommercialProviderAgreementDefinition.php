@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
-use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -99,9 +98,9 @@ final readonly class CommercialProviderAgreementDefinition
             'collector_reference' => $this->collectorReference,
             'beneficiary_reference' => $this->beneficiaryReference,
             'currency' => $this->currency,
-            'effective_from' => CarbonImmutable::instance($this->effectiveFrom)->toIso8601String(),
+            'effective_from' => CommercialInstant::encode($this->effectiveFrom),
             'effective_until' => $this->effectiveUntil === null
-                ? null : CarbonImmutable::instance($this->effectiveUntil)->toIso8601String(),
+                ? null : CommercialInstant::encode($this->effectiveUntil),
         ];
     }
 
@@ -137,7 +136,7 @@ final readonly class CommercialProviderAgreementDefinition
     private static function date(string $value, string $label): DateTimeImmutable
     {
         try {
-            return CarbonImmutable::parse($value)->toDateTimeImmutable();
+            return CommercialInstant::parse($value);
         } catch (\Throwable $exception) {
             throw new InvalidArgumentException($label.' is unavailable.', previous: $exception);
         }

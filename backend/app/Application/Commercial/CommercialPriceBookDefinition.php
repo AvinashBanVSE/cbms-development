@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
-use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
@@ -94,12 +93,12 @@ final readonly class CommercialPriceBookDefinition
             }
         }
         try {
-            $from = CarbonImmutable::parse($price['valid_from']);
-            $until = CarbonImmutable::parse($price['valid_until']);
+            $from = CommercialInstant::parse($price['valid_from']);
+            $until = CommercialInstant::parse($price['valid_until']);
         } catch (\Throwable $exception) {
             throw new InvalidArgumentException('Commercial price validity is unavailable.', previous: $exception);
         }
-        if ($until->lessThanOrEqualTo($from)) {
+        if ($until <= $from) {
             throw new InvalidArgumentException('Commercial price validity is unavailable.');
         }
 
@@ -107,7 +106,7 @@ final readonly class CommercialPriceBookDefinition
             'price_reference' => $price['price_reference'], 'currency' => 'INR',
             'amount_minor' => $price['amount_minor'], 'billing_interval_reference' => $price['billing_interval_reference'],
             'eligibility_reference' => $price['eligibility_reference'],
-            'valid_from' => $from->toIso8601String(), 'valid_until' => $until->toIso8601String(),
+            'valid_from' => CommercialInstant::encode($from), 'valid_until' => CommercialInstant::encode($until),
         ];
     }
 
