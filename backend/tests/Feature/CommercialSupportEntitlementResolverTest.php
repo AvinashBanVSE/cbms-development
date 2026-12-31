@@ -13,6 +13,8 @@ use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialEntitlementEligibilityState;
+use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
@@ -83,6 +85,21 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         [, $id] = $this->subscriptionWithEntitlement();
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id,
             'organization:support-1', 'commercial-account:support-1', SupportSlaCycleType::Resolution));
+    }
+
+    public function test_premium_sla_terms_must_be_within_the_current_provider_agreement(): void
+    {
+        $start = CarbonImmutable::parse('2028-01-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.unapproved-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.calendar', 'calendar_version' => 'v1', 'calendar_timezone' => 'Asia/Kolkata',
+        ]], ['terms.unapproved.v1']);
+
+        self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        ));
     }
 
     public function test_premium_measurement_requires_matching_contract_cycle_subject_and_calendar(): void
@@ -158,11 +175,11 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         );
     }
 
-    /**
-     * @param  array<string,mixed>  $sla
+    /** @param array<string,mixed> $sla
+     * @param  list<string>  $agreementTerms
      * @return array{CanonicalIdentifier,CanonicalIdentifier}
      */
-    private function subscriptionWithEntitlement(array $sla = []): array
+    private function subscriptionWithEntitlement(array $sla = [], array $agreementTerms = ['terms.support.v1']): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
@@ -190,8 +207,24 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Active, $actor,
             'activate support product');
 
+        $agreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['customer.support-plan'], $agreementTerms,
+            'portal.seller', 'portal.issuer', 'portal.collector', 'provider.beneficiary', 'INR',
+            new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $agreementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.support-provider', 1, $agreement->toArray(),
+        ), $actor, 'register support Provider agreement');
+        $catalogue->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish support Provider agreement');
+        $agreementCatalogue = CanonicalIdentifier::fromString($this->stringValue(DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.support-provider')->value('id')));
+        $catalogue->transitionCatalogue($agreementCatalogue, CommercialCatalogueRecordState::Active,
+            $actor, 'activate support Provider agreement');
+
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
-            'commercial-account:support-1', 'main.portal',
+            'commercial-account:support-1', 'provider.main',
         ), $actor, 'register support commercial account');
         $subscription = (new CommercialSubscriptionStore($this))->createPending(new CommercialSubscriptionDefinition(
             CommercialSubscriptionFamily::Customer, 'organization:support-1', 'commercial-account:support-1',

@@ -72,6 +72,18 @@ final readonly class CommercialSupportEntitlementResolver
             if (! hash_equals(DatabaseRow::string($row, 'accepted_terms_fingerprint'), $accepted->termsFingerprint())) {
                 throw new InvalidArgumentException('Support agreement integrity check failed.');
             }
+            $termsReference = $this->reference($terms['terms_reference'] ?? null, 150);
+            $providerContext = DB::table('commercial_accounts')->where('stable_reference', $account)
+                ->value('provider_context_reference');
+            if (! is_string($providerContext)) {
+                throw new InvalidArgumentException('Support agreement is unavailable.');
+            }
+            $agreement = (new CommercialProviderAgreementResolver)->resolve(
+                $providerContext, DatabaseRow::string($row, 'product_reference'), $now,
+            );
+            if (! in_array($termsReference, $agreement->definition->termReferences, true)) {
+                return null;
+            }
             $contract = $terms['support_sla'];
             if (! is_array($contract)) {
                 throw new InvalidArgumentException('Support agreement is unavailable.');
@@ -97,7 +109,7 @@ final readonly class CommercialSupportEntitlementResolver
             }
 
             return new CommercialSupportSla(
-                $this->reference($terms['terms_reference'] ?? null, 150), $reference, $version,
+                $termsReference, $reference, $version,
                 $this->reference($binding['calendar_reference'] ?? null, 150),
                 $this->reference($binding['calendar_version'] ?? null, 80),
                 SupportSlaThresholdPolicy::fromStoredRow($policy),
