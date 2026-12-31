@@ -56,7 +56,10 @@ final readonly class NotificationProviderEmailWorker
                 $worker,
             );
             $this->assertExactBinding($snapshot, $input, $connection);
-            $this->routes->assertCurrent($snapshot);
+            $this->routes->assertCurrent($snapshot + [
+                'adapter_identity' => $connection->adapterIdentity,
+                'adapter_version' => $connection->adapterVersion,
+            ]);
             $this->assertCurrentEligibility($snapshot, $input);
             $this->deliveries->bindRecipientEndpoint(
                 $attempt,
@@ -102,7 +105,10 @@ final readonly class NotificationProviderEmailWorker
                 $worker,
             );
             $this->assertExactBinding($snapshot, $input, $connection);
-            $this->routes->assertCurrent($snapshot);
+            $this->routes->assertCurrent($snapshot + [
+                'adapter_identity' => $connection->adapterIdentity,
+                'adapter_version' => $connection->adapterVersion,
+            ]);
             $this->assertCurrentEligibility($snapshot, $input);
             if ($snapshot['recipient_endpoint_reference'] !== $input->recipientEndpointReference) {
                 throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');

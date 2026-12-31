@@ -169,6 +169,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
 
         self::assertSame(1, $adapter->calls);
         self::assertSame(2, $routeAdmission->calls);
+        self::assertSame('test.notification_provider', $routeAdmission->lastSnapshot['adapter_identity']);
+        self::assertSame(1, $routeAdmission->lastSnapshot['adapter_version']);
         self::assertSame(2, $endpointReader->calls);
         $observedAt = DB::table('communication_notification_delivery_evidence')
             ->where('attempt_id', $attempt->value)->where('evidence_type', 'dispatch_submitted')->value('observed_at');
@@ -335,8 +337,12 @@ final class TestNotificationProviderRouteDispatchAdmission implements Notificati
 {
     public int $calls = 0;
 
+    /** @var array<string,mixed> */
+    public array $lastSnapshot = [];
+
     public function assertCurrent(array $snapshot): void
     {
         $this->calls++;
+        $this->lastSnapshot = $snapshot;
     }
 }
