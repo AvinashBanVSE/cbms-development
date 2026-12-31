@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Support;
 
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /** Enforces restricted intake review and one-time conversion without granting access. */
@@ -18,5 +19,19 @@ final readonly class RestrictedSupportIntakeLifecycle
         }
 
         return $next;
+    }
+
+    /** Resolve only a due scheduler expiry; Received must first enter Under Review. */
+    public function expiryTransition(
+        RestrictedSupportIntakeState $current,
+        CarbonImmutable $expiresAt,
+        CarbonImmutable $now,
+    ): ?RestrictedSupportIntakeState {
+        if (! in_array($current, [RestrictedSupportIntakeState::UnderReview, RestrictedSupportIntakeState::Verified], true)
+            || $now->lessThan($expiresAt)) {
+            return null;
+        }
+
+        return $this->transition($current, RestrictedSupportIntakeState::Expired);
     }
 }

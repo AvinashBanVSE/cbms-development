@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Application\Support\RestrictedSupportIntakeLifecycle;
 use App\Application\Support\RestrictedSupportIntakeState;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -47,5 +48,27 @@ final class RestrictedSupportIntakeLifecycleTest extends TestCase
                 self::assertSame('Restricted support intake transition is unavailable.', $exception->getMessage());
             }
         }
+    }
+
+    public function test_restricted_intake_expiry_is_due_only_after_review_and_at_the_exact_deadline(): void
+    {
+        $lifecycle = new RestrictedSupportIntakeLifecycle;
+        $deadline = CarbonImmutable::parse('2026-12-31T12:00:00Z');
+
+        self::assertNull($lifecycle->expiryTransition(
+            RestrictedSupportIntakeState::Received, $deadline, $deadline->addDay(),
+        ));
+        self::assertNull($lifecycle->expiryTransition(
+            RestrictedSupportIntakeState::UnderReview, $deadline, $deadline->subSecond(),
+        ));
+        self::assertSame(RestrictedSupportIntakeState::Expired, $lifecycle->expiryTransition(
+            RestrictedSupportIntakeState::UnderReview, $deadline, $deadline,
+        ));
+        self::assertSame(RestrictedSupportIntakeState::Expired, $lifecycle->expiryTransition(
+            RestrictedSupportIntakeState::Verified, $deadline, $deadline->addSecond(),
+        ));
+        self::assertNull($lifecycle->expiryTransition(
+            RestrictedSupportIntakeState::Converted, $deadline, $deadline->addDay(),
+        ));
     }
 }
