@@ -21,6 +21,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPaymentReconciliationTest extends TestCase implements AuthorityChangeGuard
@@ -37,7 +38,7 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
     public function test_reconciliation_records_a_matched_invoice_payment_allocation_snapshot(): void
     {
         [$actor, $invoice, $payment] = $this->fixtures();
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $attempt = $payments->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:reconciliation-matched',
         ), $actor, 'initiate reconciliation payment');
@@ -62,7 +63,7 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
     public function test_unresolved_payment_is_recorded_as_uncertain_and_replay_is_idempotent(): void
     {
         [$actor, $invoice, $payment] = $this->fixtures();
-        (new CommercialPaymentAttemptStore($this))->initiate(new CommercialPaymentAttemptDefinition(
+        (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:reconciliation-uncertain',
         ), $actor, 'initiate unresolved payment');
         $reconciliations = new CommercialPaymentReconciliationStore($this);

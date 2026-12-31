@@ -23,6 +23,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPaymentAllocationTest extends TestCase implements AuthorityChangeGuard
@@ -39,7 +40,7 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
     public function test_allocates_successful_payments_atomically_and_closes_the_invoice_only_at_full_total(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $allocation = new CommercialPaymentAllocationStore($this);
         $first = $this->successfulPayment($payments, $actor, $invoice, 1000, 'payment:allocation-1');
         $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
@@ -54,7 +55,7 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
     public function test_rejects_duplicate_and_overallocation(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $allocation = new CommercialPaymentAllocationStore($this);
         $first = $this->successfulPayment($payments, $actor, $invoice, 1000, 'payment:allocation-first');
         $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
@@ -78,7 +79,7 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
             'commercial-account:other', 'main-portal:direct',
         ), $actor, 'register separate account');
         $other = $this->additionalInvoice($actor, 'commercial-account:other', 'order:other');
-        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this), $actor, $first, 1500, 'payment:split');
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier), $actor, $first, 1500, 'payment:split');
         $store = new CommercialPaymentAllocationStore($this);
         $store->allocate($payment, $first, 900, $actor, 'first share');
         foreach ([[$other, 600], [$second, 601]] as [$invoice, $amount]) {
@@ -108,7 +109,7 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         $incompatible = $this->additionalInvoice($actor, 'commercial-account:allocation-1', 'order:incompatible',
             new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture',
                 'tax:other'));
-        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this), $actor, $invoice, 1500,
+        $payment = $this->successfulPayment(new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier), $actor, $invoice, 1500,
             'payment:incompatible-invoice');
 
         try {
@@ -125,7 +126,7 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
     {
         [$actor, $invoice] = $this->fixtures();
         $this->travelTo(new DateTimeImmutable('2099-01-01T00:00:00Z'));
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $store = new CommercialPaymentAllocationStore($this);
         foreach ([[500, 'past_due'], [1000, 'paid']] as [$amount, $expected]) {
             $payment = $this->successfulPayment($payments, $actor, $invoice, $amount, 'payment:'.$expected);

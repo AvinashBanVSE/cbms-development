@@ -14,7 +14,10 @@ use JsonException;
 /** Persists provider-neutral payment attempts and verified outcome evidence. */
 final readonly class CommercialPaymentAttemptStore
 {
-    public function __construct(private AuthorityChangeGuard $authority) {}
+    public function __construct(
+        private AuthorityChangeGuard $authority,
+        private CommercialPaymentOutcomeEvidenceVerifier $outcomeVerifier = new FailClosedCommercialPaymentOutcomeEvidenceVerifier,
+    ) {}
 
     public function initiate(
         CommercialPaymentAttemptDefinition $definition,
@@ -86,17 +89,29 @@ final readonly class CommercialPaymentAttemptStore
         CommercialPaymentOutcomeEvidence $evidence, CanonicalIdentifier $actor, string $reason): int
     {
         $this->requireReason($reason);
+        $observed = DB::table('commercial_payment_attempts')->where('id', $attempt->value)->first();
+        if ($observed === null) {
+            throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
+        }
+        $binding = $this->outcomeBinding($observed);
+        if (! in_array($binding->state, [CommercialPaymentAttemptState::Initiated,
+            CommercialPaymentAttemptState::Processing], true)
+            || $binding->revision !== $expectedRevision
+            || $binding->amountMinor !== $evidence->amountMinor
+            || $binding->currency !== $evidence->currency) {
+            throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
+        }
+        // Provider or bank evidence verification may perform external I/O. Run
+        // it before opening the database transaction; the locked CAS below
+        // ensures the evidence still refers to the same attempt revision.
+        $this->outcomeVerifier->verify($binding, $evidence);
 
-        return DB::transaction(function () use ($attempt, $expectedRevision, $evidence, $actor, $reason): int {
+        return DB::transaction(function () use ($attempt, $expectedRevision, $evidence, $actor, $reason, $binding): int {
             $row = $this->lockAttempt($attempt, $expectedRevision);
-            $state = CommercialPaymentAttemptState::from($this->stringValue($this->rowValue($row, 'state'),
-                'Commercial payment state'));
-            if (! in_array($state, [CommercialPaymentAttemptState::Initiated, CommercialPaymentAttemptState::Processing], true)
-                || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
-                || $this->stringValue($this->rowValue($row, 'currency'), 'Commercial payment currency')
-                    !== $evidence->currency) {
+            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
                 throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
             }
+            $state = $binding->state;
             $method = $this->rowValue($row, 'method_reference');
             $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial payment context');
             if (! is_string($method) || $method === '') {
@@ -181,6 +196,31 @@ final readonly class CommercialPaymentAttemptStore
         }
 
         return $row;
+    }
+
+    private function outcomeBinding(object $row): CommercialPaymentOutcomeBinding
+    {
+        $invoiceReference = $this->stringValue($this->rowValue($row, 'invoice_id'), 'Commercial payment invoice');
+        $contextReference = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial payment context');
+        $invoice = DB::table('commercial_invoices')->where('id', $invoiceReference)->first();
+        if ($invoice === null
+            || $this->stringValue($this->rowValue($invoice, 'context_reference'), 'Commercial invoice context')
+                !== $contextReference) {
+            throw new InvalidArgumentException('Commercial payment outcome is unavailable.');
+        }
+
+        return new CommercialPaymentOutcomeBinding(
+            $this->stringValue($this->rowValue($row, 'id'), 'Commercial payment attempt identity'),
+            $contextReference,
+            $this->stringValue($this->rowValue($invoice, 'commercial_account_reference'), 'Commercial payment account'),
+            $invoiceReference,
+            $this->stringValue($this->rowValue($row, 'method_reference'), 'Commercial payment method'),
+            $this->integerValue($this->rowValue($row, 'amount_minor')),
+            $this->stringValue($this->rowValue($row, 'currency'), 'Commercial payment currency'),
+            CommercialPaymentAttemptState::from($this->stringValue($this->rowValue($row, 'state'),
+                'Commercial payment state')),
+            $this->integerValue($this->rowValue($row, 'revision')),
+        );
     }
 
     private function history(string $id, int $revision, CommercialPaymentAttemptState $state,

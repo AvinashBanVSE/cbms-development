@@ -26,6 +26,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialChargebackExecutionTest extends TestCase implements AuthorityChangeGuard
@@ -141,7 +142,7 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'create chargeback invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue chargeback invoice');
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $payment = $payments->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:chargeback-1',
         ), $actor, 'initiate chargeback payment');

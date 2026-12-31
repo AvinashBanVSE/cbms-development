@@ -20,6 +20,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialPaymentAttemptTest extends TestCase implements AuthorityChangeGuard
@@ -36,7 +37,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
     public function test_one_provider_outcome_cannot_confirm_two_payment_records(): void
     {
         [$actor, $source] = $this->fixtures();
-        $store = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $initiate = static fn (string $key) => $store->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $source, 'method:manual', 500, 'INR', $key,
         ), $actor, 'prepare independent instruction');
@@ -53,7 +54,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
     public function test_keeps_attempt_and_invoice_states_separate_until_authoritative_outcome(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $store = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
             1500, 'INR', 'payment:key-1');
         $attempt = $store->initiate($definition, $actor, 'initiate reviewed payment attempt');
@@ -70,7 +71,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
     public function test_rejects_mismatched_outcome_evidence_and_conflicting_idempotency(): void
     {
         [$actor, $invoice] = $this->fixtures();
-        $store = new CommercialPaymentAttemptStore($this);
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
             1500, 'INR', 'payment:key-2');
         $attempt = $store->initiate($definition, $actor, 'initiate second payment attempt');
@@ -85,6 +86,27 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
             CommercialPaymentAttemptState::Successful, 'provider:payment-2', 1000, 'INR', 'evidence:payment-2',
         ), $actor, 'reject mismatched payment evidence');
+    }
+
+    public function test_default_fail_closed_verifier_keeps_an_unverified_outcome_unresolved(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempt = (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))
+            ->initiate(new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
+                1500, 'INR', 'payment:key-unverified'), $actor, 'prepare unverified payment outcome');
+        $store = new CommercialPaymentAttemptStore($this);
+
+        try {
+            $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+                CommercialPaymentAttemptState::Successful, 'provider:unverified', 1500, 'INR', 'evidence:unverified',
+            ), $actor, 'reject unauthenticated outcome');
+            self::fail('An outcome without an authoritative verifier was recorded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment evidence verification is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame('initiated', $store->snapshot($attempt)['state']);
+        self::assertSame(1, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

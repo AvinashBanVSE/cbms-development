@@ -24,6 +24,7 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialRefundExecutionTest extends TestCase implements AuthorityChangeGuard
@@ -123,7 +124,7 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'create refund invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue refund invoice');
-        $payments = new CommercialPaymentAttemptStore($this);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $payment = $payments->initiate(new CommercialPaymentAttemptDefinition(
             'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:refund-1',
         ), $actor, 'initiate refund payment');
