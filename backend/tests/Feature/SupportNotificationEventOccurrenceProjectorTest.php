@@ -146,6 +146,29 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
         self::assertCount(2, $replay->deferred);
     }
 
+    public function test_ticket_history_reconciler_rejects_unbounded_batches_and_invalid_reasons(): void
+    {
+        $reconciler = new SupportTicketNotificationProjectionReconciler(
+            new SupportNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this)),
+        );
+        $actor = CanonicalIdentifier::generate();
+        foreach ([
+            ['valid reason', 0],
+            ['valid reason', 501],
+            ["invalid\nreason", 10],
+        ] as [$reason, $limit]) {
+            try {
+                $reconciler->reconcile($actor, $reason, $limit);
+                self::fail('An invalid Support ticket reconciliation request was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame(
+                    'Support ticket notification reconciliation request is unavailable.',
+                    $exception->getMessage(),
+                );
+            }
+        }
+    }
+
     public function test_projection_fails_closed_when_lifecycle_definition_is_not_active(): void
     {
         $actor = CanonicalIdentifier::generate();
