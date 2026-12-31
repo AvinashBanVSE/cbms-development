@@ -15,11 +15,18 @@ use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialInitialOffer;
 use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialOfferResolver;
+use App\Application\Commercial\CommercialOfferSelection;
+use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialTrialConversionDefinition;
 use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
@@ -650,6 +657,129 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
     }
 
+    public function test_trial_conversion_requires_exact_acceptance_and_schedules_a_new_paid_term_after_trial(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial for accepted conversion');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial for conversion');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection();
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $verifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            /** @var list<CommercialTrialConversionAcceptanceBinding> */
+            public array $bindings = [];
+
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void
+            {
+                $this->bindings[] = $binding;
+            }
+        };
+        $conversionStore = new CommercialSubscriptionStore($this, trialConversionVerifier: $verifier);
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection, 'acceptance:paid-v2');
+
+        $paid = $conversionStore->scheduleTrialConversion($conversion, $actor, 'schedule accepted Trial conversion');
+
+        self::assertSame(1, count($verifier->bindings));
+        self::assertSame('acceptance:paid-v2', $verifier->bindings[0]->toArray()['acceptance_reference']);
+        self::assertSame($trial->value, DB::table('commercial_subscriptions')->where('id', $paid->value)
+            ->value('replaces_subscription_id'));
+        self::assertSame(CommercialSubscriptionState::Trial->value,
+            DB::table('commercial_subscriptions')->where('id', $trial->value)->value('state'));
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            DB::table('commercial_subscriptions')->where('id', $paid->value)->value('state'));
+        self::assertSame($replacement->termsFingerprint(), DB::table('commercial_subscriptions')
+            ->where('id', $paid->value)->value('accepted_terms_fingerprint'));
+        self::assertSame($paid->value, $conversionStore->scheduleTrialConversion(
+            $conversion, $actor, 'replay accepted Trial conversion',
+        )->value);
+        self::assertSame(1, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+    }
+
+    public function test_trial_conversion_fails_closed_without_acceptance_verifier_and_rejects_overlap(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create Trial without conversion verifier');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor, 'activate Trial without conversion verifier');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection();
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $conversion = new CommercialTrialConversionDefinition($trial, 2, $replacement, $selection, 'acceptance:paid-v2');
+
+        try {
+            $store->scheduleTrialConversion($conversion, $actor, 'reject conversion without evidence verifier');
+            self::fail('Trial conversion proceeded without an acceptance verifier.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion acceptance verification is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+
+        $verifier = new class implements CommercialTrialConversionAcceptanceEvidenceVerifier
+        {
+            public int $calls = 0;
+
+            public function verify(CommercialTrialConversionAcceptanceBinding $binding): void
+            {
+                $this->calls++;
+            }
+        };
+        $overlappingReplacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2028-12-31T23:59:59Z'),
+            new DateTimeImmutable('2029-12-31T23:59:59Z'),
+        );
+        $overlapping = new CommercialTrialConversionDefinition($trial, 2, $overlappingReplacement, $selection,
+            'acceptance:paid-v2');
+        try {
+            (new CommercialSubscriptionStore($this, trialConversionVerifier: $verifier))->scheduleTrialConversion(
+                $overlapping, $actor, 'reject overlapping Trial conversion',
+            );
+            self::fail('An overlapping Trial conversion was scheduled.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion would overlap or use an ineligible Trial.', $exception->getMessage());
+        }
+        self::assertSame(0, $verifier->calls);
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+
+        $this->deniedOperation = 'commercial_subscriptions.convert_trial';
+        try {
+            (new CommercialSubscriptionStore($this, trialConversionVerifier: $verifier))->scheduleTrialConversion(
+                $conversion, $actor, 'reject unauthorized Trial conversion',
+            );
+            self::fail('An unauthorized Trial conversion was scheduled.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame(1, $verifier->calls);
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $trial->value)->count());
+    }
+
     public function test_renewal_replay_returns_the_exact_replacement_and_rejects_changed_terms(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
@@ -824,5 +954,71 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
         );
+    }
+
+    private function paidOfferSelection(): CommercialOfferSelection
+    {
+        return (new CommercialOfferResolver)->resolve(
+            'provider.main', 'customer.base', 1, 'main.portal', 'customer.standard', 'terms.provider.v1',
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+        );
+    }
+
+    private function publishPaidOfferDefinitions(CanonicalIdentifier $actor): void
+    {
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $price = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::PriceBook, 'price.trial-conversion.v1', 1,
+            ['product_reference' => 'customer.base', 'product_version' => 1,
+                'commercial_context_reference' => 'main.portal', 'prices' => [[
+                    'price_reference' => 'price.paid-v1', 'currency' => 'INR', 'amount_minor' => 1500,
+                    'billing_interval_reference' => 'monthly', 'eligibility_reference' => 'customer.standard',
+                    'valid_from' => '2028-01-01T00:00:00+00:00', 'valid_until' => '2030-01-01T00:00:00+00:00',
+                ]]],
+        ), $actor, 'register paid Trial conversion price');
+        $store->transitionVersion($price, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion price');
+        $priceCatalogue = $this->catalogueId('price.trial-conversion.v1');
+        $store->transitionCatalogue($priceCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion price');
+
+        $agreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['customer.base'], ['terms.provider.v1'],
+            'portal.seller', 'portal.issuer', 'portal.collector', 'provider.beneficiary', 'INR',
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $agreementVersion = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.trial-conversion.v1', 1,
+            $agreement->toArray(),
+        ), $actor, 'register paid Trial conversion agreement');
+        $store->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion agreement');
+        $agreementCatalogue = $this->catalogueId('agreement.trial-conversion.v1');
+        $store->transitionCatalogue($agreementCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion agreement');
+
+        $policy = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::CommercialPolicy, 'policy.trial-conversion.v1', 1,
+            ['model' => CommercialPolicyModel::DirectSales->value,
+                'product_references' => ['customer.base'],
+                'provider_agreement_references' => ['agreement.trial-conversion.v1'],
+                'eligibility_references' => ['customer.standard'],
+                'term_references' => ['terms.provider.v1']],
+        ), $actor, 'register paid Trial conversion policy');
+        $store->transitionVersion($policy, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish paid Trial conversion policy');
+        $policyCatalogue = $this->catalogueId('policy.trial-conversion.v1');
+        $store->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate paid Trial conversion policy');
+    }
+
+    private function catalogueId(string $reference): CanonicalIdentifier
+    {
+        $value = DB::table('commercial_catalogues')->where('stable_reference', $reference)->value('id');
+        if (! is_string($value) || $value === '') {
+            throw new InvalidArgumentException('Commercial test catalogue identity is unavailable.');
+        }
+
+        return CanonicalIdentifier::fromString($value);
     }
 }

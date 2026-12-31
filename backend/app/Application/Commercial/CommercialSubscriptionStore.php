@@ -24,6 +24,7 @@ final readonly class CommercialSubscriptionStore
     public function __construct(
         private AuthorityChangeGuard $authority,
         private CommercialTrialRepeatEligibilityEvidenceVerifier $trialRepeatVerifier = new FailClosedCommercialTrialRepeatEligibilityEvidenceVerifier,
+        private CommercialTrialConversionAcceptanceEvidenceVerifier $trialConversionVerifier = new FailClosedCommercialTrialConversionAcceptanceEvidenceVerifier,
     ) {}
 
     public function createPending(
@@ -366,6 +367,90 @@ final readonly class CommercialSubscriptionStore
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;
+        }, 3);
+    }
+
+    /** Schedule separately accepted paid terms after a still-effective Trial. */
+    public function scheduleTrialConversion(
+        CommercialTrialConversionDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $replacement = $definition->replacement;
+            $this->lockSubject($replacement);
+            $current = DB::table('commercial_subscriptions')->where('id', $definition->currentTrial->value)
+                ->lockForUpdate()->first();
+            if ($current === null
+                || $this->integerValue($this->rowValue($current, 'revision')) !== $definition->expectedRevision
+                || $this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state')
+                    !== CommercialSubscriptionState::Trial->value
+                || $this->stringValue($this->rowValue($current, 'family'), 'Commercial subscription family')
+                    !== $replacement->family->value
+                || $this->stringValue($this->rowValue($current, 'subject_reference'), 'Commercial subscription subject')
+                    !== $replacement->subjectReference
+                || $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
+                    !== $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial Trial is unavailable for conversion.');
+            }
+            $this->assertAcceptedTermsIntegrity($current);
+            $effectiveFrom = $this->rowValue($current, 'effective_from');
+            $effectiveUntil = $this->rowValue($current, 'effective_until');
+            if (! is_string($effectiveFrom) || ! is_string($effectiveUntil)) {
+                throw new InvalidArgumentException('Commercial Trial term is unavailable for conversion.');
+            }
+            $trialStartsAt = CarbonImmutable::parse($effectiveFrom);
+            $trialEndsAt = CarbonImmutable::parse($effectiveUntil);
+            $now = CarbonImmutable::now();
+            if ($now->lt($trialStartsAt) || ! $now->lt($trialEndsAt)
+                || $replacement->effectiveFrom < $trialEndsAt->toDateTimeImmutable()) {
+                throw new InvalidArgumentException('Commercial Trial conversion would overlap or use an ineligible Trial.');
+            }
+            $this->assertActivePublishedProduct($replacement);
+            $selection = $definition->selection;
+            $currentOffer = (new CommercialOfferResolver)->resolve(
+                $selection->agreement->definition->providerReference,
+                $selection->price->productReference,
+                $selection->price->productVersion,
+                $selection->price->commercialContextReference,
+                $selection->price->eligibilityReference,
+                $selection->termReference,
+                $replacement->effectiveFrom,
+            );
+            if ($currentOffer->snapshot() !== $selection->snapshot()) {
+                throw new InvalidArgumentException('Accepted Trial conversion terms have changed.');
+            }
+            $this->trialConversionVerifier->verify(new CommercialTrialConversionAcceptanceBinding(
+                $definition->currentTrial,
+                $definition->expectedRevision,
+                $this->stringValue($this->rowValue($current, 'accepted_terms_fingerprint'),
+                    'Commercial Trial terms fingerprint'),
+                $replacement,
+                $selection,
+                $actor,
+                $definition->acceptanceReference,
+            ));
+
+            $paidSubscription = $this->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+                $definition->currentTrial,
+                $replacement,
+            ), $actor, $reason);
+            $this->authority->verify('commercial_subscriptions.convert_trial', $actor, [
+                'trial_subscription_id' => $definition->currentTrial->value,
+                'trial_revision' => $definition->expectedRevision,
+                'trial_terms_fingerprint' => $this->stringValue($this->rowValue($current, 'accepted_terms_fingerprint'),
+                    'Commercial Trial terms fingerprint'),
+            ], [
+                'replacement_subscription_id' => $paidSubscription->value,
+                'replacement_state' => CommercialSubscriptionState::PendingActivation->value,
+                'replacement_terms_fingerprint' => $replacement->termsFingerprint(),
+                'replacement_offer' => $selection->snapshot(),
+                'acceptance_reference' => $definition->acceptanceReference,
+            ], $reason);
+
+            return $paidSubscription;
         }, 3);
     }
 

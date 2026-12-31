@@ -18736,6 +18736,9 @@ The following structured block is part of this sole Status Register; it is not a
           "source_refs": [
             "Documentation/Development/Architecture/CBMS-Greenfield-Development-Roadmap.md §4 GF-07B",
             "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionDefinition.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionAcceptanceBinding.php",
+            "backend/app/Application/Commercial/CommercialTrialConversionAcceptanceEvidenceVerifier.php",
             "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
             "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
           ],
@@ -18743,9 +18746,9 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
             "backend/tests/Feature/Commercial/CommercialInstantTest.php"
           ],
-          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "integration": "11.07–08 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Production acceptance-evidence adapter and verified payment or approved activation path for scheduled conversion, remaining activation evidence, changes, reservations, and clause/adverse-scenario reconciliation. Database checks and qualification deferred.",
           "dependency": "GF-07A",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Map all applicable Roadmap §4 GF-07B obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
