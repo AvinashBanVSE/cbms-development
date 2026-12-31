@@ -9,10 +9,13 @@ use App\Application\Communication\MessageTemplateContractRegistry;
 use App\Application\Communication\MessageTemplateField;
 use App\Application\Communication\MessageTemplateRenderer;
 use App\Application\Communication\MessageTemplateRenderMode;
+use App\Application\Communication\NotificationEventDefinitionContract;
+use App\Application\Communication\NotificationEventOccurrence;
 use App\Application\Communication\RecoveryNoticeEmailEligibility;
 use App\Application\Communication\RecoveryNoticePurposeContract;
 use App\Application\Communication\RecoveryNoticeSystemPrincipal;
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -48,6 +51,65 @@ final class MessageTemplateRendererTest extends TestCase
         self::assertFalse(RecoveryNoticeEmailEligibility::accepts(true, 'holder@example.test '));
         self::assertFalse(RecoveryNoticeEmailEligibility::accepts(true, 'holder example.test'));
         self::assertFalse(RecoveryNoticeEmailEligibility::accepts(true, 'not-an-email'));
+    }
+
+    public function test_occurrence_rendering_uses_only_exact_purpose_authorized_template_fields(): void
+    {
+        $event = new NotificationEventOccurrence(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1,
+            'accounts.owner', 'accounts', 'accounts.owner', 'account.security',
+            new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+                'account_name' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.security'], 'required' => true,
+                ],
+                'profile_note' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.profile'], 'required' => false,
+                ],
+            ], [], [], ['account_name', 'profile_note'], [], ['account.security', 'account.profile'], 'normal'),
+            ['type' => 'main', 'reference' => 'portal-1'],
+            ['account_name' => 'Example account'],
+            CarbonImmutable::parse('2027-01-01T00:00:00Z'), 'committed', null, null,
+        );
+        $registry = new MessageTemplateContractRegistry;
+        $registry->register(new MessageTemplateContract('accounts.security', 1, 'account.security', 'email', 'en', false,
+            'plain_text', [
+                new MessageTemplateField('account_name', 'string', true),
+                new MessageTemplateField('profile_note', 'string', false),
+            ], 100));
+        $renderer = new MessageTemplateRenderer($registry);
+
+        $message = $renderer->renderOccurrence('accounts.security', 1, 'Notice for {{account_name}}.', $event);
+
+        self::assertSame('Notice for Example account.', $message->content);
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Message content disclosure is unavailable.');
+        $renderer->renderOccurrence('accounts.security', 1, 'Private {{profile_note}}.', $event);
+    }
+
+    public function test_occurrence_rendering_rejects_a_template_for_another_purpose(): void
+    {
+        $event = new NotificationEventOccurrence(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1,
+            'accounts.owner', 'accounts', 'accounts.owner', 'account.security',
+            new NotificationEventDefinitionContract('accounts', 'accounts.owner', ['main'], [
+                'account_name' => [
+                    'type' => 'text', 'classification' => 'normal', 'source' => 'accounts',
+                    'allowed_purposes' => ['account.security'], 'required' => true,
+                ],
+            ], [], [], ['account_name'], [], ['account.security'], 'normal'),
+            ['type' => 'main', 'reference' => 'portal-1'], ['account_name' => 'Example account'],
+            CarbonImmutable::parse('2027-01-01T00:00:00Z'), 'committed', null, null,
+        );
+        $registry = new MessageTemplateContractRegistry;
+        $registry->register(new MessageTemplateContract('accounts.recovery', 1, 'account.recovery', 'email', 'en', false,
+            'plain_text', [new MessageTemplateField('account_name', 'string', true)], 100));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Message template purpose does not match its event occurrence.');
+        (new MessageTemplateRenderer($registry))->renderOccurrence('accounts.recovery', 1,
+            'Notice for {{account_name}}.', $event);
     }
 
     public function test_recovery_notice_capability_inventory_binds_owner_approved_required_delivery_rules(): void

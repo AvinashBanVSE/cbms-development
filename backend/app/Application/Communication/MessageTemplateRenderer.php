@@ -11,6 +11,24 @@ final readonly class MessageTemplateRenderer
 {
     public function __construct(private MessageTemplateContractRegistry $contracts) {}
 
+    /** Render only the event's registered fields permitted for its exact purpose. */
+    public function renderOccurrence(
+        string $identity,
+        int $version,
+        string $source,
+        NotificationEventOccurrence $event,
+    ): RenderedMessage {
+        $contract = $this->contracts->require($identity, $version);
+        $event->definition->validateOccurrence($event->purpose, $event->context, $event->payload);
+        if ($contract->purpose !== $event->purpose) {
+            throw new InvalidArgumentException('Message template purpose does not match its event occurrence.');
+        }
+        $authorizedFields = $event->definition->templateFieldsForPurpose($event->purpose);
+        $values = array_intersect_key($event->payload, array_fill_keys($authorizedFields, true));
+
+        return $this->render($identity, $version, $source, $values, $authorizedFields, MessageTemplateRenderMode::Live);
+    }
+
     /**
      * @param  array<string,mixed>  $values
      * @param  list<string>  $authorizedFields
