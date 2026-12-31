@@ -28,7 +28,7 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
     ): int {
         if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
             || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage logical database usage request unavailable.');
         }
         $this->access->authorize($contextKind, $context, $actor, $reason);

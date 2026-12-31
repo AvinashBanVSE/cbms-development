@@ -33,7 +33,7 @@ final class DatabaseObjectStorageLogicalDatabaseUsageReaderTest extends TestCase
                 }
             },
         );
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte", "control\x01byte", "del\x7Fbyte"] as $reason) {
             try {
                 $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
                 self::fail('A control character was accepted in a logical database usage reason.');
