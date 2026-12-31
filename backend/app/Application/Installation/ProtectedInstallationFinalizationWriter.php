@@ -129,7 +129,7 @@ final class ProtectedInstallationFinalizationWriter
                     // invoking this callback, so consumed material is never
                     // reacquired for an idempotent replay.
                     $material = $this->credentials->material($plan, $admission);
-                    $this->assertCredentialMaterial($material, $expiresAt, $plan);
+                    $this->assertCredentialMaterial($material, $ownerSetup, $expiresAt, $plan);
                     $portal = CanonicalIdentifier::generate();
                     $ownershipSet = CanonicalIdentifier::generate();
                     $professional = CanonicalIdentifier::generate();
@@ -332,14 +332,25 @@ final class ProtectedInstallationFinalizationWriter
 
     private function assertCredentialMaterial(
         ProtectedInstallationCredentialMaterial $material,
+        object $ownerSetup,
         CarbonImmutable $expiresAt,
         InstallationStagingPlan $plan,
     ): void {
+        $passwordHash = DatabaseRow::string($ownerSetup, 'password_ciphertext');
+        $encryptedTotpSecret = DatabaseRow::string($ownerSetup, 'seed_ciphertext');
+        $verifiedStep = DatabaseRow::integer($ownerSetup, 'verified_step');
+        $passwordEstablishedAt = CarbonImmutable::parse(DatabaseRow::string($ownerSetup, 'password_established_at'));
+        $totpEnrolledAt = CarbonImmutable::parse(DatabaseRow::string($ownerSetup, 'totp_enrolled_at'));
         if ($material->target->value !== $plan->target->value
             || $material->generation !== $plan->generation
             || $material->account->value !== $plan->accountSubject->value
+            || ! hash_equals($passwordHash, $material->passwordHash)
+            || $material->encryptedTotpSecret !== $encryptedTotpSecret
+            || $material->totpLastStep !== $verifiedStep
+            || ! $material->passwordEstablishedAt->equalTo($passwordEstablishedAt)
+            || ! $material->totpEnrolledAt->equalTo($totpEnrolledAt)
             || $material->passwordEstablishedAt->gte($expiresAt) || $material->totpEnrolledAt->gte($expiresAt)) {
-            throw new InvalidArgumentException('Protected installation credential material binding is unavailable.');
+            throw new InvalidArgumentException('Protected installation credential material does not match persisted setup.');
         }
     }
 

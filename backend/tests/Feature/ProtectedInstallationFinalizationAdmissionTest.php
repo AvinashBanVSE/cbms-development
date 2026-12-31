@@ -530,7 +530,6 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $admission = $this->admission($readiness)->admit(
             $plan, $reconciliation, 'Confirm exact protected installation target', 'finalization-commit',
         );
-        $this->insertCompleteCredentialSetup($plan);
         $material = new ProtectedInstallationCredentialMaterial(
             $plan->target,
             $plan->generation,
@@ -541,6 +540,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             intdiv(CarbonImmutable::now()->getTimestamp(), 30),
             CarbonImmutable::now()->subSecond(),
         );
+        $this->insertCompleteCredentialSetup($plan, $material);
         $provider = new class($material) implements ProtectedInstallationCredentialMaterialProvider
         {
             public int $calls = 0;
@@ -640,7 +640,6 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $admission = $this->admission($readiness)->admit(
             $plan, $reconciliation, 'Confirm exact protected installation target', 'finalization-rollback',
         );
-        $this->insertCompleteCredentialSetup($plan);
         $material = new ProtectedInstallationCredentialMaterial(
             $plan->target,
             $plan->generation,
@@ -648,6 +647,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             password_hash('Isolated-Owner-Password-42!', PASSWORD_ARGON2ID),
             CarbonImmutable::now()->subSecond(), 'not-a-ciphertext', 1, CarbonImmutable::now()->subSecond(),
         );
+        $this->insertCompleteCredentialSetup($plan, $material);
         $provider = new class($material) implements ProtectedInstallationCredentialMaterialProvider
         {
             public function __construct(private readonly ProtectedInstallationCredentialMaterial $material) {}
@@ -676,6 +676,62 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             self::assertSame(0, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
             self::assertSame(0, DB::table('protected_root_identity')->where('account_id', $plan->accountSubject->value)->count());
             self::assertSame(0, DB::table('user_masters')->where('id', $plan->accountSubject->value)->count());
+        }
+    }
+
+    public function test_writer_rejects_credential_material_that_differs_from_locked_owner_setup(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'credential-substitution',
+        );
+        $persisted = new ProtectedInstallationCredentialMaterial(
+            $plan->target,
+            $plan->generation,
+            $plan->accountSubject,
+            password_hash('Persisted-Owner-Password-42!', PASSWORD_ARGON2ID),
+            CarbonImmutable::now()->subSecond(),
+            Crypt::encryptString(random_bytes(20)),
+            intdiv(CarbonImmutable::now()->getTimestamp(), 30),
+            CarbonImmutable::now()->subSecond(),
+        );
+        $this->insertCompleteCredentialSetup($plan, $persisted);
+        $substituted = new ProtectedInstallationCredentialMaterial(
+            $plan->target,
+            $plan->generation,
+            $plan->accountSubject,
+            password_hash('Substituted-Owner-Password-42!', PASSWORD_ARGON2ID),
+            $persisted->passwordEstablishedAt,
+            $persisted->encryptedTotpSecret,
+            $persisted->totpLastStep,
+            $persisted->totpEnrolledAt,
+        );
+        $provider = new class($substituted) implements ProtectedInstallationCredentialMaterialProvider
+        {
+            public function __construct(private readonly ProtectedInstallationCredentialMaterial $material) {}
+
+            public function material(
+                InstallationStagingPlan $plan,
+                InstallationFinalizationAdmission $admission,
+            ): ProtectedInstallationCredentialMaterial {
+                return $this->material;
+            }
+        };
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $provider,
+        );
+
+        $this->expectExceptionMessage('Protected installation credential material does not match persisted setup.');
+        try {
+            $writer->commit($plan, $reconciliation, $admission, 'credential-substitution-write');
+        } finally {
+            self::assertSame('preparing', DB::table('installation_controls')->where('target_id', $plan->target->value)->value('state'));
+            self::assertSame(0, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
         }
     }
 
@@ -952,14 +1008,17 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         ], $overrides));
     }
 
-    private function insertCompleteCredentialSetup(InstallationStagingPlan $plan): void
+    private function insertCompleteCredentialSetup(
+        InstallationStagingPlan $plan,
+        ProtectedInstallationCredentialMaterial $material,
+    ): void
     {
         $this->insertCredentialSetup($plan, [
-            'password_ciphertext' => Crypt::encryptString(password_hash('Isolated-Owner-Password-42!', PASSWORD_ARGON2ID)),
-            'password_established_at' => now()->subSecond(),
-            'seed_ciphertext' => Crypt::encryptString(random_bytes(20)),
-            'verified_step' => intdiv(CarbonImmutable::now()->getTimestamp(), 30),
-            'totp_enrolled_at' => now()->subSecond(),
+            'password_ciphertext' => Crypt::encryptString($material->passwordHash),
+            'password_established_at' => $material->passwordEstablishedAt,
+            'seed_ciphertext' => $material->encryptedTotpSecret,
+            'verified_step' => $material->totpLastStep,
+            'totp_enrolled_at' => $material->totpEnrolledAt,
         ]);
     }
 }
