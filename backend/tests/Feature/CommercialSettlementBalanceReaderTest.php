@@ -12,6 +12,8 @@ use App\Application\Commercial\CommercialPayoutStore;
 use App\Application\Commercial\CommercialSettlementBalanceReader;
 use App\Application\Commercial\CommercialSettlementObligationDefinition;
 use App\Application\Commercial\CommercialSettlementObligationStore;
+use App\Application\Commercial\CommercialSettlementReconciliationDefinition;
+use App\Application\Commercial\CommercialSettlementReconciliationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -190,6 +192,44 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame($obligation->value, $store->register($definition, $actor,
             'authorize settlement registration replay')->value);
         self::assertSame(1, DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->count());
+    }
+
+    public function test_settlement_reconciliation_binds_pending_and_confirmed_payouts_to_the_obligation(): void
+    {
+        [$actor, $obligation, $payouts] = $this->fixture();
+        $payoutStore = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $payoutStore->recordOutcome($payouts[0], 1, new CommercialPayoutOutcomeEvidence(
+            CommercialPayoutState::Successful, 'provider.reconcile.first', 400, 'INR', 'evidence.reconcile.first',
+        ), $actor, 'confirm partial settlement before reconciliation');
+        $pending = $payoutStore->initiate(new CommercialPayoutDefinition(
+            'provider.main', 'provider.beneficiary', 'bank.method', 'INR',
+            [['obligation_reference' => 'obligation.1', 'amount_minor' => 600]], 'payout.reconcile.pending',
+        ), $actor, 'reserve remaining settlement before reconciliation');
+
+        $definition = new CommercialSettlementReconciliationDefinition(
+            'provider.main', 'obligation.1', 'reconciliation:obligation.1',
+        );
+        $reconciliations = new CommercialSettlementReconciliationStore($this);
+        $reconciliation = $reconciliations->reconcileObligation($definition, $actor,
+            'reconcile confirmed and pending settlement');
+        $report = $reconciliations->report($reconciliation);
+
+        self::assertSame('uncertain', $report['outcome']);
+        self::assertSame(1000, $report['expected_minor']);
+        self::assertSame(600, $report['reserved_minor']);
+        self::assertSame(400, $report['settled_minor']);
+        self::assertSame(600, $report['outstanding_minor']);
+        self::assertIsArray($report['unresolved']);
+        self::assertCount(1, $report['unresolved']);
+        self::assertIsArray($report['unresolved'][0]);
+        self::assertSame($pending->value, $report['unresolved'][0]['payout_id']);
+        self::assertSame($reconciliation->value, $reconciliations->reconcileObligation($definition, $actor,
+            'replay unchanged settlement reconciliation')->value);
+
+        $payoutStore->process($pending, 1, $actor, 'mark payout processing after reconciliation');
+        $this->expectExceptionMessage('Commercial settlement reconciliation reference conflicts.');
+        $reconciliations->reconcileObligation($definition, $actor,
+            'reject stale settlement reconciliation after payout state changes');
     }
 
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void
