@@ -21,6 +21,19 @@ final readonly class EvidenceBackedNotificationPolicyApplicabilityResolver imple
             throw new InvalidArgumentException('Notification policy applicability context is unavailable.');
         }
 
+        // Selected Entities is an exact, immutable target list in the effective
+        // policy configuration. It never expands through hierarchy or later
+        // membership changes, so exact identity comparison needs no inferred
+        // membership fallback.
+        if (($policy->configuration->applicability['mode'] ?? null) === 'selected_entities') {
+            $entityIds = $policy->configuration->applicability['entity_ids'] ?? null;
+            if (! is_array($entityIds) || ! array_is_list($entityIds)) {
+                throw new InvalidArgumentException('Notification policy applicability authority is unavailable.');
+            }
+
+            return in_array($contextReference, $entityIds, true);
+        }
+
         $evidence = $this->evidence->forPolicyOccurrence($policy, $occurrence);
         if ($evidence === null
             || $evidence->policyId->value !== $policy->policyId->value
