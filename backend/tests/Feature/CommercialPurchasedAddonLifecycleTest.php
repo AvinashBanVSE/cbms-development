@@ -642,6 +642,99 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->where('id', $addonRenewal->value)->value('replaces_addon_id'));
     }
 
+    public function test_base_renewal_allows_an_overlapping_addon_compatible_with_the_replacement_product(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $currentAddonDefinition = $this->definition($subscription);
+        $currentAddon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            $currentAddonDefinition->type,
+            $currentAddonDefinition->subjectReference,
+            $currentAddonDefinition->commercialAccountReference,
+            $currentAddonDefinition->addonReference,
+            $currentAddonDefinition->addonVersion,
+            'addon:base-renewal:compatible',
+            $currentAddonDefinition->baseSubscription,
+            null,
+            $currentAddonDefinition->acceptedTerms,
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        ), $actor, 'create Add-on spanning compatible base terms');
+        $addons->transition($currentAddon, 1, CommercialAddonState::Active, $actor,
+            'activate Add-on spanning compatible base terms');
+
+        $renewal = (new CommercialSubscriptionStore($this))->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+                'customer.base.addon-test', 1,
+                ['price_reference' => 'approved.price.addon.renewal', 'policy_reference' => 'approved.policy.addon'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            )), $actor, 'renew with compatible purchased Add-on');
+
+        self::assertSame($subscription->value,
+            DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('replaces_subscription_id'));
+        self::assertSame(CommercialAddonState::Active->value,
+            DB::table('commercial_purchased_addons')->where('id', $currentAddon->value)->value('state'));
+    }
+
+    public function test_base_renewal_rejects_an_overlapping_addon_incompatible_with_the_replacement_product(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $currentAddonDefinition = $this->definition($subscription);
+        $currentAddon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            $currentAddonDefinition->type,
+            $currentAddonDefinition->subjectReference,
+            $currentAddonDefinition->commercialAccountReference,
+            $currentAddonDefinition->addonReference,
+            $currentAddonDefinition->addonVersion,
+            'addon:base-renewal:incompatible',
+            $currentAddonDefinition->baseSubscription,
+            null,
+            $currentAddonDefinition->acceptedTerms,
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        ), $actor, 'create add-on spanning the next base term');
+        $addons->transition($currentAddon, 1, CommercialAddonState::Active, $actor,
+            'activate add-on spanning the next base term');
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $targetVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.base.no-addons', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register replacement Product without Add-on support');
+        $catalogue->transitionVersion($targetVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish replacement Product without Add-on support');
+        $targetId = DB::table('commercial_catalogues')->where('stable_reference', 'customer.base.no-addons')->value('id');
+        self::assertIsString($targetId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($targetId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate replacement Product without Add-on support');
+
+        try {
+            (new CommercialSubscriptionStore($this))->scheduleRenewal(
+                new CommercialSubscriptionRenewalDefinition($subscription, new CommercialSubscriptionDefinition(
+                    CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+                    'customer.base.no-addons', 1,
+                    ['price_reference' => 'approved.price.no-addons', 'policy_reference' => 'approved.policy.addon'],
+                    new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                    new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+                )), $actor, 'reject renewal with unresolved incompatible Add-on');
+            self::fail('A base renewal ignored an overlapping incompatible purchased Add-on.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Existing purchased add-on requires explicit resolution before base subscription renewal.',
+                $exception->getMessage(),
+            );
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->exists());
+        self::assertSame(CommercialAddonState::Active->value,
+            DB::table('commercial_purchased_addons')->where('id', $currentAddon->value)->value('state'));
+    }
+
     public function test_addon_renewal_cannot_move_to_an_unrelated_new_base_subscription(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));

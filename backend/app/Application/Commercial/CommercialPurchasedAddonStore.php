@@ -763,12 +763,10 @@ final readonly class CommercialPurchasedAddonStore
 
     private function lockEntitlementScope(CommercialPurchasedAddonDefinition $definition): void
     {
-        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-            'commercial-purchased-addon-entitlements:'.implode("\0", [
-                $definition->subjectReference,
-                $definition->commercialAccountReference,
-            ]),
-        ]);
+        CommercialEntitlementScopeLock::acquire(
+            $definition->subjectReference,
+            $definition->commercialAccountReference,
+        );
     }
 
     /** @return array<string,mixed> */

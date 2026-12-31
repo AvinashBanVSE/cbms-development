@@ -278,6 +278,10 @@ final readonly class CommercialSubscriptionStore
             SecurityChangeFence::acquire();
             $replacement = $definition->replacement;
             $this->lockSubject($replacement);
+            CommercialEntitlementScopeLock::acquire(
+                $replacement->subjectReference,
+                $replacement->commercialAccountReference,
+            );
             $current = DB::table('commercial_subscriptions')->where('id', $definition->currentSubscription->value)
                 ->lockForUpdate()->first();
             if ($current === null
@@ -345,6 +349,7 @@ final readonly class CommercialSubscriptionStore
                 throw new InvalidArgumentException('Commercial subscription renewal would overlap the current term.');
             }
             $this->assertActivePublishedProduct($replacement, false);
+            $this->assertRenewalAddonCompatibility($replacement, $definition->currentSubscription->value);
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->definitionSnapshot($id->value, $replacement,
                 CommercialSubscriptionState::PendingActivation, 1, $definition->currentSubscription->value);
@@ -526,6 +531,176 @@ final readonly class CommercialSubscriptionStore
         if (! $eligible) {
             throw new InvalidArgumentException('Commercial subscription product is not eligible.');
         }
+    }
+
+    private function assertRenewalAddonCompatibility(
+        CommercialSubscriptionDefinition $replacement,
+        string $currentSubscriptionId,
+    ): void {
+        $encodedProduct = DB::table('commercial_catalogue_versions as versions')
+            ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', $replacement->productReference)
+            ->where('versions.version', $replacement->productVersion)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->value('versions.definition');
+        if (! is_string($encodedProduct)) {
+            throw new InvalidArgumentException('Commercial subscription renewal Product is unavailable.');
+        }
+        try {
+            $decodedProduct = json_decode($encodedProduct, true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($decodedProduct) || array_is_list($decodedProduct)) {
+                throw new InvalidArgumentException('Commercial subscription renewal Product is unavailable.');
+            }
+            $product = CommercialProductDefinition::fromArray($decodedProduct);
+        } catch (JsonException|InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Commercial subscription renewal Product is unavailable.',
+                previous: $exception);
+        }
+        if ($product->family !== $replacement->family) {
+            throw new InvalidArgumentException('Commercial subscription renewal Product is unavailable.');
+        }
+
+        $addons = DB::table('commercial_purchased_addons')
+            ->where('base_subscription_id', $currentSubscriptionId)
+            ->whereIn('state', [CommercialAddonState::PendingActivation->value, CommercialAddonState::Active->value,
+                CommercialAddonState::Suspended->value])
+            ->lockForUpdate()->get();
+        foreach ($addons as $row) {
+            if ($this->stringValue($this->rowValue($row, 'subject_reference'), 'Purchased add-on subject')
+                    !== $replacement->subjectReference
+                || $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account')
+                    !== $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Purchased add-on base subscription binding is unavailable.');
+            }
+            $effectiveFrom = new \DateTimeImmutable($this->stringValue(
+                $this->rowValue($row, 'effective_from'), 'Purchased add-on effective start',
+            ));
+            $effectiveUntilValue = $this->rowValue($row, 'effective_until');
+            $effectiveUntil = $effectiveUntilValue === null ? null : new \DateTimeImmutable(
+                $this->stringValue($effectiveUntilValue, 'Purchased add-on effective end'),
+            );
+            if (($replacement->effectiveUntil !== null && $effectiveFrom >= $replacement->effectiveUntil)
+                || ($effectiveUntil !== null && $effectiveUntil <= $replacement->effectiveFrom)) {
+                continue;
+            }
+
+            $terms = $this->decodeTerms($this->stringValue(
+                $this->rowValue($row, 'accepted_terms'), 'Purchased add-on accepted terms',
+            ));
+            $addon = new CommercialPurchasedAddonDefinition(
+                CommercialAddonType::from($this->stringValue($this->rowValue($row, 'addon_type'),
+                    'Purchased add-on type')),
+                $this->stringValue($this->rowValue($row, 'subject_reference'), 'Purchased add-on subject'),
+                $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+                $this->stringValue($this->rowValue($row, 'addon_reference'), 'Purchased add-on reference'),
+                $this->integerValue($this->rowValue($row, 'addon_version')),
+                $this->stringValue($this->rowValue($row, 'idempotency_key'), 'Purchased add-on idempotency key'),
+                CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'base_subscription_id'),
+                    'Purchased add-on base subscription')),
+                null,
+                $terms,
+                $effectiveFrom,
+                $effectiveUntil,
+            );
+            $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+                'Purchased add-on accepted terms fingerprint');
+            if (! hash_equals($fingerprint, $addon->termsFingerprint())) {
+                throw new InvalidArgumentException('Purchased add-on accepted terms integrity check failed.');
+            }
+
+            $encodedAddon = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::AddonType->value)
+                ->where('catalogues.stable_reference', $addon->addonReference)
+                ->where('versions.version', $addon->addonVersion)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($encodedAddon)) {
+                throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.');
+            }
+            try {
+                $decodedAddon = json_decode($encodedAddon, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($decodedAddon) || array_is_list($decodedAddon)) {
+                    throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.');
+                }
+                $addonDefinition = CommercialAddonDefinition::fromArray($decodedAddon);
+            } catch (JsonException|InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Purchased add-on catalogue definition is unavailable.',
+                    previous: $exception);
+            }
+
+            $compatible = $addonDefinition->type === $addon->type
+                && in_array($addon->type->value, $product->allowedAddonTypes, true)
+                && $addonDefinition->appliesTo($replacement->family, $replacement->productReference,
+                    $replacement->productVersion);
+            if ($compatible && $this->duplicatesProductBooleanEntitlement($addonDefinition, $product)) {
+                $compatible = false;
+            }
+            if (! $compatible) {
+                throw new InvalidArgumentException(
+                    'Existing purchased add-on requires explicit resolution before base subscription renewal.',
+                );
+            }
+        }
+    }
+
+    private function duplicatesProductBooleanEntitlement(
+        CommercialAddonDefinition $addon,
+        CommercialProductDefinition $product,
+    ): bool {
+        foreach ($addon->entitlementBindings as $binding) {
+            if (! in_array($binding['entitlement_reference'], $product->entitlementReferences, true)) {
+                continue;
+            }
+            $encoded = DB::table('commercial_catalogue_versions as versions')
+                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
+                ->where('catalogues.stable_reference', $binding['entitlement_reference'])
+                ->where('versions.version', $binding['entitlement_version'])
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Purchased add-on entitlement binding is unavailable.');
+            }
+            try {
+                $decoded = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($decoded) || array_is_list($decoded)) {
+                    throw new InvalidArgumentException('Purchased add-on entitlement binding is unavailable.');
+                }
+                $entitlement = CommercialEntitlementDefinition::fromArray($decoded);
+            } catch (JsonException|InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Purchased add-on entitlement binding is unavailable.',
+                    previous: $exception);
+            }
+            if ($entitlement->valueType === 'boolean') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array<string,mixed> */
+    private function decodeTerms(string $encoded): array
+    {
+        try {
+            $terms = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Purchased add-on accepted terms are unavailable.', previous: $exception);
+        }
+        if (! is_array($terms) || array_is_list($terms)) {
+            throw new InvalidArgumentException('Purchased add-on accepted terms are unavailable.');
+        }
+        $result = [];
+        foreach ($terms as $key => $value) {
+            if (! is_string($key)) {
+                throw new InvalidArgumentException('Purchased add-on accepted terms are unavailable.');
+            }
+            $result[$key] = $value;
+        }
+
+        return $result;
     }
 
     private function publishedProduct(object $subscription): CommercialProductDefinition

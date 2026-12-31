@@ -18678,15 +18678,18 @@ The following structured block is part of this sole Status Register; it is not a
             "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
             "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
             "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
-            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
+            "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php"
           ],
           "test_refs": [
             "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
             "backend/tests/Feature/Commercial/CommercialInstantTest.php"
           ],
-          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "integration": "11.07–08 finite Trial activation and restoration; 11.09 base renewal serializes the purchased-Add-on entitlement scope and checks each overlapping dependent Add-on bound to the source subscription against the exact published replacement Product/Add-on versions, including Boolean duplication. Incompatible accepted terms are rejected without mutation. Positive and negative feature test source exists. Internal only; focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Activation evidence, grace and extension policy, conversion, executable upgrade/downgrade/amendment effects, capacity/usage and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Every exact source clause and applicable positive, negative, boundary, lifecycle, concurrency and recovery scenario is mapped to implementation, tests, qualification evidence and independent review.",
@@ -18709,15 +18712,18 @@ The following structured block is part of this sole Status Register; it is not a
             "Documentation/Development/Architecture/CBMS-Foundation-Requirement-Map.md",
             "backend/app/Application/Commercial/CommercialSubscriptionStore.php",
             "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
-            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
+            "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
+            "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php"
           ],
           "test_refs": [
             "backend/tests/Feature/CommercialSubscriptionLifecycleTest.php",
+            "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
             "backend/tests/Feature/Commercial/CommercialInstantTest.php"
           ],
-          "integration": "11.07–08 finite Trial activation and restoration, 11.11 agreement dates. Internal only.",
+          "integration": "11.07–08 finite Trial activation and restoration; 11.09 base renewal serializes the purchased-Add-on entitlement scope and checks each overlapping dependent Add-on bound to the source subscription against the exact published replacement Product/Add-on versions, including Boolean duplication. Incompatible accepted terms are rejected without mutation. Positive and negative feature test source exists. Internal only; focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Activation evidence, grace and extension policy, conversion, changes, reservations and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
+          "remaining": "Activation evidence, grace and extension policy, conversion, executable upgrade/downgrade/amendment effects, capacity/usage and restoration checks. Reconcile remaining clauses and adverse scenarios. Database checks and qualification deferred.",
           "dependency": "Package prerequisites and cross-package dependencies recorded in the Status Register.",
           "independent_acceptance": "PENDING",
           "closure_criteria": "The exact source obligation, applicable scenarios, implementation, regression tests, mandatory qualification and independent review are source-bound and recorded.",
@@ -18741,6 +18747,7 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/app/Application/Commercial/CommercialTrialConversionAcceptanceEvidenceVerifier.php",
             "backend/app/Application/Commercial/CommercialSubscriptionChangeStore.php",
             "backend/app/Application/Commercial/CommercialPurchasedAddonStore.php",
+            "backend/app/Application/Commercial/CommercialEntitlementScopeLock.php",
             "backend/app/Application/Commercial/CommercialOrderStore.php",
             "backend/app/Application/Commercial/CommercialProviderAgreementDefinition.php",
             "backend/app/Application/Commercial/CommercialTrialEligibilityGuard.php"
@@ -18751,9 +18758,9 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php",
             "backend/tests/Feature/Commercial/CommercialInstantTest.php"
           ],
-          "integration": "11.07–09 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Scheduled changes can be withdrawn before effective time. A second Draft/Pending subscription change is rejected under the source subscription lock until the existing change is explicitly resolved. Purchased Add-on transitions verify accepted-term integrity before every lifecycle mutation, and exact retries replay the same history-bound revision only for the original actor and reason. Internal only.",
+          "integration": "11.07–09 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Scheduled changes can be withdrawn before effective time. A second Draft/Pending subscription change is rejected under the source subscription lock until the existing change is explicitly resolved. Purchased Add-on transitions verify accepted-term integrity before every lifecycle mutation, and exact retries replay the same history-bound revision only for the original actor and reason. Base renewal serializes the Add-on entitlement scope and rejects overlapping dependent Add-ons that are incompatible with the exact replacement Product/version or duplicate a Boolean entitlement, without deleting or changing the accepted Add-on. Positive and negative feature test source exists. Focused database execution is deferred because the required DB_HOST=cbms-postgres runtime is unavailable. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
-          "remaining": "Production acceptance-evidence adapter and verified payment or approved activation path for scheduled conversion; executable upgrade/downgrade/amendment effects; capacity, usage, add-on and restoration revalidation; and clause/adverse-scenario reconciliation. Database checks and qualification deferred.",
+          "remaining": "Production acceptance-evidence adapter and verified payment or approved activation path for scheduled conversion; executable upgrade/downgrade/amendment effects; capacity, usage and restoration integration; full cross-package revalidation and clause/adverse-scenario reconciliation. Database checks and qualification deferred.",
           "dependency": "GF-07A",
           "independent_acceptance": "PENDING",
           "closure_criteria": "Map all applicable Roadmap §4 GF-07B obligations to implementation and tests. Require verification, qualification and independent review for acceptance.",
