@@ -119,6 +119,26 @@ final class DatabaseReferenceDataActivationStoreTest extends TestCase implements
         self::assertSame(0, DB::table('platform_reference_data_active_versions')->count());
     }
 
+    public function test_control_characters_in_activation_reason_are_rejected_before_authorization_or_persistence(): void
+    {
+        $batch = $this->stage('india.state', 1, "code,label\nS1,Synthetic State\n");
+        $this->operations = [];
+        $store = new DatabaseReferenceDataActivationStore($this);
+
+        foreach (["invalid\x01reason", "invalid\x1Breason", "invalid\x7Freason"] as $reason) {
+            try {
+                $store->activate($batch, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A reference-data activation reason containing a control character was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Reference-data activation reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame([], $this->operations);
+        self::assertSame(0, DB::table('platform_reference_data_activations')->count());
+        self::assertSame(0, DB::table('platform_reference_data_active_versions')->count());
+    }
+
     public function test_activation_history_cannot_be_rewritten_or_deleted(): void
     {
         $batch = $this->stage('india.state', 1, "code,label\nS1,Synthetic State\n");

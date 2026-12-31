@@ -21,7 +21,7 @@ final class DatabaseReferenceDataImportStore implements ReferenceDataImportStore
     public function stage(ReferenceDataImportBatch $batch, CanonicalIdentifier $actor, string $reason): string
     {
         if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Reference-data import reason is unavailable.');
         }
         $identity = ['dataset' => $batch->dataset, 'version' => $batch->version];

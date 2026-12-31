@@ -138,6 +138,21 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
         self::assertSame(0, DB::table('platform_reference_data_import_batches')->count());
     }
 
+    public function test_control_characters_in_staging_reason_are_rejected_before_authorization_or_persistence(): void
+    {
+        foreach (["invalid\x01reason", "invalid\x1Breason", "invalid\x7Freason"] as $reason) {
+            try {
+                $this->stage($this->store(), $this->batch(), $reason);
+                self::fail('A reference-data staging reason containing a control character was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Reference-data import reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame([], $this->operations);
+        self::assertSame(0, DB::table('platform_reference_data_import_batches')->count());
+    }
+
     private function store(): DatabaseReferenceDataImportStore
     {
         return new DatabaseReferenceDataImportStore($this);

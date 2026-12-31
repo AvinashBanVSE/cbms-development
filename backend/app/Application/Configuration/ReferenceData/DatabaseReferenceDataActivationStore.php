@@ -177,7 +177,7 @@ final readonly class DatabaseReferenceDataActivationStore implements ReferenceDa
     private static function assertReason(string $reason): void
     {
         if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Reference-data activation reason is unavailable.');
         }
     }
