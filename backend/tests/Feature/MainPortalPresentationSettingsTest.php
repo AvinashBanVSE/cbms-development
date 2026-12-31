@@ -51,6 +51,18 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
             new ExecutionTransaction(new EventRegistry),
         );
 
+        foreach (["invalid\x01reason", "invalid\x7Freason"] as $reason) {
+            try {
+                $settings->set($portal, 'platform.date_display_format', 'YYYY-MM-DD', 0,
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
+                self::fail('A control character was accepted in a Main Portal setting reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Main Portal presentation setting change is unavailable.', $exception->getMessage());
+            }
+        }
+        self::assertSame(0, DB::table('main_portal_presentation_setting_revisions')
+            ->where('portal_id', $portal->value)->where('setting_key', 'platform.date_display_format')->count());
+
         $initial = $settings->read($portal);
         self::assertSame('DD/MM/YYYY', $initial['platform.date_display_format']->value);
         self::assertSame('default', $initial['platform.date_display_format']->source);

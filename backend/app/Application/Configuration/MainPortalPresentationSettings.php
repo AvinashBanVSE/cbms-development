@@ -46,7 +46,7 @@ final readonly class MainPortalPresentationSettings
     ): int {
         if (! in_array($key, self::KEYS, true) || $expectedRevision < 0 || $expectedRevision === PHP_INT_MAX
             || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Main Portal presentation setting change is unavailable.');
         }
         $definition = $this->definition($key);
