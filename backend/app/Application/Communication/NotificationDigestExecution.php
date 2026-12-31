@@ -76,13 +76,33 @@ final class NotificationDigestExecution
             }
             throw new InvalidArgumentException('Completed notification digest intent has inconsistent delivery work.');
         }
+        $occurrenceRow = DB::table('communication_notification_schedule_occurrences')
+            ->where('id', $collectionRow->occurrence_id)->lockForUpdate()->first();
+        if ($intentState === NotificationIntentState::Suppressed->value
+            && $occurrenceRow !== null
+            && DatabaseRow::string($occurrenceRow, 'state') === NotificationScheduleOccurrenceState::Skipped->value
+            && ! DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)->exists()
+            && ! DB::table('communication_notification_deliveries')->where('idempotency_key', $deliveryKey)->exists()) {
+            return;
+        }
         if ($intentState !== NotificationIntentState::Processing->value) {
             throw new InvalidArgumentException('Processing notification digest intent is unavailable.');
         }
-        $occurrenceRow = DB::table('communication_notification_schedule_occurrences')
-            ->where('id', $collectionRow->occurrence_id)->lockForUpdate()->first();
         if ($occurrenceRow === null || DatabaseRow::string($occurrenceRow, 'state') !== NotificationScheduleOccurrenceState::Processing->value) {
             throw new InvalidArgumentException('Processing notification occurrence is unavailable for digest completion.');
+        }
+        if (! DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)->exists()) {
+            $this->timing->transitionIntent(
+                CanonicalIdentifier::fromString($intentId), DatabaseRow::integer($intentRow, 'revision'),
+                NotificationIntentState::Suppressed, $actor, $reason,
+            );
+            $this->timing->transitionOccurrence(
+                CanonicalIdentifier::fromString(DatabaseRow::string($occurrenceRow, 'id')),
+                DatabaseRow::integer($occurrenceRow, 'revision'),
+                NotificationScheduleOccurrenceState::Skipped, $actor, $reason,
+            );
+
+            return;
         }
         $this->deliveries->materializePending(
             $delivery,
