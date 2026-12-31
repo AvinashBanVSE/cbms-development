@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\DatabaseNotificationSpecificUserEligibilityReader;
+use App\Application\Communication\DatabaseNotificationRoleRecipientEligibilityReader;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -56,6 +57,48 @@ final class DatabaseNotificationSpecificUserEligibilityReaderTest extends TestCa
         self::assertNull($reader->eligibleCandidate(
             $account->value, 'main', $portal->value, 'account.security', 'event', null,
         ));
+    }
+
+    public function test_role_reader_resolves_only_active_exact_scope_assignments(): void
+    {
+        [$account, $portal, $occurredAt] = $this->activeMainAccount();
+        $role = CanonicalIdentifier::generate();
+        $assignment = CanonicalIdentifier::generate();
+        $createdAt = $occurredAt->subSecond();
+        DB::table('authorization_roles')->insert([
+            'id' => $role->value, 'owner_kind' => 'main', 'owner_id' => $portal->value,
+            'name' => 'Notification recipient fixture', 'state' => 'Active', 'version' => 1,
+        ]);
+        DB::table('authorization_role_versions')->insert([
+            'role_id' => $role->value, 'version' => 1, 'name' => 'Notification recipient fixture',
+            'description' => 'Isolated synthetic recipient authority fixture.', 'state' => 'Active',
+            'template_id' => null, 'template_version' => null, 'permission_ids' => '[]', 'recorded_at' => $createdAt,
+        ]);
+        DB::table('authorization_role_assignments')->insert([
+            'id' => $assignment->value, 'role_id' => $role->value,
+            'account_id' => $account->value, 'created_at' => $createdAt,
+        ]);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+        $reader = new DatabaseNotificationRoleRecipientEligibilityReader(
+            new DatabaseNotificationSpecificUserEligibilityReader,
+        );
+
+        $current = $reader->eligibleCandidates(
+            $role->value, 'main', $portal->value, 'account.security', 'current_authorized', null,
+        );
+        $atEvent = $reader->eligibleCandidates(
+            $role->value, 'main', $portal->value, 'account.security', 'event', $occurredAt,
+        );
+        $foreignScope = $reader->eligibleCandidates(
+            $role->value, 'main', CanonicalIdentifier::generate()->value,
+            'account.security', 'current_authorized', null,
+        );
+
+        self::assertCount(1, $current);
+        self::assertCount(1, $atEvent);
+        self::assertSame($account->value, $current[0]->reference);
+        self::assertSame($portal->value, $current[0]->contextReference);
+        self::assertSame([], $foreignScope);
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier,CarbonImmutable} */

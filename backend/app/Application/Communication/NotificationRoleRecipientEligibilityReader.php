@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
+
 /** Resolves current eligible members of one exact registered role and context. */
 interface NotificationRoleRecipientEligibilityReader
 {
@@ -14,5 +16,6 @@ interface NotificationRoleRecipientEligibilityReader
         string $contextReference,
         string $purpose,
         string $eventTimeBasis,
+        ?CarbonImmutable $occurredAt,
     ): array;
 }

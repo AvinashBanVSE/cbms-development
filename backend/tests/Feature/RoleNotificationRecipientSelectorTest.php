@@ -11,6 +11,7 @@ use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRoleRecipientEligibilityReader;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
 use App\Application\Communication\RoleNotificationRecipientSelector;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -29,9 +30,9 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
 
             public function __construct(private readonly array $candidates) {}
 
-            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
-                $this->received = [$roleReference, $context, $contextReference, $purpose, $eventTimeBasis];
+                $this->received = [$roleReference, $context, $contextReference, $purpose, $eventTimeBasis, $occurredAt];
 
                 return $this->candidates;
             }
@@ -42,14 +43,14 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
         $selection = $registry->resolve($this->request($role));
 
         self::assertSame($candidates, $selection->recipients);
-        self::assertSame([$role, 'main', 'portal-1', 'account.security', 'current_authorized'], $reader->received);
+        self::assertSame([$role, 'main', 'portal-1', 'account.security', 'current_authorized', null], $reader->received);
     }
 
     public function test_empty_authoritative_role_membership_returns_no_recipients(): void
     {
         $reader = new class implements NotificationRoleRecipientEligibilityReader
         {
-            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [];
             }
@@ -64,7 +65,7 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationRoleRecipientEligibilityReader
         {
-            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 return [new NotificationRecipientCandidate(
                     '018f2b1a-9c10-7abc-8def-0123456789ac', 'organization', $contextReference, 'member:synthetic',
@@ -81,7 +82,7 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
     {
         $reader = new class implements NotificationRoleRecipientEligibilityReader
         {
-            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis): array
+            public function eligibleCandidates(string $roleReference, string $context, string $contextReference, string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
             {
                 throw new InvalidArgumentException('Missing role reached authority reader.');
             }
@@ -91,11 +92,39 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
         (new RoleNotificationRecipientSelector($reader, 'role'))->resolve($this->request('missing', 'text'));
     }
 
-    private function request(string $role, string $fieldType = 'uuid'): NotificationRecipientSelectionRequest
+    public function test_event_time_basis_is_passed_to_role_authority_reader(): void
+    {
+        $occurredAt = CarbonImmutable::parse('2027-01-01T12:00:00Z');
+        $reader = new class implements NotificationRoleRecipientEligibilityReader
+        {
+            public ?CarbonImmutable $received = null;
+
+            public function eligibleCandidates(string $roleReference, string $context, string $contextReference,
+                string $purpose, string $eventTimeBasis, ?CarbonImmutable $occurredAt): array
+            {
+                $this->received = $occurredAt;
+
+                return [];
+            }
+        };
+
+        (new RoleNotificationRecipientSelector($reader, 'role'))->resolve(
+            $this->request('018f2b1a-9c10-7abc-8def-0123456789ab', 'uuid', 'event', $occurredAt),
+        );
+
+        self::assertSame($occurredAt, $reader->received);
+    }
+
+    private function request(
+        string $role,
+        string $fieldType = 'uuid',
+        string $eventTimeBasis = 'current_authorized',
+        ?CarbonImmutable $occurredAt = null,
+    ): NotificationRecipientSelectionRequest
     {
         $capability = new NotificationRecipientCapabilityContract(
             'security.role', 'role', 'main', 'account.security', 'current eligible assignee',
-            'safe current role projection', 'current_authorized',
+            'safe current role projection', $eventTimeBasis,
         );
         $event = new NotificationEventDefinitionContract(
             'security', 'security.account', ['main'], [
@@ -110,6 +139,7 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
 
         return new NotificationRecipientSelectionRequest(
             $event, $capability, 'account.security', ['type' => 'main', 'reference' => 'portal-1'], ['role' => $role],
+            occurredAt: $occurredAt,
         );
     }
 }

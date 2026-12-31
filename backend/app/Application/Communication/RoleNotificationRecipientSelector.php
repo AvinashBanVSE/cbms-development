@@ -40,6 +40,7 @@ final readonly class RoleNotificationRecipientSelector implements NotificationRe
             $request->context['reference'],
             $request->purpose,
             $request->capability->eventTimeBasis,
+            $request->occurredAt,
         );
         if (! array_is_list($candidates)) {
             throw new InvalidArgumentException('Notification role eligibility is unavailable.');
