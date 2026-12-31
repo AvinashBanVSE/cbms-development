@@ -653,6 +653,25 @@ final class ExecutionIntegrityTest extends TestCase
         ]);
     }
 
+    public function test_committed_reconciliation_rejects_original_request_binding_drift(): void
+    {
+        $reconciler = new AttemptReconciler;
+        $binding = hash('sha256', 'original-request');
+        $attempt = $reconciler->fence('Approval', 'orders.change', 'tenant-binding', 'binding-drift',
+            hash('sha256', 'command'), $binding);
+
+        try {
+            $reconciler->recordCommitted($attempt, 'Approval', 'orders.change', 'actor-1', 'tenant-binding', 'entity-1',
+                hash('sha256', 'different-request'));
+            self::fail('Committed reconciliation accepted evidence for a different original request.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Committed outcome evidence is unavailable.', $error->getMessage());
+        }
+
+        self::assertSame('uncertain', DB::table('execution_attempts')->where('id', $attempt)->value('status'));
+        self::assertSame(0, DB::table('mandatory_audit')->where('attempt_id', $attempt)->count());
+    }
+
     public function test_outbox_claim_requires_registered_event_and_receipt(): void
     {
         $envelope = $this->envelope();

@@ -142,14 +142,19 @@ final class AttemptReconciler
     }
 
     /** Reconcile a verified committed outcome into the same attempt; no business mutation is performed here. */
-    public function recordCommitted(string $attemptId, string $owner, string $operation, string $actor, string $context, string $outcome): void
+    public function recordCommitted(string $attemptId, string $owner, string $operation, string $actor, string $context, string $outcome,
+        ?string $requestBinding = null): void
     {
         if ($attemptId === '' || $owner === '' || $operation === '' || $actor === '' || $context === '' || $outcome === '') {
             throw new InvalidArgumentException('Invalid committed outcome evidence.');
         }
-        DB::transaction(function () use ($attemptId, $owner, $operation, $actor, $context, $outcome): void {
+        if ($requestBinding !== null && preg_match('/^[a-f0-9]{64}$/D', $requestBinding) !== 1) {
+            throw new InvalidArgumentException('Invalid committed outcome request binding.');
+        }
+        DB::transaction(function () use ($attemptId, $owner, $operation, $actor, $context, $outcome, $requestBinding): void {
             $row = DB::table('execution_attempts')->where('id', $attemptId)->lockForUpdate()->first();
-            if ($row === null || $row->status !== 'uncertain' || $row->owner !== $owner || $row->operation !== $operation || $row->context_key !== $context) {
+            if ($row === null || $row->status !== 'uncertain' || $row->owner !== $owner || $row->operation !== $operation
+                || $row->context_key !== $context || $row->request_binding !== $requestBinding) {
                 throw new InvalidArgumentException('Committed outcome evidence is unavailable.');
             }
             $audits = DB::table('mandatory_audit')->where('attempt_id', $attemptId)->lockForUpdate()->get();

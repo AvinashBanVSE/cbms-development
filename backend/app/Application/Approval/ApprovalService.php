@@ -475,7 +475,8 @@ final class ApprovalService
 
                     return $evidence;
                 }
-                $this->reconciler->recordCommitted($attemptId, 'Approval', $operation->identity(), $context->actorReference, $request->business_context, 'reconciled:'.$evidence->reference);
+                $this->reconciler->recordCommitted($attemptId, 'Approval', $operation->identity(), $context->actorReference,
+                    $request->business_context, 'reconciled:'.$evidence->reference, hash('sha256', 'approval-request:'.$requestId));
                 if (in_array($request->state, [ApprovalRequestState::APPROVED->value], true)) {
                     $this->transitionRequest($request, ApprovalRequestState::COMPLETED, $context->actorReference, 'reconciled_completed', $evidence->effectiveAt, ['reference' => $evidence->reference]);
                 }
@@ -625,7 +626,7 @@ final class ApprovalService
                     throw new ApprovalSecureError;
                 }
                 $this->reconciler->recordCommitted($attempt->id, 'Approval', $operation->identity(),
-                    $current->actorReference, $context->businessContext, 'reconciled:'.$evidence->reference);
+                    $current->actorReference, $context->businessContext, 'reconciled:'.$evidence->reference, $requestBinding);
 
                 return $evidence;
             }
