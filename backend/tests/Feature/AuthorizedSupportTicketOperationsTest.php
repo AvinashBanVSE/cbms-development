@@ -171,15 +171,17 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
                 'requester-7', 'account-7', 'organization-7', 'unit-7', 'provider-7', 'provider-7',
                 'support-ticket-key-7', $actor, 'authorized ticket create',
             );
-            $this->assignResponsibility($ticket, 1, $actor);
-            $operations->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'authorized triage');
+            $operations->assessTriage($ticket, 1, SupportTicketImpact::Medium, SupportTicketUrgency::Medium,
+                $actor, 'triage before assignment');
+            $this->assignResponsibility($ticket, 2, $actor);
+            $operations->transition($ticket, 2, SupportTicketState::InProgress, $actor, 'authorized triage');
             $operations->transition(
-                $ticket, 2, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+                $ticket, 3, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
             );
             $operations->transition(
-                $ticket, 3, SupportTicketState::InProgress, $actor, 'customer response received',
+                $ticket, 4, SupportTicketState::InProgress, $actor, 'customer response received',
             );
-            $operations->transition($ticket, 4, SupportTicketState::Resolved, $actor, 'resolved with verified outcome');
+            $operations->transition($ticket, 5, SupportTicketState::Resolved, $actor, 'resolved with verified outcome');
         });
         $operations->create(
             $ticket, 'TKT-000007', 'question', 'Question', 'Please advise.',
@@ -187,23 +189,24 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'support-ticket-key-7', $actor, 'authorized ticket create',
         );
         $operations->transition(
-            $ticket, 2, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+            $ticket, 3, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
         );
-        $operations->transition($ticket, 5, SupportTicketState::InProgress, $actor, 'verified reopening');
+        $operations->transition($ticket, 6, SupportTicketState::InProgress, $actor, 'verified reopening');
 
-        self::assertCount(6, $guard->calls);
+        self::assertCount(7, $guard->calls);
         self::assertSame('support_tickets.create', $guard->calls[0]['operation']);
         self::assertSame('support', $guard->calls[0]['after']['record_family']);
         self::assertSame($ticket->value, $guard->calls[0]['after']['record_id']);
-        self::assertSame('support_tickets.transition', $guard->calls[1]['operation']);
-        self::assertSame($ticket->value, $guard->calls[1]['before']['record_id']);
-        self::assertSame('desk-eligible', $guard->calls[1]['before']['current_responsibility']['desk_reference']);
-        self::assertSame('queue-eligible', $guard->calls[1]['before']['current_responsibility']['queue_reference']);
+        self::assertSame('support_tickets.triage', $guard->calls[1]['operation']);
         self::assertSame('support_tickets.transition', $guard->calls[2]['operation']);
-        self::assertSame(SupportTicketState::AwaitingCustomer->value, $guard->calls[2]['after']['state']);
-        self::assertSame(SupportTicketState::Resolved->value, $guard->calls[4]['after']['state']);
-        self::assertSame(SupportTicketState::InProgress->value, $guard->calls[5]['after']['state']);
-        self::assertSame([3, 3, 3, 3, 3, 3], $guard->transactionLevels);
+        self::assertSame($ticket->value, $guard->calls[2]['before']['record_id']);
+        self::assertSame('desk-eligible', $guard->calls[2]['before']['current_responsibility']['desk_reference']);
+        self::assertSame('queue-eligible', $guard->calls[2]['before']['current_responsibility']['queue_reference']);
+        self::assertSame('support_tickets.transition', $guard->calls[3]['operation']);
+        self::assertSame(SupportTicketState::AwaitingCustomer->value, $guard->calls[3]['after']['state']);
+        self::assertSame(SupportTicketState::Resolved->value, $guard->calls[5]['after']['state']);
+        self::assertSame(SupportTicketState::InProgress->value, $guard->calls[6]['after']['state']);
+        self::assertSame([3, 3, 3, 3, 3, 3, 3], $guard->transactionLevels);
         self::assertSame(
             1,
             DB::table('durable_outbox')
@@ -310,12 +313,14 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
                 'terminal-ticket-'.$reference, $actor, 'materialize terminal ticket',
             );
         }
-        $this->assignResponsibility($closed, 1, $actor);
+        $operations->assessTriage($closed, 1, SupportTicketImpact::Medium, SupportTicketUrgency::Medium,
+            $actor, 'triage before assignment');
+        $this->assignResponsibility($closed, 2, $actor);
         $operations->transition($cancelled, 1, SupportTicketState::Cancelled, $actor, 'cancel ticket');
         $operations->transition($rejected, 1, SupportTicketState::Rejected, $actor, 'reject ticket');
-        $operations->transition($closed, 1, SupportTicketState::InProgress, $actor, 'triage ticket');
-        $operations->transition($closed, 2, SupportTicketState::Resolved, $actor, 'resolve ticket');
-        $operations->transition($closed, 3, SupportTicketState::Closed, $actor, 'close ticket');
+        $operations->transition($closed, 2, SupportTicketState::InProgress, $actor, 'triage ticket');
+        $operations->transition($closed, 3, SupportTicketState::Resolved, $actor, 'resolve ticket');
+        $operations->transition($closed, 4, SupportTicketState::Closed, $actor, 'close ticket');
 
         self::assertSame(2, $operations->transition(
             $cancelled, 1, SupportTicketState::Cancelled, $actor, 'cancel ticket',
@@ -323,8 +328,8 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame(2, $operations->transition(
             $rejected, 1, SupportTicketState::Rejected, $actor, 'reject ticket',
         ));
-        self::assertSame(4, $operations->transition(
-            $closed, 3, SupportTicketState::Closed, $actor, 'close ticket',
+        self::assertSame(5, $operations->transition(
+            $closed, 4, SupportTicketState::Closed, $actor, 'close ticket',
         ));
 
         foreach ([
@@ -338,7 +343,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             ],
             SupportNotificationExecutionContracts::TICKET_CLOSED => [
                 'ticket_reference' => 'TKT-000023', 'state' => SupportTicketState::Closed->value,
-                'close_revision' => 4, 'support_scope_reference' => 'organization-21',
+                'close_revision' => 5, 'support_scope_reference' => 'organization-21',
             ],
         ] as $event => $expectedPayload) {
             self::assertSame(1, DB::table('durable_outbox')->where('event', $event)->count());
@@ -388,12 +393,48 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'requester-99', 'account-99', 'organization-99', 'unit-99', 'provider-99', 'provider-99',
             'support-ticket-key-99', $actor, 'create without responsibility',
         );
+        $operations->assessTriage($ticket, 1, SupportTicketImpact::Low, SupportTicketUrgency::Low,
+            $actor, 'triage without assignment');
 
         try {
-            $operations->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'reject unassigned triage');
+            $operations->transition($ticket, 2, SupportTicketState::InProgress, $actor, 'reject unassigned triage');
             self::fail('An unassigned ticket entered In Progress.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Support ticket requires current responsibility before triage.', $exception->getMessage());
+        }
+        self::assertSame(2, $guard->calls);
+        self::assertSame(SupportTicketState::Submitted->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
+    public function test_submitted_ticket_cannot_enter_progress_without_triage_even_when_assigned(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $operations = $this->operations($guard);
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $operations->create(
+            $ticket, 'TKT-000100', 'question', 'Question', 'Please advise.',
+            'requester-100', 'account-100', 'organization-100', 'unit-100', 'provider-100', 'provider-100',
+            'support-ticket-key-100', $actor, 'create assigned untriaged ticket',
+            SupportTicketImpact::High, SupportTicketUrgency::High,
+        );
+        $this->assignResponsibility($ticket, 1, $actor);
+
+        try {
+            $operations->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'reject untriaged start');
+            self::fail('An assigned but untriaged ticket entered In Progress.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket requires triage before entering progress.', $exception->getMessage());
         }
         self::assertSame(1, $guard->calls);
         self::assertSame(SupportTicketState::Submitted->value,

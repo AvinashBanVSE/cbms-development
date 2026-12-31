@@ -152,7 +152,7 @@ final readonly class SupportTicketLedger
                 $assessment->urgency->value, $assessment->priority->value, $state->value, $revision));
         DB::table('support_tickets')->where('id', $id)->update([
             'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
-            'priority' => $assessment->priority->value, 'revision' => $revision,
+            'priority' => $assessment->priority->value, 'triaged_at' => now('UTC'), 'revision' => $revision,
             'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
         ]);
 
@@ -178,6 +178,7 @@ final readonly class SupportTicketLedger
             'original_provider_reference' => DatabaseRow::string($row, 'original_provider_reference'),
             'current_provider_reference' => DatabaseRow::string($row, 'current_provider_reference'),
             'impact' => $this->nullableString($row, 'impact'), 'urgency' => $this->nullableString($row, 'urgency'),
+            'triaged_at' => $this->nullableString($row, 'triaged_at'),
             'priority' => DatabaseRow::string($row, 'priority'),
             'state' => DatabaseRow::string($row, 'state'), 'revision' => DatabaseRow::integer($row, 'revision'),
         ];
