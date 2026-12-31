@@ -36,14 +36,14 @@ final readonly class DatabaseSupportParticipantMembershipResolver implements Sup
         }
 
         $ticketRow = DB::table('support_tickets')->where('id', $ticket->value)
-            ->first(['current_provider_reference', 'revision']);
+            ->lockForUpdate()->first(['current_provider_reference', 'revision']);
         if ($ticketRow === null
             || DatabaseRow::string($ticketRow, 'current_provider_reference') !== $provider->value) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }
         $responsibility = DB::table('support_ticket_responsibilities')
             ->where('ticket_id', $ticket->value)->where('agent_reference', $account->value)
-            ->whereNull('ended_at')->first(['id', 'assignment_reference', 'started_at']);
+            ->whereNull('ended_at')->lockForUpdate()->first(['id', 'assignment_reference', 'started_at']);
         if ($responsibility === null) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }
