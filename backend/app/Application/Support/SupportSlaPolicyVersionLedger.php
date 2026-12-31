@@ -46,6 +46,11 @@ final readonly class SupportSlaPolicyVersionLedger
             $policy, $policyReference, $policyVersion, $cycleType, $targetSeconds, $thresholdJson,
             $customerWaitPauses, $effectiveFrom, $effectiveUntil, $actor, $reason,
         ): CanonicalIdentifier {
+            // Serialize identity and effective-window decisions before reading the
+            // version row so concurrent identical definitions become idempotent replays.
+            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+                'support-sla-policy:'.$policyReference.':'.$cycleType->value,
+            ]);
             $existing = DB::table('support_sla_policy_versions')->where('policy_reference', $policyReference)
                 ->where('policy_version', $policyVersion)->where('cycle_type', $cycleType->value)
                 ->lockForUpdate()->first();
@@ -64,9 +69,6 @@ final readonly class SupportSlaPolicyVersionLedger
             if (DB::table('support_sla_policy_versions')->where('id', $policy->value)->exists()) {
                 throw new InvalidArgumentException('Support SLA policy version identity already exists.');
             }
-            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
-                'support-sla-policy:'.$policyReference.':'.$cycleType->value,
-            ]);
             $this->assertNoEffectiveWindowOverlap(
                 $policyReference, $cycleType, $effectiveFrom, $effectiveUntil,
             );
