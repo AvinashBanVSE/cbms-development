@@ -60,6 +60,17 @@ final readonly class CommercialSubscriptionChangeStore
             }
             if (in_array($definition->type, [CommercialSubscriptionChangeType::Upgrade,
                 CommercialSubscriptionChangeType::Downgrade], true)) {
+                $replacement = $definition->replacementSubscription;
+                if ($replacement === null
+                    || $replacement->family->value !== $this->stringValue(
+                        $this->rowValue($subscription, 'family'), 'Commercial subscription family',
+                    )
+                    || $replacement->subjectReference !== $subjectReference
+                    || $replacement->commercialAccountReference !== $accountReference
+                    || ($definition->acceptedTerms['product_reference'] ?? null) !== $replacement->productReference
+                    || ($definition->acceptedTerms['product_version'] ?? null) !== $replacement->productVersion) {
+                    throw new InvalidArgumentException('Commercial subscription replacement terms are unavailable.');
+                }
                 $replay = DB::table('commercial_orders')->where('context_reference', $contextReference)
                     ->where('idempotency_key', $definition->idempotencyKey)->exists();
                 $this->assertTargetProduct($definition->acceptedTerms,
@@ -95,6 +106,8 @@ final readonly class CommercialSubscriptionChangeStore
                 'source_terms' => $subscription->accepted_terms_fingerprint,
                 'current_subscription_id' => $definition->currentSubscription->value,
                 'accepted_terms' => $definition->acceptedTerms,
+                'replacement_subscription' => $definition->replacementSubscription === null
+                    ? null : $this->subscriptionSnapshot($definition->replacementSubscription),
             ];
             $order = new CommercialOrderDefinition(
                 $contextReference,
@@ -109,6 +122,22 @@ final readonly class CommercialSubscriptionChangeStore
 
             return $this->orders->createDraft($order, $actor, $reason);
         }, 3);
+    }
+
+    /** @return array<string,mixed> */
+    private function subscriptionSnapshot(CommercialSubscriptionDefinition $subscription): array
+    {
+        return [
+            'family' => $subscription->family->value,
+            'subject_reference' => $subscription->subjectReference,
+            'commercial_account_reference' => $subscription->commercialAccountReference,
+            'product_reference' => $subscription->productReference,
+            'product_version' => $subscription->productVersion,
+            'accepted_terms' => $subscription->acceptedTerms,
+            'effective_from' => CommercialInstant::encode($subscription->effectiveFrom),
+            'effective_until' => $subscription->effectiveUntil === null
+                ? null : CommercialInstant::encode($subscription->effectiveUntil),
+        ];
     }
 
     /** Withdraw one scheduled subscription change only before its effective time. */

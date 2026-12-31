@@ -53,6 +53,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $subscription, CommercialSubscriptionChangeType::Upgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
             new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:upgrade-1',
+            $this->replacementFor($subscription, 'customer.pro', 2,
+                new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
         );
 
         $order = $changes->createDraft($definition, $actor, 'schedule approved subscription upgrade');
@@ -208,6 +210,9 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                     $changes->createDraft(new CommercialSubscriptionChangeDefinition(
                         $subscription, $type, $terms, new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
                         'subscription-change:invalid-target:'.$index.':'.$type->value,
+                        $this->replacementFor($subscription, $terms['product_reference'],
+                            $terms['product_version'],
+                            new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
                     ), $actor, 'reject unavailable target Product');
                     self::fail('A change order accepted an unavailable or wrong-family Product.');
                 } catch (InvalidArgumentException $exception) {
@@ -234,6 +239,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                 ['product_reference' => 'customer.pro', 'product_version' => 2],
                 new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null,
                 'subscription-change:upgrade-lock',
+                $this->replacementFor($subscription, 'customer.pro', 2,
+                    new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
             ), $actor, 'schedule upgrade with target catalogue lock');
             $queries = DB::getQueryLog();
         } finally {
@@ -268,6 +275,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                 $subscription, CommercialSubscriptionChangeType::Upgrade,
                 ['product_reference' => 'customer.pro', 'product_version' => 2],
                 new DateTimeImmutable('2028-07-01T00:00:00+00:00'), null, 'subscription-change:tampered-terms',
+                $this->replacementFor($subscription, 'customer.pro', 2,
+                    new DateTimeImmutable('2028-07-01T00:00:00+00:00')),
             ), $actor, 'reject change from altered source terms');
             self::fail('A change order was created from altered subscription terms.');
         } catch (InvalidArgumentException $exception) {
@@ -302,6 +311,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                 ['product_reference' => 'customer.pro', 'product_version' => 2],
                 new DateTimeImmutable('2028-12-30T23:59:59+00:00'), null,
                 'subscription-change:early-downgrade',
+                $this->replacementFor($subscription, 'customer.pro', 2,
+                    new DateTimeImmutable('2028-12-30T23:59:59+00:00')),
             ), $actor, 'reject downgrade before next billing cycle');
             self::fail('A base downgrade took effect before the next billing cycle.');
         } catch (InvalidArgumentException $exception) {
@@ -314,9 +325,88 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             ['product_reference' => 'customer.pro', 'product_version' => 2],
             new DateTimeImmutable('2028-12-31T00:00:00+00:00'), null,
             'subscription-change:next-cycle-downgrade',
+            $this->replacementFor($subscription, 'customer.pro', 2,
+                new DateTimeImmutable('2028-12-31T00:00:00+00:00')),
         ), $actor, 'schedule downgrade at next billing cycle');
         self::assertSame('subscription.downgrade', DB::table('commercial_orders')->where('id', $order->value)
             ->value('operation_reference'));
+    }
+
+    public function test_downgrade_completion_schedules_exact_replacement_and_activation_cuts_over_at_the_term_boundary(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $replacement = $this->replacementFor($subscription, 'customer.pro', 2, $cutoff);
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            $cutoff, null, 'subscription-change:execute-downgrade', $replacement,
+        ), $actor, 'accept next-cycle downgrade');
+        $orders->submit($order, 1, $actor, 'submit accepted downgrade');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+
+        $this->travelTo($cutoff);
+        $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+            'subscription.downgrade', $fingerprint, 'result:downgrade-scheduled',
+        ), $actor, 'schedule accepted downgrade at term boundary');
+
+        $replacementRow = DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->first();
+        self::assertNotNull($replacementRow);
+        self::assertSame('customer.pro', $replacementRow->product_reference);
+        self::assertEquals(2, $replacementRow->product_version);
+        self::assertSame('pending_activation', $replacementRow->state);
+        self::assertSame($replacement->termsFingerprint(), $replacementRow->accepted_terms_fingerprint);
+        self::assertSame($subscription->value, $replacementRow->replaces_subscription_id);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+
+        self::assertIsString($replacementRow->id);
+        $replacementId = CanonicalIdentifier::fromString($replacementRow->id);
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        CommercialSubscriptionTestSupport::activate($subscriptions, $replacementId, 1, $actor,
+            'activate evidence-verified downgrade replacement');
+        self::assertSame('expired', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $replacementId->value)->value('state'));
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+    }
+
+    public function test_downgrade_order_authority_denial_rolls_back_the_scheduled_replacement(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $cutoff = new DateTimeImmutable('2028-12-31T00:00:00Z');
+        $order = (new CommercialSubscriptionChangeStore($orders))->createDraft(
+            new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Downgrade,
+                ['product_reference' => 'customer.pro', 'product_version' => 2],
+                $cutoff, null, 'subscription-change:denied-downgrade',
+                $this->replacementFor($subscription, 'customer.pro', 2, $cutoff),
+            ), $actor, 'schedule downgrade before authority check',
+        );
+        $orders->submit($order, 1, $actor, 'submit downgrade before authority check');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $this->travelTo($cutoff);
+        $this->denyCompletion = true;
+
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.downgrade', $fingerprint, 'result:denied-downgrade',
+            ), $actor, 'deny downgrade completion');
+            self::fail('Denied downgrade completion retained replacement state.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Order completion denied.', $exception->getMessage());
+        }
+
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(0, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->count());
     }
 
     public function test_scheduled_subscription_change_can_be_withdrawn_before_effective_time_and_replayed(): void
@@ -329,6 +419,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $subscription, CommercialSubscriptionChangeType::Downgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
             new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:withdraw-before-cutoff',
+            $this->replacementFor($subscription, 'customer.pro', 2, new DateTimeImmutable('2028-12-31T00:00:00Z')),
         ), $actor, 'schedule downgrade eligible for withdrawal');
         $orders->submit($order, 1, $actor, 'submit scheduled downgrade');
 
@@ -353,6 +444,7 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $subscription, CommercialSubscriptionChangeType::Downgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
             $effectiveAt, null, 'subscription-change:withdraw-at-cutoff',
+            $this->replacementFor($subscription, 'customer.pro', 2, $effectiveAt),
         ), $actor, 'schedule downgrade with fixed cutoff');
         $orders->submit($order, 1, $actor, 'submit downgrade with fixed cutoff');
         $this->travelTo($effectiveAt);
@@ -371,6 +463,8 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             $subscription, CommercialSubscriptionChangeType::Downgrade,
             ['product_reference' => 'customer.pro', 'product_version' => 2],
             new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:conflict-first',
+            $this->replacementFor($subscription, 'customer.pro', 2,
+                new DateTimeImmutable('2028-12-31T00:00:00Z')),
         ), $actor, 'schedule first subscription change');
 
         try {
@@ -393,6 +487,29 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:after-resolution',
         ), $actor, 'schedule a change after explicit resolution');
         self::assertSame('subscription.cancellation', $orders->snapshot($replacement)['operation_reference']);
+    }
+
+    private function replacementFor(
+        CanonicalIdentifier $currentSubscription,
+        string $productReference,
+        int $productVersion,
+        DateTimeImmutable $effectiveAt,
+    ): CommercialSubscriptionDefinition {
+        $current = DB::table('commercial_subscriptions')->where('id', $currentSubscription->value)->first();
+        self::assertNotNull($current);
+        self::assertIsString($current->family);
+        self::assertIsString($current->subject_reference);
+        self::assertIsString($current->commercial_account_reference);
+
+        return new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::from($current->family),
+            $current->subject_reference,
+            $current->commercial_account_reference,
+            $productReference,
+            $productVersion,
+            ['price_reference' => 'accepted.price.pro.v2', 'policy_reference' => 'accepted.policy.v2'],
+            $effectiveAt,
+        );
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

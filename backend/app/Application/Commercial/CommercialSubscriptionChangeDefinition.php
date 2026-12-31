@@ -19,6 +19,7 @@ final readonly class CommercialSubscriptionChangeDefinition
         public DateTimeImmutable $effectiveAt,
         public ?DateTimeImmutable $expiresAt,
         public string $idempotencyKey,
+        public ?CommercialSubscriptionDefinition $replacementSubscription = null,
     ) {
         if ($acceptedTerms === []) {
             throw new InvalidArgumentException('Commercial subscription change terms are unavailable.');
@@ -30,6 +31,13 @@ final readonly class CommercialSubscriptionChangeDefinition
             || preg_match('/[\r\n\x00]/', $idempotencyKey) === 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $idempotencyKey) !== 1) {
             throw new InvalidArgumentException('Commercial subscription change idempotency key is unavailable.');
+        }
+        if (in_array($type, [CommercialSubscriptionChangeType::Upgrade, CommercialSubscriptionChangeType::Downgrade], true)
+            && $replacementSubscription === null) {
+            throw new InvalidArgumentException('Commercial subscription replacement terms are unavailable.');
+        }
+        if ($replacementSubscription !== null && $replacementSubscription->effectiveFrom != $effectiveAt) {
+            throw new InvalidArgumentException('Commercial subscription replacement schedule is unavailable.');
         }
     }
 }

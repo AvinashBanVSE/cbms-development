@@ -281,6 +281,7 @@ final readonly class CommercialOrderStore
             }
             if (! in_array($evidence->operationReference, [
                 'subscription.cancellation',
+                'subscription.downgrade',
                 'purchased_addon.cancellation',
             ], true)) {
                 throw new InvalidArgumentException('Commercial order execution handler is unavailable.');
@@ -297,6 +298,8 @@ final readonly class CommercialOrderStore
 
             if ($evidence->operationReference === 'subscription.cancellation') {
                 $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            } elseif ($evidence->operationReference === 'subscription.downgrade') {
+                $snapshot['scheduled_subscription_id'] = $this->scheduleSubscriptionDowngrade($row, $actor, $reason);
             } else {
                 $snapshot['cancelled_addon_id'] = $this->cancelPurchasedAddon($row, $actor, $reason);
             }
@@ -304,6 +307,70 @@ final readonly class CommercialOrderStore
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
         }, 3);
+    }
+
+    /** Persist the accepted next-cycle replacement; activation remains separately evidence-gated. */
+    private function scheduleSubscriptionDowngrade(
+        object $order,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): string {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || array_is_list($terms)
+            || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Downgrade->value
+            || ! is_string($terms['current_subscription_id'] ?? null)
+            || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+            || ! is_string($terms['source_terms'] ?? null)
+            || ! is_array($terms['accepted_terms'] ?? null)
+            || ! is_array($terms['replacement_subscription'] ?? null)) {
+            throw new InvalidArgumentException('Commercial downgrade evidence is unavailable.');
+        }
+        $replacementData = $terms['replacement_subscription'];
+        try {
+            $replacement = new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::from($this->stringValue($replacementData['family'] ?? null,
+                    'Commercial replacement family')),
+                $this->stringValue($replacementData['subject_reference'] ?? null, 'Commercial replacement subject'),
+                $this->stringValue($replacementData['commercial_account_reference'] ?? null,
+                    'Commercial replacement account'),
+                $this->stringValue($replacementData['product_reference'] ?? null, 'Commercial replacement Product'),
+                $this->integerValue($replacementData['product_version'] ?? null),
+                is_array($replacementData['accepted_terms'] ?? null) ? $replacementData['accepted_terms'] : [],
+                new \DateTimeImmutable($this->stringValue($replacementData['effective_from'] ?? null,
+                    'Commercial replacement schedule')),
+                is_string($replacementData['effective_until'] ?? null)
+                    ? new \DateTimeImmutable($replacementData['effective_until']) : null,
+            );
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial downgrade replacement terms are unavailable.',
+                previous: $exception);
+        }
+        $sourceId = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+        $source = DB::table('commercial_subscriptions')->where('id', $sourceId->value)->lockForUpdate()->first();
+        $orderEffectiveAt = $this->schedule($order, 'effective_at');
+        if ($source === null
+            || $this->integerValue($this->rowValue($source, 'revision')) !== $terms['source_revision']
+            || $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'), 'Commercial source terms')
+                !== $terms['source_terms']
+            || $replacement->family->value !== $this->stringValue($this->rowValue($source, 'family'),
+                'Commercial source family')
+            || $replacement->subjectReference !== $this->stringValue($this->rowValue($source, 'subject_reference'),
+                'Commercial source subject')
+            || $replacement->commercialAccountReference !== $this->stringValue(
+                $this->rowValue($source, 'commercial_account_reference'), 'Commercial source account',
+            )
+            || $replacement->effectiveFrom != $orderEffectiveAt
+            || $replacement->effectiveFrom < new \DateTimeImmutable($this->stringValue(
+                $this->rowValue($source, 'effective_until'), 'Commercial source term end',
+            ))) {
+            throw new InvalidArgumentException('Commercial downgrade source or schedule is unavailable.');
+        }
+        $this->assertAcceptedTermsIntegrity($source);
+
+        return (new CommercialSubscriptionStore($this->authority))->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($sourceId, $replacement), $actor, $reason,
+        )->value;
     }
 
     /** @return array<string,mixed> */
