@@ -16,7 +16,8 @@ final readonly class ObjectStorageUsageSnapshot
         public int $logicalFileBytes,
         public int $logicalDatabaseBytes,
     ) {
-        if ($logicalFileBytes < 0 || $logicalDatabaseBytes < 0) {
+        if ($logicalFileBytes < 0 || $logicalDatabaseBytes < 0
+            || PHP_INT_MAX - $logicalFileBytes < $logicalDatabaseBytes) {
             throw new InvalidArgumentException('Object storage usage unavailable.');
         }
     }
