@@ -88,6 +88,10 @@ final readonly class AuthorizedSupportParticipantOperations
                 || ($before['purpose'] ?? null) !== $purpose) {
                 throw new InvalidArgumentException('Support participant is unavailable or revoked.');
             }
+            if (! is_string($before['membership_evidence_reference'] ?? null)
+                || trim($before['membership_evidence_reference']) === '') {
+                throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+            }
             $membership = $this->membership->resolve(
                 $ticket,
                 (string) $before['participant_reference'],
@@ -107,6 +111,7 @@ final readonly class AuthorizedSupportParticipantOperations
             $this->authority->verify('support_participants.read', $actor, $before, [
                 ...$before, 'ticket_id' => $ticket->value, 'participant_reference' => $participantReference,
                 'purpose' => $purpose,
+                'current_membership_evidence_reference' => $membership->membershipEvidenceReference,
             ], $reason);
 
             return $this->ledger->assertCurrent($participant, $ticket, $participantReference, $purpose);

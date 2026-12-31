@@ -26,11 +26,14 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
         {
             /** @var list<string> */
             public array $operations = [];
+            /** @var list<array<string,mixed>> */
+            public array $afterFacts = [];
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 $this->operations[] = $operation;
+                $this->afterFacts[] = $after;
                 if (($after['record_family'] ?? null) !== 'support'
                     || ($after['record_type'] ?? null) !== 'support_ticket_participant'
                     || ($after['participant_reference'] ?? null) === null) {
@@ -71,6 +74,20 @@ final class AuthorizedSupportParticipantOperationsTest extends TestCase
             );
         });
 
+        self::assertSame(['support_participants.add', 'support_participants.read'], $guard->operations);
+        self::assertSame('synthetic-membership:102', $guard->afterFacts[1]['current_membership_evidence_reference']);
+
+        DB::table('support_ticket_participants')->where('id', $participant->value)
+            ->update(['membership_evidence_reference' => null]);
+        try {
+            $operations->assertCurrent(
+                $participant, $ticket, 'participant-102', 'support.ticket', $actor,
+                'reject participant without grant evidence',
+            );
+            self::fail('A participant without its original membership evidence remained readable.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support participant membership evidence is unavailable.', $exception->getMessage());
+        }
         self::assertSame(['support_participants.add', 'support_participants.read'], $guard->operations);
     }
 
