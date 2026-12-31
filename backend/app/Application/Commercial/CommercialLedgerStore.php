@@ -21,6 +21,7 @@ final readonly class CommercialLedgerStore
     public function __construct(
         private AuthorityChangeGuard $authority,
         private CommercialLedgerPostingContractVerifier $postingContracts = new FailClosedCommercialLedgerPostingContractVerifier,
+        private CommercialLedgerPeriodGovernanceEvidenceVerifier $periodGovernance = new FailClosedCommercialLedgerPeriodGovernanceEvidenceVerifier,
     ) {}
 
     public function registerAccount(
@@ -332,22 +333,31 @@ final readonly class CommercialLedgerStore
             if ($state === 'closed'
                 && $this->rowValue($period, 'actor_reference') === $actor->value
                 && $this->rowValue($period, 'reason') === $reason
-                && DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
+                && ($history = DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
                     ->where('from_state', 'open')->where('to_state', 'closed')->where('action', 'closed')
-                    ->where('actor_reference', $actor->value)->where('reason', $reason)->exists()) {
+                    ->where('actor_reference', $actor->value)->where('reason', $reason)->first(['snapshot'])) !== null) {
+                $snapshot = $this->decode($this->stringValue($this->rowValue($history, 'snapshot'),
+                    'Commercial ledger period history snapshot'));
+                $validation = $this->evidenceReference($snapshot['financial_validation_evidence_reference'] ?? null,
+                    'Commercial financial period validation');
                 $this->authority->verify('commercial_ledger_periods.close', $actor,
                     ['period_id' => $periodId, 'state' => 'open'],
-                    ['period_id' => $periodId, 'state' => 'closed', 'replay' => true], $reason);
+                    ['period_id' => $periodId, 'state' => 'closed', 'financial_validation_evidence_reference' => $validation,
+                        'replay' => true], $reason);
 
                 return;
             }
             if ($state !== 'open') {
                 throw new InvalidArgumentException('Commercial ledger period is unavailable for closing.');
             }
+            $validation = $this->evidenceReference($this->periodGovernance->verify(
+                $this->periodGovernanceBinding($period, 'close', $actor, $reason),
+            ), 'Commercial financial period validation');
             $this->authority->verify('commercial_ledger_periods.close', $actor, [
                 'period_id' => $periodId, 'state' => 'open',
             ], [
                 'period_id' => $periodId, 'state' => 'closed',
+                'financial_validation_evidence_reference' => $validation,
             ], $reason);
             DB::table('commercial_ledger_periods')->where('id', $periodId)->update([
                 'state' => 'closed', 'actor_reference' => $actor->value,
@@ -355,6 +365,7 @@ final readonly class CommercialLedgerStore
             ]);
             $this->periodHistory($periodId, 'open', 'closed', 'closed', $actor, $reason, [
                 'period_id' => $periodId, 'state' => 'closed',
+                'financial_validation_evidence_reference' => $validation,
             ]);
         }, 3);
     }
@@ -382,12 +393,17 @@ final readonly class CommercialLedgerStore
             if ($state === 'open'
                 && $this->rowValue($period, 'actor_reference') === $actor->value
                 && $this->rowValue($period, 'reason') === $reason
-                && DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
+                && ($history = DB::table('commercial_ledger_period_history')->where('period_id', $periodId)
                     ->where('from_state', 'closed')->where('to_state', 'open')->where('action', 'reopened')
-                    ->where('actor_reference', $actor->value)->where('reason', $reason)->exists()) {
+                    ->where('actor_reference', $actor->value)->where('reason', $reason)->first(['snapshot'])) !== null) {
+                $snapshot = $this->decode($this->stringValue($this->rowValue($history, 'snapshot'),
+                    'Commercial ledger period history snapshot'));
+                $approval = $this->evidenceReference($snapshot['approval_evidence_reference'] ?? null,
+                    'Commercial financial period reopening approval');
                 $this->authority->verify('commercial_ledger_periods.reopen', $actor,
                     ['period_id' => $periodId, 'state' => 'closed'],
-                    ['period_id' => $periodId, 'state' => 'open', 'replay' => true], $reason);
+                    ['period_id' => $periodId, 'state' => 'open', 'approval_evidence_reference' => $approval,
+                        'replay' => true], $reason);
 
                 return;
             }
@@ -399,10 +415,14 @@ final readonly class CommercialLedgerStore
                 ->where('ends_at', '>', $this->rowValue($period, 'starts_at'))->exists()) {
                 throw new InvalidArgumentException('Commercial ledger period overlaps an open period.');
             }
+            $approval = $this->evidenceReference($this->periodGovernance->verify(
+                $this->periodGovernanceBinding($period, 'reopen', $actor, $reason),
+            ), 'Commercial financial period reopening approval');
             $this->authority->verify('commercial_ledger_periods.reopen', $actor, [
                 'period_id' => $periodId, 'state' => 'closed',
             ], [
                 'period_id' => $periodId, 'state' => 'open',
+                'approval_evidence_reference' => $approval,
             ], $reason);
             DB::table('commercial_ledger_periods')->where('id', $periodId)->update([
                 'state' => 'open', 'actor_reference' => $actor->value,
@@ -410,6 +430,7 @@ final readonly class CommercialLedgerStore
             ]);
             $this->periodHistory($periodId, 'closed', 'open', 'reopened', $actor, $reason, [
                 'period_id' => $periodId, 'state' => 'open',
+                'approval_evidence_reference' => $approval,
             ]);
         }, 3);
     }
@@ -426,6 +447,33 @@ final readonly class CommercialLedgerStore
     private function periodBoundary(object $period, string $field): DateTimeImmutable
     {
         return new DateTimeImmutable($this->stringValue($this->rowValue($period, $field), 'Commercial period boundary'));
+    }
+
+    private function periodGovernanceBinding(object $period, string $operation, CanonicalIdentifier $actor,
+        string $reason): CommercialLedgerPeriodGovernanceBinding
+    {
+        return new CommercialLedgerPeriodGovernanceBinding(
+            $operation,
+            CanonicalIdentifier::fromString($this->stringValue($this->rowValue($period, 'id'),
+                'Commercial ledger period identity')),
+            $this->stringValue($this->rowValue($period, 'context_reference'), 'Commercial ledger context'),
+            $this->stringValue($this->rowValue($period, 'stable_reference'), 'Commercial ledger period reference'),
+            $this->stringValue($this->rowValue($period, 'state'), 'Commercial ledger period state'),
+            $this->periodBoundary($period, 'starts_at'),
+            $this->periodBoundary($period, 'ends_at'),
+            $actor,
+            $reason,
+        );
+    }
+
+    private function evidenceReference(mixed $reference, string $label): string
+    {
+        if (! is_string($reference)
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $reference) !== 1) {
+            throw new InvalidArgumentException($label.' evidence is unavailable.');
+        }
+
+        return $reference;
     }
 
     /** 11.12. Check after exact replay detection under the original journal lock. */
