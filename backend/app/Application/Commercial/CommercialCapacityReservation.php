@@ -178,6 +178,7 @@ final readonly class CommercialCapacityReservation
             || $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject') !== $subjectReference) {
             throw new InvalidArgumentException('Commercial capacity subscription binding is unavailable.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
         $state = CommercialSubscriptionState::tryFrom($this->stringValue(
             $this->rowValue($row, 'state'),
             'Subscription state',
@@ -237,6 +238,40 @@ final readonly class CommercialCapacityReservation
         }
 
         return CommercialCapacityDefinition::fromArray($this->mapValue($decoded, 'Commercial capacity definition'));
+    }
+
+    private function assertAcceptedTermsIntegrity(object $row): void
+    {
+        $encoded = $this->stringValue($this->rowValue($row, 'accepted_terms'), 'Subscription accepted terms');
+        try {
+            $terms = $this->mapValue(json_decode($encoded, true, 512, JSON_THROW_ON_ERROR),
+                'Subscription accepted terms');
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Subscription accepted terms are unavailable.', previous: $exception);
+        }
+        $family = CommercialSubscriptionFamily::tryFrom($this->stringValue(
+            $this->rowValue($row, 'family'), 'Subscription family',
+        ));
+        if ($family === null) {
+            throw new InvalidArgumentException('Subscription accepted terms are unavailable.');
+        }
+        $effectiveUntil = $this->rowValue($row, 'effective_until');
+        $definition = new CommercialSubscriptionDefinition(
+            $family,
+            $this->stringValue($this->rowValue($row, 'subject_reference'), 'Subscription subject'),
+            $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $terms,
+            $this->dateValue($this->rowValue($row, 'effective_from'), 'Subscription effective start')->toDateTimeImmutable(),
+            $effectiveUntil === null ? null
+                : $this->dateValue($effectiveUntil, 'Subscription effective end')->toDateTimeImmutable(),
+        );
+        $fingerprint = $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'),
+            'Subscription accepted terms fingerprint');
+        if (! hash_equals($fingerprint, $definition->termsFingerprint())) {
+            throw new InvalidArgumentException('Commercial subscription accepted terms integrity check failed.');
+        }
     }
 
     private function assertCurrentTerm(object $row): void
