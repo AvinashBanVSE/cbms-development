@@ -160,6 +160,74 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         );
     }
 
+    public function test_terminal_ticket_events_include_exact_revision_and_replay_once(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void {}
+        };
+        $operations = $this->operations($guard);
+        $actor = CanonicalIdentifier::generate();
+        $cancelled = CanonicalIdentifier::generate();
+        $rejected = CanonicalIdentifier::generate();
+        $closed = CanonicalIdentifier::generate();
+
+        foreach (
+            [[$cancelled, 'TKT-000021'], [$rejected, 'TKT-000022'], [$closed, 'TKT-000023']]
+            as [$ticket, $reference]
+        ) {
+            $operations->create(
+                $ticket, $reference, 'question', 'Terminal ticket', 'Details.',
+                'requester-21', 'account-21', 'organization-21', 'unit-21', 'provider-21', 'provider-21',
+                'terminal-ticket-'.$reference, $actor, 'materialize terminal ticket',
+            );
+        }
+        $operations->transition($cancelled, 1, SupportTicketState::Cancelled, $actor, 'cancel ticket');
+        $operations->transition($rejected, 1, SupportTicketState::Rejected, $actor, 'reject ticket');
+        $operations->transition($closed, 1, SupportTicketState::InProgress, $actor, 'triage ticket');
+        $operations->transition($closed, 2, SupportTicketState::Resolved, $actor, 'resolve ticket');
+        $operations->transition($closed, 3, SupportTicketState::Closed, $actor, 'close ticket');
+
+        self::assertSame(2, $operations->transition(
+            $cancelled, 1, SupportTicketState::Cancelled, $actor, 'cancel ticket',
+        ));
+        self::assertSame(2, $operations->transition(
+            $rejected, 1, SupportTicketState::Rejected, $actor, 'reject ticket',
+        ));
+        self::assertSame(4, $operations->transition(
+            $closed, 3, SupportTicketState::Closed, $actor, 'close ticket',
+        ));
+
+        foreach ([
+            SupportNotificationExecutionContracts::TICKET_CANCELLED => [
+                'ticket_reference' => 'TKT-000021', 'state' => SupportTicketState::Cancelled->value,
+                'close_revision' => 2, 'support_scope_reference' => 'organization-21',
+            ],
+            SupportNotificationExecutionContracts::TICKET_REJECTED => [
+                'ticket_reference' => 'TKT-000022', 'state' => SupportTicketState::Rejected->value,
+                'rejection_revision' => 2, 'support_scope_reference' => 'organization-21',
+            ],
+            SupportNotificationExecutionContracts::TICKET_CLOSED => [
+                'ticket_reference' => 'TKT-000023', 'state' => SupportTicketState::Closed->value,
+                'close_revision' => 4, 'support_scope_reference' => 'organization-21',
+            ],
+        ] as $event => $expectedPayload) {
+            self::assertSame(1, DB::table('durable_outbox')->where('event', $event)->count());
+            $payload = json_decode((string) DB::table('durable_outbox')->where('event', $event)->value('payload'), true,
+                flags: JSON_THROW_ON_ERROR);
+            self::assertSame($expectedPayload, $payload);
+        }
+
+        try {
+            $operations->transition($cancelled, 2, SupportTicketState::InProgress, $actor, 'reopen terminal ticket');
+            self::fail('A terminal ticket was transitioned back to active.');
+        } catch (InvalidArgumentException) {
+            self::assertSame(1, DB::table('durable_outbox')
+                ->where('event', SupportNotificationExecutionContracts::TICKET_CANCELLED)->count());
+        }
+    }
+
     private function operations(AuthorityChangeGuard $guard): AuthorizedSupportTicketOperations
     {
         $events = new EventRegistry;

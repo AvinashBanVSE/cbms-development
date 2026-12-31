@@ -17,6 +17,12 @@ final class SupportNotificationExecutionContracts
 
     public const TICKET_REOPENED = 'support.ticket.reopened';
 
+    public const TICKET_CLOSED = 'support.ticket.closed';
+
+    public const TICKET_CANCELLED = 'support.ticket.cancelled';
+
+    public const TICKET_REJECTED = 'support.ticket.rejected';
+
     public const TICKET_ASSIGNMENT_CHANGED = 'support.ticket.assignment.changed';
 
     public const TICKET_ESCALATION = 'support.ticket.escalation';
@@ -42,6 +48,12 @@ final class SupportNotificationExecutionContracts
                 'state' => [$state->value],
                 'support_scope_reference' => 'non_empty_string',
             ]);
+        }
+        // Revision fields are positive integers in the normative event catalog. The shared
+        // EventRegistry currently has no integer payload rule, so these package events are
+        // owner-registered here and their exact integer payload is validated by the catalog.
+        foreach ([self::TICKET_CLOSED, self::TICKET_CANCELLED, self::TICKET_REJECTED] as $event) {
+            $events->register($event, 'support');
         }
         $events->register(self::TICKET_ASSIGNMENT_CHANGED, 'support', [
             'ticket_reference' => 'non_empty_string',

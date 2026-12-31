@@ -126,16 +126,25 @@ final readonly class AuthorizedSupportTicketOperations
                     SupportTicketState::AwaitingCustomer =>
                         SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER,
                     SupportTicketState::Resolved => SupportNotificationExecutionContracts::TICKET_RESOLVED,
+                    SupportTicketState::Closed => SupportNotificationExecutionContracts::TICKET_CLOSED,
+                    SupportTicketState::Cancelled => SupportNotificationExecutionContracts::TICKET_CANCELLED,
+                    SupportTicketState::Rejected => SupportNotificationExecutionContracts::TICKET_REJECTED,
                     SupportTicketState::InProgress => ($before['state'] ?? null) === SupportTicketState::Resolved->value
                         ? SupportNotificationExecutionContracts::TICKET_REOPENED : null,
                     default => null,
                 };
                 if ($event !== null) {
-                    $this->execution->recordEvent($attempt, $event, 'support', [
+                    $payload = [
                         'ticket_reference' => $before['ticket_reference'],
                         'state' => $next->value,
                         'support_scope_reference' => $before['scope_reference'],
-                    ]);
+                    ];
+                    if ($next === SupportTicketState::Closed || $next === SupportTicketState::Cancelled) {
+                        $payload['close_revision'] = $revision;
+                    } elseif ($next === SupportTicketState::Rejected) {
+                        $payload['rejection_revision'] = $revision;
+                    }
+                    $this->execution->recordEvent($attempt, $event, 'support', $payload);
                 }
 
                 return new ExecutionOutcome('transitioned:'.$ticket->value.':'.$revision.':'.$next->value, [
