@@ -63,9 +63,13 @@ final readonly class ZohoCpaasEmailEvidenceAdapter implements ProviderEmailEvide
             return new ProviderEmailEvidenceResult($inquiry->attemptReference,
                 ProviderEmailEvidenceState::OutcomeUnknown, transportStatus: $response->status());
         }
-        if (count($logs) !== 1 || ! is_array($logs[0] ?? null)) {
+        if (count($logs) !== 1) {
             return new ProviderEmailEvidenceResult($inquiry->attemptReference,
                 ProviderEmailEvidenceState::ConflictingEvidence, transportStatus: $response->status());
+        }
+        if (! is_array($logs[0] ?? null)) {
+            return new ProviderEmailEvidenceResult($inquiry->attemptReference,
+                ProviderEmailEvidenceState::OutcomeUnknown, transportStatus: $response->status());
         }
 
         $log = $logs[0];
