@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Communication\AuthenticatedProviderCallbackEvidence;
 use App\Application\Communication\ChannelCatalogueStore;
 use App\Application\Communication\ChannelQualificationObservation;
 use App\Application\Communication\ChannelQualificationProbe;
 use App\Application\Communication\ChannelQualificationRequest;
 use App\Application\Communication\ChannelQualificationResult;
-use App\Application\Communication\NotificationPolicyChannelBinding;
 use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\NotificationDeliveryAttemptOutcome;
 use App\Application\Communication\NotificationDeliveryAttemptState;
@@ -19,11 +19,12 @@ use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDeliveryRetryPolicy;
 use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\NotificationIntentState;
+use App\Application\Communication\NotificationPolicyChannelBinding;
 use App\Application\Communication\NotificationTimingLedger;
-use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
+use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\ProviderEmailEvidenceResult;
 use App\Application\Communication\ProviderEmailEvidenceState;
 use App\Application\Communication\ProviderEmailSubmissionResult;
@@ -1032,6 +1033,100 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
             self::assertSame($route->connectionId?->value, $snapshot['connection_reference']);
             self::assertSame($route->credentialReference, $snapshot['credential_reference']);
             self::assertSame($route->credentialGeneration, $snapshot['credential_generation']);
+        });
+    }
+
+    public function test_authenticated_provider_callback_is_bound_and_deduplicated_by_connection_event(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 7,
+            'credential.callback', 4, 'sender.callback',
+        );
+        $observedAt = CarbonImmutable::now()->subSeconds(3);
+        DB::transaction(function () use ($ledger, $delivery, $actor, $connection, $route, $observedAt): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-callback', 'account.security',
+                'email', 'callback-delivery-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize callback delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim callback delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare callback attempt', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin callback attempt');
+            $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::AwaitingEvidence,
+                $actor, 'await callback evidence');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::AwaitingEvidence,
+                null, $actor, 'await callback attempt evidence');
+            $callback = new AuthenticatedProviderCallbackEvidence(
+                $connection->value, 7, 'provider-event.1', 'notification-attempt.'.$attempt->value,
+                hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                'provider-message.1', $observedAt,
+            );
+
+            self::assertTrue($ledger->recordAuthenticatedProviderCallback(
+                $callback, $actor, 'record authenticated callback',
+            ));
+            self::assertFalse($ledger->recordAuthenticatedProviderCallback(
+                $callback, $actor, 'replay authenticated callback',
+            ));
+            self::assertSame(1, DB::table('communication_notification_delivery_evidence')
+                ->where('attempt_id', $attempt->value)->count());
+        });
+    }
+
+    public function test_authenticated_provider_callback_rejects_connection_and_replay_conflicts(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 3,
+            'credential.callback', 2, 'sender.callback',
+        );
+
+        DB::transaction(function () use ($ledger, $delivery, $actor, $connection, $route): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-callback-conflict', 'account.security',
+                'email', 'callback-conflict-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize callback conflict delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim callback conflict delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare callback conflict attempt', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin callback conflict attempt');
+            $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::AwaitingEvidence,
+                $actor, 'await callback conflict evidence');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::AwaitingEvidence,
+                null, $actor, 'await callback conflict attempt evidence');
+            $callback = new AuthenticatedProviderCallbackEvidence(
+                $connection->value, 3, 'provider-event.conflict', 'notification-attempt.'.$attempt->value,
+                hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                'provider-message.conflict', CarbonImmutable::now()->subSeconds(2),
+            );
+            self::assertTrue($ledger->recordAuthenticatedProviderCallback($callback, $actor, 'record callback conflict fixture'));
+
+            try {
+                $ledger->recordAuthenticatedProviderCallback(new AuthenticatedProviderCallbackEvidence(
+                    $connection->value, 3, 'provider-event.conflict', $callback->attemptReference,
+                    hash('sha256', '{"status":"not-delivered"}'), NotificationDeliveryEvidenceType::ConfirmedNonDelivery,
+                    'provider-message.conflict', $callback->observedAt,
+                ), $actor, 'reject changed callback replay');
+                self::fail('A changed callback replay was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider callback replay conflicts.', $exception->getMessage());
+            }
+
+            try {
+                $ledger->recordAuthenticatedProviderCallback(new AuthenticatedProviderCallbackEvidence(
+                    $connection->value, 4, 'provider-event.foreign-version', $callback->attemptReference,
+                    hash('sha256', '{"status":"delivered"}'), NotificationDeliveryEvidenceType::ConfirmedDelivered,
+                    'provider-message.foreign-version', $callback->observedAt,
+                ), $actor, 'reject changed callback connection version');
+                self::fail('A callback for a stale connection version was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider callback binding is unavailable or stale.', $exception->getMessage());
+            }
         });
     }
 

@@ -775,6 +775,82 @@ final class NotificationDeliveryLedger
         ]);
     }
 
+    /**
+     * Persist authenticated provider callback evidence once per exact connection/event identity.
+     * The caller must obtain the value from the registered provider adapter's authenticator.
+     */
+    public function recordAuthenticatedProviderCallback(
+        AuthenticatedProviderCallbackEvidence $callback,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): bool {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        $callbackIdentity = implode("\0", [
+            $callback->connectionReference,
+            (string) $callback->connectionVersion,
+            $callback->eventReference,
+        ]);
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
+            'notification-provider-callback:'.$callbackIdentity,
+        ]);
+
+        $attemptReference = DB::table('communication_notification_delivery_attempts')
+            ->where('attempt_reference', $callback->attemptReference)->first(['id', 'delivery_id']);
+        if ($attemptReference === null) {
+            throw new InvalidArgumentException('Notification provider callback Attempt is unavailable.');
+        }
+        $attemptId = DatabaseRow::string($attemptReference, 'id');
+        $deliveryId = DatabaseRow::string($attemptReference, 'delivery_id');
+        $delivery = DB::table('communication_notification_deliveries')->where('id', $deliveryId)
+            ->lockForUpdate()->first();
+        $attempt = DB::table('communication_notification_delivery_attempts')->where('id', $attemptId)
+            ->lockForUpdate()->first();
+        if ($delivery === null || $attempt === null
+            || DatabaseRow::string($attempt, 'delivery_id') !== DatabaseRow::string($delivery, 'id')
+            || DatabaseRow::string($delivery, 'channel') !== ProviderChannel::Email->value
+            || DatabaseRow::nullableString($attempt, 'connection_reference') !== $callback->connectionReference
+            || DatabaseRow::nullableInteger($attempt, 'connection_version') !== $callback->connectionVersion
+            || ! in_array(DatabaseRow::string($attempt, 'state'), [
+                NotificationDeliveryAttemptState::Dispatching->value,
+                NotificationDeliveryAttemptState::AwaitingEvidence->value,
+                NotificationDeliveryAttemptState::Closed->value,
+            ], true)
+            || (DatabaseRow::string($attempt, 'state') === NotificationDeliveryAttemptState::Closed->value
+                && DatabaseRow::nullableString($attempt, 'outcome') === NotificationDeliveryAttemptOutcome::NotDispatched->value)) {
+            throw new InvalidArgumentException('Notification provider callback binding is unavailable or stale.');
+        }
+
+        $eventKey = hash('sha256', $callbackIdentity);
+        $evidencePrefix = 'provider-callback:'.$eventKey.':';
+        $evidenceReference = $evidencePrefix.$callback->payloadSha256;
+        $existing = DB::table('communication_notification_delivery_evidence')
+            ->where('evidence_reference', 'like', $evidencePrefix.'%')->lockForUpdate()->first();
+        if ($existing !== null) {
+            if (DatabaseRow::string($existing, 'attempt_id') !== $attemptId
+                || DatabaseRow::string($existing, 'evidence_reference') !== $evidenceReference
+                || DatabaseRow::string($existing, 'evidence_type') !== $callback->evidenceType->value
+                || DatabaseRow::nullableString($existing, 'provider_reference') !== $callback->providerReference
+                || ! DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'observed_at'), $callback->observedAt)) {
+                throw new InvalidArgumentException('Notification provider callback replay conflicts.');
+            }
+
+            return false;
+        }
+
+        $this->recordEvidence(
+            CanonicalIdentifier::fromString($attemptId),
+            $callback->evidenceType,
+            $evidenceReference,
+            $callback->providerReference,
+            $callback->observedAt,
+            $actor,
+            $reason,
+        );
+
+        return true;
+    }
+
     /** Bind a bounded provider-email evidence result to its exact persisted Attempt without dispatch capability. */
     public function recordProviderEmailEvidence(
         ProviderEmailEvidenceResult $result,
