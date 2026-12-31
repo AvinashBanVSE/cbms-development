@@ -52,6 +52,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         [$actor, $subscription, $addons] = $this->fixtures();
         $addon = $addons->createPending($this->definition($subscription), $actor, 'create accepted add-on terms');
 
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'activate eligible add-on');
         self::assertSame(2, $addons->transition($addon, 1, CommercialAddonState::Active,
             $actor, 'activate eligible add-on'));
         self::assertSame(3, $addons->transition($addon, 2, CommercialAddonState::Suspended,
@@ -73,6 +74,34 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             self::fail('A missing purchased add-on snapshot was returned.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_addon_transition_replay_requires_the_original_authority_binding(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor, 'create replay-bound add-on');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor, 'activate replay-bound add-on');
+
+        $otherActor = CanonicalIdentifier::generate();
+        try {
+            $addons->transition($addon, 1, CommercialAddonState::Active, $otherActor,
+                'activate replay-bound add-on');
+            self::fail('A different actor replayed the prior add-on transition.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on is unavailable for transition.', $exception->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_purchased_addons')->where('id', $addon->value)
+            ->value('state'));
+        self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+
+        $this->deniedOperation = 'commercial_purchased_addons.transition';
+        try {
+            $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+                'activate replay-bound add-on');
+            self::fail('A transition replay bypassed current authorization.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on renewal denied.', $exception->getMessage());
         }
     }
 

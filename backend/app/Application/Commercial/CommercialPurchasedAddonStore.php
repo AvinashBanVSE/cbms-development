@@ -164,13 +164,33 @@ final readonly class CommercialPurchasedAddonStore
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $row = DB::table('commercial_purchased_addons')->where('id', $addon->value)->lockForUpdate()->first();
-            if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+            if ($row === null) {
                 throw new InvalidArgumentException('Purchased add-on is unavailable for transition.');
             }
             // Every lifecycle mutation is bound to the same immutable accepted
             // terms, including suspension and cancellation paths.
             $definition = $this->definitionFromRow($row);
+            $revision = $this->integerValue($this->rowValue($row, 'revision'));
             $from = CommercialAddonState::from($this->stringValue($this->rowValue($row, 'state'), 'Purchased add-on state'));
+            $id = $this->stringValue($this->rowValue($row, 'id'), 'Purchased add-on identity');
+            if ($revision === $expectedRevision + 1 && $from === $target) {
+                $history = DB::table('commercial_purchased_addon_history')->where('addon_id', $id)
+                    ->where('revision', $revision)->where('to_state', $target->value)
+                    ->where('actor_reference', $actor->value)->where('reason', $reason)->first(['from_state']);
+                if ($history !== null && is_string($history->from_state)
+                    && CommercialAddonState::tryFrom($history->from_state) !== null) {
+                    $snapshot = $this->rowSnapshot($row, $target, $revision);
+                    $snapshot['replay'] = true;
+                    $this->authority->verify('commercial_purchased_addons.transition', $actor,
+                        ['addon_id' => $id, 'state' => $history->from_state, 'revision' => $expectedRevision],
+                        $snapshot, $reason);
+
+                    return $revision;
+                }
+            }
+            if ($revision !== $expectedRevision) {
+                throw new InvalidArgumentException('Purchased add-on is unavailable for transition.');
+            }
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Purchased add-on transition is unavailable.');
             }
@@ -192,7 +212,6 @@ final readonly class CommercialPurchasedAddonStore
             $after = $this->rowSnapshot($row, $target, $next);
             $before = $this->rowSnapshot($row, $from, $expectedRevision);
             $this->authority->verify('commercial_purchased_addons.transition', $actor, $before, $after, $reason);
-            $id = $this->stringValue($this->rowValue($row, 'id'), 'Purchased add-on identity');
             DB::table('commercial_purchased_addons')->where('id', $id)->update([
                 'state' => $target->value,
                 'revision' => $next,
