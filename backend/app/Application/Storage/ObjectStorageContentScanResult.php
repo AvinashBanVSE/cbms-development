@@ -28,7 +28,7 @@ final readonly class ObjectStorageContentScanResult
             || ($scannerReference !== null && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $scannerReference) !== 1)
             || ($scannerVersion !== null && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,79}$/D', $scannerVersion) !== 1)
             || ($actualMediaType !== null && ($actualMediaType === '' || trim($actualMediaType) !== $actualMediaType
-                || mb_strlen($actualMediaType) > 255 || preg_match('/[\\r\\n\\x00]/', $actualMediaType) === 1))) {
+                || mb_strlen($actualMediaType) > 255 || preg_match('/[\\x00-\\x1F\\x7F]/', $actualMediaType) === 1))) {
             throw new InvalidArgumentException('Object storage scan result unavailable.');
         }
     }

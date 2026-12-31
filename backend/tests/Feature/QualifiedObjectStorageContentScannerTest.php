@@ -6,13 +6,14 @@ namespace Tests\Feature;
 
 use App\Application\Storage\ObjectStorageContentInspection;
 use App\Application\Storage\ObjectStorageContentInspector;
+use App\Application\Storage\ObjectStorageContentScanResult;
+use App\Application\Storage\ObjectStorageContentScanState;
 use App\Application\Storage\ObjectStorageFileName;
 use App\Application\Storage\ObjectStorageInspectionOutcome;
 use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageScannerQualification;
 use App\Application\Storage\ObjectStorageScannerQualificationReader;
-use App\Application\Storage\ObjectStorageContentScanState;
 use App\Application\Storage\QualifiedObjectStorageContentScanner;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -174,6 +175,50 @@ final class QualifiedObjectStorageContentScannerTest extends TestCase
             ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST'),
             ObjectStorageFileName::fromString('trace.txt'), "text/plain\n",
             $content->contentLength, $content->sha256, $content,
+        );
+    }
+
+    public function test_inspector_media_type_with_non_line_control_characters_is_rejected(): void
+    {
+        $content = ObjectStoragePutContent::fromBytes('payload');
+        $scanner = new QualifiedObjectStorageContentScanner(
+            new class implements ObjectStorageScannerQualificationReader {
+                public function current(): ?ObjectStorageScannerQualification
+                {
+                    return new ObjectStorageScannerQualification('scanner:reviewed', 'version-3');
+                }
+            },
+            new class($content) implements ObjectStorageContentInspector {
+                public function __construct(private readonly ObjectStoragePutContent $content) {}
+
+                public function inspect(ObjectStorageReference $reference, ObjectStorageFileName $requestedFileName,
+                    string $declaredMediaType, ObjectStoragePutContent $content): ObjectStorageContentInspection
+                {
+                    return new ObjectStorageContentInspection(
+                        ObjectStorageInspectionOutcome::Clear, 'scan:evidence-control', 'clean',
+                        $requestedFileName->value, "text/plain\t",
+                        $this->content->contentLength, $this->content->sha256,
+                    );
+                }
+            },
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage content inspection is unavailable.');
+        $scanner->scan(
+            ObjectStorageReference::fromStrings('support.ticket', 'attachment:01JTEST'),
+            ObjectStorageFileName::fromString('trace.txt'), 'text/plain',
+            $content->contentLength, $content->sha256, $content,
+        );
+    }
+
+    public function test_scan_result_rejects_control_characters_in_actual_media_type(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage scan result unavailable.');
+        new ObjectStorageContentScanResult(
+            ObjectStorageContentScanState::Passed, 'scan:evidence-control-result', 'clean',
+            actualMediaType: "text/plain\x7f",
         );
     }
 
