@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Support\SupportResolutionAutoCloser;
+use App\Application\Support\SupportResolutionAutoClosureRunner;
 use App\Application\Support\MajorIncidentLedger;
 use App\Application\Support\SupportOperationalTicketLinkLedger;
 use App\Application\Support\SupportTicketState;
@@ -162,6 +163,41 @@ final class SupportResolutionAutoCloserTest extends TestCase
         }
         self::assertSame(SupportTicketState::Resolved->value,
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
+    public function test_scheduler_runner_pages_due_candidates_and_closes_only_expired_resolution_cycles(): void
+    {
+        [$dueTicket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-RUNNER-DUE');
+        [$secondDueTicket] = $this->resolvedTicket('SUP-AUTO-CLOSE-RUNNER-DUE-SECOND');
+        [$futureTicket] = $this->resolvedTicket('SUP-AUTO-CLOSE-RUNNER-FUTURE');
+        DB::table('support_ticket_history')->where('ticket_id', $futureTicket->value)
+            ->where('revision', 2)->update(['recorded_at' => $resolvedAt->addDay()]);
+        $runner = new SupportResolutionAutoClosureRunner($this->closer());
+
+        self::assertSame(2, $runner->run(
+            $resolvedAt->addDays(7), $actor, 'run scheduled support resolution closure', 1,
+        ));
+        self::assertSame(SupportTicketState::Closed->value,
+            DB::table('support_tickets')->where('id', $dueTicket->value)->value('state'));
+        self::assertSame(SupportTicketState::Resolved->value,
+            DB::table('support_tickets')->where('id', $futureTicket->value)->value('state'));
+        self::assertSame(SupportTicketState::Closed->value,
+            DB::table('support_tickets')->where('id', $secondDueTicket->value)->value('state'));
+    }
+
+    public function test_scheduler_runner_rejects_invalid_batch_bounds_and_reason(): void
+    {
+        $runner = new SupportResolutionAutoClosureRunner($this->closer());
+
+        foreach ([[0, 'valid reason'], [1001, 'valid reason'], [1, "invalid\nreason"]] as [$size, $reason]) {
+            try {
+                $runner->run(CarbonImmutable::parse('2027-01-09T10:00:00Z'), CanonicalIdentifier::generate(),
+                    $reason, $size);
+                self::fail('Invalid automatic closure run parameters were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support automatic closure run is unavailable.', $exception->getMessage());
+            }
+        }
     }
 
     private function closer(?AuthorityChangeGuard $guard = null): SupportResolutionAutoCloser
