@@ -116,6 +116,45 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
         }
     }
 
+    public function test_applicability_evidence_for_another_generation_or_context_fails_closed(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $policy = $this->dynamicPolicy($policy);
+        $evidence = $this->evidence($policy, $occurrence, true);
+        $reader = new class($evidence) implements NotificationPolicyApplicabilityEvidenceReader
+        {
+            public function __construct(private NotificationPolicyApplicabilityEvidence $evidence) {}
+
+            public function forPolicyOccurrence(NotificationPolicyRuntimeSelection $policy,
+                NotificationEventOccurrence $occurrence): ?NotificationPolicyApplicabilityEvidence
+            {
+                return $this->evidence;
+            }
+        };
+        $resolver = new EvidenceBackedNotificationPolicyApplicabilityResolver($reader);
+        $newGeneration = new NotificationPolicyRuntimeSelection(
+            $policy->policyId, $policy->versionId, $policy->configuration, $policy->eventDefinition,
+            $policy->policyRevision, $policy->policyVersionRevision, $policy->effectiveGeneration + 1,
+        );
+        $otherContext = new NotificationEventOccurrence(
+            $occurrence->id, $occurrence->definitionId, $occurrence->definitionRevision,
+            $occurrence->code, $occurrence->source, $occurrence->producer, $occurrence->purpose,
+            $occurrence->definition,
+            ['type' => $occurrence->context['type'], 'reference' => '018f2b1a-9c10-7abc-8def-0123456789ac'],
+            $occurrence->payload, $occurrence->occurredAt, $occurrence->outcome,
+            $occurrence->relatedRecordReference, $occurrence->actorReference,
+        );
+
+        foreach ([[$newGeneration, $occurrence], [$policy, $otherContext]] as [$candidatePolicy, $candidateOccurrence]) {
+            try {
+                $resolver->isApplicable($candidatePolicy, $candidateOccurrence);
+                self::fail('Applicability evidence for another generation or context was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification policy applicability authority is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_selected_and_snapshot_targets_apply_only_to_exact_configured_entities(): void
     {
         [$policy, $occurrence] = $this->fixtures();
