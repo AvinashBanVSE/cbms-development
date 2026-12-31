@@ -38,6 +38,9 @@ final readonly class AuthenticatedProviderCallbackEvidence
             ], true)) {
             throw new InvalidArgumentException('Authenticated provider callback evidence is unavailable.');
         }
+        if ($observedAt->greaterThan(CarbonImmutable::now('UTC'))) {
+            throw new InvalidArgumentException('Authenticated provider callback time is unavailable.');
+        }
         if (in_array($evidenceType, [
             NotificationDeliveryEvidenceType::ProviderAccepted,
             NotificationDeliveryEvidenceType::ProviderRejected,
