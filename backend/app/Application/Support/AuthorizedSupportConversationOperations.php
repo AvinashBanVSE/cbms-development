@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -40,6 +41,7 @@ final readonly class AuthorizedSupportConversationOperations
             $message, $ticket, $ticketRevision, $messageReference, $projection, $visibilityContextReference,
             $recipientReference, $author, $body, $idempotencyKey, $actor, $reason,
         ): CanonicalIdentifier {
+            SecurityChangeFence::acquire();
             $ticketSnapshot = $this->tickets->snapshot($ticket);
             if (($ticketSnapshot['revision'] ?? null) !== $ticketRevision) {
                 throw new InvalidArgumentException('Support ticket is unavailable or stale.');
@@ -146,6 +148,7 @@ final readonly class AuthorizedSupportConversationOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): array {
+        SecurityChangeFence::acquire();
         $participantSnapshot = $this->participants->assertCurrent(
             $participant, $ticket, $participantReference, 'support.conversation',
         );

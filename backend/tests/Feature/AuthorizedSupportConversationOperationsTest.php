@@ -14,6 +14,7 @@ use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -35,6 +36,7 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 if (($after['record_family'] ?? null) !== 'support'
@@ -84,6 +86,7 @@ final class AuthorizedSupportConversationOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 $this->operations[] = $operation;
                 $this->transactionLevels[] = DB::transactionLevel();
                 if (! in_array($after['author_participant_role'] ?? null, ['provider_agent', 'customer'], true)
