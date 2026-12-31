@@ -66,6 +66,9 @@ final readonly class ObjectStorageWriteWorkflow
                         ObjectStorageOperationState::Unavailable], true)) {
                         throw new \InvalidArgumentException('Object storage write operation is already terminal.');
                     }
+                    return new ObjectStorageOperationResult(
+                        ObjectStorageOperationState::Uncertain, $request->reference, $request->operationId,
+                    );
                 }
                 $version = $this->writeJournal()->reserveUncertainVersion(
                     $request->reference, $request, $scan, $fileName,

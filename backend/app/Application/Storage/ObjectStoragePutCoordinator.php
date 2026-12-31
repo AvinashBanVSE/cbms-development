@@ -76,6 +76,8 @@ final readonly class ObjectStoragePutCoordinator
             throw new InvalidArgumentException('Object storage content validation unavailable.');
         }
 
+        $result = null;
+        $reconciled = false;
         if ($reserveBeforeDispatch !== null) {
             $reserved = $reserveBeforeDispatch(
                 new ObjectStorageOperationResult(ObjectStorageOperationState::Uncertain,
@@ -83,29 +85,47 @@ final readonly class ObjectStoragePutCoordinator
                 $scan,
             );
             if ($reserved instanceof ObjectStorageOperationResult) {
-                if ($reserved->state !== ObjectStorageOperationState::Committed
-                    || $reserved->reference->key() !== $request->reference->key()
+                if ($reserved->reference->key() !== $request->reference->key()
                     || $reserved->operationId->value !== $request->operationId->value) {
                     throw new InvalidArgumentException('Object storage write reservation result is unavailable.');
                 }
+                if ($reserved->state === ObjectStorageOperationState::Committed) {
+                    $this->access->authorize($accessRequest);
 
-                return new ObjectStoragePutExecution($reserved, $scan);
+                    return new ObjectStoragePutExecution($reserved, $scan);
+                }
+                if ($reserved->state !== ObjectStorageOperationState::Uncertain) {
+                    throw new InvalidArgumentException('Object storage write reservation result is unavailable.');
+                }
+                // A prior durable reservation may already have crossed the
+                // provider boundary. Reconcile its exact operation before
+                // any new dispatch; an unresolved result is never a retry signal.
+                $this->access->authorize($accessRequest);
+                $this->capabilities->require($this->adapter->definition(), $required);
+                if (! ($this->adapter instanceof ObjectStoragePutReconciler)) {
+                    throw new InvalidArgumentException('Object storage write unavailable.');
+                }
+                $result = $this->adapter->reconcilePut($request);
+                $this->assertReference($request, $result);
+                $reconciled = true;
+            } else {
+                // Access can be revoked while scanning or reserving durable metadata.
+                $this->access->authorize($accessRequest);
+                $this->capabilities->require($this->adapter->definition(), $required);
             }
-            // Access can be revoked while scanning or reserving durable metadata.
-            $this->access->authorize($accessRequest);
-            $this->capabilities->require($this->adapter->definition(), $required);
         }
 
-        $result = $this->adapter->put($request, $content);
-        $this->assertReference($request, $result);
-        $reconciled = false;
-        if ($result->state === ObjectStorageOperationState::Uncertain) {
-            if (! $this->adapter instanceof ObjectStoragePutReconciler) {
-                throw new InvalidArgumentException('Object storage write unavailable.');
-            }
-            $result = $this->adapter->reconcilePut($request);
+        if ($result === null) {
+            $result = $this->adapter->put($request, $content);
             $this->assertReference($request, $result);
-            $reconciled = true;
+            if ($result->state === ObjectStorageOperationState::Uncertain) {
+                if (! ($this->adapter instanceof ObjectStoragePutReconciler)) {
+                    throw new InvalidArgumentException('Object storage write unavailable.');
+                }
+                $result = $this->adapter->reconcilePut($request);
+                $this->assertReference($request, $result);
+                $reconciled = true;
+            }
         }
         if ($reconciled && $result->state === ObjectStorageOperationState::Committed
             && ($result->versionReference !== 'sha256:'.$request->sha256

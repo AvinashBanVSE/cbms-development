@@ -21,6 +21,7 @@ use App\Application\Storage\ObjectStorageOperationState;
 use App\Application\Storage\ObjectStoragePutContent;
 use App\Application\Storage\ObjectStoragePutCoordinator;
 use App\Application\Storage\ObjectStoragePutRequest;
+use App\Application\Storage\ObjectStoragePutReconciler;
 use App\Application\Storage\ObjectStorageReference;
 use App\Application\Storage\ObjectStorageWriteWorkflow;
 use App\Application\Storage\ObjectStorageWriteJournal;
@@ -131,7 +132,7 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         $scan = new ObjectStorageContentScanResult(ObjectStorageContentScanState::Passed, 'scan:recovery', 'clean');
         $adapter = new WorkflowStorageAdapter;
         $metadata = $this->createMock(ObjectStorageWriteJournal::class);
-        $metadata->expects(self::exactly(2))->method('reserveUncertainVersion')->willReturn(1);
+        $metadata->expects(self::once())->method('reserveUncertainVersion')->willReturn(1);
         $pending = new ObjectStorageMetadataVersion(
             CanonicalIdentifier::generate(), $request->operationId, 1,
             ObjectStorageFileName::fromString('recovery.pdf'), $request->contentLength, $request->sha256,
@@ -168,8 +169,48 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         $result = $workflow->write(...$arguments);
 
         self::assertSame(1, $result->version);
-        self::assertSame(2, $adapter->putCalls);
-        self::assertSame([$request->operationId->value, $request->operationId->value], $adapter->operationIds);
+        self::assertSame(1, $adapter->putCalls, 'A retry must reconcile the durable operation before any provider write.');
+        self::assertSame([$request->operationId->value], $adapter->operationIds);
+        self::assertSame(1, $adapter->reconcileCalls);
+    }
+
+    public function test_unresolved_recovery_does_not_dispatch_a_second_provider_write(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:workflow-unresolved-recovery');
+        $actor = CanonicalIdentifier::generate();
+        $context = CanonicalIdentifier::generate();
+        $content = ObjectStoragePutContent::fromBytes('still uncertain');
+        $request = new ObjectStoragePutRequest(
+            $reference, ObjectStorageObjectKind::Original, $content->contentLength,
+            $content->sha256, 'object.v1', false,
+        );
+        $pending = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), $request->operationId, 1,
+            ObjectStorageFileName::fromString('pending.pdf'), $request->contentLength, $request->sha256,
+            $request->formatVersion, false, null, ObjectStorageOperationState::Uncertain,
+            ObjectStorageContentScanState::Passed, null, null, 'scan:pending',
+        );
+        $adapter = new WorkflowStorageAdapter(ObjectStorageOperationState::Uncertain);
+        $metadata = $this->createMock(ObjectStorageWriteJournal::class);
+        $metadata->expects(self::once())->method('inspect')->willReturn($this->snapshot($reference, $context, $pending, 1));
+        $metadata->expects(self::never())->method('reserveUncertainVersion');
+        $metadata->expects(self::never())->method('reconcileVersion');
+
+        try {
+            $this->workflow($adapter, new ObjectStorageContentScanResult(
+                ObjectStorageContentScanState::Passed, 'scan:retry', 'clean',
+            ), $metadata)->write(
+                new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
+                $request, $content, ObjectStorageFileName::fromString('pending.pdf'),
+                'application/pdf', 'reconcile uncertain provider write',
+            );
+            self::fail('An uncertain provider operation was treated as permission to retry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage write unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $adapter->putCalls);
+        self::assertSame(1, $adapter->reconcileCalls);
     }
 
     public function test_replaying_a_committed_operation_returns_its_exact_persisted_version_without_dispatch(): void
@@ -252,9 +293,13 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
     }
 }
 
-final class WorkflowStorageAdapter implements ObjectStorageAdapter
+final class WorkflowStorageAdapter implements ObjectStorageAdapter, ObjectStoragePutReconciler
 {
     public int $putCalls = 0;
+
+    public int $reconcileCalls = 0;
+
+    public function __construct(private readonly ObjectStorageOperationState $recoveryState = ObjectStorageOperationState::Committed) {}
 
     /** @var list<string> */
     public array $operationIds = [];
@@ -295,5 +340,16 @@ final class WorkflowStorageAdapter implements ObjectStorageAdapter
     public function remove(ObjectStorageReference $reference): ObjectStorageOperationResult
     {
         throw new InvalidArgumentException('Not used by workflow test adapter.');
+    }
+
+    public function reconcilePut(ObjectStoragePutRequest $request): ObjectStorageOperationResult
+    {
+        $this->reconcileCalls++;
+
+        return new ObjectStorageOperationResult(
+            $this->recoveryState, $request->reference, $request->operationId,
+            $this->recoveryState === ObjectStorageOperationState::Committed ? 'sha256:'.$request->sha256 : null,
+            $this->recoveryState === ObjectStorageOperationState::Committed ? 'sha256:'.$request->sha256 : null,
+        );
     }
 }
