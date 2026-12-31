@@ -40,6 +40,17 @@ final class IndianReferenceDataImporterTest extends TestCase
         self::assertNull($batch->records[1]->parentCode);
     }
 
+    public function test_csv_import_accepts_quoted_commas_and_escaped_quotes(): void
+    {
+        $csv = "code,label\r\n001,\"Fixture, \"\"North\"\" district\"\r\n";
+        $batch = (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 4, 'synthetic-quoted-source', $csv,
+        );
+
+        self::assertSame('Fixture, "North" district', $batch->records[0]->label);
+        self::assertSame(hash('sha256', $csv), $batch->sourceDigest);
+    }
+
     public function test_csv_import_rejects_unknown_columns_and_malformed_rows(): void
     {
         $importer = new IndianReferenceDataImporter;
