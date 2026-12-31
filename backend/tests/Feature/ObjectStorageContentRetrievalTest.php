@@ -39,16 +39,16 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $versionReference = 'provider-version:01JCONTENT';
         $version = $this->version($bytes, $versionReference);
         $adapter = new ContentRetrievalAdapter($reference, $versionReference, $bytes);
-        $authorized = false;
+        $authorizationCalls = 0;
         $coordinator = new ObjectStorageRetrievalCoordinator(
             $adapter,
-            new class($authorized) implements ObjectStorageAccessAuthorizer
+            new class($authorizationCalls) implements ObjectStorageAccessAuthorizer
             {
-                public function __construct(private bool &$authorized) {}
+                public function __construct(private int &$authorizationCalls) {}
 
                 public function authorize(ObjectStorageAccessRequest $request): void
                 {
-                    $this->authorized = true;
+                    $this->authorizationCalls++;
                 }
             },
             new ObjectStorageCapabilityGuard,
@@ -57,7 +57,7 @@ final class ObjectStorageContentRetrievalTest extends TestCase
 
         $content = $coordinator->retrieveContent($this->request($reference, $context), 'authorized content read');
         try {
-            self::assertTrue($authorized);
+            self::assertSame(2, $authorizationCalls);
             self::assertSame($bytes, stream_get_contents($content->stream));
             self::assertSame(strlen($bytes), $content->contentLength);
             self::assertSame(hash('sha256', $bytes), $content->sha256);
@@ -112,6 +112,33 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $coordinator->retrieveContent($this->request($reference, $requestedContext), 'reject context mismatch');
     }
 
+    public function test_content_is_not_exposed_when_the_current_version_changes_during_retrieval(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $bytes = 'stored object bytes';
+        $version = $this->version($bytes, 'provider-version:01JCONTENT');
+        $nextVersion = new ObjectStorageMetadataVersion(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2, null,
+            strlen('newer object bytes'), hash('sha256', 'newer object bytes'), 'v1', false, null,
+            ObjectStorageOperationState::Committed, ObjectStorageContentScanState::Passed,
+            'provider-version:01JCONTENT-2', 'evidence:01JCONTENT-2', 'scan-evidence:01JCONTENT-2',
+        );
+        $adapter = new ContentRetrievalAdapter($reference, 'provider-version:01JCONTENT', $bytes);
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version, $nextVersion),
+        );
+
+        $this->expectExceptionMessage('Object storage content version changed during retrieval.');
+        $coordinator->retrieveContent($this->request($reference, $context), 'reject superseded content');
+    }
+
     private function request(ObjectStorageReference $reference, CanonicalIdentifier $context): ObjectStorageAccessRequest
     {
         return new ObjectStorageAccessRequest($reference, CanonicalIdentifier::generate(), $context, 'storage.retrieve');
@@ -141,20 +168,27 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         ObjectStorageReference $reference,
         CanonicalIdentifier $context,
         ObjectStorageMetadataVersion $version,
+        ?ObjectStorageMetadataVersion $afterFirstInspection = null,
     ): ObjectStorageMetadataRepository {
-        return new class($reference, $context, $version) implements ObjectStorageMetadataRepository
+        return new class($reference, $context, $version, $afterFirstInspection) implements ObjectStorageMetadataRepository
         {
+            private int $inspectionCalls = 0;
+
             public function __construct(
                 private readonly ObjectStorageReference $reference,
                 private readonly CanonicalIdentifier $context,
                 private readonly ObjectStorageMetadataVersion $version,
+                private readonly ?ObjectStorageMetadataVersion $afterFirstInspection,
             ) {}
 
             public function inspect(ObjectStorageReference $reference, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): ObjectStorageMetadataSnapshot
             {
+                $version = $this->inspectionCalls++ > 0 && $this->afterFirstInspection !== null
+                    ? $this->afterFirstInspection : $this->version;
+
                 return new ObjectStorageMetadataSnapshot(
                     CanonicalIdentifier::generate(), $this->reference, ObjectStorageLogicalReference::fromReference($this->reference),
-                    ObjectStorageObjectKind::Original, 'portal', $this->context, 1, $this->version,
+                    ObjectStorageObjectKind::Original, 'portal', $this->context, $version->number, $version,
                 );
             }
 

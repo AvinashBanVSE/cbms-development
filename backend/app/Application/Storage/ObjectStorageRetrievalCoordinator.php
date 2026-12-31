@@ -92,7 +92,31 @@ final readonly class ObjectStorageRetrievalCoordinator
             throw new InvalidArgumentException('Object storage content retrieval unavailable.');
         }
 
-        return $this->verifiedContent($request->reference, $version, $result->stream);
+        $content = $this->verifiedContent($request->reference, $version, $result->stream);
+        try {
+            $this->access->authorize($request);
+            $current = $this->metadata->inspect($request->reference, $request->context, $request->actor, $reason);
+            $currentVersion = $current->latestVersion;
+            if ($current->reference->key() !== $request->reference->key()
+                || $current->context->value !== $request->context->value
+                || $current->currentVersion !== $version->number
+                || $currentVersion === null
+                || $currentVersion->number !== $version->number
+                || $currentVersion->versionReference !== $version->versionReference
+                || $currentVersion->contentLength !== $version->contentLength
+                || ! hash_equals($currentVersion->sha256, $version->sha256)
+                || $currentVersion->operationState !== ObjectStorageOperationState::Committed
+                || $currentVersion->scanState !== ObjectStorageContentScanState::Passed) {
+                throw new InvalidArgumentException('Object storage content version changed during retrieval.');
+            }
+        } catch (\Throwable $exception) {
+            if (is_resource($content->stream)) {
+                fclose($content->stream);
+            }
+            throw $exception;
+        }
+
+        return $content;
     }
 
     private function assertReference(
