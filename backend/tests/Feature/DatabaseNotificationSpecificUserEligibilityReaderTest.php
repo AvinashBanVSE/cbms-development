@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\DatabaseNotificationSpecificUserEligibilityReader;
+use App\Application\Communication\DatabaseNotificationContextRecipientEligibilityReader;
 use App\Application\Communication\DatabaseNotificationRoleRecipientEligibilityReader;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
@@ -98,6 +99,27 @@ final class DatabaseNotificationSpecificUserEligibilityReaderTest extends TestCa
         self::assertCount(1, $atEvent);
         self::assertSame($account->value, $current[0]->reference);
         self::assertSame($portal->value, $current[0]->contextReference);
+        self::assertSame([], $foreignScope);
+    }
+
+    public function test_context_reader_selects_only_accounts_bound_to_the_requested_portal(): void
+    {
+        [$account, $portal] = $this->activeMainAccount();
+        $reader = new DatabaseNotificationContextRecipientEligibilityReader(
+            new DatabaseNotificationSpecificUserEligibilityReader,
+        );
+
+        $candidates = $reader->eligibleInExactContext(
+            'main', $portal->value, 'account.security', 'current_authorized', null,
+        );
+        $foreignScope = $reader->eligibleInExactContext(
+            'main', CanonicalIdentifier::generate()->value,
+            'account.security', 'current_authorized', null,
+        );
+
+        self::assertCount(1, $candidates);
+        self::assertSame($account->value, $candidates[0]->reference);
+        self::assertSame($portal->value, $candidates[0]->contextReference);
         self::assertSame([], $foreignScope);
     }
 
