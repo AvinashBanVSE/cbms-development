@@ -12,6 +12,7 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialOrderExecutionEvidence;
 use App\Application\Commercial\CommercialOrderStore;
 use App\Application\Commercial\CommercialSubscriptionChangeDefinition;
@@ -126,7 +127,21 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
             'condition:accepted-payment', 'evidence:upgrade-payment',
         );
         self::assertSame(3, $orders->complete($order, 2, $execution, $actor, 'execute verified immediate upgrade'));
+        $attempt = DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.order.complete')->where('context_key', 'order:'.$order->value)
+            ->where('request_key', 'revision:2')->first();
+        self::assertNotNull($attempt);
+        $outbox = DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('owner', 'commercial')->where('event', CommercialEventContracts::ORDER_COMPLETED)->first();
+        self::assertNotNull($outbox);
+        self::assertSame([
+            'order_id' => $order->value,
+            'operation_reference' => 'subscription.upgrade',
+            'result_reference' => 'result:upgrade-complete',
+        ], json_decode($outbox->payload, true, 512, JSON_THROW_ON_ERROR));
         self::assertSame(3, $orders->complete($order, 2, $execution, $actor, 'replay verified immediate upgrade'));
+        self::assertSame(1, DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+            ->where('event', CommercialEventContracts::ORDER_COMPLETED)->count());
         $replacementRow = DB::table('commercial_subscriptions')
             ->where('replaces_subscription_id', $subscription->value)->first();
         self::assertNotNull($replacementRow);

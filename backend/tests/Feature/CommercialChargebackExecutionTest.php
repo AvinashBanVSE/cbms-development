@@ -8,13 +8,14 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialChargebackExecutionDefinition;
-use App\Application\Commercial\CommercialChargebackExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialChargebackExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialChargebackExecutionState;
 use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialChargebackExecutionWorker;
 use App\Application\Commercial\CommercialChargebackOutcomeInquiryAdapter;
 use App\Application\Commercial\CommercialChargebackProviderAdapter;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
@@ -107,6 +108,20 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
             'confirm full chargeback'));
         self::assertSame(2, $chargebacks->recordOutcome($chargeback, 1, $evidence, $actor,
             'replay confirmed full chargeback'));
+
+        $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
+        self::assertNotNull($paymentRecord);
+        $outbox = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::CHARGEBACK_SUCCESSFUL)
+            ->whereRaw("payload->>'chargeback_execution_id' = ?", [$chargeback->value])->first();
+        self::assertNotNull($outbox);
+        self::assertSame([
+            'chargeback_execution_id' => $chargeback->value,
+            'payment_id' => $paymentRecord->id,
+        ], json_decode($outbox->payload, true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::CHARGEBACK_SUCCESSFUL)
+            ->whereRaw("payload->>'chargeback_execution_id' = ?", [$chargeback->value])->count());
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));

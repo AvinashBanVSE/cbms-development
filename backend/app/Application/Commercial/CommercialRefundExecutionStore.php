@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
@@ -161,66 +162,111 @@ final readonly class CommercialRefundExecutionStore
         $this->outcomeVerifier->verify($binding, $evidence->outcome->value, $evidence->providerReference,
             $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference);
 
-        return DB::transaction(function () use ($refund, $expectedRevision, $evidence, $actor, $reason, $binding): int {
-            SecurityChangeFence::acquire();
-            $row = DB::table('commercial_refund_executions')->where('id', $refund->value)
-                ->lockForUpdate()->first();
-            if ($row === null) {
-                throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
-            }
-            if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
-                return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
-            }
-            if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
-                throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
-            }
-            if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
-                throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
-            }
-            $state = CommercialRefundExecutionState::from($this->stringValue($this->rowValue($row, 'state'),
-                'Commercial refund state'));
-            if (! in_array($state, [CommercialRefundExecutionState::Pending, CommercialRefundExecutionState::Processing], true)
-                || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
-                || $this->stringValue($this->rowValue($row, 'currency'), 'Commercial refund currency')
-                    !== $evidence->currency) {
-                throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
-            }
-            $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial refund context');
-            $method = $binding->methodReference;
-            $this->lock('commercial-refund-execution:'.$context.':'.$method.':'.$evidence->providerReference);
-            if (DB::table('commercial_refund_executions')
-                ->where('context_reference', $context)
-                ->whereIn('payment_attempt_id', DB::table('commercial_payment_attempts')
-                    ->select('id')->where('context_reference', $context)->where('method_reference', $method))
-                ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
-                throw new InvalidArgumentException('Commercial refund execution is already recorded.');
-            }
-            $next = $expectedRevision + 1;
-            $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial refund execution identity');
-            $outcomeSnapshot = ['refund_id' => $id, 'provider_reference' => $evidence->providerReference,
-                'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
-                'revision' => $next];
-            $this->authority->verify('commercial_refund_executions.outcome', $actor,
-                ['refund_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision],
-                $outcomeSnapshot, $reason);
-            DB::table('commercial_refund_executions')->where('id', $id)->update([
-                'state' => $evidence->outcome->value, 'revision' => $next,
-                'outcome_provider_reference' => $evidence->providerReference,
-                'outcome_evidence_reference' => $evidence->evidenceReference,
-                'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
-            ]);
-            $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
-            if ($evidence->outcome === CommercialRefundExecutionState::Successful) {
-                (new CommercialPaymentReversalFinalizer($this->authority))->afterSuccessfulRefund(
-                    CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'payment_attempt_id'),
-                        'Commercial refund payment identity')),
-                    $actor,
-                    $reason,
-                );
-            }
+        $write = function () use ($refund, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+            return DB::transaction(function () use ($refund, $expectedRevision, $evidence, $actor, $reason, $binding): int {
+                SecurityChangeFence::acquire();
+                $row = DB::table('commercial_refund_executions')->where('id', $refund->value)
+                    ->lockForUpdate()->first();
+                if ($row === null) {
+                    throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
+                }
+                if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
+                    return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
+                }
+                if ($this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Commercial refund execution is unavailable for transition.');
+                }
+                if ($this->outcomeBinding($row)->toArray() !== $binding->toArray()) {
+                    throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
+                }
+                $state = CommercialRefundExecutionState::from($this->stringValue($this->rowValue($row, 'state'),
+                    'Commercial refund state'));
+                if (! in_array($state, [CommercialRefundExecutionState::Pending, CommercialRefundExecutionState::Processing], true)
+                    || $this->integerValue($this->rowValue($row, 'amount_minor')) !== $evidence->amountMinor
+                    || $this->stringValue($this->rowValue($row, 'currency'), 'Commercial refund currency')
+                        !== $evidence->currency) {
+                    throw new InvalidArgumentException('Commercial refund outcome is unavailable.');
+                }
+                $context = $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial refund context');
+                $method = $binding->methodReference;
+                $this->lock('commercial-refund-execution:'.$context.':'.$method.':'.$evidence->providerReference);
+                if (DB::table('commercial_refund_executions')
+                    ->where('context_reference', $context)
+                    ->whereIn('payment_attempt_id', DB::table('commercial_payment_attempts')
+                        ->select('id')->where('context_reference', $context)->where('method_reference', $method))
+                    ->where('outcome_provider_reference', $evidence->providerReference)->exists()) {
+                    throw new InvalidArgumentException('Commercial refund execution is already recorded.');
+                }
+                $next = $expectedRevision + 1;
+                $id = $this->stringValue($this->rowValue($row, 'id'), 'Commercial refund execution identity');
+                $outcomeSnapshot = ['refund_id' => $id, 'provider_reference' => $evidence->providerReference,
+                    'evidence_reference' => $evidence->evidenceReference, 'outcome' => $evidence->outcome->value,
+                    'revision' => $next];
+                $this->authority->verify('commercial_refund_executions.outcome', $actor,
+                    ['refund_id' => $id, 'state' => $state->value, 'revision' => $expectedRevision],
+                    $outcomeSnapshot, $reason);
+                DB::table('commercial_refund_executions')->where('id', $id)->update([
+                    'state' => $evidence->outcome->value, 'revision' => $next,
+                    'outcome_provider_reference' => $evidence->providerReference,
+                    'outcome_evidence_reference' => $evidence->evidenceReference,
+                    'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
+                ]);
+                $this->history($id, $next, $evidence->outcome, $actor, $reason, $outcomeSnapshot);
+                if ($evidence->outcome === CommercialRefundExecutionState::Successful) {
+                    (new CommercialPaymentReversalFinalizer($this->authority))->afterSuccessfulRefund(
+                        CanonicalIdentifier::fromString($this->stringValue($this->rowValue($row, 'payment_attempt_id'),
+                            'Commercial refund payment identity')),
+                        $actor,
+                        $reason,
+                    );
+                }
 
-            return $next;
-        }, 3);
+                return $next;
+            }, 3);
+        };
+
+        if ($evidence->outcome !== CommercialRefundExecutionState::Successful) {
+            return $write();
+        }
+
+        $execution = app(ExecutionTransaction::class);
+        $revision = $execution->execute(
+            'commercial',
+            'commercial.refund.outcome',
+            'refund:'.$refund->value,
+            'revision:'.$expectedRevision,
+            hash('sha256', json_encode([
+                $refund->value, $expectedRevision, $evidence->outcome->value, $evidence->providerReference,
+                $evidence->amountMinor, $evidence->currency, $evidence->evidenceReference,
+            ], JSON_THROW_ON_ERROR)),
+            $actor->value,
+            function (string $executionAttempt) use ($refund, $write, $execution): string {
+                $revision = $write();
+                $record = DB::table('commercial_refund_executions')->where('id', $refund->value)
+                    ->sharedLock()->first();
+                if ($record === null) {
+                    throw new InvalidArgumentException('Successful commercial refund is unavailable for event capture.');
+                }
+                $payment = DB::table('commercial_payments')->where('payment_attempt_id', $record->payment_attempt_id)
+                    ->sharedLock()->first();
+                if ($payment === null) {
+                    throw new InvalidArgumentException('Successful commercial refund payment is unavailable.');
+                }
+                $execution->recordEvent($executionAttempt, CommercialEventContracts::REFUND_SUCCESSFUL,
+                    'commercial', [
+                        'refund_execution_id' => $refund->value,
+                        'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
+                            'Commercial refund payment identity'),
+                    ]);
+
+                return (string) $revision;
+            },
+            onCommittedReplay: function () use ($refund, $expectedRevision, $evidence, $actor, $reason): void {
+                $this->replayRecordedOutcome($refund, $expectedRevision, $evidence, $actor, $reason);
+            },
+        );
+
+        return (int) $revision;
     }
 
     private function isExactRecordedOutcome(object $row, int $expectedRevision,
@@ -243,9 +289,42 @@ final readonly class CommercialRefundExecutionStore
             if ($row === null || ! $this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
                 throw new InvalidArgumentException('Commercial refund outcome replay conflicts.');
             }
+            if ($evidence->outcome === CommercialRefundExecutionState::Successful) {
+                $this->assertRefundSuccessEventIfPresent($refund);
+            }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
+    }
+
+    private function assertRefundSuccessEventIfPresent(CanonicalIdentifier $refund): void
+    {
+        $record = DB::table('commercial_refund_executions')->where('id', $refund->value)->first();
+        if ($record === null) {
+            throw new InvalidArgumentException('Successful commercial refund is unavailable.');
+        }
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $record->payment_attempt_id)->first();
+        if ($payment === null) {
+            throw new InvalidArgumentException('Successful commercial refund payment is unavailable.');
+        }
+        $events = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::REFUND_SUCCESSFUL)
+            ->whereRaw("payload->>'refund_execution_id' = ?", [$refund->value])->get(['payload']);
+        if ($events->count() > 1) {
+            throw new InvalidArgumentException('Successful commercial refund event is ambiguous.');
+        }
+        $event = $events->first();
+        if ($events->count() === 1 && $event !== null) {
+            $payload = json_decode($this->stringValue($event->payload,
+                'Successful commercial refund event payload'), true, 512, JSON_THROW_ON_ERROR);
+            if ($payload !== [
+                'refund_execution_id' => $refund->value,
+                'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
+                    'Commercial refund payment identity'),
+            ]) {
+                throw new InvalidArgumentException('Successful commercial refund event conflicts.');
+            }
+        }
     }
 
     private function authorizeRecordedOutcomeReplay(object $row, int $expectedRevision,

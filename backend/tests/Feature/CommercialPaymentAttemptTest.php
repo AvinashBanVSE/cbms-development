@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
@@ -14,8 +15,8 @@ use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
-use App\Application\Commercial\CommercialPaymentExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialPaymentExecutionAdmission;
+use App\Application\Commercial\CommercialPaymentExecutionReconciliationWorker;
 use App\Application\Commercial\CommercialPaymentExecutionWorker;
 use App\Application\Commercial\CommercialPaymentOutcomeBinding;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
@@ -416,7 +417,21 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         );
 
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'record payment callback'));
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
+        self::assertNotNull($payment);
+        $outbox = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_SUCCESSFUL)
+            ->whereRaw("payload->>'attempt_id' = ?", [$attempt->value])->first();
+        self::assertNotNull($outbox);
+        self::assertSame([
+            'payment_id' => $payment->id,
+            'attempt_id' => $attempt->value,
+            'invoice_id' => $payment->invoice_id,
+        ], json_decode($outbox->payload, true, 512, JSON_THROW_ON_ERROR));
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'replay payment callback'));
+        self::assertSame(1, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_SUCCESSFUL)
+            ->whereRaw("payload->>'attempt_id' = ?", [$attempt->value])->count());
         self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
         self::assertSame(1, DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->count());
 
@@ -498,6 +513,8 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 
         self::assertSame('failed', $store->snapshot($attempt)['state']);
         self::assertFalse(DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->exists());
+        self::assertSame(0, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_SUCCESSFUL)->count());
     }
 
     public function test_idempotent_initiation_replay_returns_the_existing_attempt_after_invoice_is_paid(): void

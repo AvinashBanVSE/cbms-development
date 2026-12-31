@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialOrderDefinition;
 use App\Application\Commercial\CommercialOrderExecutionEvidence;
 use App\Application\Commercial\CommercialOrderFailureEvidence;
@@ -64,6 +65,10 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         }
         self::assertSame(CommercialOrderState::Pending->value, $orders->snapshot($order)['state']);
         self::assertSame(2, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+        self::assertSame(0, DB::table('execution_attempts')->where('owner', 'commercial')
+            ->where('operation', 'commercial.order.complete')->count());
+        self::assertSame(0, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::ORDER_COMPLETED)->count());
     }
 
     public function test_order_completion_rejects_terms_changed_without_matching_fingerprint(): void
