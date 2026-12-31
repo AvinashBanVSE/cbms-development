@@ -515,6 +515,52 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         ));
     }
 
+    public function test_business_account_gateway_rejects_binding_used_on_another_ingress_kind(): void
+    {
+        $organization = $this->activeBusiness('organization');
+        $account = CanonicalIdentifier::generate();
+        $at = now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $account->value, 'email' => 'synthetic-'.str_replace('-', '', $account->value).'@example.test',
+            'state' => 'Active', 'version' => 1, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        DB::table('customer_account_bindings')->insert([
+            'user_id' => $account->value, 'organization_id' => $organization->id->value, 'created_at' => $at,
+        ]);
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::never())->method('businessGrant');
+        $authority = $this->createMock(AuthorityChangeGuard::class);
+        $authority->expects(self::never())->method('verify');
+        $settings = new BusinessAccountPresentationSettingsGateway(new AuthorizedBusinessPresentationSettingsOperations(
+            $authorization,
+            new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
+                app(\App\Shared\Configuration\TypedConfiguration::class), $authority,
+                new ExecutionTransaction(new EventRegistry),
+            )),
+        ));
+
+        try {
+            $settings->set(
+                CanonicalIngress::fromVerifiedMapping('provider.example.test', 'provider.example.test', 'provider', 4),
+                $account,
+                CanonicalIdentifier::generate(),
+                'synthetic-session-secret',
+                'organization',
+                $organization->id,
+                'platform.date_display_format',
+                'YYYY-MM-DD',
+                0,
+                CanonicalIdentifier::generate(),
+                'reject organization account on provider ingress',
+            );
+            self::fail('An organization binding was accepted on a Provider ingress.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business presentation account context is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $organization->id->value)->count());
+    }
+
     public function test_authenticated_business_setting_gateway_binds_provider_organization_and_unit_scopes(): void
     {
         $portal = $this->installedPortal();
