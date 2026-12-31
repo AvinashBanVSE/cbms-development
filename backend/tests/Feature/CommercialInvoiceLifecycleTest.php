@@ -103,6 +103,37 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         [$actor, $store] = $this->fixtures();
         $invoice = $store->createDraft($this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00')),
             $actor, 'create invoice before snapshot integrity check');
+        $this->insertExtraDraftLine($invoice);
+
+        $this->expectExceptionMessage('Commercial invoice snapshot integrity check failed.');
+        $store->snapshot($invoice);
+    }
+
+    public function test_rejects_corrupt_invoice_line_replays_and_issue_without_changing_state(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = $store->createDraft($definition, $actor, 'create invoice before integrity transition check');
+        $this->insertExtraDraftLine($invoice);
+
+        try {
+            $store->createDraft($definition, $actor, 'reject corrupted invoice replay');
+            self::fail('A corrupted invoice replay was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial invoice snapshot integrity check failed.', $exception->getMessage());
+        }
+        try {
+            $store->issue($invoice, 1, $actor, 'reject issue of corrupted invoice');
+            self::fail('A corrupted invoice was issued.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial invoice snapshot integrity check failed.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        self::assertSame(1, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+    }
+
+    private function insertExtraDraftLine(CanonicalIdentifier $invoice): void
+    {
         $line = [
             'line_reference' => 'line:extra', 'source_reference' => 'order:extra',
             'product_reference' => 'customer.addon', 'product_version' => 1,
@@ -112,9 +143,6 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
             'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
             ...$line, 'snapshot' => json_encode($line, JSON_THROW_ON_ERROR), 'created_at' => now(),
         ]);
-
-        $this->expectExceptionMessage('Commercial invoice snapshot integrity check failed.');
-        $store->snapshot($invoice);
     }
 
     public function test_exact_invoice_creation_replay_returns_the_existing_invoice_after_issue(): void
