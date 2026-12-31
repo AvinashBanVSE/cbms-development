@@ -14,6 +14,7 @@ use App\Application\Support\SupportSlaThresholdPolicy;
 use App\Application\Support\SupportSlaWarningLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,7 @@ final class AuthorizedSupportSlaWarningOperationsTest extends TestCase
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
+                SecurityChangeFence::assertHeld();
                 if ($operation !== 'support_sla_warnings.emit'
                     || ($after['record_type'] ?? null) !== 'support_ticket_sla_warning'
                     || ($after['measurement_id'] ?? null) === null || $actor === null || $reason === '') {
@@ -62,6 +64,7 @@ final class AuthorizedSupportSlaWarningOperationsTest extends TestCase
                 public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                     array $after, string $reason): void
                 {
+                    SecurityChangeFence::assertHeld();
                     throw new InvalidArgumentException('Support SLA warning access denied.');
                 }
             },

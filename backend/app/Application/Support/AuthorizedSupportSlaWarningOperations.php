@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 
 /** Applies central authority before immutable SLA warning derivation is persisted. */
@@ -23,6 +24,7 @@ final readonly class AuthorizedSupportSlaWarningOperations
         string $reason,
     ): array {
         return DB::transaction(function () use ($measurement, $actor, $reason): array {
+            SecurityChangeFence::acquire();
             $this->authority->verify('support_sla_warnings.emit', $actor, [], [
                 'record_family' => 'support', 'record_type' => 'support_ticket_sla_warning',
                 'measurement_id' => $measurement->value,
