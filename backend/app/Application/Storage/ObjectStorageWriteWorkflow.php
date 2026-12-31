@@ -9,7 +9,7 @@ final readonly class ObjectStorageWriteWorkflow
 {
     public function __construct(
         private ObjectStoragePutCoordinator $puts,
-        private ObjectStorageWriteJournal $metadata,
+        private ObjectStorageMetadataRepository $metadata,
     ) {}
 
     public function write(
@@ -67,7 +67,7 @@ final readonly class ObjectStorageWriteWorkflow
                         throw new \InvalidArgumentException('Object storage write operation is already terminal.');
                     }
                 }
-                $version = $this->metadata->reserveUncertainVersion(
+                $version = $this->writeJournal()->reserveUncertainVersion(
                     $request->reference, $request, $scan, $fileName,
                     $access->context, $access->actor, $reason,
                 );
@@ -86,5 +86,14 @@ final readonly class ObjectStorageWriteWorkflow
         }
 
         return new ObjectStorageWriteResult($execution->operation, $execution->scan, $version);
+    }
+
+    private function writeJournal(): ObjectStorageWriteJournal
+    {
+        if (! ($this->metadata instanceof ObjectStorageWriteJournal)) {
+            throw new \InvalidArgumentException('Object storage write journal unavailable.');
+        }
+
+        return $this->metadata;
     }
 }

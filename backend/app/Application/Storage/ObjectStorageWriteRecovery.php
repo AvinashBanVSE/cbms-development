@@ -13,7 +13,7 @@ final readonly class ObjectStorageWriteRecovery
     public function __construct(
         private ObjectStorageAdapter $adapter,
         private ObjectStorageAccessAuthorizer $access,
-        private ObjectStorageWriteJournal $journal,
+        private ObjectStorageMetadataRepository $journal,
     ) {}
 
     public function reconcile(
@@ -22,7 +22,8 @@ final readonly class ObjectStorageWriteRecovery
         string $reason,
     ): ObjectStorageOperationResult {
         if ($version < 1 || $reason === '' || $reason !== trim($reason) || mb_strlen($reason) > 500
-            || ! ($this->adapter instanceof ObjectStoragePutReconciler)) {
+            || ! ($this->adapter instanceof ObjectStoragePutReconciler)
+            || ! ($this->journal instanceof ObjectStorageWriteJournal)) {
             throw new InvalidArgumentException('Object storage write recovery unavailable.');
         }
         $this->access->authorize(new ObjectStorageAccessRequest(
