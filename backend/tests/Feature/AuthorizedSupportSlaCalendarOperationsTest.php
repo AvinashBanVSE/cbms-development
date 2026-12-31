@@ -50,12 +50,19 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
         ], ['2027-01-04']);
 
         DB::transaction(function () use ($operations, $actor, $versionId, $calendar): void {
-            $operations->define(
+            $first = $operations->define(
                 $versionId, $calendar,
                 CarbonImmutable::parse('2027-01-01 00:00:00 UTC'),
                 CarbonImmutable::parse('2027-02-01 00:00:00 UTC'),
                 $actor, 'define synthetic support calendar',
             );
+            $replayed = $operations->define(
+                $versionId, $calendar,
+                CarbonImmutable::parse('2027-01-01 00:00:00 UTC'),
+                CarbonImmutable::parse('2027-02-01 00:00:00 UTC'),
+                $actor, 'replay synthetic support calendar',
+            );
+            self::assertSame($first->value, $replayed->value);
             $effective = $operations->effectiveAt(
                 'calendar-synthetic', CarbonImmutable::parse('2027-01-15 12:00:00 UTC'),
                 $actor, 'read effective support calendar',
@@ -64,8 +71,10 @@ final class AuthorizedSupportSlaCalendarOperationsTest extends TestCase
             self::assertSame(['2027-01-04'], $effective->holidays());
         });
 
-        self::assertSame(['support_sla_calendars.define', 'support_sla_calendars.read'], $guard->operations);
-        self::assertSame([3, 3], $guard->transactionLevels);
+        self::assertSame([
+            'support_sla_calendars.define', 'support_sla_calendars.define', 'support_sla_calendars.read',
+        ], $guard->operations);
+        self::assertSame([3, 3, 3], $guard->transactionLevels);
         self::assertSame(1, DB::table('support_sla_calendar_versions')
             ->where('calendar_reference', 'calendar-synthetic')->count());
     }
