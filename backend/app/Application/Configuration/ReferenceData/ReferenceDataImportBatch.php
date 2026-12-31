@@ -37,7 +37,7 @@ final readonly class ReferenceDataImportBatch
             || $sourceReference === '' || trim($sourceReference) !== $sourceReference
             || mb_strlen($sourceReference) > 250 || preg_match('/[\x00-\x1F\x7F]/', $sourceReference) === 1
             || preg_match('/^[a-f0-9]{64}$/D', $sourceDigest) !== 1
-            || ! array_is_list($records) || $records === []) {
+            || ! array_is_list($records) || $records === [] || count($records) > self::MAX_RECORDS) {
             throw new InvalidArgumentException('Reference-data import batch is unavailable.');
         }
 
@@ -152,7 +152,8 @@ final readonly class ReferenceDataImportBatch
             || array_diff(['dataset', 'version', 'source_reference', 'source_digest', 'records'], array_keys($value)) !== []
             || ! is_string($value['dataset'] ?? null) || ! is_int($value['version'] ?? null)
             || ! is_string($value['source_reference'] ?? null) || ! is_string($value['source_digest'] ?? null)
-            || ! is_array($value['records'] ?? null) || ! array_is_list($value['records'])) {
+            || ! is_array($value['records'] ?? null) || ! array_is_list($value['records'])
+            || count($value['records']) > self::MAX_RECORDS) {
             throw new InvalidArgumentException('Reference-data snapshot is unavailable.');
         }
 
