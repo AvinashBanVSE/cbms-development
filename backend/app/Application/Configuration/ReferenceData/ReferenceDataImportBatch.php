@@ -65,6 +65,7 @@ final readonly class ReferenceDataImportBatch
         if ($contents === '' || ! mb_check_encoding($contents, 'UTF-8')) {
             throw new InvalidArgumentException('Reference-data CSV source is unavailable.');
         }
+        self::assertWellFormedCsv($contents);
         $stream = fopen('php://temp', 'r+');
         if ($stream === false || fwrite($stream, $contents) !== strlen($contents)) {
             if (is_resource($stream)) {
@@ -126,6 +127,69 @@ final readonly class ReferenceDataImportBatch
         }
 
         return new self($dataset, $version, $sourceReference, hash('sha256', $contents), $records);
+    }
+
+    private static function assertWellFormedCsv(string $contents): void
+    {
+        $state = 'field_start';
+        $length = strlen($contents);
+        for ($index = 0; $index < $length; $index++) {
+            $character = $contents[$index];
+            if ($state === 'quoted') {
+                if ($character === '"') {
+                    if (($contents[$index + 1] ?? null) === '"') {
+                        $index++;
+                    } else {
+                        $state = 'after_quote';
+                    }
+                }
+
+                continue;
+            }
+            if ($state === 'after_quote') {
+                if ($character === ',') {
+                    $state = 'field_start';
+                } elseif ($character === "\r" || $character === "\n") {
+                    $state = 'field_start';
+                    if ($character === "\r" && ($contents[$index + 1] ?? null) === "\n") {
+                        $index++;
+                    }
+                } else {
+                    throw new InvalidArgumentException('Reference-data CSV quoting is unavailable.');
+                }
+
+                continue;
+            }
+            if ($state === 'field_start') {
+                if ($character === '"') {
+                    $state = 'quoted';
+                } elseif ($character === ',') {
+                    continue;
+                } elseif ($character === "\r" || $character === "\n") {
+                    if ($character === "\r" && ($contents[$index + 1] ?? null) === "\n") {
+                        $index++;
+                    }
+                } else {
+                    $state = 'unquoted';
+                }
+
+                continue;
+            }
+            if ($character === '"') {
+                throw new InvalidArgumentException('Reference-data CSV quoting is unavailable.');
+            }
+            if ($character === ',') {
+                $state = 'field_start';
+            } elseif ($character === "\r" || $character === "\n") {
+                $state = 'field_start';
+                if ($character === "\r" && ($contents[$index + 1] ?? null) === "\n") {
+                    $index++;
+                }
+            }
+        }
+        if ($state === 'quoted') {
+            throw new InvalidArgumentException('Reference-data CSV quoting is unavailable.');
+        }
     }
 
     /** @return list<array{dataset:string,code:string,label:string,parent_code:?string}> */

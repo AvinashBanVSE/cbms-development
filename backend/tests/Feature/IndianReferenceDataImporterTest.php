@@ -48,6 +48,9 @@ final class IndianReferenceDataImporterTest extends TestCase
             "code,label,parent_code\nA,Fixture\n",
             "code,label\n,Fixture\n",
             "code,label\nFixture,\n",
+            "code,label\nA,broken\"quote\n",
+            "code,label\n\"unterminated,Fixture\n",
+            "code,label\n\"closed\"trailing,Fixture\n",
         ] as $csv) {
             try {
                 $importer->importCsv('india.reference', 1, 'synthetic-test-source', $csv);
