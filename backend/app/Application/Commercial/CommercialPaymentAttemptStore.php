@@ -195,6 +195,18 @@ final readonly class CommercialPaymentAttemptStore
                     'reason' => $reason,
                     'created_at' => now(),
                 ]);
+                $paymentHistory = $paymentSnapshot + ['event' => 'successful_payment', 'revision' => 1];
+                DB::table('commercial_payment_history')->insert([
+                    'id' => CanonicalIdentifier::generate()->value,
+                    'payment_id' => $paymentId->value,
+                    'revision' => 1,
+                    'state' => 'successful',
+                    'actor_reference' => $actor->value,
+                    'reason' => $reason,
+                    'snapshot' => json_encode($paymentHistory, JSON_THROW_ON_ERROR
+                        | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                    'recorded_at' => now(),
+                ]);
             }
 
             return $next;

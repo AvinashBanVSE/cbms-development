@@ -105,6 +105,10 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
+        self::assertNotNull($paymentRecord);
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value, $paymentRecord->state);
+        self::assertSame(2, DB::table('commercial_payment_history')->where('payment_id', $paymentRecord->id)->count());
         self::assertSame(2, DB::table('commercial_chargeback_execution_history')
             ->where('chargeback_execution_id', $chargeback->value)->count());
         $history = DB::table('commercial_payment_attempt_history')->where('attempt_id', $payment->value)

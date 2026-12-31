@@ -45,11 +45,23 @@ final readonly class CommercialPaymentReversalFinalizer
         if ($row === null) {
             throw new InvalidArgumentException('Commercial payment is unavailable for reversal.');
         }
+        $paymentRow = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)
+            ->lockForUpdate()->first();
+        if ($paymentRow === null) {
+            throw new InvalidArgumentException('Commercial Payment record is unavailable for reversal.');
+        }
         $state = CommercialPaymentAttemptState::from($this->stringValue($row->state, 'Commercial payment state'));
         if ($state === CommercialPaymentAttemptState::ReversedRefunded) {
+            if ($paymentRow->state !== CommercialPaymentAttemptState::ReversedRefunded->value
+                || $this->integerValue($paymentRow->revision, 'Commercial Payment revision') !== 2) {
+                throw new InvalidArgumentException('Commercial Payment reversal state is unavailable.');
+            }
+
             return;
         }
-        if ($state !== CommercialPaymentAttemptState::Successful) {
+        if ($state !== CommercialPaymentAttemptState::Successful
+            || $paymentRow->state !== CommercialPaymentAttemptState::Successful->value
+            || $this->integerValue($paymentRow->revision, 'Commercial Payment revision') !== 1) {
             throw new InvalidArgumentException('Commercial payment is unavailable for reversal.');
         }
         $gross = $this->integerValue($row->amount_minor, 'Commercial payment amount');
@@ -66,6 +78,7 @@ final readonly class CommercialPaymentReversalFinalizer
         $next = $revision + 1;
         $snapshot = [
             'attempt_id' => $payment->value,
+            'payment_id' => $paymentRow->id,
             'from_state' => CommercialPaymentAttemptState::Successful->value,
             'to_state' => CommercialPaymentAttemptState::ReversedRefunded->value,
             'confirmed_reversal_minor' => $reversed,
@@ -92,6 +105,25 @@ final readonly class CommercialPaymentReversalFinalizer
             'actor_reference' => $actor->value,
             'reason' => $reason,
             'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'recorded_at' => now(),
+        ]);
+        $paymentRevision = $this->integerValue($paymentRow->revision, 'Commercial Payment revision');
+        DB::table('commercial_payments')->where('id', $paymentRow->id)->update([
+            'state' => CommercialPaymentAttemptState::ReversedRefunded->value,
+            'revision' => $paymentRevision + 1,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'updated_at' => now(),
+        ]);
+        DB::table('commercial_payment_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'payment_id' => $paymentRow->id,
+            'revision' => $paymentRevision + 1,
+            'state' => CommercialPaymentAttemptState::ReversedRefunded->value,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR
+                | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'recorded_at' => now(),
         ]);
     }

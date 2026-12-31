@@ -80,6 +80,9 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame($invoice->value, $payment->invoice_id);
         self::assertSame('provider:payment-1', $payment->provider_reference);
         self::assertSame('evidence:payment-1', $payment->evidence_reference);
+        self::assertSame('successful', $payment->state);
+        self::assertSame(1, $payment->revision);
+        self::assertSame(1, DB::table('commercial_payment_history')->where('payment_id', $payment->id)->count());
     }
 
     public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void
