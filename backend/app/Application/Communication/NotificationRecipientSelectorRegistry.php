@@ -41,7 +41,8 @@ final class NotificationRecipientSelectorRegistry
         $unique = [];
         foreach ($candidates as $candidate) {
             if (! $candidate instanceof NotificationRecipientCandidate
-                || $candidate->context !== $request->capability->context) {
+                || $candidate->context !== $request->capability->context
+                || $candidate->contextReference !== $request->context['reference']) {
                 throw new InvalidArgumentException('Notification recipient candidate context is unavailable.');
             }
             $existing = $unique[$candidate->reference] ?? null;

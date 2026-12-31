@@ -12,9 +12,10 @@ final readonly class NotificationRecipientCandidate
     public function __construct(
         public string $reference,
         public string $context,
+        public string $contextReference,
         public string $eligibilityEvidenceReference,
     ) {
-        foreach ([$reference, $eligibilityEvidenceReference] as $value) {
+        foreach ([$reference, $contextReference, $eligibilityEvidenceReference] as $value) {
             if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $value) !== 1) {
                 throw new InvalidArgumentException('Notification recipient candidate is unavailable.');
             }

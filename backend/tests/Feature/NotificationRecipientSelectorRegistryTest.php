@@ -27,9 +27,9 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             public function resolve(NotificationRecipientSelectionRequest $request): array
             {
                 return [
-                    new NotificationRecipientCandidate('user:02', 'main', 'eligibility:02'),
-                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:01'),
-                    new NotificationRecipientCandidate('user:02', 'main', 'eligibility:02'),
+                    new NotificationRecipientCandidate('user:02', 'main', 'portal-1', 'eligibility:02'),
+                    new NotificationRecipientCandidate('user:01', 'main', 'portal-1', 'eligibility:01'),
+                    new NotificationRecipientCandidate('user:02', 'main', 'portal-1', 'eligibility:02'),
                 ];
             }
         });
@@ -63,7 +63,28 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
 
             public function resolve(NotificationRecipientSelectionRequest $request): array
             {
-                return [new NotificationRecipientCandidate('user:01', 'organization', 'eligibility:01')];
+                return [new NotificationRecipientCandidate('user:01', 'organization', 'portal-1', 'eligibility:01')];
+            }
+        });
+
+        $this->expectExceptionMessage('Notification recipient candidate context is unavailable.');
+
+        $registry->resolve($this->request());
+    }
+
+    public function test_selector_output_for_another_exact_context_is_rejected(): void
+    {
+        $registry = new NotificationRecipientSelectorRegistry;
+        $registry->register(new class implements NotificationRecipientSelector
+        {
+            public function family(): string
+            {
+                return 'specific_user';
+            }
+
+            public function resolve(NotificationRecipientSelectionRequest $request): array
+            {
+                return [new NotificationRecipientCandidate('user:01', 'main', 'portal-2', 'eligibility:01')];
             }
         });
 
@@ -85,8 +106,8 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             public function resolve(NotificationRecipientSelectionRequest $request): array
             {
                 return [
-                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:first'),
-                    new NotificationRecipientCandidate('user:01', 'main', 'eligibility:conflict'),
+                    new NotificationRecipientCandidate('user:01', 'main', 'portal-1', 'eligibility:first'),
+                    new NotificationRecipientCandidate('user:01', 'main', 'portal-1', 'eligibility:conflict'),
                 ];
             }
         });
