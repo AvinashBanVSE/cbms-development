@@ -14,6 +14,10 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialOrderExecutionEvidence;
+use App\Application\Commercial\CommercialOrderStore;
+use App\Application\Commercial\CommercialPurchasedAddonCancellationDefinition;
+use App\Application\Commercial\CommercialPurchasedAddonChangeStore;
 use App\Application\Commercial\CommercialPurchasedAddonDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonRenewalDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonStore;
@@ -160,6 +164,114 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
                 $exception->getMessage());
         }
         self::assertSame(0, DB::table('commercial_purchased_addons')->count());
+    }
+
+    public function test_addon_cancellation_is_scheduled_at_term_end_and_commits_atomically(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create Add-on for scheduled cancellation');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Add-on for scheduled cancellation');
+
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
+        $definition = new CommercialPurchasedAddonCancellationDefinition($addon, 2,
+            'addon:cancellation:term-end');
+        $order = $changes->createCancellationDraft($definition, $actor, 'schedule Add-on cancellation at term end');
+        self::assertSame($order->value, $changes->createCancellationDraft($definition, $actor,
+            'replay scheduled Add-on cancellation')->value);
+        self::assertSame('draft', $orders->snapshot($order)['state']);
+        $effectiveAt = $orders->snapshot($order)['effective_at'];
+        self::assertIsString($effectiveAt);
+        self::assertSame('2029-01-01T00:00:00+00:00', (new DateTimeImmutable($effectiveAt))->format(DATE_ATOM));
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+
+        try {
+            $changes->createCancellationDraft(new CommercialPurchasedAddonCancellationDefinition($addon, 2,
+                'addon:cancellation:conflict'), $actor, 'reject duplicate Add-on cancellation schedule');
+            self::fail('A second scheduled cancellation was accepted for the same Purchased Add-on.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Another scheduled Purchased Add-on change already exists.', $exception->getMessage());
+        }
+        $orders->submit($order, 1, $actor, 'submit scheduled Add-on cancellation');
+
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $evidence = new CommercialOrderExecutionEvidence('purchased_addon.cancellation', $fingerprint,
+            'result:addon-cancellation');
+        $this->deniedOperation = 'commercial_orders.transition';
+        try {
+            $orders->complete($order, 2, $evidence, $actor, 'deny scheduled Add-on cancellation');
+            self::fail('Scheduled Add-on cancellation bypassed Order authority.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on renewal denied.', $exception->getMessage());
+        }
+        $this->deniedOperation = null;
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor, 'execute scheduled Add-on cancellation'));
+        self::assertSame('cancelled', $addons->snapshot($addon)['state']);
+        self::assertSame('completed', $orders->snapshot($order)['state']);
+        self::assertSame($order->value, $changes->createCancellationDraft($definition, $actor,
+            'replay completed Add-on cancellation request')->value);
+        self::assertSame(3, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+        self::assertSame(3, DB::table('commercial_order_history')->where('order_id', $order->value)->count());
+    }
+
+    public function test_scheduled_addon_cancellation_can_be_withdrawn_only_before_its_cutoff(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create Add-on for cancellation withdrawal');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Add-on for cancellation withdrawal');
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
+        $order = $changes->createCancellationDraft(new CommercialPurchasedAddonCancellationDefinition(
+            $addon, 2, 'addon:cancellation:withdraw-before-cutoff'), $actor,
+            'schedule Add-on cancellation to withdraw');
+        $orders->submit($order, 1, $actor, 'submit Add-on cancellation to withdraw');
+
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'withdraw scheduled Add-on cancellation'));
+        self::assertSame(3, $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+            'replay Add-on cancellation withdrawal'));
+        self::assertSame('cancelled', $orders->snapshot($order)['state']);
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+        self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+    }
+
+    public function test_scheduled_addon_cancellation_cannot_be_withdrawn_at_its_cutoff(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create Add-on for cutoff withdrawal guard');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Add-on for cutoff withdrawal guard');
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
+        $order = $changes->createCancellationDraft(new CommercialPurchasedAddonCancellationDefinition(
+            $addon, 2, 'addon:cancellation:withdraw-at-cutoff'), $actor,
+            'schedule Add-on cancellation for cutoff guard');
+        $orders->submit($order, 1, $actor, 'submit Add-on cancellation for cutoff guard');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+
+        try {
+            $changes->withdrawBeforeEffectiveTime($order, 2, $actor, 'reject withdrawal at Add-on cutoff');
+            self::fail('A scheduled Add-on cancellation was withdrawn at its effective time.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Scheduled Purchased Add-on change can only be withdrawn before its effective time.',
+                $exception->getMessage());
+        }
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame('active', $addons->snapshot($addon)['state']);
     }
 
     public function test_addon_creation_rejects_changed_terms_under_the_same_idempotency_key(): void

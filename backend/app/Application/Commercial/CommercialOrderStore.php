@@ -279,7 +279,10 @@ final readonly class CommercialOrderStore
                     !== $evidence->termsFingerprint) {
                 throw new InvalidArgumentException('Commercial order execution evidence is unavailable.');
             }
-            if ($evidence->operationReference !== 'subscription.cancellation') {
+            if (! in_array($evidence->operationReference, [
+                'subscription.cancellation',
+                'purchased_addon.cancellation',
+            ], true)) {
                 throw new InvalidArgumentException('Commercial order execution handler is unavailable.');
             }
             $now = CarbonImmutable::now();
@@ -292,7 +295,11 @@ final readonly class CommercialOrderStore
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
 
-            $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            if ($evidence->operationReference === 'subscription.cancellation') {
+                $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            } else {
+                $snapshot['cancelled_addon_id'] = $this->cancelPurchasedAddon($row, $actor, $reason);
+            }
 
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
@@ -376,6 +383,60 @@ final readonly class CommercialOrderStore
             CommercialSubscriptionState::Cancelled, $actor, $reason);
 
         return $id->value;
+    }
+
+    /** Group 11.05. Cut over only the exact accepted Add-on at its term boundary. */
+    private function cancelPurchasedAddon(object $order, CanonicalIdentifier $actor, string $reason): string
+    {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || array_is_list($terms)
+            || ($terms['change_type'] ?? null) !== 'purchased_addon_cancellation'
+            || ! is_string($terms['current_addon_id'] ?? null)
+            || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+            || ! is_string($terms['source_terms'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $terms['source_terms']) !== 1) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.');
+        }
+        $termKeys = array_keys($terms);
+        sort($termKeys);
+        if ($termKeys !== ['change_type', 'current_addon_id', 'source_revision', 'source_terms']) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.');
+        }
+        try {
+            $addonId = CanonicalIdentifier::fromString($terms['current_addon_id']);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation evidence is unavailable.',
+                previous: $exception);
+        }
+        $addon = DB::table('commercial_purchased_addons')->where('id', $addonId->value)->lockForUpdate()->first();
+        $effectiveAt = $this->schedule($order, 'effective_at');
+        if ($addon === null || $effectiveAt === null
+            || $this->stringValue($this->rowValue($addon, 'subject_reference'), 'Purchased Add-on subject')
+                !== $this->stringValue($this->rowValue($order, 'subject_reference'), 'Commercial order subject')
+            || $this->stringValue($this->rowValue($addon, 'commercial_account_reference'), 'Purchased Add-on account')
+                !== $this->stringValue($this->rowValue($order, 'commercial_account_reference'), 'Commercial order account')
+            || $this->integerValue($this->rowValue($addon, 'revision')) !== $terms['source_revision']
+            || $this->stringValue($this->rowValue($addon, 'accepted_terms_fingerprint'), 'Purchased Add-on terms')
+                !== $terms['source_terms']) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation source is unavailable.');
+        }
+        $state = CommercialAddonState::tryFrom($this->stringValue($this->rowValue($addon, 'state'),
+            'Purchased Add-on state'));
+        $effectiveUntilValue = $this->rowValue($addon, 'effective_until');
+        if (! in_array($state, [CommercialAddonState::Active, CommercialAddonState::Suspended], true)
+            || ! is_string($effectiveUntilValue) || $effectiveUntilValue === ''
+            || ! $effectiveAt->equalTo(CarbonImmutable::parse($effectiveUntilValue))
+            || ! DB::table('commercial_accounts')->where('stable_reference', $this->rowValue($order,
+                'commercial_account_reference'))->where('provider_context_reference', $this->rowValue($order,
+                    'context_reference'))->exists()) {
+            throw new InvalidArgumentException('Purchased Add-on cancellation source is unavailable.');
+        }
+
+        (new CommercialPurchasedAddonStore($this->authority))->transition($addonId, $terms['source_revision'],
+            CommercialAddonState::Cancelled, $actor, $reason);
+
+        return $addonId->value;
     }
 
     private function schedule(object $row, string $field): ?CarbonImmutable
