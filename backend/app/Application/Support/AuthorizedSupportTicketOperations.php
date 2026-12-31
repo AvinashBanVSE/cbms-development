@@ -8,7 +8,6 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Execution\ExecutionOutcome;
 use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /** Applies central authority and exact Support record binding before durable ticket mutation. */
@@ -100,16 +99,58 @@ final readonly class AuthorizedSupportTicketOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): int {
-        return DB::transaction(function () use ($ticket, $expectedRevision, $next, $actor, $reason): int {
-            $before = $this->ledger->snapshot($ticket);
-            if (($before['revision'] ?? null) !== $expectedRevision) {
-                throw new InvalidArgumentException('Support ticket is unavailable or stale.');
-            }
-            $this->authority->verify('support_tickets.transition', $actor, $before, [
-                ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
-            ], $reason);
+        $fingerprint = hash('sha256', json_encode([
+            'ticket' => $ticket->value,
+            'expected_revision' => $expectedRevision,
+            'next_state' => $next->value,
+            'actor' => $actor->value,
+            'reason' => $reason,
+        ], JSON_THROW_ON_ERROR));
+        $requestKey = hash('sha256', json_encode([
+            'support.ticket.transition', $ticket->value, $expectedRevision, $next->value,
+        ], JSON_THROW_ON_ERROR));
+        $outcome = $this->execution->execute(
+            'support', 'support.ticket.transition', $ticket->value, $requestKey,
+            $fingerprint, $actor->value,
+            function (string $attempt) use ($ticket, $expectedRevision, $next, $actor, $reason): ExecutionOutcome {
+                $before = $this->ledger->snapshot($ticket);
+                if (($before['revision'] ?? null) !== $expectedRevision) {
+                    throw new InvalidArgumentException('Support ticket is unavailable or stale.');
+                }
+                $this->authority->verify('support_tickets.transition', $actor, $before, [
+                    ...$before, 'state' => $next->value, 'revision' => $expectedRevision + 1,
+                ], $reason);
 
-            return $this->ledger->transition($ticket, $expectedRevision, $next, $actor, $reason);
-        });
+                $revision = $this->ledger->transition($ticket, $expectedRevision, $next, $actor, $reason);
+                $event = match ($next) {
+                    SupportTicketState::AwaitingCustomer =>
+                        SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER,
+                    SupportTicketState::Resolved => SupportNotificationExecutionContracts::TICKET_RESOLVED,
+                    SupportTicketState::InProgress => ($before['state'] ?? null) === SupportTicketState::Resolved->value
+                        ? SupportNotificationExecutionContracts::TICKET_REOPENED : null,
+                    default => null,
+                };
+                if ($event !== null) {
+                    $this->execution->recordEvent($attempt, $event, 'support', [
+                        'ticket_reference' => $before['ticket_reference'],
+                        'state' => $next->value,
+                        'support_scope_reference' => $before['scope_reference'],
+                    ]);
+                }
+
+                return new ExecutionOutcome('transitioned:'.$ticket->value.':'.$revision.':'.$next->value, [
+                    'state' => $next->value,
+                    'revision' => $revision,
+                ]);
+            },
+        );
+
+        $pattern = '/^transitioned:'.preg_quote($ticket->value, '/').':([0-9]+):'
+            .preg_quote($next->value, '/').'$/D';
+        if (preg_match($pattern, $outcome, $matches) !== 1) {
+            throw new InvalidArgumentException('Support ticket transition outcome is unavailable.');
+        }
+
+        return (int) $matches[1];
     }
 }

@@ -48,20 +48,35 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
                 'support-ticket-key-7', $actor, 'authorized ticket create',
             );
             $operations->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'authorized triage');
+            $operations->transition(
+                $ticket, 2, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+            );
+            $operations->transition(
+                $ticket, 3, SupportTicketState::InProgress, $actor, 'customer response received',
+            );
+            $operations->transition($ticket, 4, SupportTicketState::Resolved, $actor, 'resolved with verified outcome');
         });
         $operations->create(
             $ticket, 'TKT-000007', 'question', 'Question', 'Please advise.',
             'requester-7', 'account-7', 'organization-7', 'unit-7', 'provider-7', 'provider-7',
             'support-ticket-key-7', $actor, 'authorized ticket create',
         );
+        $operations->transition(
+            $ticket, 2, SupportTicketState::AwaitingCustomer, $actor, 'awaiting customer response',
+        );
+        $operations->transition($ticket, 5, SupportTicketState::InProgress, $actor, 'verified reopening');
 
-        self::assertCount(2, $guard->calls);
+        self::assertCount(6, $guard->calls);
         self::assertSame('support_tickets.create', $guard->calls[0]['operation']);
         self::assertSame('support', $guard->calls[0]['after']['record_family']);
         self::assertSame($ticket->value, $guard->calls[0]['after']['record_id']);
         self::assertSame('support_tickets.transition', $guard->calls[1]['operation']);
         self::assertSame($ticket->value, $guard->calls[1]['before']['record_id']);
-        self::assertSame([3, 3], $guard->transactionLevels);
+        self::assertSame('support_tickets.transition', $guard->calls[2]['operation']);
+        self::assertSame(SupportTicketState::AwaitingCustomer->value, $guard->calls[2]['after']['state']);
+        self::assertSame(SupportTicketState::Resolved->value, $guard->calls[4]['after']['state']);
+        self::assertSame(SupportTicketState::InProgress->value, $guard->calls[5]['after']['state']);
+        self::assertSame([3, 3, 3, 3, 3, 3], $guard->transactionLevels);
         self::assertSame(
             1,
             DB::table('durable_outbox')
@@ -78,6 +93,36 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'state' => SupportTicketState::Submitted->value,
             'support_scope_reference' => 'organization-7',
         ], $payload);
+        self::assertSame(
+            1,
+            DB::table('durable_outbox')
+                ->where('event', SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER)->count(),
+        );
+        $awaitingPayload = json_decode(
+            (string) DB::table('durable_outbox')
+                ->where('event', SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER)->value('payload'),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        self::assertSame([
+            'ticket_reference' => 'TKT-000007',
+            'state' => SupportTicketState::AwaitingCustomer->value,
+            'support_scope_reference' => 'organization-7',
+        ], $awaitingPayload);
+        foreach ([
+            SupportNotificationExecutionContracts::TICKET_RESOLVED => SupportTicketState::Resolved,
+            SupportNotificationExecutionContracts::TICKET_REOPENED => SupportTicketState::InProgress,
+        ] as $event => $state) {
+            self::assertSame(1, DB::table('durable_outbox')->where('event', $event)->count());
+            $eventPayload = json_decode(
+                (string) DB::table('durable_outbox')->where('event', $event)->value('payload'),
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame($state->value, $eventPayload['state']);
+            self::assertSame('TKT-000007', $eventPayload['ticket_reference']);
+            self::assertSame('organization-7', $eventPayload['support_scope_reference']);
+        }
     }
 
     public function test_guard_rejection_prevents_ticket_materialization(): void

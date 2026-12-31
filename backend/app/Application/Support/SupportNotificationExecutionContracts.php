@@ -11,6 +11,12 @@ final class SupportNotificationExecutionContracts
 {
     public const TICKET_SUBMITTED = 'support.ticket.submitted';
 
+    public const TICKET_AWAITING_CUSTOMER = 'support.ticket.awaiting_customer';
+
+    public const TICKET_RESOLVED = 'support.ticket.resolved';
+
+    public const TICKET_REOPENED = 'support.ticket.reopened';
+
     public static function register(EventRegistry $events): void
     {
         $events->register(self::TICKET_SUBMITTED, 'support', [
@@ -18,5 +24,16 @@ final class SupportNotificationExecutionContracts
             'state' => [SupportTicketState::Submitted->value],
             'support_scope_reference' => 'non_empty_string',
         ]);
+        foreach ([
+            self::TICKET_AWAITING_CUSTOMER => SupportTicketState::AwaitingCustomer,
+            self::TICKET_RESOLVED => SupportTicketState::Resolved,
+            self::TICKET_REOPENED => SupportTicketState::InProgress,
+        ] as $event => $state) {
+            $events->register($event, 'support', [
+                'ticket_reference' => 'non_empty_string',
+                'state' => [$state->value],
+                'support_scope_reference' => 'non_empty_string',
+            ]);
+        }
     }
 }
