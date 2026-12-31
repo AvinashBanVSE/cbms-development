@@ -73,6 +73,13 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 'add digest item');
             $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-1', $actor,
                 'replay digest item');
+            try {
+                $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-2', $actor,
+                    'reject duplicate event under another key');
+                self::fail('One event was added twice to the same digest collection.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event is already a member.', $exception->getMessage());
+            }
             self::assertSame(2, $ledger->closeCollection($collection, 1, $actor,
                 'close digest collection'));
             self::assertSame(NotificationDigestCollectionState::Closed->value,

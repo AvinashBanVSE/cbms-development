@@ -97,6 +97,12 @@ final class NotificationDigestLedger
 
             return;
         }
+        if (DB::table('communication_notification_digest_items')
+            ->where('collection_id', $collection->value)
+            ->where('event_occurrence_id', $eventOccurrence->value)
+            ->exists()) {
+            throw new InvalidArgumentException('Notification digest event is already a member.');
+        }
         DB::table('communication_notification_digest_items')->insert([
             'id' => CanonicalIdentifier::generate()->value, 'collection_id' => $collection->value,
             'event_occurrence_id' => $eventOccurrence->value, 'item_reference' => $itemReference,
