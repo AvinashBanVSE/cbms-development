@@ -108,6 +108,44 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
         });
     }
 
+    public function test_due_scheduled_retries_are_claimed_in_bounded_worker_batches(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $ledger = new NotificationDeliveryLedger;
+        $worker = CanonicalIdentifier::generate();
+        $due = CanonicalIdentifier::generate();
+        $future = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($coordinator, $ledger, $worker, $due, $future, $actor): void {
+            foreach ([$due, $future] as $index => $delivery) {
+                $ledger->materializePending(
+                    $delivery, null, null, 'retry-recipient-'.$index, 'account.security', 'email',
+                    'scheduled-retry-worker-'.$index, CarbonImmutable::now()->addHour(), $actor,
+                    'materialize scheduled retry fixture',
+                );
+            }
+            DB::table('communication_notification_deliveries')->where('id', $due->value)
+                ->update(['next_retry_at' => CarbonImmutable::now()->subSecond()]);
+            DB::table('communication_notification_deliveries')->where('id', $future->value)
+                ->update(['next_retry_at' => CarbonImmutable::now()->addMinute()]);
+
+            $claimed = $coordinator->claimDueRetries(
+                $worker, CarbonImmutable::now()->addMinute(), 'claim due scheduled retries', 1,
+            );
+
+            self::assertCount(1, $claimed);
+            self::assertSame($due->value, $claimed[0]['delivery']->value);
+            self::assertSame(2, $claimed[0]['revision']);
+            self::assertSame(NotificationDeliveryState::Processing->value,
+                DB::table('communication_notification_deliveries')->where('id', $due->value)->value('state'));
+            self::assertSame(NotificationDeliveryState::Pending->value,
+                DB::table('communication_notification_deliveries')->where('id', $future->value)->value('state'));
+            self::assertNull(DB::table('communication_notification_deliveries')->where('id', $due->value)
+                ->value('next_retry_at'));
+        });
+    }
+
     public function test_expired_occurrence_and_intent_claims_are_released_together(): void
     {
         $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
