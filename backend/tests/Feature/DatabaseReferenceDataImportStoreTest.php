@@ -57,9 +57,8 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
     {
         $store = $this->store();
         $this->stage($store, $this->batch(), 'stage first version');
-        $conflict = (new IndianReferenceDataImporter)->import(
-            'india.district', 4, 'different-source', str_repeat('b', 64),
-            [['code' => '001', 'label' => 'Different district']],
+        $conflict = (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 4, 'different-source', "code,label\n001,Different district\n",
         );
 
         $this->expectExceptionMessage('Reference-data dataset version already has different staged content.');
@@ -99,11 +98,9 @@ final class DatabaseReferenceDataImportStoreTest extends TestCase implements Aut
 
     private function batch(): \App\Application\Configuration\ReferenceData\ReferenceDataImportBatch
     {
-        return (new IndianReferenceDataImporter)->import(
-            'india.district', 4, 'synthetic-source-fixture', str_repeat('a', 64), [
-                ['code' => '001', 'label' => 'Synthetic first district', 'parent_code' => 'S1'],
-                ['code' => 'S1', 'label' => 'Synthetic state'],
-            ],
+        return (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 4, 'synthetic-source-fixture',
+            "code,label,parent_code\n001,Synthetic first district,S1\nS1,Synthetic state,\n",
         );
     }
 }

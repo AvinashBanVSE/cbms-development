@@ -20,7 +20,7 @@ final readonly class ReferenceDataImportBatch
     public array $records;
 
     /** @param array<array-key,mixed> $records */
-    public function __construct(
+    private function __construct(
         public string $dataset,
         public int $version,
         public string $sourceReference,
@@ -53,6 +53,75 @@ final readonly class ReferenceDataImportBatch
         }
         $this->assertNoParentCycle($validatedRecords);
         $this->records = $validatedRecords;
+    }
+
+    /** Create a provenance-bound batch only from the exact untrusted source bytes being parsed. */
+    public static function fromCsv(
+        string $dataset,
+        int $version,
+        string $sourceReference,
+        string $contents,
+    ): self {
+        if ($contents === '' || ! mb_check_encoding($contents, 'UTF-8')) {
+            throw new InvalidArgumentException('Reference-data CSV source is unavailable.');
+        }
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false || fwrite($stream, $contents) !== strlen($contents)) {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+            throw new InvalidArgumentException('Reference-data CSV source is unavailable.');
+        }
+        rewind($stream);
+        $header = fgetcsv($stream, PHP_INT_MAX, ',', '"', '');
+        if ($header === false) {
+            fclose($stream);
+            throw new InvalidArgumentException('Reference-data CSV header is unavailable.');
+        }
+        if (isset($header[0]) && is_string($header[0])) {
+            $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', $header[0]);
+        }
+        if (! in_array($header, [['code', 'label'], ['code', 'label', 'parent_code']], true)) {
+            fclose($stream);
+            throw new InvalidArgumentException('Reference-data CSV header is unavailable.');
+        }
+
+        $rows = [];
+        while (($values = fgetcsv($stream, PHP_INT_MAX, ',', '"', '')) !== false) {
+            if ($values === [null]) {
+                continue;
+            }
+            if (count($values) !== count($header)) {
+                fclose($stream);
+                throw new InvalidArgumentException('Reference-data CSV row is unavailable.');
+            }
+            $row = array_combine($header, $values);
+            if (! is_array($row)) {
+                fclose($stream);
+                throw new InvalidArgumentException('Reference-data CSV row is unavailable.');
+            }
+            if (array_key_exists('parent_code', $row) && $row['parent_code'] === '') {
+                $row['parent_code'] = null;
+            }
+            $rows[] = $row;
+        }
+        fclose($stream);
+
+        if ($rows === []) {
+            throw new InvalidArgumentException('Reference-data import rows are unavailable.');
+        }
+        $records = [];
+        foreach ($rows as $row) {
+            $parentCode = $row['parent_code'] ?? null;
+            $records[] = new ReferenceDataImportRecord(
+                $dataset,
+                $row['code'],
+                $row['label'],
+                $parentCode,
+            );
+        }
+
+        return new self($dataset, $version, $sourceReference, hash('sha256', $contents), $records);
     }
 
     /** @return list<array{dataset:string,code:string,label:string,parent_code:?string}> */
