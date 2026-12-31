@@ -63,4 +63,24 @@ final class CommercialEntitlementCompositionTest extends TestCase
             }
         }
     }
+
+    public function test_catalogue_definition_rejects_composition_rules_incompatible_with_value_type(): void
+    {
+        foreach ([
+            ['boolean', Rule::Additive],
+            ['string', Rule::Maximum],
+            ['integer', Rule::Boolean],
+            ['decimal', Rule::Boolean],
+        ] as [$type, $rule]) {
+            try {
+                new CommercialEntitlementDefinition($type, 'unit', 'customer', $rule);
+                self::fail('Incompatible entitlement composition was accepted.');
+            } catch (InvalidArgumentException $error) {
+                self::assertSame(
+                    'Commercial entitlement composition is unsupported for its value type.',
+                    $error->getMessage(),
+                );
+            }
+        }
+    }
 }

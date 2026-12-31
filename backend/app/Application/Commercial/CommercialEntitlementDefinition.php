@@ -21,6 +21,12 @@ final readonly class CommercialEntitlementDefinition
         if (! in_array($valueType, ['boolean', 'integer', 'decimal', 'string'], true)) {
             throw new InvalidArgumentException('Commercial entitlement value type is unavailable.');
         }
+        if ((in_array($composition, [CommercialEntitlementComposition::Additive,
+            CommercialEntitlementComposition::Maximum], true)
+                && ! in_array($valueType, ['integer', 'decimal'], true))
+            || ($composition === CommercialEntitlementComposition::Boolean && $valueType !== 'boolean')) {
+            throw new InvalidArgumentException('Commercial entitlement composition is unsupported for its value type.');
+        }
         self::identifier($unit, 'Commercial entitlement unit');
         self::identifier($context, 'Commercial entitlement context');
     }
