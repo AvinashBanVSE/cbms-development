@@ -242,7 +242,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         $repository = new DatabaseObjectStorageMetadataRepository($access);
         $search = new ObjectStorageMetadataSearch($repository, $access);
 
-        foreach (["search\nforged-entry", "search\rforged-entry", "search\0forged-entry"] as $reason) {
+        foreach (["search\nforged-entry", "search\rforged-entry", "search\0forged-entry", "search\x01forged-entry", "search\x7Fforged-entry"] as $reason) {
             try {
                 $search->byReferencePrefix(
                     'main.portal', 'object:', 'main', CanonicalIdentifier::generate(),

@@ -31,7 +31,7 @@ final readonly class ObjectStorageMetadataSearch
         if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
             || $maximumResults < 1 || $maximumResults > 100
             || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage metadata search is unavailable.');
         }
         $searchReference = ObjectStorageReference::fromStrings($scope, $referencePrefix);
