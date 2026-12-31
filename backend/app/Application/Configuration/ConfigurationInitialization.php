@@ -88,11 +88,23 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
                     'currentResolved' => isset($metadata[$key])
                         || ($entry['owner'] === 'platform'
                             && in_array($entry['initialCategory'], ['fixed', 'approved-default'], true)),
+                    'currentOwnerFactResolved' => self::isCurrentSettingResolved($entry, isset($metadata[$key])),
                     ...($metadata[$key] ?? [])];
             }
 
             return $entries;
         });
+    }
+
+    /**
+     * A registered default is current only when it is a fixed product boundary; configurable defaults need an owner read.
+     *
+     * @param  array<string, mixed>  $entry
+     */
+    public static function isCurrentSettingResolved(array $entry, bool $hasCurrentOwnerFact): bool
+    {
+        return $hasCurrentOwnerFact
+            || (($entry['owner'] ?? null) === 'platform' && ($entry['initialCategory'] ?? null) === 'fixed');
     }
 
     /**
