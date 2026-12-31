@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\ExecutionOutcome;
+use App\Application\Execution\ExecutionTransaction;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -15,6 +17,7 @@ final readonly class AuthorizedSupportTicketOperations
     public function __construct(
         private SupportTicketLedger $ledger,
         private AuthorityChangeGuard $authority,
+        private ExecutionTransaction $execution,
     ) {}
 
     public function create(
@@ -33,26 +36,61 @@ final readonly class AuthorizedSupportTicketOperations
         CanonicalIdentifier $actor,
         string $reason,
     ): void {
-        DB::transaction(function () use (
-            $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
-            $accountContextReference, $scopeReference, $affectedEntityReference,
-            $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
-        ): void {
-            $this->authority->verify('support_tickets.create', $actor, [], [
-                'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
-                'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
-                'requester_reference' => $requesterReference, 'account_context_reference' => $accountContextReference,
-                'scope_reference' => $scopeReference, 'affected_entity_reference' => $affectedEntityReference,
-                'original_provider_reference' => $originalProviderReference,
-                'current_provider_reference' => $currentProviderReference, 'state' => SupportTicketState::Submitted->value,
-                'revision' => 1,
-            ], $reason);
-            $this->ledger->materializeSubmitted(
+        $fingerprint = hash('sha256', json_encode([
+            'ticket' => $ticket->value,
+            'ticket_reference' => $ticketReference,
+            'ticket_type' => $ticketType,
+            'subject' => $subject,
+            'description' => $description,
+            'requester_reference' => $requesterReference,
+            'account_context_reference' => $accountContextReference,
+            'scope_reference' => $scopeReference,
+            'affected_entity_reference' => $affectedEntityReference,
+            'original_provider_reference' => $originalProviderReference,
+            'current_provider_reference' => $currentProviderReference,
+        ], JSON_THROW_ON_ERROR));
+
+        $this->execution->execute(
+            'support', 'support.ticket.submit', $ticket->value, $idempotencyKey,
+            $fingerprint, $actor->value,
+            function (string $attempt) use (
                 $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
                 $accountContextReference, $scopeReference, $affectedEntityReference,
                 $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
-            );
-        });
+            ): ExecutionOutcome {
+                $this->authority->verify('support_tickets.create', $actor, [], [
+                    'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
+                    'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
+                    'requester_reference' => $requesterReference,
+                    'account_context_reference' => $accountContextReference,
+                    'scope_reference' => $scopeReference,
+                    'affected_entity_reference' => $affectedEntityReference,
+                    'original_provider_reference' => $originalProviderReference,
+                    'current_provider_reference' => $currentProviderReference,
+                    'state' => SupportTicketState::Submitted->value,
+                    'revision' => 1,
+                ], $reason);
+                $this->ledger->materializeSubmitted(
+                    $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
+                    $accountContextReference, $scopeReference, $affectedEntityReference,
+                    $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
+                );
+                $this->execution->recordEvent(
+                    $attempt,
+                    SupportNotificationExecutionContracts::TICKET_SUBMITTED,
+                    'support',
+                    [
+                        'ticket_reference' => $ticketReference,
+                        'state' => SupportTicketState::Submitted->value,
+                        'support_scope_reference' => $scopeReference,
+                    ],
+                );
+
+                return new ExecutionOutcome('submitted:'.$ticket->value, [
+                    'outcome' => SupportTicketState::Submitted->value,
+                ]);
+            },
+        );
     }
 
     public function transition(
