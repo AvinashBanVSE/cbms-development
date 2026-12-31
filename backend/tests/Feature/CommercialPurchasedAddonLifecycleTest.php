@@ -62,6 +62,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             $actor, 'restrict add-on'));
         self::assertSame(4, $addons->transition($addon, 3, CommercialAddonState::Active,
             $actor, 'restore add-on'));
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
         self::assertSame(5, $addons->transition($addon, 4, CommercialAddonState::Cancelled,
             $actor, 'cancel add-on at governed boundary'));
 
@@ -86,6 +87,28 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Purchased add-on is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_active_addon_cannot_cancel_before_its_accepted_term_ends(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create add-on with a future cancellation boundary');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate add-on with a future cancellation boundary');
+
+        try {
+            $addons->transition($addon, 2, CommercialAddonState::Cancelled, $actor,
+                'reject cancellation before accepted term end');
+            self::fail('An active Add-on was cancelled before its accepted term ended.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased add-on cancellation is unavailable before term end.',
+                $exception->getMessage());
+        }
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+        self::assertSame(2, $addons->snapshot($addon)['revision']);
+        self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
     }
 
     public function test_addon_creation_rejects_changed_terms_under_the_same_idempotency_key(): void

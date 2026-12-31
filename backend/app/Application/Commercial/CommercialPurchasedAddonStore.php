@@ -231,6 +231,12 @@ final readonly class CommercialPurchasedAddonStore
             if (! $from->allowsTransitionTo($target)) {
                 throw new InvalidArgumentException('Purchased add-on transition is unavailable.');
             }
+            if ($target === CommercialAddonState::Cancelled && $from !== CommercialAddonState::PendingActivation) {
+                $until = $this->rowValue($row, 'effective_until');
+                if (! is_string($until) || CarbonImmutable::now()->lt(CarbonImmutable::parse($until))) {
+                    throw new InvalidArgumentException('Purchased add-on cancellation is unavailable before term end.');
+                }
+            }
             if ($target === CommercialAddonState::Active) {
                 $now = CarbonImmutable::now();
                 if ($now < $definition->effectiveFrom
