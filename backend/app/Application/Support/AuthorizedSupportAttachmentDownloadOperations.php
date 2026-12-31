@@ -31,8 +31,14 @@ final readonly class AuthorizedSupportAttachmentDownloadOperations
         string $reason,
     ): ObjectStorageOperationResult {
         $request = $this->authorizedRequest($attachment, $ticket, $actor, $reason);
+        $result = $this->retrieval->retrieve($request);
+        $currentRequest = $this->authorizedRequest($attachment, $ticket, $actor, $reason);
+        if ($currentRequest->reference->key() !== $request->reference->key()
+            || $currentRequest->context->value !== $request->context->value) {
+            throw new InvalidArgumentException('Support attachment is no longer available for download.');
+        }
 
-        return $this->retrieval->retrieve($request);
+        return $result;
     }
 
     /** Returns integrity-checked bytes after the exact Support authority and lifecycle checks. */
