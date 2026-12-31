@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Execution\EventRegistry;
+use App\Application\Execution\ExecutionTransaction;
 use App\Application\Support\AuthorizedKnowledgeArticleOperations;
 use App\Application\Support\AuthorizedMajorIncidentOperations;
 use App\Application\Support\AuthorizedSupportProblemOperations;
@@ -14,6 +16,7 @@ use App\Application\Support\MajorIncidentLedger;
 use App\Application\Support\MajorIncidentState;
 use App\Application\Support\SupportProblemLedger;
 use App\Application\Support\SupportProblemState;
+use App\Application\Support\SupportNotificationExecutionContracts;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +48,11 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 }
             }
         };
-        $incidents = new AuthorizedMajorIncidentOperations(new MajorIncidentLedger, $guard);
+        $events = new EventRegistry;
+        SupportNotificationExecutionContracts::register($events);
+        $incidents = new AuthorizedMajorIncidentOperations(
+            new MajorIncidentLedger, $guard, new ExecutionTransaction($events),
+        );
         $problems = new AuthorizedSupportProblemOperations(new SupportProblemLedger, $guard);
         $articles = new AuthorizedKnowledgeArticleOperations(new KnowledgeArticleLedger, $guard);
         $incident = CanonicalIdentifier::generate();
@@ -109,6 +116,13 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
                 // The stale revision is rejected before central authorization.
             }
         });
+        self::assertSame(
+            2,
+            $incidents->transition(
+                $incident, 1, MajorIncidentState::Investigating, 'Investigating.',
+                'incident-evidence-3', $actor, 'authorized incident investigate',
+            ),
+        );
 
         self::assertSame([
             'support_major_incidents.create', 'support_major_incidents.transition',
@@ -116,5 +130,18 @@ final class AuthorizedSupportOperationalOperationsTest extends TestCase
             'support_knowledge_articles.create', 'support_knowledge_articles.transition',
         ], $guard->operations);
         self::assertSame([3, 3, 3, 3, 3, 3], $guard->transactionLevels);
+        self::assertSame(2, DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED)->count());
+        $payload = json_decode((string) DB::table('durable_outbox')
+            ->where('event', SupportNotificationExecutionContracts::MAJOR_INCIDENT_UPDATED)
+            ->where('payload->state', MajorIncidentState::Investigating->value)->value('payload'), true,
+            flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'incident_reference' => 'INC-000003',
+            'severity' => 'P2',
+            'state' => MajorIncidentState::Investigating->value,
+            'affected_scope_reference' => 'service:identity',
+            'sanitized_update' => 'Investigating.',
+        ], $payload);
     }
 }

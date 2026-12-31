@@ -23,6 +23,8 @@ final class SupportNotificationExecutionContracts
 
     public const TICKET_REQUEST_DECISION = 'support.ticket.request_decision';
 
+    public const MAJOR_INCIDENT_UPDATED = 'support.major_incident.updated';
+
     public static function register(EventRegistry $events): void
     {
         $events->register(self::TICKET_SUBMITTED, 'support', [
@@ -57,6 +59,13 @@ final class SupportNotificationExecutionContracts
             'request_reference' => 'non_empty_string',
             'decision' => [InternalAssistanceRequestState::Accepted->value, InternalAssistanceRequestState::Rejected->value],
             'support_scope_reference' => 'non_empty_string',
+        ]);
+        $events->register(self::MAJOR_INCIDENT_UPDATED, 'support', [
+            'incident_reference' => 'non_empty_string',
+            'severity' => ['P1', 'P2', 'P3', 'P4'],
+            'state' => array_column(MajorIncidentState::cases(), 'value'),
+            'affected_scope_reference' => 'non_empty_string',
+            'sanitized_update' => 'non_empty_string',
         ]);
     }
 }
