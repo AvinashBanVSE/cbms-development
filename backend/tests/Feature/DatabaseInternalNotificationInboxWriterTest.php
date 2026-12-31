@@ -65,6 +65,19 @@ final class DatabaseInternalNotificationInboxWriterTest extends TestCase
             ->where('delivery_id', $delivery->value)->value('content'));
     }
 
+    public function test_inbox_content_is_immutable_after_persistence(): void
+    {
+        $delivery = $this->delivery();
+        $actor = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::fromString(DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('claimed_by'));
+        $item = DB::transaction(fn (): string => (new DatabaseInternalNotificationInboxWriter)->persist(
+            $delivery, $worker, $this->message(), $actor, 'persist internal notice'));
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table('communication_notification_inbox_items')->where('id', $item)->update(['content' => 'Changed content.']);
+    }
+
     public function test_successful_internal_persistence_records_evidence_for_the_exact_dispatching_attempt(): void
     {
         $delivery = $this->delivery();
