@@ -308,7 +308,9 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                     || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
                     || DatabaseRow::nullableString($existing, 'version_reference') !== $operation->versionReference
                     || DatabaseRow::nullableString($existing, 'evidence_reference') !== $expectedEvidence
-                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference
+                    || DatabaseRow::nullableString($existing, 'scanner_reference') !== $scan->scannerReference
+                    || DatabaseRow::nullableString($existing, 'scanner_version') !== $scan->scannerVersion) {
                     throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
                 }
 
@@ -332,6 +334,8 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 'version_reference' => $operation->versionReference,
                 'evidence_reference' => $operation->evidenceReference ?? $scan->evidenceReference,
                 'scan_evidence_reference' => $scan->evidenceReference,
+                'scanner_reference' => $scan->scannerReference,
+                'scanner_version' => $scan->scannerVersion,
                 'created_at' => now(),
             ]);
             DB::table('object_storage_objects')->where('id', DatabaseRow::string($object, 'id'))->update([
@@ -394,7 +398,9 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                     || ! in_array($existingState, [ObjectStorageOperationState::Uncertain->value,
                         ObjectStorageOperationState::Unavailable->value], true)
                     || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
-                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference
+                    || DatabaseRow::nullableString($existing, 'scanner_reference') !== $scan->scannerReference
+                    || DatabaseRow::nullableString($existing, 'scanner_version') !== $scan->scannerVersion) {
                     throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
                 }
 
@@ -432,6 +438,8 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 'version_reference' => null,
                 'evidence_reference' => null,
                 'scan_evidence_reference' => $scan->evidenceReference,
+                'scanner_reference' => $scan->scannerReference,
+                'scanner_version' => $scan->scannerVersion,
                 'created_at' => now(),
             ]);
             DB::table('object_storage_objects')->where('id', $objectId)->update([
@@ -494,6 +502,8 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             $versionReference,
             $evidenceReference,
             DatabaseRow::nullableString($version, 'scan_evidence_reference'),
+            DatabaseRow::nullableString($version, 'scanner_reference'),
+            DatabaseRow::nullableString($version, 'scanner_version'),
         );
     }
 }

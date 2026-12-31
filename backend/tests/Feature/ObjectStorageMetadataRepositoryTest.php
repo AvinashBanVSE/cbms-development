@@ -127,6 +127,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('version:01JSTORAGE', $snapshot->latestVersion->versionReference);
         self::assertSame('evidence:01JSTORAGE', $snapshot->latestVersion->evidenceReference);
         self::assertSame('scan:01JSTORAGE', $snapshot->latestVersion->scanEvidenceReference);
+        self::assertSame('scanner:test-qualified', $snapshot->latestVersion->scannerReference);
+        self::assertSame('scanner-version:test-1', $snapshot->latestVersion->scannerVersion);
         self::assertSame(1, $repository->appendVersion(
             $reference,
             $request,
@@ -536,6 +538,19 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_scanner_provenance_reference_and_version_must_be_persisted_together(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:scanner-provenance-shape');
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original');
+        $this->insertVersion($object, CanonicalIdentifier::generate(), 'committed');
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table('object_storage_versions')->where('object_id', $object->value)->update([
+            'scanner_reference' => 'scanner:test-qualified',
+        ]);
+    }
+
     public function test_copy_like_storage_placements_require_logical_lineage(): void
     {
         $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
@@ -721,6 +736,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         $snapshot = $repository->inspect($reference, $context, $actor, 'inspect pending write journal');
         self::assertSame(ObjectStorageOperationState::Uncertain, $snapshot->latestVersion?->operationState);
         self::assertSame('scan:journaled', $snapshot->latestVersion?->scanEvidenceReference);
+        self::assertSame('scanner:test-qualified', $snapshot->latestVersion?->scannerReference);
+        self::assertSame('scanner-version:test-1', $snapshot->latestVersion?->scannerVersion);
 
         try {
             $nextRequest = $this->putRequest($reference, ObjectStorageObjectKind::Original);
@@ -961,6 +978,8 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             $declaredMediaType,
             $request->contentLength,
             $request->sha256,
+            'scanner:test-qualified',
+            'scanner-version:test-1',
         );
     }
 }
