@@ -86,6 +86,8 @@ final class SecurityNotificationEventOccurrenceProjectorTest extends TestCase im
         $session = CanonicalIdentifier::generate();
         $attempt = CanonicalIdentifier::generate();
         $outbox = CanonicalIdentifier::generate();
+        $deferredAttempt = CanonicalIdentifier::generate();
+        $deferredOutbox = CanonicalIdentifier::generate();
         $catalogue = new NotificationEventCatalogueStore($this);
         $definition = SecurityNotificationEventCatalog::definitions()[SecurityEventContracts::LOGIN_SUCCEEDED];
         $event = $catalogue->register(SecurityEventContracts::LOGIN_SUCCEEDED, $definition['friendly_name'],
@@ -109,15 +111,36 @@ final class SecurityNotificationEventOccurrenceProjectorTest extends TestCase im
             'payload' => json_encode(['account' => $account->value, 'session' => $session->value, 'client' => 'web'], JSON_THROW_ON_ERROR),
             'created_at' => DB::raw('clock_timestamp()'),
         ]);
+        DB::table('execution_attempts')->insert([
+            'id' => $deferredAttempt->value, 'owner' => 'security', 'operation' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'context_key' => $account->value, 'request_key' => 'security-reconcile-deferred-request',
+            'fingerprint' => hash('sha256', 'security-reconcile-deferred'), 'status' => 'committed',
+            'outcome_key' => 'committed', 'created_at' => now(), 'completed_at' => now(),
+        ]);
+        DB::table('mandatory_audit')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'attempt_id' => $deferredAttempt->value,
+            'owner' => 'security', 'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'actor_key' => $actor->value, 'context_key' => $account->value, 'facts' => '{}', 'occurred_at' => now(),
+        ]);
+        DB::table('durable_outbox')->insert([
+            'id' => $deferredOutbox->value, 'attempt_id' => $deferredAttempt->value, 'owner' => 'security',
+            'event' => SecurityEventContracts::LOGIN_SUCCEEDED,
+            'payload' => json_encode(['account' => $account->value], JSON_THROW_ON_ERROR),
+            'created_at' => DB::raw('clock_timestamp()'),
+        ]);
         $projector = new SecurityNotificationEventOccurrenceProjector(new NotificationEventOccurrenceStore($this));
         $reconciler = new SecurityNotificationEventProjectionReconciler($projector);
 
         $batch = $reconciler->reconcile($actor, 'recover committed security event');
         self::assertSame([$outbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
             $batch->projected));
-        self::assertSame([], $batch->deferred);
+        self::assertSame([$deferredOutbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $batch->deferred));
         self::assertSame(1, DB::table('communication_event_occurrences')->where('id', $outbox->value)->count());
-        self::assertSame([], $reconciler->reconcile($actor, 'repeat security event recovery')->projected);
+        $replay = $reconciler->reconcile($actor, 'repeat security event recovery');
+        self::assertSame([], $replay->projected);
+        self::assertSame([$deferredOutbox->value], array_map(static fn (CanonicalIdentifier $id): string => $id->value,
+            $replay->deferred));
     }
 
     public function test_projection_fails_closed_when_the_security_definition_is_not_active(): void
