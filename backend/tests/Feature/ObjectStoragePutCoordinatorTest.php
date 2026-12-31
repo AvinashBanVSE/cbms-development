@@ -72,6 +72,30 @@ final class ObjectStoragePutCoordinatorTest extends TestCase
         self::assertSame(0, $adapter->putCalls);
     }
 
+    public function test_scan_evidence_factory_rejects_invalid_media_type_bindings(): void
+    {
+        $reference = $this->reference();
+        $fileName = ObjectStorageFileName::fromString('invoice.pdf');
+
+        foreach (["application/pdf\r", str_repeat('a', 256)] as $mediaType) {
+            try {
+                ObjectStorageContentScanResult::forRequest(
+                    ObjectStorageContentScanState::Passed,
+                    'scan:invalid-media',
+                    'clean',
+                    $reference,
+                    $fileName,
+                    $mediaType,
+                    12,
+                    hash('sha256', 'invoice data'),
+                );
+                self::fail('Invalid declared media type was accepted in scan evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage scan request unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_committed_put_returns_only_after_authorization_scan_and_capability_checks(): void
     {
         $reference = $this->reference();

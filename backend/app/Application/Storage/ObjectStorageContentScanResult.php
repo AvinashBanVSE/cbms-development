@@ -57,7 +57,8 @@ final readonly class ObjectStorageContentScanResult
         string $sha256,
     ): string {
         if ($declaredMediaType === '' || trim($declaredMediaType) !== $declaredMediaType
-            || str_contains($declaredMediaType, "\0")
+            || preg_match('/[\x00-\x1F\x7F]/', $declaredMediaType) === 1
+            || mb_strlen($declaredMediaType) > 255
             || $contentLength < 0 || preg_match('/^[a-f0-9]{64}$/D', $sha256) !== 1) {
             throw new InvalidArgumentException('Object storage scan request unavailable.');
         }
