@@ -10,7 +10,7 @@ use App\Application\Commercial\CommercialInitialOfferAcceptanceEvidenceVerifier;
 /** Synthetic onboarding evidence verifier for isolated tests only. */
 final class AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier implements CommercialInitialOfferAcceptanceEvidenceVerifier
 {
-    /** @var list<array<string,int|string|null>> */
+    /** @var list<array<string,mixed>> */
     public array $bindings = [];
 
     public function verify(CommercialInitialOfferAcceptanceBinding $binding): void

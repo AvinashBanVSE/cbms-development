@@ -66,6 +66,8 @@ final readonly class CommercialInitialProvisioning
             $product = $this->assertPublishedCapacityBindings($definition, $offer->capacity, $provider);
             if ($target === CommercialSubscriptionState::Trial) {
                 (new CommercialTrialEntitlementValidator)->assertEligible($definition->acceptedTerms, $product);
+            } else {
+                (new CommercialInitialOfferResolver)->assertSelectedRegular($offer);
             }
             if (DB::table('execution_attempts')->where('id', $attempt)->where('owner', 'business-identity')
                 ->where('operation', $plan->operation())->where('context_key', $actor->context->value)

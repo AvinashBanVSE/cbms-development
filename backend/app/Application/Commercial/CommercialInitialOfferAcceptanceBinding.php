@@ -17,7 +17,7 @@ final readonly class CommercialInitialOfferAcceptanceBinding
         public CommercialInitialOffer $offer,
     ) {}
 
-    /** @return array<string,int|string|null> */
+    /** @return array<string,mixed> */
     public function toArray(): array
     {
         $terms = $this->offer->subscription;
@@ -41,6 +41,7 @@ final readonly class CommercialInitialOfferAcceptanceBinding
             'product_version' => $terms->productVersion,
             'terms_fingerprint' => $terms->termsFingerprint(),
             'activation_state' => $this->offer->activation->value,
+            'regular_offer' => $this->offer->regularOfferSelection?->snapshot(),
             'effective_from' => CommercialInstant::encode($terms->effectiveFrom),
             'effective_until' => $terms->effectiveUntil === null
                 ? null : CommercialInstant::encode($terms->effectiveUntil),

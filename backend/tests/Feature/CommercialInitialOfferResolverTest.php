@@ -18,6 +18,7 @@ use App\Application\Commercial\CommercialInitialOffer;
 use App\Application\Commercial\CommercialInitialOfferDefinition;
 use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
+use App\Application\Commercial\CommercialOfferResolver;
 use App\Application\Commercial\CommercialPolicyModel;
 use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
@@ -243,19 +244,73 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
         $actor = CanonicalIdentifier::generate();
-        $this->storeWithActiveProduct($actor);
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $priceBook = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::PriceBook, 'price.initial.regular', 1,
+            ['product_reference' => 'product.initial.customer', 'product_version' => 1,
+                'commercial_context_reference' => 'main-portal:direct', 'prices' => [[
+                    'price_reference' => 'price.initial.regular.v1', 'currency' => 'INR', 'amount_minor' => 1500,
+                    'billing_interval_reference' => 'monthly', 'eligibility_reference' => 'customer.standard',
+                    'valid_from' => '2028-01-01T00:00:00+00:00', 'valid_until' => '2030-01-01T00:00:00+00:00',
+                ]]],
+        ), $actor, 'register regular initial price');
+        $catalogue->transitionVersion($priceBook, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish regular initial price');
+        $priceCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'price.initial.regular')->value('id');
+        self::assertIsString($priceCatalogueId);
+        $priceCatalogue = CanonicalIdentifier::fromString($priceCatalogueId);
+        $catalogue->transitionCatalogue($priceCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate regular initial price');
+        $agreement = new CommercialProviderAgreementDefinition(
+            'provider.main', CommercialPolicyModel::DirectSales, ['product.initial.customer'],
+            ['terms.initial.regular.v1'], 'main-portal:seller', 'main-portal:issuer', 'main-portal:collector',
+            'main-portal:beneficiary', 'INR', new DateTimeImmutable('2028-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $agreementVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::ProviderAgreement, 'agreement.initial.regular', 1, $agreement->toArray(),
+        ), $actor, 'register regular initial agreement');
+        $catalogue->transitionVersion($agreementVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish regular initial agreement');
+        $agreementCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'agreement.initial.regular')->value('id');
+        self::assertIsString($agreementCatalogueId);
+        $agreementCatalogue = CanonicalIdentifier::fromString($agreementCatalogueId);
+        $catalogue->transitionCatalogue($agreementCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate regular initial agreement');
+        $policyVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::CommercialPolicy, 'policy.initial.regular', 1,
+            ['model' => CommercialPolicyModel::DirectSales->value,
+                'product_references' => ['product.initial.customer'],
+                'provider_agreement_references' => ['agreement.initial.regular'],
+                'eligibility_references' => ['customer.standard'],
+                'term_references' => ['terms.initial.regular.v1']],
+        ), $actor, 'register regular initial policy');
+        $catalogue->transitionVersion($policyVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish regular initial policy');
+        $policyCatalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'policy.initial.regular')->value('id');
+        self::assertIsString($policyCatalogueId);
+        $policyCatalogue = CanonicalIdentifier::fromString($policyCatalogueId);
+        $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate regular initial policy');
         $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
         $business = CanonicalIdentifier::generate();
         $accountBinding = hash('sha256', 'initial-account-binding-regular');
         $acceptance = new CreationOfferAcceptance('acceptance:regular-initial', 'activation:regular-initial');
+        $selection = (new CommercialOfferResolver)->resolve('provider.main', 'product.initial.customer', 1,
+            'main-portal:direct', 'customer.standard', 'terms.initial.regular.v1',
+            new DateTimeImmutable('2028-06-01T00:00:00Z'));
         $offer = new CommercialInitialOffer(
             new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
                 'commercial-account:initial-customer', 'product.initial.customer', 1,
-                ['terms_reference' => 'terms:accepted-regular'],
+                $selection->snapshot(),
                 new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2029-05-01T00:00:00Z')),
             CommercialSubscriptionState::Active, null, 'main-portal:direct',
             new CreationCapacity('users.fixture', null, null), 60,
             $acceptance->acceptanceReference, $acceptance->activationEvidence,
+            regularOfferSelection: $selection,
         );
         $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
             new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $accountBinding,
@@ -296,7 +351,17 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame($accountBinding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
             ->where('state', 'reserved')->value('subject_key'));
         self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
+        self::assertSame($selection->snapshot(), $acceptanceVerifier->bindings[0]['regular_offer']);
         self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
+
+        $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'invalidate a regular offer after selection');
+        try {
+            (new CommercialInitialOfferResolver)->assertSelectedRegular($offer);
+            self::fail('An onboarding regular offer survived policy deactivation.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial policy is missing or conflicting.', $error->getMessage());
+        }
     }
 
     public function test_unit_creation_reserves_the_parent_subscription_business_unit_pool_without_a_unit_subscription(): void

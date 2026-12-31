@@ -18,6 +18,37 @@ use JsonException;
 /** Resolves exactly one active, published Trial offer for authorized onboarding context. */
 final class CommercialInitialOfferResolver
 {
+    /** Re-resolve an accepted regular offer against the current catalogue boundary. */
+    public function assertSelectedRegular(CommercialInitialOffer $offer): void
+    {
+        $selection = $offer->regularOfferSelection;
+        $subscription = $offer->subscription;
+        if ($offer->activation !== CommercialSubscriptionState::Active || $selection === null
+            || $selection->price->productReference !== $subscription->productReference
+            || $selection->price->productVersion !== $subscription->productVersion
+            || $selection->price->commercialContextReference !== $offer->commercialContext
+            || $subscription->acceptedTerms !== $selection->snapshot()
+            || ($offer->provider !== null
+                && ($offer->provider->value !== $selection->agreement->definition->providerReference
+                    || $offer->providerAgreementReference !== $selection->agreement->agreementReference
+                    || $offer->providerAgreementVersion !== $selection->agreement->agreementVersion))) {
+            throw new InvalidArgumentException('Selected regular commercial offer is unavailable.');
+        }
+
+        $current = (new CommercialOfferResolver)->resolve(
+            $selection->agreement->definition->providerReference,
+            $selection->price->productReference,
+            $selection->price->productVersion,
+            $selection->price->commercialContextReference,
+            $selection->price->eligibilityReference,
+            $selection->termReference,
+            CarbonImmutable::now()->toDateTimeImmutable(),
+        );
+        if ($current->snapshot() !== $selection->snapshot()) {
+            throw new InvalidArgumentException('Selected regular commercial offer has changed.');
+        }
+    }
+
     public function configuredTrial(
         TrustedContext $actor,
         CreationPlan $plan,

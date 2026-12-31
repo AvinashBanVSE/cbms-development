@@ -24,6 +24,7 @@ final readonly class CommercialInitialOffer
         public ?int $configurationVersion = null,
         public ?string $providerAgreementReference = null,
         public ?int $providerAgreementVersion = null,
+        public ?CommercialOfferSelection $regularOfferSelection = null,
     ) {
         if (! in_array($activation, [CommercialSubscriptionState::Trial, CommercialSubscriptionState::Active], true)
             || ($activation === CommercialSubscriptionState::Trial && $subscription->effectiveUntil === null)
@@ -52,7 +53,7 @@ final readonly class CommercialInitialOffer
         }
     }
 
-    /** @return array<string,int|string|null> */
+    /** @return array<string,mixed> */
     public function binding(): array
     {
         return [
@@ -77,6 +78,7 @@ final readonly class CommercialInitialOffer
             'configuration_version' => $this->configurationVersion,
             'provider_agreement_reference' => $this->providerAgreementReference,
             'provider_agreement_version' => $this->providerAgreementVersion,
+            'regular_offer' => $this->regularOfferSelection?->snapshot(),
         ];
     }
 }
