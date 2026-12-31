@@ -43,6 +43,7 @@ final class IndianReferenceDataImporterTest extends TestCase
                 ['code' => 'A', 'label' => 'A', 'parent_code' => 'B'],
                 ['code' => 'B', 'label' => 'B', 'parent_code' => 'A'],
             ],
+            [['code' => 'A', 'label' => 'Orphan child', 'parent_code' => 'missing-parent']],
         ];
 
         foreach ($cases as $rows) {

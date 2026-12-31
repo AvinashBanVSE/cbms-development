@@ -46,6 +46,11 @@ final readonly class ReferenceDataImportBatch
             $codes[$record->code] = true;
             $validatedRecords[] = $record;
         }
+        foreach ($validatedRecords as $record) {
+            if ($record->parentCode !== null && ! isset($codes[$record->parentCode])) {
+                throw new InvalidArgumentException('Reference-data import parent is unavailable.');
+            }
+        }
         $this->assertNoParentCycle($validatedRecords);
         $this->records = $validatedRecords;
     }
