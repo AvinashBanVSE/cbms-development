@@ -10,6 +10,7 @@ use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
+use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
@@ -107,6 +108,24 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 
         self::assertSame('initiated', $store->snapshot($attempt)['state']);
         self::assertSame(1, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+    }
+
+    public function test_idempotent_initiation_replay_returns_the_existing_attempt_after_invoice_is_paid(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $definition = new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice, 'method:manual',
+            1500, 'INR', 'payment:key-paid-replay');
+        $attempt = $store->initiate($definition, $actor, 'initiate payment before settlement');
+        $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:paid-replay', 1500, 'INR', 'evidence:paid-replay',
+        ), $actor, 'record verified payment outcome');
+        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+            'allocate payment and close invoice');
+        self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+
+        self::assertSame($attempt->value, $store->initiate($definition, $actor,
+            'replay original payment initiation')->value);
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

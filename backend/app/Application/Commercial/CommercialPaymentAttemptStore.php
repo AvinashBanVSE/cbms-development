@@ -28,16 +28,6 @@ final readonly class CommercialPaymentAttemptStore
 
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
-            $invoice = DB::table('commercial_invoices')->where('id', $definition->invoice->value)->first();
-            if ($invoice === null
-                || $this->stringValue($this->rowValue($invoice, 'context_reference'), 'Commercial invoice context')
-                    !== $definition->contextReference
-                || ! in_array($this->stringValue($this->rowValue($invoice, 'state'), 'Commercial invoice state'),
-                    [CommercialInvoiceState::Open->value, CommercialInvoiceState::PastDue->value,
-                        CommercialInvoiceState::PartiallyPaid->value], true)
-                || $this->integerValue($this->rowValue($invoice, 'total_minor')) < $definition->amountMinor) {
-                throw new InvalidArgumentException('Commercial payment invoice is unavailable.');
-            }
             $this->lock('commercial-payment:'.$definition->contextReference.':'.$definition->idempotencyKey);
             $existing = DB::table('commercial_payment_attempts')
                 ->where('context_reference', $definition->contextReference)
@@ -53,6 +43,17 @@ final readonly class CommercialPaymentAttemptStore
 
                 return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existing, 'id'),
                     'Commercial payment attempt identity'));
+            }
+            $invoice = DB::table('commercial_invoices')->where('id', $definition->invoice->value)
+                ->lockForUpdate()->first();
+            if ($invoice === null
+                || $this->stringValue($this->rowValue($invoice, 'context_reference'), 'Commercial invoice context')
+                    !== $definition->contextReference
+                || ! in_array($this->stringValue($this->rowValue($invoice, 'state'), 'Commercial invoice state'),
+                    [CommercialInvoiceState::Open->value, CommercialInvoiceState::PastDue->value,
+                        CommercialInvoiceState::PartiallyPaid->value], true)
+                || $this->integerValue($this->rowValue($invoice, 'total_minor')) < $definition->amountMinor) {
+                throw new InvalidArgumentException('Commercial payment invoice is unavailable.');
             }
             $id = CanonicalIdentifier::generate();
             $snapshot = $this->encode([
