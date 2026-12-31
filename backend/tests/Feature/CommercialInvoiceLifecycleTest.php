@@ -133,6 +133,34 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         ]);
     }
 
+    public function test_database_rejects_invoice_snapshot_that_disagrees_with_invoice_columns(): void
+    {
+        [$actor] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00.123456+00:00'));
+        $snapshot = json_decode($definition->canonicalSnapshot(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertIsInt($snapshot['total_minor'] ?? null);
+        $snapshot['total_minor']++;
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoices')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'context_reference' => $definition->contextReference,
+            'commercial_account_reference' => $definition->commercialAccountReference,
+            'seller_reference' => $definition->responsibility->sellerReference,
+            'issuer_reference' => $definition->responsibility->issuerReference,
+            'billing_party_reference' => $definition->responsibility->billingPartyReference,
+            'tax_context_reference' => $definition->responsibility->taxContextReference,
+            'currency' => $definition->currency,
+            'due_at' => $definition->dueAt,
+            'total_minor' => $definition->totalMinor(),
+            'state' => 'draft', 'revision' => 1,
+            'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+            'actor_reference' => $actor->value, 'reason' => 'reject mismatched invoice snapshot',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     public function test_rejects_corrupt_invoice_line_replays_and_issue_without_changing_state(): void
     {
         [$actor, $store] = $this->fixtures();
