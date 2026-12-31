@@ -75,6 +75,32 @@ final readonly class NotificationRecipientSelectionService
         );
     }
 
+    /** Resolve recipients only from the exact policy version bound to durable intent work. */
+    public function selectForPolicyVersion(
+        CanonicalIdentifier $occurrence,
+        CanonicalIdentifier $version,
+        ?string $subjectReference = null,
+        ?string $assignmentReference = null,
+        ?int $assignmentVersion = null,
+        ?string $workflowReference = null,
+        ?string $workflowStageReference = null,
+        ?int $workflowStageVersion = null,
+    ): NotificationRecipientSelection {
+        if ($this->policies === null) {
+            throw new InvalidArgumentException('Notification policy runtime reader is unavailable.');
+        }
+        $event = $this->occurrences->forRegisteredConsumer($occurrence, $this->consumerReference);
+        $selection = $this->policies->currentForVersion($version);
+        if ($selection->versionId->value !== $version->value) {
+            throw new InvalidArgumentException('Notification policy version is no longer effective.');
+        }
+
+        return $this->selectUsingPolicy(
+            $event, $selection, $subjectReference, $assignmentReference, $assignmentVersion,
+            $workflowReference, $workflowStageReference, $workflowStageVersion,
+        );
+    }
+
     private function selectUsingPolicy(
         NotificationEventOccurrence $event,
         NotificationPolicyRuntimeSelection $selection,

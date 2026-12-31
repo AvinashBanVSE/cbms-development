@@ -100,6 +100,21 @@ final readonly class DatabaseNotificationPolicyEffectiveVersionReader implements
         }, 3);
     }
 
+    public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+    {
+        $policyId = DB::table('communication_notification_policy_versions')->where('id', $version->value)
+            ->value('policy_id');
+        if (! is_string($policyId)) {
+            throw new InvalidArgumentException('Effective notification policy version is unavailable.');
+        }
+        $selection = $this->currentForPolicy(CanonicalIdentifier::fromString($policyId));
+        if ($selection->versionId->value !== $version->value) {
+            throw new InvalidArgumentException('Notification policy version is no longer effective.');
+        }
+
+        return $selection;
+    }
+
     /** @param array<string,mixed> $value */
     private function canonicalJson(array $value): string
     {

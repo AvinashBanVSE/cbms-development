@@ -77,6 +77,16 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
                 }
                 throw new \InvalidArgumentException('Test notification policy is unavailable.');
             }
+
+            public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+            {
+                foreach ($this->runtimes as $runtime) {
+                    if ($runtime->versionId->value === $version->value) {
+                        return $runtime;
+                    }
+                }
+                throw new \InvalidArgumentException('Test effective notification policy version is unavailable.');
+            }
         };
         $selector = new class implements NotificationRecipientSelector
         {
@@ -98,10 +108,18 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
         );
 
         $result = $service->selectForPolicy($occurrence->id, $policyId);
+        $versionBound = $service->selectForPolicyVersion($occurrence->id, $versionId);
+        try {
+            $service->selectForPolicyVersion($occurrence->id, CanonicalIdentifier::generate());
+            self::fail('A non-effective policy version was used for recipient selection.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Test effective notification policy version is unavailable.', $exception->getMessage());
+        }
 
         self::assertSame('notification.worker', $occurrences->consumer);
         self::assertSame($policyId->value, $policies->requestedPolicy);
         self::assertSame($this->capability()->code, $result->capability);
+        self::assertSame($this->capability()->code, $versionBound->capability);
         self::assertSame($this->capability()->code, $selector->request?->capability->code);
         self::assertSame('account.security', $selector->request?->purpose);
         $eventSelections = $service->selectForEvent($occurrence->id);
@@ -173,6 +191,14 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
             {
                 return $this->runtime;
             }
+
+            public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+            {
+                if ($this->runtime->versionId->value !== $version->value) {
+                    throw new \InvalidArgumentException('Test effective notification policy version is unavailable.');
+                }
+                return $this->runtime;
+            }
         };
         $service = new NotificationRecipientSelectionService(
             $occurrences, new NotificationRecipientSelectorRegistry, 'notification.worker', $policies,
@@ -216,6 +242,14 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
 
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
+                return $this->runtime;
+            }
+
+            public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+            {
+                if ($this->runtime->versionId->value !== $version->value) {
+                    throw new \InvalidArgumentException('Test effective notification policy version is unavailable.');
+                }
                 return $this->runtime;
             }
         };
@@ -291,6 +325,14 @@ final class NotificationRecipientSelectionServiceTest extends TestCase
 
             public function currentForPolicy(CanonicalIdentifier $policy): NotificationPolicyRuntimeSelection
             {
+                return $this->runtime;
+            }
+
+            public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+            {
+                if ($this->runtime->versionId->value !== $version->value) {
+                    throw new \InvalidArgumentException('Test effective notification policy version is unavailable.');
+                }
                 return $this->runtime;
             }
         };

@@ -97,6 +97,14 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
             {
                 return $this->policy;
             }
+
+            public function currentForVersion(CanonicalIdentifier $version): NotificationPolicyRuntimeSelection
+            {
+                if ($this->policy->versionId->value !== $version->value) {
+                    throw new \InvalidArgumentException('Test effective notification policy version is unavailable.');
+                }
+                return $this->policy;
+            }
         };
         $selection = (new NotificationRecipientSelectionService(
             new DatabaseNotificationEventOccurrenceReader(), $registry, 'notification.worker', $policies,

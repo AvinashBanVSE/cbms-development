@@ -323,7 +323,9 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         }
         self::assertSame(2, $generation);
         $runtime = (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
+        $versionBoundRuntime = (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForVersion($created['version_id']);
         self::assertSame($created['version_id']->value, $runtime->versionId->value);
+        self::assertSame($runtime->versionId->value, $versionBoundRuntime->versionId->value);
         self::assertSame($created['policy_id']->value, $runtime->policyId->value);
         self::assertSame(2, $runtime->effectiveGeneration);
         self::assertSame(2, $runtime->policyVersionRevision);
@@ -340,6 +342,12 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         try {
             (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForPolicy($created['policy_id']);
             self::fail('An inactive notification policy was selected for event processing.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
+        }
+        try {
+            (new DatabaseNotificationPolicyEffectiveVersionReader())->currentForVersion($created['version_id']);
+            self::fail('A version of an inactive policy was selected for intent processing.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Active notification policy is unavailable.', $exception->getMessage());
         }
