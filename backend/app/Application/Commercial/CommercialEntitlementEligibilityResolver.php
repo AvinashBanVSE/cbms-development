@@ -7,6 +7,7 @@ namespace App\Application\Commercial;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -77,10 +78,42 @@ final class CommercialEntitlementEligibilityResolver
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
                 $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription product is unavailable.');
         }
-        [$productDefinition, $productVersion] = $product;
+        [$productDefinition, $productVersion, $productVersionId] = $product;
+        if ($productDefinition->restrictionReferences !== []) {
+            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                'Independent Product restriction evaluation is unavailable.');
+        }
         $includedInProduct = in_array($entitlementReference, $productDefinition->entitlementReferences, true);
-        $addonSources = $includedInProduct ? []
-            : $this->eligibleAddonSources($row, $productDefinition, $entitlementReference, $entitlementVersion, $when);
+        if ($includedInProduct) {
+            $bound = $this->publishedProductEntitlement($productVersionId, $entitlementReference);
+            if ($bound === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    null, $subscription, ['product:'.$productVersion],
+                    'Product Entitlement version binding is unavailable.');
+            }
+            [$entitlement, $entitlementVersion] = $bound;
+        }
+        $addonResolution = $includedInProduct ? null
+            : $this->eligibleAddonSources($row, $productDefinition, $entitlementReference, $when);
+        if ($addonResolution !== null && $addonResolution['conflict']) {
+            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                null, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion,
+                    ...$addonResolution['sources']],
+                'Purchased Add-on Entitlement version contracts conflict.');
+        }
+        $addonSources = $addonResolution['sources'] ?? [];
+        if (! $includedInProduct && $addonSources !== []) {
+            $addonEntitlement = $addonResolution['definition'];
+            $addonEntitlementVersion = $addonResolution['version'];
+            if ($addonEntitlement === null || $addonEntitlementVersion === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    null, $subscription, ['product:'.$productVersion, ...$addonSources],
+                    'Purchased Add-on Entitlement version binding is unavailable.');
+            }
+            $entitlement = $addonEntitlement;
+            $entitlementVersion = $addonEntitlementVersion;
+        }
         if (! $includedInProduct && $addonSources === []) {
             return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
                 $entitlement, $subscription,
@@ -115,14 +148,11 @@ final class CommercialEntitlementEligibilityResolver
                 : 'A compatible, valid purchased Add-on and current subscription are eligible.');
     }
 
-    /**
-     * @return list<string>
-     */
+    /** @return array{sources:list<string>,definition:?CommercialEntitlementDefinition,version:?int,conflict:bool} */
     private function eligibleAddonSources(
         object $subscription,
         CommercialProductDefinition $product,
         string $entitlementReference,
-        int $entitlementVersion,
         CarbonImmutable $when,
     ): array {
         $subscriptionId = $this->stringValue($this->rowValue($subscription, 'id'), 'Subscription identity');
@@ -135,6 +165,11 @@ final class CommercialEntitlementEligibilityResolver
             'Subscription Product reference');
         $productVersion = $this->integerValue($this->rowValue($subscription, 'product_version'));
         $sources = [];
+        $resolvedEntitlement = null;
+        $resolvedEntitlementVersion = null;
+        $conflict = false;
+        /** @var array<string,array{version:int,quantity:int,maximum:int,stackable:bool}> $stacked */
+        $stacked = [];
 
         foreach (DB::table('commercial_purchased_addons')->where('base_subscription_id', $subscriptionId)
             ->where('subject_reference', $subject)->where('commercial_account_reference', $account)
@@ -168,16 +203,68 @@ final class CommercialEntitlementEligibilityResolver
             }
             $definition = CommercialAddonDefinition::fromArray($this->mapValue($decoded,
                 'Purchased add-on catalogue definition'));
-            if ($definition->type !== $addon->type
-                || ! $definition->appliesTo($family, $productReference, $productVersion)
-                || ! $definition->providesEntitlement($entitlementReference, $entitlementVersion)) {
+            $quantity = $addon->quantity();
+            $boundEntitlementVersion = $definition->entitlementVersion($entitlementReference);
+            if ($boundEntitlementVersion === null) {
                 continue;
             }
+            $boundEntitlement = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Entitlement->value)
+                ->where('catalogues.stable_reference', $entitlementReference)
+                ->where('versions.version', $boundEntitlementVersion)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->value('versions.definition');
+            if (! is_string($boundEntitlement)) {
+                throw new InvalidArgumentException('Purchased add-on entitlement version is unavailable.');
+            }
+            try {
+                $boundDecoded = json_decode($boundEntitlement, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                throw new InvalidArgumentException('Purchased add-on entitlement version is unavailable.',
+                    previous: $exception);
+            }
+            if (! is_array($boundDecoded) || array_is_list($boundDecoded)) {
+                throw new InvalidArgumentException('Purchased add-on entitlement version is unavailable.');
+            }
+            $boundDefinition = CommercialEntitlementDefinition::fromArray($this->mapValue($boundDecoded,
+                'Purchased add-on entitlement version'));
+            if ($definition->type !== $addon->type
+                || ! $definition->appliesTo($family, $productReference, $productVersion)) {
+                continue;
+            }
+            if ($resolvedEntitlement !== null && $resolvedEntitlement->toArray() !== $boundDefinition->toArray()) {
+                $conflict = true;
+            } else {
+                $resolvedEntitlement = $boundDefinition;
+                $resolvedEntitlementVersion = $boundEntitlementVersion;
+            }
+            if (! $definition->permitsQuantity($quantity)) {
+                throw new InvalidArgumentException('Purchased add-on quantity is outside its published bounds.');
+            }
+            $priorStack = $stacked[$addon->addonReference] ?? null;
+            if ($priorStack !== null && ($priorStack['version'] !== $addon->addonVersion
+                || ! $priorStack['stackable'] || ! $definition->stackable
+                || $quantity > $priorStack['maximum'] - $priorStack['quantity'])) {
+                throw new InvalidArgumentException('Purchased add-on stack exceeds its published policy.');
+            }
+            $stacked[$addon->addonReference] = [
+                'version' => $addon->addonVersion,
+                'quantity' => ($priorStack['quantity'] ?? 0) + $quantity,
+                'maximum' => $definition->maximumQuantity,
+                'stackable' => $definition->stackable,
+            ];
             $purchaseId = $this->stringValue($this->rowValue($row, 'id'), 'Purchased add-on identity');
-            $sources[] = 'addon:'.$purchaseId.':'.$addon->addonReference.':'.$addon->addonVersion.':'.$addon->quantity();
+            $sources[] = 'addon:'.$purchaseId.':'.$addon->addonReference.':'.$addon->addonVersion
+                .':'.$quantity.':entitlement:'.$entitlementReference.':'.$boundEntitlementVersion;
         }
 
-        return $sources;
+        return [
+            'sources' => $sources,
+            'definition' => $resolvedEntitlement,
+            'version' => $resolvedEntitlementVersion,
+            'conflict' => $conflict,
+        ];
     }
 
     private function purchasedAddonDefinition(object $row): CommercialPurchasedAddonDefinition
@@ -239,7 +326,7 @@ final class CommercialEntitlementEligibilityResolver
             'Entitlement catalogue')), $this->integerValue($definition->version)];
     }
 
-    /** @return array{CommercialProductDefinition,string}|null */
+    /** @return array{CommercialProductDefinition,string,string}|null */
     private function publishedProduct(object $subscription): ?array
     {
         $definition = DB::table('commercial_catalogue_versions as versions')
@@ -252,7 +339,7 @@ final class CommercialEntitlementEligibilityResolver
             // on an existing, effective subscription.
             ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->select(['versions.definition', 'versions.version'])
+            ->select(['versions.id', 'versions.definition', 'versions.version'])
             ->first();
         if ($definition === null || ! is_string($definition->definition)) {
             return null;
@@ -264,7 +351,40 @@ final class CommercialEntitlementEligibilityResolver
         }
 
         return [CommercialProductDefinition::fromArray($this->mapValue($decoded,
-            'Subscription product')), (string) $this->integerValue($definition->version)];
+            'Subscription product')), (string) $this->integerValue($definition->version),
+            $this->stringValue($definition->id, 'Subscription Product version identity')];
+    }
+
+    /** @return array{CommercialEntitlementDefinition,int}|null */
+    private function publishedProductEntitlement(string $productVersionId, string $reference): ?array
+    {
+        $row = DB::table('commercial_product_entitlement_bindings as bindings')
+            ->join('commercial_catalogues as catalogues', function (JoinClause $join): void {
+                $join->on('catalogues.stable_reference', '=', 'bindings.entitlement_reference')
+                    ->where('catalogues.record_type', '=', CommercialCatalogueRecordType::Entitlement->value);
+            })
+            ->join('commercial_catalogue_versions as versions', function (JoinClause $join): void {
+                $join->on('versions.catalogue_id', '=', 'catalogues.id')
+                    ->on('versions.version', '=', 'bindings.entitlement_version');
+            })
+            ->where('bindings.product_version_id', $productVersionId)
+            ->where('bindings.entitlement_reference', $reference)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+            ->first(['versions.definition', 'versions.version']);
+        if ($row === null || ! is_string($row->definition)) {
+            return null;
+        }
+        try {
+            $decoded = json_decode($row->definition, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Product Entitlement version is unavailable.', previous: $exception);
+        }
+        if (! is_array($decoded)) {
+            throw new InvalidArgumentException('Product Entitlement version is unavailable.');
+        }
+
+        return [CommercialEntitlementDefinition::fromArray($this->mapValue($decoded,
+            'Product Entitlement version')), $this->integerValue($row->version)];
     }
 
     private function termContains(object $row, CarbonImmutable $when): bool

@@ -312,6 +312,38 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             ->value('currency_code'));
     }
 
+    public function test_bound_ledger_account_identity_rejects_direct_database_updates(): void
+    {
+        $this->fixtures();
+        $account = DB::table('commercial_ledger_accounts')->where('stable_reference', 'account:receivable')
+            ->first(['id']);
+        self::assertIsObject($account);
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_ledger_accounts')->where('id', $account->id)->update([
+            'stable_reference' => 'account:renamed',
+        ]);
+    }
+
+    public function test_ledger_account_identity_rejects_direct_database_deletes(): void
+    {
+        $this->fixtures();
+        $account = DB::table('commercial_ledger_accounts')->where('stable_reference', 'account:receivable')
+            ->first(['id']);
+        self::assertIsObject($account);
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_ledger_accounts')->where('id', $account->id)->delete();
+    }
+
+    public function test_ledger_account_identity_rejects_direct_database_truncation(): void
+    {
+        $this->fixtures();
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_ledger_accounts')->truncate();
+    }
+
     public function test_accounting_cutoff_and_source_time_are_independent_and_period_replays_compare_instants(): void
     {
         [$actor, $store] = $this->fixtures();

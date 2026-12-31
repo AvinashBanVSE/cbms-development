@@ -14,13 +14,23 @@ use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
+use App\Application\Commercial\CommercialPaymentExecutionAdmission;
+use App\Application\Commercial\CommercialPaymentExecutionWorker;
+use App\Application\Commercial\CommercialPaymentOutcomeBinding;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentProviderAdapter;
+use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
+use App\Application\Commercial\CommercialRefundExecutionStore;
+use App\Application\Commercial\DatabaseCommercialPaymentExecutionAdmission;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -74,6 +84,199 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         ), $actor, 'record verified payment outcome'));
         self::assertSame('successful', $store->snapshot($attempt)['state']);
         self::assertSame('open', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
+        self::assertNotNull($payment);
+        self::assertNotSame($attempt->value, $payment->id);
+        self::assertSame($invoice->value, $payment->invoice_id);
+        self::assertSame('provider:payment-1', $payment->provider_reference);
+        self::assertSame('evidence:payment-1', $payment->evidence_reference);
+        self::assertSame('successful', $payment->state);
+        self::assertSame(1, $payment->revision);
+        self::assertSame(1, DB::table('commercial_payment_history')->where('payment_id', $payment->id)->count());
+    }
+
+    public function test_provider_worker_commits_processing_before_recording_verified_success(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 500, 'INR', 'payment:worker-success',
+        ), $actor, 'initiate payment for provider worker');
+        $admission = new class implements CommercialPaymentExecutionAdmission
+        {
+            public function assertEligible(CommercialPaymentOutcomeBinding $binding): void
+            {
+                TestCase::assertSame(CommercialPaymentAttemptState::Initiated, $binding->state);
+            }
+        };
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+                TestCase::assertSame(CommercialPaymentAttemptState::Processing, $binding->state);
+                TestCase::assertSame(2, $binding->revision);
+
+                return new CommercialPaymentOutcomeEvidence(
+                    CommercialPaymentAttemptState::Successful, 'provider:worker-success', 500, 'INR',
+                    'evidence:worker-success',
+                );
+            }
+        };
+
+        $revision = (new CommercialPaymentExecutionWorker($attempts, $admission, $provider))->execute(
+            $attempt, 1, $actor, 'execute through provider boundary',
+        );
+
+        self::assertSame(3, $revision);
+        self::assertSame(1, $provider->calls);
+        self::assertSame('successful', $attempts->snapshot($attempt)['state']);
+        self::assertDatabaseHas('commercial_payments', ['payment_attempt_id' => $attempt->value,
+            'provider_reference' => 'provider:worker-success']);
+    }
+
+    public function test_provider_worker_keeps_transport_unknown_processing_and_does_not_retry(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 500, 'INR', 'payment:worker-unknown',
+        ), $actor, 'initiate uncertain provider worker payment');
+        $admission = new class implements CommercialPaymentExecutionAdmission
+        {
+            public function assertEligible(CommercialPaymentOutcomeBinding $binding): void
+            {
+                TestCase::assertSame(CommercialPaymentAttemptState::Initiated, $binding->state);
+            }
+        };
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts, $admission, $provider);
+
+        self::assertNull($worker->execute($attempt, 1, $actor, 'record uncertain provider execution'));
+        self::assertSame('processing', $attempts->snapshot($attempt)['state']);
+        self::assertSame(1, $provider->calls);
+        $this->expectExceptionMessage('Commercial payment provider binding is unavailable.');
+        $worker->execute($attempt, 2, $actor, 'do not retry uncertain provider execution');
+    }
+
+    public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $first = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 800, 'INR', 'payment:worker-hold-first',
+        ), $actor, 'initiate first held collection');
+        $second = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 800, 'INR', 'payment:worker-hold-second',
+        ), $actor, 'initiate second held collection');
+        $unknownProvider = new class implements CommercialPaymentProviderAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $unknownProvider);
+        self::assertNull($worker->execute($first, 1, $actor, 'retain uncertain first collection'));
+
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $secondWorker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $provider);
+        try {
+            $secondWorker->execute($second, 1, $actor, 'deny over-reserving collection');
+            self::fail('A second provider execution exceeded the available invoice balance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment amount exceeds the currently available invoice balance.',
+                $exception->getMessage());
+        }
+
+        self::assertSame(0, $provider->calls);
+        self::assertSame('initiated', $attempts->snapshot($second)['state']);
+    }
+
+    public function test_database_admission_reduces_unallocated_payment_hold_after_partial_refund(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $existing = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1000, 'INR', 'payment:worker-partial-refund-source',
+        ), $actor, 'initiate unallocated refundable Payment');
+        $attempts->recordOutcome($existing, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:worker-partial-refund-source', 1000, 'INR',
+            'evidence:worker-partial-refund-source',
+        ), $actor, 'confirm unallocated refundable Payment');
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $existing, 400, 'INR', 'refund:worker-partial-refund-source',
+        ), $actor, 'initiate partial refund before another collection');
+        $refunds->recordOutcome($refund, 1, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:worker-partial-refund-source-outcome', 400, 'INR',
+            'evidence:worker-partial-refund-source-outcome',
+        ), $actor, 'confirm partial refund before another collection');
+        $next = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 700, 'INR', 'payment:worker-after-partial-refund',
+        ), $actor, 'initiate collection against remaining balance');
+        $provider = new class implements CommercialPaymentProviderAdapter
+        {
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                return null;
+            }
+        };
+        $worker = new CommercialPaymentExecutionWorker($attempts,
+            new DatabaseCommercialPaymentExecutionAdmission, $provider);
+
+        self::assertNull($worker->execute($next, 1, $actor,
+            'process collection after partial refund released unallocated funds'));
+        self::assertSame('processing', $attempts->snapshot($next)['state']);
     }
 
     public function test_exact_terminal_outcome_replay_returns_the_committed_revision_and_rechecks_authority(): void
@@ -91,6 +294,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'record payment callback'));
         self::assertSame(2, $store->recordOutcome($attempt, 1, $evidence, $actor, 'replay payment callback'));
         self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
+        self::assertSame(1, DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->count());
 
         $this->deniedOperation = 'commercial_payment_attempts.outcome';
         try {
@@ -156,6 +360,22 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(1, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
     }
 
+    public function test_failed_attempt_does_not_create_a_payment_record(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $store->initiate(new CommercialPaymentAttemptDefinition('main-portal:direct', $invoice,
+            'method:manual', 1500, 'INR', 'payment:key-failed-no-record'), $actor,
+            'prepare payment attempt that will fail');
+
+        $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Failed, 'provider:declined', 1500, 'INR', 'evidence:declined',
+        ), $actor, 'record authoritative failed outcome');
+
+        self::assertSame('failed', $store->snapshot($attempt)['state']);
+        self::assertFalse(DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->exists());
+    }
+
     public function test_idempotent_initiation_replay_returns_the_existing_attempt_after_invoice_is_paid(): void
     {
         [$actor, $invoice] = $this->fixtures();
@@ -166,8 +386,10 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         $store->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
             CommercialPaymentAttemptState::Successful, 'provider:paid-replay', 1500, 'INR', 'evidence:paid-replay',
         ), $actor, 'record verified payment outcome');
-        (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
+        $allocation = (new CommercialPaymentAllocationStore($this))->allocate($attempt, $invoice, 1500, $actor,
             'allocate payment and close invoice');
+        self::assertSame(DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->value('id'),
+            DB::table('commercial_payment_allocations')->where('id', $allocation->value)->value('payment_id'));
         self::assertSame('paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
 
         $this->deniedOperation = 'commercial_payment_attempts.initiate';

@@ -33,10 +33,44 @@ final readonly class CommercialOrderDefinition
         ] as $value => $label) {
             self::reference($value, $label);
         }
-        if ($acceptedTerms === [] || $expiresAt !== null && $effectiveAt !== null && $expiresAt <= $effectiveAt) {
+        if ($acceptedTerms === [] || array_is_list($acceptedTerms)
+            || $expiresAt !== null && $effectiveAt !== null && $expiresAt <= $effectiveAt) {
             throw new InvalidArgumentException('Commercial order terms or schedule is unavailable.');
         }
+        self::assertSafeTerms($acceptedTerms);
         $this->termsFingerprint = self::fingerprint($acceptedTerms);
+    }
+
+    /** @param array<array-key,mixed> $terms */
+    private static function assertSafeTerms(array $terms): void
+    {
+        foreach ($terms as $key => $value) {
+            if (! is_string($key) || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $key) !== 1
+                || preg_match('/(?:password|secret|token|otp|private[_-]?key|credential)/i', $key) === 1) {
+                throw new InvalidArgumentException('Commercial order terms are unavailable.');
+            }
+            if (is_array($value)) {
+                if (array_is_list($value)) {
+                    foreach ($value as $item) {
+                        if (is_array($item)) {
+                            self::assertSafeTerms($item);
+                        } elseif (! self::isCanonicalJsonScalar($item)) {
+                            throw new InvalidArgumentException('Commercial order terms are unavailable.');
+                        }
+                    }
+                } else {
+                    self::assertSafeTerms($value);
+                }
+            } elseif (! self::isCanonicalJsonScalar($value)) {
+                throw new InvalidArgumentException('Commercial order terms are unavailable.');
+            }
+        }
+    }
+
+    private static function isCanonicalJsonScalar(mixed $value): bool
+    {
+        return $value === null || is_bool($value) || is_int($value) || is_string($value)
+            || (is_float($value) && is_finite($value));
     }
 
     /** @param array<string,mixed> $terms */

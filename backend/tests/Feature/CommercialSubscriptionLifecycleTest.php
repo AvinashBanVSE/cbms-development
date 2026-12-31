@@ -40,6 +40,7 @@ use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -321,6 +322,35 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->count());
     }
 
+    public function test_trial_activation_rejects_duplicate_accepted_entitlement_references(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $base = $this->definition();
+        $subscription = $store->createPending(new CommercialSubscriptionDefinition(
+            $base->family,
+            $base->subjectReference,
+            $base->commercialAccountReference,
+            $base->productReference,
+            $base->productVersion,
+            array_replace($base->acceptedTerms,
+                ['trial_entitlement_references' => ['feature.portal', 'feature.portal']]),
+            $base->effectiveFrom,
+            $base->effectiveUntil,
+        ), $actor, 'reject duplicate accepted Trial entitlements');
+
+        try {
+            $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor,
+                'reject duplicate Trial entitlement references');
+            self::fail('Trial activation accepted duplicate entitlement references.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Accepted subscription entitlement policy is unavailable.', $exception->getMessage());
+        }
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
+            ->value('state'));
+        self::assertSame(1, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
+    }
+
     public function test_trial_cannot_become_active_without_a_separate_conversion_evidence_path(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
@@ -363,6 +393,19 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         }
         self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $subscription->value)
             ->value('state'));
+    }
+
+    public function test_snapshot_rejects_subscription_terms_without_a_matching_fingerprint(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $subscription = $store->createPending($this->definition(), $actor, 'create subscription snapshot fixture');
+        DB::table('commercial_subscriptions')->where('id', $subscription->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.snapshot.terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Subscription accepted terms integrity check failed.');
+        $store->snapshot($subscription);
     }
 
     public function test_enforces_the_authoritative_subscription_state_graph_and_revision(): void
@@ -823,6 +866,74 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('state'));
         self::assertSame($current->value, DB::table('commercial_subscriptions')
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
+
+        $this->travelTo(new DateTimeImmutable('2028-12-31T23:59:59Z'));
+        $activation = CommercialSubscriptionTestSupport::activationBinding($renewal, 1, $actor);
+        try {
+            $store->transition($renewal, 1, CommercialSubscriptionState::Active, $actor,
+                'reject renewal before its accepted cutover', $activation);
+            self::fail('A scheduled renewal activated before its accepted effective time.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription term is not currently valid.', $exception->getMessage());
+        }
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $current->value)->value('state'));
+        self::assertSame('pending_activation', DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('state'));
+
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        self::assertSame(2, $store->transition($renewal, 1, CommercialSubscriptionState::Active, $actor,
+            'activate renewal at its accepted cutover', $activation));
+        self::assertSame('expired', DB::table('commercial_subscriptions')->where('id', $current->value)->value('state'));
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('state'));
+        self::assertSame('expired', DB::table('commercial_subscription_history')
+            ->where('subscription_id', $current->value)->where('revision', 3)->value('to_state'));
+    }
+
+    public function test_database_rejects_overlapping_scheduled_subscription_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create current subscription for overlap guard');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor,
+            'activate current subscription for overlap guard');
+
+        $overlap = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.overlapping.terms'],
+            new DateTimeImmutable('2028-06-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $id = CanonicalIdentifier::generate();
+        try {
+            DB::transaction(function () use ($id, $overlap, $actor): void {
+                DB::table('commercial_subscriptions')->insert([
+                    'id' => $id->value,
+                    'family' => $overlap->family->value,
+                    'subject_reference' => $overlap->subjectReference,
+                    'commercial_account_reference' => $overlap->commercialAccountReference,
+                    'product_reference' => $overlap->productReference,
+                    'product_version' => $overlap->productVersion,
+                    'accepted_terms' => $overlap->canonicalTerms(),
+                    'accepted_terms_fingerprint' => $overlap->termsFingerprint(),
+                    'effective_from' => $overlap->effectiveFrom,
+                    'effective_until' => $overlap->effectiveUntil,
+                    'state' => CommercialSubscriptionState::PendingActivation->value,
+                    'revision' => 1,
+                    'actor_reference' => $actor->value,
+                    'reason' => 'test overlapping subscription terms',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                DB::statement('SET CONSTRAINTS commercial_subscription_term_overlap_guard IMMEDIATE');
+            });
+            self::fail('The database accepted overlapping subscription terms.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial subscription terms overlap', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('id', $id->value)->exists());
     }
 
     public function test_trial_conversion_requires_exact_acceptance_and_schedules_a_new_paid_term_after_trial(): void

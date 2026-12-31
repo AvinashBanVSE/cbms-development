@@ -18,6 +18,7 @@ final readonly class CommercialOrderStore
     public function __construct(
         private AuthorityChangeGuard $authority,
         private CommercialOrderFailureEvidenceVerifier $failureVerifier = new FailClosedCommercialOrderFailureEvidenceVerifier,
+        private CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
     ) {}
 
     public function createDraft(CommercialOrderDefinition $definition, CanonicalIdentifier $actor,
@@ -281,6 +282,8 @@ final readonly class CommercialOrderStore
             }
             if (! in_array($evidence->operationReference, [
                 'subscription.cancellation',
+                'subscription.upgrade',
+                'subscription.downgrade',
                 'purchased_addon.cancellation',
             ], true)) {
                 throw new InvalidArgumentException('Commercial order execution handler is unavailable.');
@@ -293,10 +296,15 @@ final readonly class CommercialOrderStore
             }
             $snapshot = ['order_id' => $this->stringValue($this->rowValue($row, 'id'), 'Commercial order identity'),
                 'operation_reference' => $evidence->operationReference, 'result_reference' => $evidence->resultReference,
+                'accepted_terms_fingerprint' => $evidence->termsFingerprint,
                 'state' => CommercialOrderState::Completed->value, 'revision' => $expectedRevision + 1];
 
             if ($evidence->operationReference === 'subscription.cancellation') {
                 $snapshot['cancelled_subscription_id'] = $this->cancelSubscription($row, $actor, $reason);
+            } elseif ($evidence->operationReference === 'subscription.upgrade') {
+                $snapshot['upgraded_subscription_id'] = $this->executeSubscriptionUpgrade($row, $evidence, $actor, $reason);
+            } elseif ($evidence->operationReference === 'subscription.downgrade') {
+                $snapshot['scheduled_subscription_id'] = $this->scheduleSubscriptionDowngrade($row, $actor, $reason);
             } else {
                 $snapshot['cancelled_addon_id'] = $this->cancelPurchasedAddon($row, $actor, $reason);
             }
@@ -304,6 +312,412 @@ final readonly class CommercialOrderStore
             return $this->applyTransition($row, $expectedRevision, CommercialOrderState::Completed, $actor, $reason,
                 $evidence->resultReference, $snapshot);
         }, 3);
+    }
+
+    /** Activate one exact scheduled downgrade only at its accepted next-term boundary. */
+    public function activateScheduledSubscriptionDowngrade(
+        CanonicalIdentifier $order,
+        int $expectedRevision,
+        string $activationConditionReference,
+        string $activationEvidenceReference,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        if ($expectedRevision < 1) {
+            throw new InvalidArgumentException('Scheduled commercial downgrade binding is unavailable.');
+        }
+
+        return DB::transaction(function () use (
+            $order,
+            $expectedRevision,
+            $activationConditionReference,
+            $activationEvidenceReference,
+            $actor,
+            $reason,
+        ): CanonicalIdentifier {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $orderRow = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
+            if ($orderRow === null) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade is unavailable.');
+            }
+            $this->assertAcceptedTermsIntegrity($orderRow);
+            if ($this->integerValue($this->rowValue($orderRow, 'revision')) !== $expectedRevision
+                || $this->stringValue($this->rowValue($orderRow, 'state'), 'Commercial order state')
+                    !== CommercialOrderState::Completed->value
+                || $this->stringValue($this->rowValue($orderRow, 'operation_reference'), 'Commercial order operation')
+                    !== 'subscription.downgrade') {
+                throw new InvalidArgumentException('Scheduled commercial downgrade is unavailable.');
+            }
+            $terms = json_decode($this->stringValue($this->rowValue($orderRow, 'accepted_terms'),
+                'Commercial downgrade terms'), true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($terms) || array_is_list($terms)
+                || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Downgrade->value
+                || ! is_string($terms['current_subscription_id'] ?? null)
+                || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+                || ! is_string($terms['source_terms'] ?? null)
+                || preg_match('/^[a-f0-9]{64}$/D', $terms['source_terms']) !== 1
+                || ! is_array($terms['accepted_terms'] ?? null)
+                || ! is_array($terms['replacement_subscription'] ?? null)
+                || ! is_array($terms['capacity_bindings'] ?? null) || ! array_is_list($terms['capacity_bindings'])) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade terms are unavailable.');
+            }
+            $orderHistory = DB::table('commercial_order_history')->where('order_id', $order->value)
+                ->where('revision', $expectedRevision)->where('state', CommercialOrderState::Completed->value)
+                ->sharedLock()->first(['snapshot']);
+            if ($orderHistory === null) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade history is unavailable.');
+            }
+            $historySnapshot = json_decode($this->stringValue($this->rowValue($orderHistory, 'snapshot'),
+                'Scheduled commercial downgrade history'), true, 512, JSON_THROW_ON_ERROR);
+            if (! is_array($historySnapshot) || array_is_list($historySnapshot)
+                || ($historySnapshot['order_id'] ?? null) !== $order->value
+                || ($historySnapshot['operation_reference'] ?? null) !== 'subscription.downgrade'
+                || ($historySnapshot['accepted_terms_fingerprint'] ?? null)
+                    !== $this->stringValue($this->rowValue($orderRow, 'accepted_terms_fingerprint'),
+                        'Commercial order terms fingerprint')
+                || ! is_string($historySnapshot['scheduled_subscription_id'] ?? null)) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade history is unavailable.');
+            }
+            try {
+                $sourceId = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+                $replacementId = CanonicalIdentifier::fromString($historySnapshot['scheduled_subscription_id']);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade identity is unavailable.',
+                    previous: $exception);
+            }
+            $effectiveAt = $this->schedule($orderRow, 'effective_at');
+            if ($effectiveAt === null || CarbonImmutable::now()->lt($effectiveAt)) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade is not yet effective.');
+            }
+
+            $source = DB::table('commercial_subscriptions')->where('id', $sourceId->value)->lockForUpdate()->first();
+            $replacementRow = DB::table('commercial_subscriptions')->where('id', $replacementId->value)
+                ->lockForUpdate()->first();
+            $replacementState = $replacementRow === null
+                ? null : CommercialSubscriptionState::tryFrom($this->stringValue(
+                    $this->rowValue($replacementRow, 'state'), 'Commercial replacement state',
+                ));
+            $replacementRevision = $replacementRow === null
+                ? 0 : $this->integerValue($this->rowValue($replacementRow, 'revision'));
+            $replay = $replacementState === CommercialSubscriptionState::Active && $replacementRevision === 2;
+            $pending = $replacementState === CommercialSubscriptionState::PendingActivation && $replacementRevision === 1;
+            $replacementData = $terms['replacement_subscription'];
+            if (! array_key_exists('effective_from', $replacementData)
+                || ! is_string($replacementData['effective_from'])) {
+                throw new InvalidArgumentException('Scheduled commercial replacement terms are unavailable.');
+            }
+            try {
+                $replacement = new CommercialSubscriptionDefinition(
+                    CommercialSubscriptionFamily::from($this->stringValue($replacementData['family'] ?? null,
+                        'Commercial replacement family')),
+                    $this->stringValue($replacementData['subject_reference'] ?? null, 'Commercial replacement subject'),
+                    $this->stringValue($replacementData['commercial_account_reference'] ?? null,
+                        'Commercial replacement account'),
+                    $this->stringValue($replacementData['product_reference'] ?? null,
+                        'Commercial replacement Product'),
+                    $this->integerValue($replacementData['product_version'] ?? null),
+                    is_array($replacementData['accepted_terms'] ?? null) ? $replacementData['accepted_terms'] : [],
+                    new \DateTimeImmutable($replacementData['effective_from']),
+                    is_string($replacementData['effective_until'] ?? null)
+                        ? new \DateTimeImmutable($replacementData['effective_until']) : null,
+                );
+            } catch (\Throwable $exception) {
+                throw new InvalidArgumentException('Scheduled commercial replacement terms are unavailable.',
+                    previous: $exception);
+            }
+            if ($replacement->effectiveFrom->format('U.u') !== $effectiveAt->format('U.u')
+                || ($terms['accepted_terms']['product_reference'] ?? null) !== $replacement->productReference
+                || ($terms['accepted_terms']['product_version'] ?? null) !== $replacement->productVersion
+                || $source === null || $replacementRow === null
+                || ! ($replay || $pending)
+                || $this->integerValue($this->rowValue($source, 'revision'))
+                    !== $terms['source_revision'] + ($replay ? 1 : 0)
+                || $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'), 'Commercial source terms')
+                    !== $terms['source_terms']
+                || $this->stringValue($this->rowValue($source, 'state'), 'Commercial subscription state')
+                    !== ($replay ? CommercialSubscriptionState::Expired->value : CommercialSubscriptionState::Active->value)
+                || $this->stringValue($this->rowValue($source, 'subject_reference'), 'Commercial source subject')
+                    !== $this->stringValue($this->rowValue($orderRow, 'subject_reference'), 'Commercial order subject')
+                || $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial source account')
+                    !== $this->stringValue($this->rowValue($orderRow, 'commercial_account_reference'),
+                        'Commercial order account')
+                || $replacement->family->value !== $this->stringValue(
+                    $this->rowValue($source, 'family'), 'Commercial source family',
+                )
+                || $replacement->subjectReference !== $this->stringValue(
+                    $this->rowValue($orderRow, 'subject_reference'), 'Commercial order subject',
+                )
+                || $replacement->commercialAccountReference !== $this->stringValue(
+                    $this->rowValue($orderRow, 'commercial_account_reference'), 'Commercial order account',
+                )
+                || $this->stringValue($this->rowValue($replacementRow, 'replaces_subscription_id'),
+                    'Commercial replacement source') !== $sourceId->value
+                || $this->stringValue($this->rowValue($replacementRow, 'family'), 'Commercial replacement family')
+                    !== $replacement->family->value
+                || $this->stringValue($this->rowValue($replacementRow, 'subject_reference'),
+                    'Commercial replacement subject') !== $replacement->subjectReference
+                || $this->stringValue($this->rowValue($replacementRow, 'commercial_account_reference'),
+                    'Commercial replacement account') !== $replacement->commercialAccountReference
+                || $this->stringValue($this->rowValue($replacementRow, 'product_reference'),
+                    'Commercial replacement Product') !== $replacement->productReference
+                || $this->integerValue($this->rowValue($replacementRow, 'product_version'))
+                    !== $replacement->productVersion
+                || $this->stringValue($this->rowValue($replacementRow, 'accepted_terms_fingerprint'),
+                    'Commercial replacement terms') !== $replacement->termsFingerprint()) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade source is unavailable.');
+            }
+            $capacityBindings = $this->capacityBindingsFromOrderTerms($terms['capacity_bindings']);
+            if (! (new CommercialSubscriptionCapacityBindingStore)->matchesForSubscription(
+                $replacementId,
+                $replacement,
+                $capacityBindings,
+            )) {
+                throw new InvalidArgumentException('Scheduled commercial downgrade Capacity binding is unavailable.');
+            }
+            $cutover = new CommercialSubscriptionReplacementCutoverBinding(
+                $sourceId,
+                $terms['source_revision'],
+                $terms['source_terms'],
+                $this->stringValue($this->rowValue($orderRow, 'accepted_terms_fingerprint'),
+                    'Commercial order terms fingerprint'),
+                CommercialSubscriptionChangeType::Downgrade,
+            );
+            $activation = new CommercialSubscriptionActivationBinding(
+                $replacementId,
+                1,
+                $replacement,
+                $actor,
+                $activationConditionReference,
+                $activationEvidenceReference,
+                $cutover,
+            );
+
+            if ($replay) {
+                $activationHistory = DB::table('commercial_subscription_history')
+                    ->where('subscription_id', $replacementId->value)->where('revision', 2)
+                    ->where('from_state', CommercialSubscriptionState::PendingActivation->value)
+                    ->where('to_state', CommercialSubscriptionState::Active->value)
+                    ->where('actor_reference', $actor->value)->sharedLock()->first(['snapshot']);
+                $sourceHistory = DB::table('commercial_subscription_history')
+                    ->where('subscription_id', $sourceId->value)->where('revision', $terms['source_revision'] + 1)
+                    ->where('from_state', CommercialSubscriptionState::Active->value)
+                    ->where('to_state', CommercialSubscriptionState::Expired->value)
+                    ->where('actor_reference', $actor->value)->sharedLock()->first(['snapshot']);
+                if ($activationHistory === null || $sourceHistory === null) {
+                    throw new InvalidArgumentException('Scheduled commercial downgrade replay conflicts.');
+                }
+                $activationSnapshot = json_decode($this->stringValue($this->rowValue($activationHistory, 'snapshot'),
+                    'Commercial replacement activation history'), true, 512, JSON_THROW_ON_ERROR);
+                $sourceSnapshot = json_decode($this->stringValue($this->rowValue($sourceHistory, 'snapshot'),
+                    'Commercial source cutover history'), true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($activationSnapshot) || array_is_list($activationSnapshot)
+                    || ($activationSnapshot['activation_evidence'] ?? null) !== $activation->toArray()
+                    || ! is_array($sourceSnapshot) || array_is_list($sourceSnapshot)
+                    || ($sourceSnapshot['event'] ?? null) !== 'scheduled_replacement_cutover'
+                    || ($sourceSnapshot['replacement_subscription_id'] ?? null) !== $replacementId->value
+                    || ($sourceSnapshot['change_order_terms_fingerprint'] ?? null) !== $cutover->orderTermsFingerprint
+                    || ($sourceSnapshot['change_type'] ?? null) !== CommercialSubscriptionChangeType::Downgrade->value) {
+                    throw new InvalidArgumentException('Scheduled commercial downgrade replay conflicts.');
+                }
+                $this->authority->verify('commercial_subscriptions.transition', $actor, [
+                    'subscription_id' => $replacementId->value,
+                    'state' => CommercialSubscriptionState::Active->value,
+                    'revision' => 2,
+                ], [
+                    'subscription_id' => $replacementId->value,
+                    'state' => CommercialSubscriptionState::Active->value,
+                    'revision' => 2,
+                    'order_id' => $order->value,
+                    'order_terms_fingerprint' => $cutover->orderTermsFingerprint,
+                    'activation_evidence' => $activation->toArray(),
+                    'replay' => true,
+                ], $reason);
+
+                return $replacementId;
+            }
+
+            $subscriptionStore = new CommercialSubscriptionStore($this->authority,
+                activationVerifier: $this->activationVerifier);
+            $subscriptionStore->transition($replacementId, 1, CommercialSubscriptionState::Active,
+                $actor, $reason, activationEvidence: $activation);
+
+            return $replacementId;
+        }, 3);
+    }
+
+    /** Activate one accepted immediate replacement only after its exact activation evidence verifies. */
+    private function executeSubscriptionUpgrade(
+        object $order,
+        CommercialOrderExecutionEvidence $evidence,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): string {
+        if ($evidence->activationConditionReference === null || $evidence->activationEvidenceReference === null) {
+            throw new InvalidArgumentException('Commercial subscription activation evidence is unavailable.');
+        }
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || array_is_list($terms)
+            || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Upgrade->value
+            || ! is_string($terms['current_subscription_id'] ?? null)
+            || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+            || ! is_string($terms['source_terms'] ?? null)
+            || ! is_array($terms['accepted_terms'] ?? null)
+            || ! is_array($terms['replacement_subscription'] ?? null)
+            || ! array_key_exists('effective_from', $terms['replacement_subscription'])
+            || $terms['replacement_subscription']['effective_from'] !== null
+            || ! is_array($terms['capacity_bindings'] ?? null) || ! array_is_list($terms['capacity_bindings'])) {
+            throw new InvalidArgumentException('Commercial upgrade evidence is unavailable.');
+        }
+        $replacementData = $terms['replacement_subscription'];
+        if (($terms['accepted_terms']['product_reference'] ?? null) !== ($replacementData['product_reference'] ?? null)
+            || ($terms['accepted_terms']['product_version'] ?? null) !== ($replacementData['product_version'] ?? null)) {
+            throw new InvalidArgumentException('Commercial upgrade replacement terms are unavailable.');
+        }
+        try {
+            $replacement = new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::from($this->stringValue($replacementData['family'] ?? null,
+                    'Commercial replacement family')),
+                $this->stringValue($replacementData['subject_reference'] ?? null, 'Commercial replacement subject'),
+                $this->stringValue($replacementData['commercial_account_reference'] ?? null,
+                    'Commercial replacement account'),
+                $this->stringValue($replacementData['product_reference'] ?? null, 'Commercial replacement Product'),
+                $this->integerValue($replacementData['product_version'] ?? null),
+                is_array($replacementData['accepted_terms'] ?? null) ? $replacementData['accepted_terms'] : [],
+                CarbonImmutable::now()->toDateTimeImmutable(),
+                is_string($replacementData['effective_until'] ?? null)
+                    ? new \DateTimeImmutable($replacementData['effective_until']) : null,
+            );
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial upgrade replacement terms are unavailable.',
+                previous: $exception);
+        }
+        $capacityBindings = $this->capacityBindingsFromOrderTerms($terms['capacity_bindings']);
+        $sourceId = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+        $source = DB::table('commercial_subscriptions')->where('id', $sourceId->value)->lockForUpdate()->first();
+        if ($source === null
+            || $this->integerValue($this->rowValue($source, 'revision')) !== $terms['source_revision']
+            || $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'), 'Commercial source terms')
+                !== $terms['source_terms']
+            || $this->stringValue($this->rowValue($source, 'subject_reference'), 'Commercial source subject')
+                !== $this->stringValue($this->rowValue($order, 'subject_reference'), 'Commercial order subject')
+            || $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial source account')
+                !== $this->stringValue($this->rowValue($order, 'commercial_account_reference'),
+                    'Commercial order account')) {
+            throw new InvalidArgumentException('Commercial upgrade source is unavailable.');
+        }
+
+        return (new CommercialSubscriptionStore($this->authority, activationVerifier: $this->activationVerifier))
+            ->replaceImmediately(
+                $sourceId,
+                $terms['source_revision'],
+                $replacement,
+                $capacityBindings,
+                $actor,
+                $reason,
+                $this->stringValue($this->rowValue($order, 'accepted_terms_fingerprint'),
+                    'Commercial order terms fingerprint'),
+                $evidence->activationConditionReference,
+                $evidence->activationEvidenceReference,
+            )->value;
+    }
+
+    /** @param list<mixed> $bindingDataList
+     * @return list<CommercialCapacityVersionBinding>
+     */
+    private function capacityBindingsFromOrderTerms(array $bindingDataList): array
+    {
+        $capacityBindings = [];
+        try {
+            foreach ($bindingDataList as $bindingData) {
+                if (! is_array($bindingData)) {
+                    throw new InvalidArgumentException('Commercial Capacity binding is unavailable.');
+                }
+                $capacityBindings[] = new CommercialCapacityVersionBinding(
+                    $this->stringValue($bindingData['product_reference'] ?? null, 'Commercial Capacity Product'),
+                    $this->integerValue($bindingData['product_version'] ?? null),
+                    $this->stringValue($bindingData['capacity_reference'] ?? null, 'Commercial Capacity reference'),
+                    $this->integerValue($bindingData['capacity_version'] ?? null),
+                    CommercialCapacityKind::from($this->stringValue($bindingData['kind'] ?? null,
+                        'Commercial Capacity kind')),
+                    $this->stringValue($bindingData['reservation_reference'] ?? null,
+                        'Commercial Capacity reservation'),
+                    $this->stringValue($bindingData['definition_fingerprint'] ?? null,
+                        'Commercial Capacity definition'),
+                );
+            }
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial Capacity bindings are unavailable.', previous: $exception);
+        }
+
+        return $capacityBindings;
+    }
+
+    /** Persist the accepted next-cycle replacement; activation remains separately evidence-gated. */
+    private function scheduleSubscriptionDowngrade(
+        object $order,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): string {
+        $terms = json_decode($this->stringValue($this->rowValue($order, 'accepted_terms'), 'Commercial change terms'),
+            true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($terms) || array_is_list($terms)
+            || ($terms['change_type'] ?? null) !== CommercialSubscriptionChangeType::Downgrade->value
+            || ! is_string($terms['current_subscription_id'] ?? null)
+            || ! is_int($terms['source_revision'] ?? null) || $terms['source_revision'] < 1
+            || ! is_string($terms['source_terms'] ?? null)
+            || ! is_array($terms['accepted_terms'] ?? null)
+            || ! is_array($terms['replacement_subscription'] ?? null)
+            || ! is_array($terms['capacity_bindings'] ?? null) || ! array_is_list($terms['capacity_bindings'])) {
+            throw new InvalidArgumentException('Commercial downgrade evidence is unavailable.');
+        }
+        $capacityBindings = $this->capacityBindingsFromOrderTerms($terms['capacity_bindings']);
+        $replacementData = $terms['replacement_subscription'];
+        try {
+            $replacement = new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::from($this->stringValue($replacementData['family'] ?? null,
+                    'Commercial replacement family')),
+                $this->stringValue($replacementData['subject_reference'] ?? null, 'Commercial replacement subject'),
+                $this->stringValue($replacementData['commercial_account_reference'] ?? null,
+                    'Commercial replacement account'),
+                $this->stringValue($replacementData['product_reference'] ?? null, 'Commercial replacement Product'),
+                $this->integerValue($replacementData['product_version'] ?? null),
+                is_array($replacementData['accepted_terms'] ?? null) ? $replacementData['accepted_terms'] : [],
+                new \DateTimeImmutable($this->stringValue($replacementData['effective_from'] ?? null,
+                    'Commercial replacement schedule')),
+                is_string($replacementData['effective_until'] ?? null)
+                    ? new \DateTimeImmutable($replacementData['effective_until']) : null,
+            );
+        } catch (\Throwable $exception) {
+            throw new InvalidArgumentException('Commercial downgrade replacement terms are unavailable.',
+                previous: $exception);
+        }
+        $sourceId = CanonicalIdentifier::fromString($terms['current_subscription_id']);
+        $source = DB::table('commercial_subscriptions')->where('id', $sourceId->value)->lockForUpdate()->first();
+        $orderEffectiveAt = $this->schedule($order, 'effective_at');
+        if ($source === null
+            || $this->integerValue($this->rowValue($source, 'revision')) !== $terms['source_revision']
+            || $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'), 'Commercial source terms')
+                !== $terms['source_terms']
+            || $replacement->family->value !== $this->stringValue($this->rowValue($source, 'family'),
+                'Commercial source family')
+            || $replacement->subjectReference !== $this->stringValue($this->rowValue($source, 'subject_reference'),
+                'Commercial source subject')
+            || $replacement->commercialAccountReference !== $this->stringValue(
+                $this->rowValue($source, 'commercial_account_reference'), 'Commercial source account',
+            )
+            || $replacement->effectiveFrom != $orderEffectiveAt
+            || $replacement->effectiveFrom < new \DateTimeImmutable($this->stringValue(
+                $this->rowValue($source, 'effective_until'), 'Commercial source term end',
+            ))) {
+            throw new InvalidArgumentException('Commercial downgrade source or schedule is unavailable.');
+        }
+        $this->assertAcceptedTermsIntegrity($source);
+
+        return (new CommercialSubscriptionStore($this->authority))->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($sourceId, $replacement, $capacityBindings), $actor, $reason,
+        )->value;
     }
 
     /** @return array<string,mixed> */

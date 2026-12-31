@@ -935,6 +935,47 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'publish customer product with transitive unit dependency'));
     }
 
+    public function test_published_product_preserves_its_exact_module_version_after_catalogue_advancement(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $moduleIdentity = CanonicalIdentifier::generate();
+        $module = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.pinned', 1, [
+                'module_id' => $moduleIdentity->value,
+                'supported_entity_types' => ['provider'], 'resources' => ['module.settings'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register first pinned module version');
+        $store->transitionVersion($module, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish first pinned module version');
+
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.with.pinned.module', 1, [
+                'family' => 'service_provider', 'module_references' => ['module.pinned'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register product with pinned module');
+        $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish product with pinned module');
+
+        $nextModule = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.pinned', 2, [
+                'module_id' => $moduleIdentity->value,
+                'supported_entity_types' => ['provider'], 'resources' => ['module.settings', 'module.reports'],
+                'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read'],
+                    ['resource' => 'module.reports', 'action' => 'read']],
+            ],
+        ), $actor, 'register next pinned module version');
+        $store->transitionVersion($nextModule, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish next pinned module version');
+
+        self::assertSame(1, (int) DB::table('commercial_product_module_bindings')
+            ->where('product_version_id', $product->value)->where('module_reference', 'module.pinned')
+            ->value('module_version'));
+    }
+
     public function test_customer_product_rejects_a_transitive_module_dependency_outside_its_family(): void
     {
         $actor = CanonicalIdentifier::generate();

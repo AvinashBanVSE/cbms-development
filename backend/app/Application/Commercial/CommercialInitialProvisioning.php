@@ -120,7 +120,12 @@ final readonly class CommercialInitialProvisioning
             ], $reason);
             $subscriptions = new CommercialSubscriptionStore($this->authority,
                 activationVerifier: $this->acceptanceVerifier);
-            $id = $subscriptions->createPending($definition, $actor->account, $reason);
+            $subscriptionCapacityBindings = array_values(array_filter(
+                $capacityBindings,
+                static fn (CommercialCapacityVersionBinding $binding): bool => $binding->productReference === $definition->productReference
+                    && $binding->productVersion === $definition->productVersion,
+            ));
+            $id = $subscriptions->createPending($definition, $actor->account, $reason, $subscriptionCapacityBindings);
             $activationBinding = $target === CommercialSubscriptionState::Active
                 ? new CommercialSubscriptionActivationBinding(
                     $id, 1, $definition, $actor->account,
@@ -185,6 +190,12 @@ final readonly class CommercialInitialProvisioning
             throw new InvalidArgumentException('Exact initial commercial Subscription is unavailable.');
         }
 
+        $this->assertPersistedCapacityBindings(
+            $receipt->subscription,
+            $definition,
+            $receipt->acceptanceBinding->capacityBindings,
+        );
+
         $history = DB::table('commercial_subscription_history')->where('subscription_id', $receipt->subscription->value)
             ->where('revision', 2)->where('from_state', CommercialSubscriptionState::PendingActivation->value)
             ->where('to_state', $receipt->acceptanceBinding->offer->activation->value)
@@ -200,6 +211,36 @@ final readonly class CommercialInitialProvisioning
             ])->sharedLock()->pluck('id')->all();
         if (! $history || count($open) !== 1 || $open[0] !== $receipt->subscription->value) {
             throw new InvalidArgumentException('Initial commercial Subscription completion is unavailable.');
+        }
+    }
+
+    /** @param list<CommercialCapacityVersionBinding> $acceptedBindings */
+    private function assertPersistedCapacityBindings(
+        CanonicalIdentifier $subscription,
+        CommercialSubscriptionDefinition $definition,
+        array $acceptedBindings,
+    ): void {
+        $expected = array_values(array_filter(
+            $acceptedBindings,
+            static fn (CommercialCapacityVersionBinding $binding): bool => $binding->productReference === $definition->productReference
+                && $binding->productVersion === $definition->productVersion,
+        ));
+        $count = DB::table('commercial_subscription_capacity_bindings')
+            ->where('subscription_id', $subscription->value)->count();
+        if ($count !== count($expected)) {
+            throw new InvalidArgumentException('Initial commercial Capacity bindings are unavailable.');
+        }
+        $bindings = new CommercialSubscriptionCapacityBindingStore;
+        foreach ($expected as $accepted) {
+            [$persisted] = $bindings->forSubscription(
+                $subscription,
+                $definition->productReference,
+                $definition->productVersion,
+                $accepted->capacityReference,
+            );
+            if ($persisted->toArray() !== $accepted->toArray()) {
+                throw new InvalidArgumentException('Initial commercial Capacity bindings are unavailable.');
+            }
         }
     }
 

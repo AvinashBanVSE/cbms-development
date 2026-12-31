@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
@@ -18,6 +19,8 @@ use App\Application\Commercial\CommercialRefundExecutionDefinition;
 use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialRefundExecutionState;
 use App\Application\Commercial\CommercialRefundExecutionStore;
+use App\Application\Commercial\CommercialRefundExecutionWorker;
+use App\Application\Commercial\CommercialRefundProviderAdapter;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -86,6 +89,10 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(2, $refunds->recordOutcome($full, 1, $fullEvidence, $actor, 'replay confirmed full refund'));
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
+        self::assertNotNull($paymentRecord);
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value, $paymentRecord->state);
+        self::assertSame(2, DB::table('commercial_payment_history')->where('payment_id', $paymentRecord->id)->count());
         try {
             (new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier))
                 ->recordOutcome($payment, 1, new CommercialPaymentOutcomeEvidence(
@@ -158,6 +165,66 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
         self::assertSame(1, DB::table('commercial_refund_execution_history')
             ->where('refund_execution_id', $refund->value)->count());
+    }
+
+    public function test_provider_worker_records_exact_success_and_preserves_uncertain_refund_for_reconciliation(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'refund:worker-success',
+        ), $actor, 'prepare refund worker success');
+        $provider = new class implements CommercialRefundProviderAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $submitted = null;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->submitted = $binding;
+
+                return new CommercialRefundExecutionOutcomeEvidence(CommercialRefundExecutionState::Successful,
+                    'provider:refund-worker-success', 500, 'INR', 'evidence:refund-worker-success');
+            }
+        };
+        $worker = new CommercialRefundExecutionWorker($refunds, $provider);
+
+        self::assertSame(3, $worker->execute($refund, 1, $actor, 'execute exact refund worker binding'));
+        self::assertNotNull($provider->submitted);
+        self::assertSame(CommercialRefundExecutionState::Processing->value, $provider->submitted->state);
+        self::assertSame($refund->value, $provider->submitted->executionReference);
+        self::assertSame(CommercialRefundExecutionState::Successful->value,
+            DB::table('commercial_refund_executions')->where('id', $refund->value)->value('state'));
+
+        $unknown = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 300, 'INR', 'refund:worker-unknown',
+        ), $actor, 'prepare uncertain refund worker');
+        $uncertainProvider = new class implements CommercialRefundProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $uncertainWorker = new CommercialRefundExecutionWorker($refunds, $uncertainProvider);
+
+        self::assertNull($uncertainWorker->execute($unknown, 1, $actor, 'retain uncertain refund result'));
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            DB::table('commercial_refund_executions')->where('id', $unknown->value)->value('state'));
+        self::assertSame(1, $uncertainProvider->calls);
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

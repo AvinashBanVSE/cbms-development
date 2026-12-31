@@ -12,8 +12,11 @@ use App\Application\Commercial\CommercialPayoutStore;
 use App\Application\Commercial\CommercialSettlementBalanceReader;
 use App\Application\Commercial\CommercialSettlementObligationDefinition;
 use App\Application\Commercial\CommercialSettlementObligationStore;
+use App\Application\Commercial\CommercialSettlementReconciliationDefinition;
+use App\Application\Commercial\CommercialSettlementReconciliationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -190,6 +193,101 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         self::assertSame($obligation->value, $store->register($definition, $actor,
             'authorize settlement registration replay')->value);
         self::assertSame(1, DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->count());
+    }
+
+    public function test_settlement_obligations_reject_direct_database_updates(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.update', 'obligation.immutable.update', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable update settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->update(['amount_minor' => 1251]);
+    }
+
+    public function test_settlement_obligations_reject_direct_database_deletes(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $obligation = (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.delete', 'obligation.immutable.delete', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable delete settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->where('id', $obligation->value)->delete();
+    }
+
+    public function test_settlement_obligations_reject_direct_database_truncation(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        (new CommercialSettlementObligationStore($this))->register(
+            new CommercialSettlementObligationDefinition(
+                'provider.immutable.truncate', 'obligation.immutable.truncate', 'provider.beneficiary', 1250, 'INR',
+            ), $actor, 'register immutable truncate settlement obligation');
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_settlement_obligations')->truncate();
+    }
+
+    public function test_settlement_reconciliation_binds_pending_and_confirmed_payouts_to_the_obligation(): void
+    {
+        [$actor, $obligation, $payouts] = $this->fixture();
+        $payoutStore = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $payoutStore->recordOutcome($payouts[0], 1, new CommercialPayoutOutcomeEvidence(
+            CommercialPayoutState::Successful, 'provider.reconcile.first', 400, 'INR', 'evidence.reconcile.first',
+        ), $actor, 'confirm partial settlement before reconciliation');
+        $pending = $payoutStore->initiate(new CommercialPayoutDefinition(
+            'provider.main', 'provider.beneficiary', 'bank.method', 'INR',
+            [['obligation_reference' => 'obligation.1', 'amount_minor' => 600]], 'payout.reconcile.pending',
+        ), $actor, 'reserve remaining settlement before reconciliation');
+
+        $definition = new CommercialSettlementReconciliationDefinition(
+            'provider.main', 'obligation.1', 'reconciliation:obligation.1',
+        );
+        $reconciliations = new CommercialSettlementReconciliationStore($this);
+        $reconciliation = $reconciliations->reconcileObligation($definition, $actor,
+            'reconcile confirmed and pending settlement');
+        $report = $reconciliations->report($reconciliation);
+
+        self::assertSame('uncertain', $report['outcome']);
+        self::assertSame(1000, $report['expected_minor']);
+        self::assertSame(600, $report['reserved_minor']);
+        self::assertSame(400, $report['settled_minor']);
+        self::assertSame(600, $report['outstanding_minor']);
+        self::assertIsArray($report['unresolved']);
+        self::assertCount(1, $report['unresolved']);
+        self::assertIsArray($report['unresolved'][0]);
+        self::assertSame($pending->value, $report['unresolved'][0]['payout_id']);
+        self::assertSame($reconciliation->value, $reconciliations->reconcileObligation($definition, $actor,
+            'replay unchanged settlement reconciliation')->value);
+
+        $payoutStore->process($pending, 1, $actor, 'mark payout processing after reconciliation');
+        $this->expectExceptionMessage('Commercial settlement reconciliation reference conflicts.');
+        $reconciliations->reconcileObligation($definition, $actor,
+            'reject stale settlement reconciliation after payout state changes');
+    }
+
+    public function test_settlement_reconciliation_does_not_accept_a_payout_state_without_matching_history(): void
+    {
+        [$actor, , $payouts] = $this->fixture();
+        DB::table('commercial_payouts')->where('id', $payouts[0]->value)->update(['revision' => 2]);
+
+        $reconciliations = new CommercialSettlementReconciliationStore($this);
+        $report = $reconciliations->report($reconciliations->reconcileObligation(
+            new CommercialSettlementReconciliationDefinition('provider.main', 'obligation.1',
+                'reconciliation:missing-payout-history'),
+            $actor,
+            'flag payout state without immutable history',
+        ));
+
+        self::assertSame('exception', $report['outcome']);
+        self::assertSame(0, $report['reserved_minor']);
+        self::assertSame(0, $report['settled_minor']);
+        self::assertSame(1000, $report['outstanding_minor']);
+        self::assertSame([['kind' => 'payout_history_mismatch', 'payout_id' => $payouts[0]->value]],
+            $report['exceptions']);
     }
 
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void

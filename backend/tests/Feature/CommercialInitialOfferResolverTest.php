@@ -77,13 +77,15 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             CommercialSubscriptionState::Active, null, 'main-portal:direct',
             new CreationCapacity('users.fixture', null, null), 60, 'acceptance:one', 'activation:one',
         );
-        $selectedRegular = new CreationPlan($business, BusinessKind::Organization, null, null,
-            $profile, accountBinding: $accountBinding,
-            commercialAcceptance: new CreationOfferAcceptance('acceptance:one', 'activation:one'),
-            selectedRegularCommercialOffer: $regularOffer);
-
-        self::assertNotSame($accepted->binding($actor), $selectedRegular->binding($actor));
-        self::assertSame($regularOffer->binding(), $selectedRegular->selectedRegularCommercialOffer?->binding());
+        try {
+            new CreationPlan($business, BusinessKind::Organization, null, null,
+                $profile, accountBinding: $accountBinding,
+                commercialAcceptance: new CreationOfferAcceptance('acceptance:one', 'activation:one'),
+                selectedRegularCommercialOffer: $regularOffer);
+            self::fail('A regular plan without a resolved accepted offer was included in CreationPlan.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Selected regular commercial offer is unavailable.', $exception->getMessage());
+        }
     }
 
     /** @var array<string,mixed>|null */

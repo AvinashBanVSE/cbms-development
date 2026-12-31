@@ -11,6 +11,9 @@ use App\Application\Commercial\CommercialChargebackExecutionDefinition;
 use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialChargebackExecutionState;
 use App\Application\Commercial\CommercialChargebackExecutionStore;
+use App\Application\Commercial\CommercialChargebackExecutionWorker;
+use App\Application\Commercial\CommercialChargebackProviderAdapter;
+use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
@@ -105,6 +108,10 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
 
         self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value,
             DB::table('commercial_payment_attempts')->where('id', $payment->value)->value('state'));
+        $paymentRecord = DB::table('commercial_payments')->where('payment_attempt_id', $payment->value)->first();
+        self::assertNotNull($paymentRecord);
+        self::assertSame(CommercialPaymentAttemptState::ReversedRefunded->value, $paymentRecord->state);
+        self::assertSame(2, DB::table('commercial_payment_history')->where('payment_id', $paymentRecord->id)->count());
         self::assertSame(2, DB::table('commercial_chargeback_execution_history')
             ->where('chargeback_execution_id', $chargeback->value)->count());
         $history = DB::table('commercial_payment_attempt_history')->where('attempt_id', $payment->value)
@@ -183,6 +190,92 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
             $chargebacks->snapshot($chargeback)['state']);
         self::assertSame(1, DB::table('commercial_chargeback_execution_history')
             ->where('chargeback_execution_id', $chargeback->value)->count());
+    }
+
+    public function test_provider_worker_records_exact_chargeback_and_preserves_uncertain_result_for_reconciliation(): void
+    {
+        [$actor, $payment] = $this->fixtures();
+        $chargebacks = new CommercialChargebackExecutionStore($this,
+            new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 500, 'INR', 'chargeback:worker-success',
+        ), $actor, 'prepare chargeback worker success');
+        $provider = new class implements CommercialChargebackProviderAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $submitted = null;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->submitted = $binding;
+
+                return new CommercialChargebackExecutionOutcomeEvidence(CommercialChargebackExecutionState::Successful,
+                    'provider:chargeback-worker-success', 500, 'INR', 'evidence:chargeback-worker-success');
+            }
+        };
+        $worker = new CommercialChargebackExecutionWorker($chargebacks, $provider);
+
+        self::assertSame(3, $worker->execute($chargeback, 1, $actor, 'execute exact chargeback worker binding'));
+        self::assertNotNull($provider->submitted);
+        self::assertSame(CommercialChargebackExecutionState::Processing->value, $provider->submitted->state);
+        self::assertSame($chargeback->value, $provider->submitted->executionReference);
+        self::assertSame(CommercialChargebackExecutionState::Successful->value,
+            $chargebacks->snapshot($chargeback)['state']);
+
+        $unknown = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 300, 'INR', 'chargeback:worker-unknown',
+        ), $actor, 'prepare uncertain chargeback worker');
+        $uncertainProvider = new class implements CommercialChargebackProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $uncertainWorker = new CommercialChargebackExecutionWorker($chargebacks, $uncertainProvider);
+
+        self::assertNull($uncertainWorker->execute($unknown, 1, $actor, 'retain uncertain chargeback result'));
+        self::assertSame(CommercialChargebackExecutionState::Processing->value,
+            $chargebacks->snapshot($unknown)['state']);
+        self::assertSame(1, $uncertainProvider->calls);
+
+        $transport = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'chargeback:worker-transport',
+        ), $actor, 'prepare failed transport chargeback worker');
+        $failingProvider = new class implements CommercialChargebackProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialChargebackExecutionOutcomeEvidence
+            {
+                $this->calls++;
+                throw new \RuntimeException('Provider transport failed after dispatch.');
+            }
+        };
+        $failingWorker = new CommercialChargebackExecutionWorker($chargebacks, $failingProvider);
+
+        self::assertNull($failingWorker->execute($transport, 1, $actor, 'retain transport-unknown chargeback'));
+        self::assertSame(CommercialChargebackExecutionState::Processing->value,
+            $chargebacks->snapshot($transport)['state']);
+        self::assertSame(1, $failingProvider->calls);
     }
 
     public function test_chargeback_reservation_counts_existing_refunds_and_replays_safely(): void

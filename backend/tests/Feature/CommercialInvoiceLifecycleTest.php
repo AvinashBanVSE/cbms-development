@@ -14,6 +14,7 @@ use App\Application\Commercial\CommercialInvoiceStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -96,6 +97,208 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
         self::assertSame(3, $store->markPastDue($invoice, 2, $actor, 'mark invoice past due'));
         self::assertSame('past_due', $store->snapshot($invoice)['state']);
         self::assertSame(3, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+    }
+
+    public function test_database_rejects_invoice_state_transitions_that_skip_the_lifecycle(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $invoice = $store->createDraft($this->definition(now()->addDay()->toDateTimeImmutable()),
+            $actor, 'create invoice before transition graph check');
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'state' => 'paid', 'revision' => 2,
+                ]);
+            });
+            self::fail('The database accepted a Draft to Paid transition.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice transition is unavailable', $exception->getMessage());
+        }
+
+        self::assertSame('draft', $store->snapshot($invoice)['state']);
+        self::assertSame(1, $store->snapshot($invoice)['revision']);
+    }
+
+    public function test_database_rejects_transitions_from_paid_invoices_even_with_a_new_revision(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $lines = $this->lines();
+        $lines[0]['amount_minor'] = 0;
+        $invoice = $store->createDraft(new CommercialInvoiceDefinition('main-portal:direct',
+            'commercial-account:invoice-1', 'INR', now()->addDay()->toDateTimeImmutable(), $lines,
+            new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture')),
+            $actor, 'create invoice before terminal transition check');
+        self::assertSame(2, $store->issue($invoice, 1, $actor, 'issue invoice before terminal transition check'));
+        self::assertSame(3, $store->snapshot($invoice)['revision']);
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'state' => 'open', 'revision' => 4,
+                ]);
+            });
+            self::fail('The database accepted a transition from Paid.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice transition is unavailable', $exception->getMessage());
+        }
+
+        self::assertSame('paid', $store->snapshot($invoice)['state']);
+        self::assertSame(3, $store->snapshot($invoice)['revision']);
+    }
+
+    public function test_database_rejects_revision_changes_without_a_state_transition(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $invoice = $store->createDraft($this->definition(now()->addDay()->toDateTimeImmutable()),
+            $actor, 'create invoice before revision-only transition check');
+
+        try {
+            DB::transaction(static function () use ($invoice): void {
+                DB::table('commercial_invoices')->where('id', $invoice->value)->update([
+                    'revision' => 2,
+                ]);
+            });
+            self::fail('The database accepted a revision change without a state transition.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial invoice revision requires a state transition',
+                $exception->getMessage());
+        }
+
+        self::assertSame('draft', $store->snapshot($invoice)['state']);
+        self::assertSame(1, $store->snapshot($invoice)['revision']);
+    }
+
+    public function test_rejects_persisted_invoice_lines_that_do_not_match_the_canonical_snapshot(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $invoice = $store->createDraft($this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00')),
+            $actor, 'create invoice before snapshot integrity check');
+        $this->insertExtraDraftLine($invoice);
+
+        $this->expectExceptionMessage('Commercial invoice snapshot integrity check failed.');
+        $store->snapshot($invoice);
+    }
+
+    public function test_database_rejects_invoice_line_snapshot_that_disagrees_with_line_columns(): void
+    {
+        [$actor] = $this->fixtures();
+        $invoice = (new CommercialInvoiceStore($this))->createDraft(
+            $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00')),
+            $actor,
+            'create invoice before database line binding check',
+        );
+        $line = [
+            'line_reference' => 'line:second', 'source_reference' => 'order:second',
+            'product_reference' => 'customer.addon', 'product_version' => 1,
+            'price_reference' => 'price:extra', 'quantity' => 1, 'amount_minor' => 100,
+        ];
+        $snapshot = $line;
+        $snapshot['source_reference'] = 'order:forged';
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoice_lines')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
+            ...$line, 'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+    }
+
+    public function test_database_rejects_invoice_snapshot_that_disagrees_with_invoice_columns(): void
+    {
+        [$actor] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00.123456+00:00'));
+        $snapshot = json_decode($definition->canonicalSnapshot(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+        self::assertIsInt($snapshot['total_minor'] ?? null);
+        $snapshot['total_minor']++;
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoices')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'context_reference' => $definition->contextReference,
+            'commercial_account_reference' => $definition->commercialAccountReference,
+            'seller_reference' => $definition->responsibility->sellerReference,
+            'issuer_reference' => $definition->responsibility->issuerReference,
+            'billing_party_reference' => $definition->responsibility->billingPartyReference,
+            'tax_context_reference' => $definition->responsibility->taxContextReference,
+            'currency' => $definition->currency,
+            'due_at' => $definition->dueAt,
+            'total_minor' => $definition->totalMinor(),
+            'state' => 'draft', 'revision' => 1,
+            'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+            'actor_reference' => $actor->value, 'reason' => 'reject mismatched invoice snapshot',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_database_rejects_issue_when_invoice_line_set_differs_even_if_total_matches(): void
+    {
+        [$actor] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = CanonicalIdentifier::generate();
+        DB::table('commercial_invoices')->insert([
+            'id' => $invoice->value,
+            'context_reference' => $definition->contextReference,
+            'commercial_account_reference' => $definition->commercialAccountReference,
+            'seller_reference' => $definition->responsibility->sellerReference,
+            'issuer_reference' => $definition->responsibility->issuerReference,
+            'billing_party_reference' => $definition->responsibility->billingPartyReference,
+            'tax_context_reference' => $definition->responsibility->taxContextReference,
+            'currency' => $definition->currency, 'due_at' => $definition->dueAt,
+            'total_minor' => $definition->totalMinor(), 'state' => 'draft', 'revision' => 1,
+            'snapshot' => $definition->canonicalSnapshot(), 'actor_reference' => $actor->value,
+            'reason' => 'create balanced invoice with substituted lines', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $first = $this->lines()[0];
+        $first['amount_minor'] = 1000;
+        $second = [...$first, 'line_reference' => 'line:second', 'source_reference' => 'order:second',
+            'amount_minor' => 500];
+        foreach ([$first, $second] as $line) {
+            DB::table('commercial_invoice_lines')->insert([
+                'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
+                ...$line, 'snapshot' => json_encode($line, JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+        }
+
+        $this->expectException(QueryException::class);
+        DB::table('commercial_invoices')->where('id', $invoice->value)
+            ->update(['state' => 'open', 'revision' => 2, 'updated_at' => now()]);
+    }
+
+    public function test_rejects_corrupt_invoice_line_replays_and_issue_without_changing_state(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $definition = $this->definition(new DateTimeImmutable('2028-06-01T00:00:00+00:00'));
+        $invoice = $store->createDraft($definition, $actor, 'create invoice before integrity transition check');
+        $this->insertExtraDraftLine($invoice);
+
+        try {
+            $store->createDraft($definition, $actor, 'reject corrupted invoice replay');
+            self::fail('A corrupted invoice replay was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial invoice snapshot integrity check failed.', $exception->getMessage());
+        }
+        try {
+            $store->issue($invoice, 1, $actor, 'reject issue of corrupted invoice');
+            self::fail('A corrupted invoice was issued.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial invoice snapshot integrity check failed.', $exception->getMessage());
+        }
+        self::assertSame('draft', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        self::assertSame(1, DB::table('commercial_invoice_history')->where('invoice_id', $invoice->value)->count());
+    }
+
+    private function insertExtraDraftLine(CanonicalIdentifier $invoice): void
+    {
+        $line = [
+            'line_reference' => 'line:extra', 'source_reference' => 'order:extra',
+            'product_reference' => 'customer.addon', 'product_version' => 1,
+            'price_reference' => 'price:extra', 'quantity' => 1, 'amount_minor' => 100,
+        ];
+        DB::table('commercial_invoice_lines')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'invoice_id' => $invoice->value,
+            ...$line, 'snapshot' => json_encode($line, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
     }
 
     public function test_exact_invoice_creation_replay_returns_the_existing_invoice_after_issue(): void

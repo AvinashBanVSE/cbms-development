@@ -59,10 +59,16 @@ final readonly class CommercialCapacityReservation
         if ($reservationReference === '' || $subjectReference === '') {
             throw new InvalidArgumentException('Commercial capacity binding is unavailable.');
         }
-        [, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        [$row, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        $bindings = new CommercialSubscriptionCapacityBindingStore;
         $matches = [];
         foreach ($product->capacityReferences as $reference) {
-            $capacity = $this->capacityDefinition($reference);
+            [, $capacity] = $bindings->forSubscription(
+                $subscription,
+                $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+                $this->integerValue($this->rowValue($row, 'product_version')),
+                $reference,
+            );
             if ($capacity->kind === CommercialCapacityKind::Client
                 && $capacity->reservationReference === $reservationReference) {
                 $matches[] = $capacity;
@@ -84,36 +90,18 @@ final readonly class CommercialCapacityReservation
             throw new InvalidArgumentException('Commercial capacity binding is unavailable.');
         }
         [$row, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        $bindings = new CommercialSubscriptionCapacityBindingStore;
         $matches = [];
         foreach ($product->capacityReferences as $reference) {
-            $versionRow = DB::table('commercial_catalogue_versions as versions')
-                ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
-                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
-                ->where('catalogues.stable_reference', $reference)
-                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                ->orderByDesc('versions.version')->sharedLock()->first(['versions.version', 'versions.definition']);
-            if ($versionRow === null || ! is_string($versionRow->definition)) {
-                continue;
-            }
-            try {
-                $capacity = CommercialCapacityDefinition::fromArray($this->mapValue(
-                    json_decode($versionRow->definition, true, 512, JSON_THROW_ON_ERROR),
-                    'Commercial capacity definition',
-                ));
-            } catch (JsonException $exception) {
-                throw new InvalidArgumentException('Commercial capacity definition is unavailable.', previous: $exception);
-            }
+            [$binding, $capacity] = $bindings->forSubscription(
+                $subscription,
+                $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+                $this->integerValue($this->rowValue($row, 'product_version')),
+                $reference,
+            );
             if ($capacity->kind === CommercialCapacityKind::Client
                 && $capacity->reservationReference === $reservationReference) {
-                $matches[] = new CommercialCapacityVersionBinding(
-                    $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
-                    $this->integerValue($this->rowValue($row, 'product_version')),
-                    $reference,
-                    $this->integerValue($this->rowValue($versionRow, 'version')),
-                    $capacity->kind,
-                    $capacity->reservationReference,
-                    hash('sha256', $versionRow->definition),
-                );
+                $matches[] = $binding;
             }
         }
         if (count($matches) !== 1) {
@@ -128,10 +116,16 @@ final readonly class CommercialCapacityReservation
         string $subjectReference,
         CommercialCapacityKind $kind,
     ): CommercialCapacityDefinition {
-        [, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        [$row, $product] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        $bindings = new CommercialSubscriptionCapacityBindingStore;
         $matches = [];
         foreach ($product->capacityReferences as $reference) {
-            $capacity = $this->capacityDefinition($reference);
+            [, $capacity] = $bindings->forSubscription(
+                $subscription,
+                $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+                $this->integerValue($this->rowValue($row, 'product_version')),
+                $reference,
+            );
             if ($capacity->kind === $kind) {
                 $matches[] = $capacity;
             }
@@ -223,11 +217,16 @@ final readonly class CommercialCapacityReservation
             throw new InvalidArgumentException('Commercial capacity binding is unavailable.');
         }
 
-        [, $productDefinition] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
+        [$row, $productDefinition] = $this->eligibleSubscriptionProduct($subscription, $subjectReference);
         if (! in_array($capacityReference, $productDefinition->capacityReferences, true)) {
             throw new InvalidArgumentException('Commercial capacity is not included in the published product.');
         }
-        $capacity = $this->capacityDefinition($capacityReference);
+        [, $capacity] = (new CommercialSubscriptionCapacityBindingStore)->forSubscription(
+            $subscription,
+            $this->stringValue($this->rowValue($row, 'product_reference'), 'Subscription product reference'),
+            $this->integerValue($this->rowValue($row, 'product_version')),
+            $capacityReference,
+        );
         if ($capacity->reservationReference === '') {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
         }
@@ -285,27 +284,6 @@ final readonly class CommercialCapacityReservation
         }
 
         return [$row, $definition];
-    }
-
-    private function capacityDefinition(string $reference): CommercialCapacityDefinition
-    {
-        $capacity = DB::table('commercial_catalogue_versions as versions')
-            ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
-            ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
-            ->where('catalogues.stable_reference', $reference)
-            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->orderByDesc('versions.version')
-            ->sharedLock()->value('versions.definition');
-        if (! is_string($capacity)) {
-            throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
-        }
-        try {
-            $decoded = json_decode($capacity, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw new InvalidArgumentException('Commercial capacity definition is unavailable.', previous: $exception);
-        }
-
-        return CommercialCapacityDefinition::fromArray($this->mapValue($decoded, 'Commercial capacity definition'));
     }
 
     private function assertAcceptedTermsIntegrity(object $row): void

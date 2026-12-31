@@ -279,6 +279,7 @@ final readonly class CommercialPurchasedAddonStore
         if ($row === null) {
             throw new InvalidArgumentException('Purchased add-on is unavailable.');
         }
+        $this->definitionFromRow($row);
 
         return $this->rowSnapshot($row,
             CommercialAddonState::from($this->stringValue($this->rowValue($row, 'state'), 'Purchased add-on state')),

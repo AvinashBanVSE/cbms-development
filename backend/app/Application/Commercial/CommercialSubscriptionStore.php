@@ -30,12 +30,14 @@ final readonly class CommercialSubscriptionStore
         private CommercialTrialConversionCapacityEvidenceVerifier $trialConversionCapacityVerifier = new FailClosedCommercialTrialConversionCapacityEvidenceVerifier,
     ) {}
 
+    /** @param list<CommercialCapacityVersionBinding>|null $capacityBindings */
     public function createPending(
         CommercialSubscriptionDefinition $definition,
         CanonicalIdentifier $actor,
         string $reason,
+        ?array $capacityBindings = null,
     ): CanonicalIdentifier {
-        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason, $capacityBindings): CanonicalIdentifier {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
             $this->lockSubject($definition);
@@ -77,6 +79,7 @@ final readonly class CommercialSubscriptionStore
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($id, $definition, $capacityBindings);
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;
@@ -122,11 +125,43 @@ final readonly class CommercialSubscriptionStore
                 throw new InvalidArgumentException('Commercial subscription cancellation evidence is not applicable.');
             }
             if ($from === CommercialSubscriptionState::PendingActivation && $target === CommercialSubscriptionState::Active) {
+                $effectiveFrom = $this->rowValue($row, 'effective_from');
+                $effectiveUntil = $this->rowValue($row, 'effective_until');
+                $now = CarbonImmutable::now();
+                if (! is_string($effectiveFrom) || $now->lt(CarbonImmutable::parse($effectiveFrom))
+                    || ($effectiveUntil !== null && (! is_string($effectiveUntil)
+                        || $now->gte(CarbonImmutable::parse($effectiveUntil))))) {
+                    throw new InvalidArgumentException('Commercial subscription term is not currently valid.');
+                }
                 if ($activationEvidence === null) {
                     throw new InvalidArgumentException('Commercial subscription activation evidence is required.');
                 }
                 $this->assertActivationBinding($row, $acceptedTerms, $expectedRevision, $actor, $activationEvidence);
                 $this->activationVerifier->verify($activationEvidence);
+                $sourceIdValue = $this->rowValue($row, 'replaces_subscription_id');
+                if (is_string($sourceIdValue)) {
+                    $replacement = new CommercialSubscriptionDefinition(
+                        CommercialSubscriptionFamily::from($this->stringValue(
+                            $this->rowValue($row, 'family'), 'Commercial subscription family',
+                        )),
+                        $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial subscription subject'),
+                        $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial account'),
+                        $this->stringValue($this->rowValue($row, 'product_reference'), 'Commercial subscription Product'),
+                        $this->integerValue($this->rowValue($row, 'product_version')),
+                        $acceptedTerms,
+                        new \DateTimeImmutable($this->stringValue(
+                            $this->rowValue($row, 'effective_from'), 'Commercial subscription effective start',
+                        )),
+                        is_string($this->rowValue($row, 'effective_until'))
+                            ? new \DateTimeImmutable($this->rowValue($row, 'effective_until')) : null,
+                    );
+                    $this->assertActivePublishedProduct($replacement, false);
+                    $this->assertRenewalAddonCompatibility($replacement, $sourceIdValue);
+                    (new CommercialSubscriptionCapacityBindingStore)->assertPersistedForSubscription(
+                        $subscription,
+                        $replacement,
+                    );
+                }
             }
             $cancellationBinding = null;
             if ($target === CommercialSubscriptionState::Cancelled) {
@@ -207,6 +242,10 @@ final readonly class CommercialSubscriptionStore
                     || $now->lt(CarbonImmutable::parse($start)) || $now->gte(CarbonImmutable::parse($end))) {
                     throw new InvalidArgumentException('Commercial trial term is unavailable.');
                 }
+                if ($from === CommercialSubscriptionState::PendingActivation) {
+                    $this->expireReplacedSubscriptionAtCutover($row, $actor, $reason,
+                        $activationEvidence?->replacementCutover);
+                }
             }
             if ($from === CommercialSubscriptionState::Suspended && $target === CommercialSubscriptionState::Active) {
                 $start = $this->rowValue($row, 'effective_from');
@@ -241,6 +280,11 @@ final readonly class CommercialSubscriptionStore
                     throw new InvalidArgumentException('Commercial subscription validity has not expired.');
                 }
             }
+            if ($from === CommercialSubscriptionState::PendingActivation
+                && $target === CommercialSubscriptionState::Active) {
+                $this->expireReplacedSubscriptionAtCutover($row, $actor, $reason,
+                    $activationEvidence?->replacementCutover);
+            }
             $next = $expectedRevision + 1;
             $after = $this->rowSnapshot($row, $target, $next);
             if ($activationEvidence !== null) {
@@ -265,6 +309,90 @@ final readonly class CommercialSubscriptionStore
 
             return $next;
         }, 3);
+    }
+
+    private function expireReplacedSubscriptionAtCutover(
+        object $replacement,
+        CanonicalIdentifier $actor,
+        string $reason,
+        ?CommercialSubscriptionReplacementCutoverBinding $cutoverBinding = null,
+    ): void {
+        $replacementId = $this->stringValue($this->rowValue($replacement, 'id'), 'Commercial replacement identity');
+        $sourceIdValue = $this->rowValue($replacement, 'replaces_subscription_id');
+        if ($sourceIdValue === null) {
+            return;
+        }
+        $sourceId = $this->stringValue($sourceIdValue, 'Commercial replacement source identity');
+        $source = DB::table('commercial_subscriptions')->where('id', $sourceId)->lockForUpdate()->first();
+        if ($source === null
+            || $this->stringValue($this->rowValue($source, 'family'), 'Commercial subscription family')
+                !== $this->stringValue($this->rowValue($replacement, 'family'), 'Commercial replacement family')
+            || $this->stringValue($this->rowValue($source, 'subject_reference'), 'Commercial subscription subject')
+                !== $this->stringValue($this->rowValue($replacement, 'subject_reference'), 'Commercial replacement subject')
+            || $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial account')
+                !== $this->stringValue($this->rowValue($replacement, 'commercial_account_reference'), 'Commercial replacement account')) {
+            throw new InvalidArgumentException('Commercial subscription replacement source is unavailable.');
+        }
+        $this->assertAcceptedTermsIntegrity($source);
+        $sourceState = CommercialSubscriptionState::from($this->stringValue(
+            $this->rowValue($source, 'state'), 'Commercial subscription state',
+        ));
+        $effectiveUntil = $this->rowValue($source, 'effective_until');
+        $now = CarbonImmutable::now();
+        $replacementEffectiveFrom = CarbonImmutable::parse($this->stringValue(
+            $this->rowValue($replacement, 'effective_from'), 'Commercial replacement effective time',
+        ));
+        $boundCutover = $cutoverBinding !== null
+            && $cutoverBinding->sourceSubscription->value === $sourceId
+            && $cutoverBinding->sourceRevision === $this->integerValue($this->rowValue($source, 'revision'))
+            && hash_equals($cutoverBinding->sourceTermsFingerprint,
+                $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'), 'Commercial source terms'));
+        if ($cutoverBinding !== null && ! $boundCutover) {
+            throw new InvalidArgumentException('Commercial subscription replacement cutover binding is unavailable.');
+        }
+        $earlyUpgrade = $boundCutover
+            && $cutoverBinding->changeType === CommercialSubscriptionChangeType::Upgrade
+            && $now->gte($replacementEffectiveFrom);
+        if ($sourceState === CommercialSubscriptionState::Expired) {
+            if ((! is_string($effectiveUntil) && ! $earlyUpgrade)
+                || (is_string($effectiveUntil) && $now->lt(CarbonImmutable::parse($effectiveUntil)) && ! $earlyUpgrade)) {
+                throw new InvalidArgumentException('Commercial subscription replacement source has not reached cutover.');
+            }
+
+            return;
+        }
+        if (! $sourceState->allowsTransitionTo(CommercialSubscriptionState::Expired)
+            || ((! is_string($effectiveUntil) || $now->lt(CarbonImmutable::parse($effectiveUntil))) && ! $earlyUpgrade)) {
+            throw new InvalidArgumentException('Commercial subscription replacement source has not reached cutover.');
+        }
+
+        $sourceRevision = $this->integerValue($this->rowValue($source, 'revision'));
+        $nextRevision = $sourceRevision + 1;
+        $before = $this->rowSnapshot($source, $sourceState, $sourceRevision);
+        $after = $this->rowSnapshot($source, CommercialSubscriptionState::Expired, $nextRevision) + [
+            'event' => $earlyUpgrade ? 'immediate_upgrade_cutover' : 'scheduled_replacement_cutover',
+            'replacement_subscription_id' => $replacementId,
+            'replacement_terms_fingerprint' => $this->stringValue(
+                $this->rowValue($replacement, 'accepted_terms_fingerprint'), 'Commercial replacement terms fingerprint',
+            ),
+            'effective_at' => CommercialInstant::encode(new \DateTimeImmutable($this->stringValue(
+                $this->rowValue($replacement, 'effective_from'), 'Commercial replacement effective time',
+            ))),
+        ];
+        if ($boundCutover) {
+            $after['change_order_terms_fingerprint'] = $cutoverBinding->orderTermsFingerprint;
+            $after['change_type'] = $cutoverBinding->changeType->value;
+        }
+        $this->authority->verify('commercial_subscriptions.transition', $actor, $before, $after, $reason);
+        DB::table('commercial_subscriptions')->where('id', $sourceId)->update([
+            'state' => CommercialSubscriptionState::Expired->value,
+            'revision' => $nextRevision,
+            'actor_reference' => $actor->value,
+            'reason' => $reason,
+            'updated_at' => now(),
+        ]);
+        $this->history($sourceId, $nextRevision, $sourceState, CommercialSubscriptionState::Expired,
+            $actor, $reason, $after);
     }
 
     /** @return array<string,mixed> */
@@ -481,6 +609,135 @@ final readonly class CommercialSubscriptionStore
         }, 3);
     }
 
+    /**
+     * Execute one accepted base upgrade now; both source expiry and replacement activation are atomic.
+     *
+     * @param  list<CommercialCapacityVersionBinding>  $capacityBindings
+     */
+    public function replaceImmediately(
+        CanonicalIdentifier $currentSubscription,
+        int $expectedRevision,
+        CommercialSubscriptionDefinition $acceptedReplacement,
+        array $capacityBindings,
+        CanonicalIdentifier $actor,
+        string $reason,
+        string $orderTermsFingerprint,
+        string $activationConditionReference,
+        string $activationEvidenceReference,
+    ): CanonicalIdentifier {
+        if ($expectedRevision < 1 || preg_match('/^[a-f0-9]{64}$/D', $orderTermsFingerprint) !== 1) {
+            throw new InvalidArgumentException('Commercial subscription upgrade binding is unavailable.');
+        }
+
+        return DB::transaction(function () use (
+            $currentSubscription, $expectedRevision, $acceptedReplacement, $capacityBindings, $actor, $reason,
+            $orderTermsFingerprint, $activationConditionReference, $activationEvidenceReference,
+        ): CanonicalIdentifier {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $this->lockSubject($acceptedReplacement);
+            CommercialEntitlementScopeLock::acquire(
+                $acceptedReplacement->subjectReference,
+                $acceptedReplacement->commercialAccountReference,
+            );
+            $current = DB::table('commercial_subscriptions')->where('id', $currentSubscription->value)
+                ->lockForUpdate()->first();
+            if ($current === null || $this->integerValue($this->rowValue($current, 'revision')) !== $expectedRevision) {
+                throw new InvalidArgumentException('Commercial subscription upgrade source is unavailable.');
+            }
+            $this->assertAcceptedTermsIntegrity($current);
+            if ($this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state')
+                    !== CommercialSubscriptionState::Active->value
+                || $this->stringValue($this->rowValue($current, 'family'), 'Commercial subscription family')
+                    !== $acceptedReplacement->family->value
+                || $this->stringValue($this->rowValue($current, 'subject_reference'), 'Commercial subscription subject')
+                    !== $acceptedReplacement->subjectReference
+                || $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
+                    !== $acceptedReplacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial subscription upgrade source is unavailable.');
+            }
+            $now = CarbonImmutable::now();
+            $sourceStart = $this->rowValue($current, 'effective_from');
+            $sourceEnd = $this->rowValue($current, 'effective_until');
+            if (! is_string($sourceStart) || $now->lt(CarbonImmutable::parse($sourceStart))
+                || ($sourceEnd !== null && (! is_string($sourceEnd) || $now->gte(CarbonImmutable::parse($sourceEnd))))) {
+                throw new InvalidArgumentException('Commercial subscription upgrade source term is unavailable.');
+            }
+            if (DB::table('commercial_subscriptions')->where('replaces_subscription_id', $currentSubscription->value)
+                ->exists()) {
+                throw new InvalidArgumentException('Commercial subscription replacement already exists.');
+            }
+
+            $replacement = new CommercialSubscriptionDefinition(
+                $acceptedReplacement->family,
+                $acceptedReplacement->subjectReference,
+                $acceptedReplacement->commercialAccountReference,
+                $acceptedReplacement->productReference,
+                $acceptedReplacement->productVersion,
+                $acceptedReplacement->acceptedTerms,
+                $now->toDateTimeImmutable(),
+                $acceptedReplacement->effectiveUntil,
+            );
+            $this->assertActivePublishedProduct($replacement, false);
+            $this->assertRenewalAddonCompatibility($replacement, $currentSubscription->value);
+            $id = CanonicalIdentifier::generate();
+            $snapshot = $this->definitionSnapshot($id->value, $replacement,
+                CommercialSubscriptionState::PendingActivation, 1, $currentSubscription->value);
+            $snapshot['change_type'] = CommercialSubscriptionChangeType::Upgrade->value;
+            $snapshot['source_revision'] = $expectedRevision;
+            $snapshot['source_terms_fingerprint'] = $this->stringValue(
+                $this->rowValue($current, 'accepted_terms_fingerprint'), 'Commercial subscription terms fingerprint',
+            );
+            $snapshot['order_terms_fingerprint'] = $orderTermsFingerprint;
+            $this->authority->verify('commercial_subscriptions.transition', $actor,
+                $this->rowSnapshot($current, CommercialSubscriptionState::Active, $expectedRevision), $snapshot, $reason);
+            DB::table('commercial_subscriptions')->insert([
+                'id' => $id->value,
+                'family' => $replacement->family->value,
+                'subject_reference' => $replacement->subjectReference,
+                'commercial_account_reference' => $replacement->commercialAccountReference,
+                'product_reference' => $replacement->productReference,
+                'product_version' => $replacement->productVersion,
+                'accepted_terms' => $replacement->canonicalTerms(),
+                'accepted_terms_fingerprint' => $replacement->termsFingerprint(),
+                'effective_from' => $replacement->effectiveFrom,
+                'effective_until' => $replacement->effectiveUntil,
+                'replaces_subscription_id' => $currentSubscription->value,
+                'state' => CommercialSubscriptionState::PendingActivation->value,
+                'revision' => 1,
+                'actor_reference' => $actor->value,
+                'reason' => $reason,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($id, $replacement, $capacityBindings);
+            $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation,
+                $actor, $reason, $snapshot);
+
+            $cutover = new CommercialSubscriptionReplacementCutoverBinding(
+                $currentSubscription,
+                $expectedRevision,
+                $this->stringValue($this->rowValue($current, 'accepted_terms_fingerprint'),
+                    'Commercial subscription terms fingerprint'),
+                $orderTermsFingerprint,
+                CommercialSubscriptionChangeType::Upgrade,
+            );
+            $activation = new CommercialSubscriptionActivationBinding(
+                $id,
+                1,
+                $replacement,
+                $actor,
+                $activationConditionReference,
+                $activationEvidenceReference,
+                $cutover,
+            );
+            $this->transition($id, 1, CommercialSubscriptionState::Active, $actor, $reason,
+                activationEvidence: $activation);
+
+            return $id;
+        }, 3);
+    }
+
     public function scheduleRenewal(
         CommercialSubscriptionRenewalDefinition $definition,
         CanonicalIdentifier $actor,
@@ -514,6 +771,16 @@ final readonly class CommercialSubscriptionStore
                 $this->assertAcceptedTermsIntegrity($existingRenewal);
                 if (! $this->renewalMatches($existingRenewal, $replacement)) {
                     throw new InvalidArgumentException('Commercial subscription renewal idempotency key conflicts.');
+                }
+                if ($definition->capacityBindings !== null
+                    && ! (new CommercialSubscriptionCapacityBindingStore)->matchesForSubscription(
+                        CanonicalIdentifier::fromString($this->stringValue(
+                            $this->rowValue($existingRenewal, 'id'), 'Commercial renewal identity',
+                        )),
+                        $replacement,
+                        $definition->capacityBindings,
+                    )) {
+                    throw new InvalidArgumentException('Commercial subscription renewal Capacity binding conflicts.');
                 }
                 $renewal = CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
                     'Commercial renewal identity'));
@@ -582,6 +849,9 @@ final readonly class CommercialSubscriptionStore
                 'state' => CommercialSubscriptionState::PendingActivation->value, 'revision' => 1,
                 'actor_reference' => $actor->value, 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription(
+                $id, $replacement, $definition->capacityBindings,
+            );
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
 
             return $id;
@@ -867,6 +1137,7 @@ final readonly class CommercialSubscriptionStore
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription($paidSubscription, $replacement);
             $this->history($paidSubscription->value, 1, null, CommercialSubscriptionState::PendingActivation,
                 $actor, $reason, $pending);
             $activation = new CommercialSubscriptionActivationBinding(
@@ -890,6 +1161,7 @@ final readonly class CommercialSubscriptionStore
         if ($row === null) {
             throw new InvalidArgumentException('Commercial subscription is unavailable.');
         }
+        $this->assertAcceptedTermsIntegrity($row);
 
         return $this->rowSnapshot($row, CommercialSubscriptionState::from(
             $this->stringValue($this->rowValue($row, 'state'), 'Commercial subscription state'),

@@ -17,6 +17,7 @@ final readonly class CommercialSubscriptionActivationBinding
         public CanonicalIdentifier $actor,
         public string $activationConditionReference,
         public string $evidenceReference,
+        public ?CommercialSubscriptionReplacementCutoverBinding $replacementCutover = null,
     ) {
         if ($expectedRevision < 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $activationConditionReference) !== 1
@@ -28,7 +29,7 @@ final readonly class CommercialSubscriptionActivationBinding
     /** @return array<string,mixed> */
     public function toArray(): array
     {
-        return [
+        $binding = [
             'subscription_id' => $this->subscription->value,
             'expected_revision' => $this->expectedRevision,
             'family' => $this->acceptedSubscription->family->value,
@@ -44,5 +45,10 @@ final readonly class CommercialSubscriptionActivationBinding
             'activation_condition_reference' => $this->activationConditionReference,
             'evidence_reference' => $this->evidenceReference,
         ];
+        if ($this->replacementCutover !== null) {
+            $binding['replacement_cutover'] = $this->replacementCutover->toArray();
+        }
+
+        return $binding;
     }
 }

@@ -6,6 +6,7 @@ namespace App\Application\Provisioning;
 
 use App\Application\Authorization\TemplateSelection;
 use App\Application\Commercial\CommercialInitialOffer;
+use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Execution\TrustedContext;
 use App\Domain\BusinessIdentity\BusinessKind;
@@ -47,13 +48,30 @@ final readonly class CreationPlan
             || $kind->isUnit() !== ($parent !== null) || (! $kind->isUnit() && ($reuseAccount !== null || $localManagement))) {
             throw new InvalidArgumentException('Invalid creation target shape.');
         }
-        if ($selectedRegularCommercialOffer !== null
-            && (! in_array($kind, [BusinessKind::Provider, BusinessKind::Organization], true)
+        if ($selectedRegularCommercialOffer !== null) {
+            $selection = $selectedRegularCommercialOffer->regularOfferSelection;
+            $family = $kind === BusinessKind::Provider
+                ? CommercialSubscriptionFamily::ServiceProvider : CommercialSubscriptionFamily::Customer;
+            if (! in_array($kind, [BusinessKind::Provider, BusinessKind::Organization], true)
                 || $selectedRegularCommercialOffer->activation !== CommercialSubscriptionState::Active
+                || $selectedRegularCommercialOffer->subscription->family !== $family
+                || $selectedRegularCommercialOffer->subscription->subjectReference !== $business->value
                 || $commercialAcceptance === null
                 || $commercialAcceptance->acceptanceReference !== $selectedRegularCommercialOffer->acceptanceReference
-                || $commercialAcceptance->activationEvidence !== $selectedRegularCommercialOffer->activationEvidence)) {
-            throw new InvalidArgumentException('Selected regular commercial offer is unavailable.');
+                || $commercialAcceptance->activationEvidence !== $selectedRegularCommercialOffer->activationEvidence
+                || $selection === null
+                || $selection->price->productReference !== $selectedRegularCommercialOffer->subscription->productReference
+                || $selection->price->productVersion !== $selectedRegularCommercialOffer->subscription->productVersion
+                || $selection->price->commercialContextReference !== $selectedRegularCommercialOffer->commercialContext
+                || $selectedRegularCommercialOffer->subscription->acceptedTerms !== $selection->snapshot()
+                || ($selectedProvider !== null
+                    && $selectedRegularCommercialOffer->provider?->value !== $selectedProvider->value)
+                || ($selectedRegularCommercialOffer->provider !== null
+                    && ($selectedRegularCommercialOffer->provider->value !== $selection->agreement->definition->providerReference
+                        || $selectedRegularCommercialOffer->providerAgreementReference !== $selection->agreement->agreementReference
+                        || $selectedRegularCommercialOffer->providerAgreementVersion !== $selection->agreement->agreementVersion))) {
+                throw new InvalidArgumentException('Selected regular commercial offer is unavailable.');
+            }
         }
     }
 

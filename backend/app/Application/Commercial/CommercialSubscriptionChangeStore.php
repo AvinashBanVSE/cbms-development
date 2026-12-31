@@ -24,6 +24,10 @@ final readonly class CommercialSubscriptionChangeStore
         CanonicalIdentifier $actor,
         string $reason,
     ): CanonicalIdentifier {
+        if ($definition->type === CommercialSubscriptionChangeType::Amendment) {
+            throw new InvalidArgumentException('Commercial subscription amendment execution contract is unavailable.');
+        }
+
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
             $subscription = DB::table('commercial_subscriptions')
@@ -60,12 +64,26 @@ final readonly class CommercialSubscriptionChangeStore
             }
             if (in_array($definition->type, [CommercialSubscriptionChangeType::Upgrade,
                 CommercialSubscriptionChangeType::Downgrade], true)) {
+                $replacement = $definition->replacementSubscription;
+                if ($replacement === null
+                    || $replacement->family->value !== $this->stringValue(
+                        $this->rowValue($subscription, 'family'), 'Commercial subscription family',
+                    )
+                    || $replacement->subjectReference !== $subjectReference
+                    || $replacement->commercialAccountReference !== $accountReference
+                    || ($definition->acceptedTerms['product_reference'] ?? null) !== $replacement->productReference
+                    || ($definition->acceptedTerms['product_version'] ?? null) !== $replacement->productVersion) {
+                    throw new InvalidArgumentException('Commercial subscription replacement terms are unavailable.');
+                }
                 $replay = DB::table('commercial_orders')->where('context_reference', $contextReference)
                     ->where('idempotency_key', $definition->idempotencyKey)->exists();
                 $this->assertTargetProduct($definition->acceptedTerms,
                     CommercialSubscriptionFamily::from($this->stringValue(
                         $this->rowValue($subscription, 'family'), 'Commercial subscription family',
                     )), ! $replay);
+                (new CommercialSubscriptionCapacityBindingStore)->validateForSubscription(
+                    $replacement, $definition->capacityBindings ?? [],
+                );
             }
             if ($definition->type === CommercialSubscriptionChangeType::Downgrade) {
                 $effectiveUntil = $this->rowValue($subscription, 'effective_until');
@@ -78,12 +96,13 @@ final readonly class CommercialSubscriptionChangeStore
                     throw new InvalidArgumentException('Commercial downgrade billing boundary is unavailable.',
                         previous: $exception);
                 }
-                if ($definition->effectiveAt < $nextBillingCycle) {
+                if ($definition->effectiveAt === null || $definition->effectiveAt < $nextBillingCycle) {
                     throw new InvalidArgumentException('Commercial downgrade cannot precede the next billing cycle.');
                 }
             }
             $effectiveUntil = $this->rowValue($subscription, 'effective_until');
             if ($definition->type === CommercialSubscriptionChangeType::Cancellation
+                && $definition->effectiveAt !== null
                 && is_string($effectiveUntil)
                 && $definition->effectiveAt < new \DateTimeImmutable($effectiveUntil)) {
                 throw new InvalidArgumentException('Commercial cancellation cannot precede the current term end.');
@@ -95,6 +114,13 @@ final readonly class CommercialSubscriptionChangeStore
                 'source_terms' => $subscription->accepted_terms_fingerprint,
                 'current_subscription_id' => $definition->currentSubscription->value,
                 'accepted_terms' => $definition->acceptedTerms,
+                'replacement_subscription' => $definition->replacementSubscription === null
+                    ? null : $this->subscriptionSnapshot($definition->replacementSubscription,
+                        $definition->type !== CommercialSubscriptionChangeType::Upgrade),
+                'capacity_bindings' => array_map(
+                    static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
+                    $definition->capacityBindings ?? [],
+                ),
             ];
             $order = new CommercialOrderDefinition(
                 $contextReference,
@@ -109,6 +135,24 @@ final readonly class CommercialSubscriptionChangeStore
 
             return $this->orders->createDraft($order, $actor, $reason);
         }, 3);
+    }
+
+    /** @return array<string,mixed> */
+    private function subscriptionSnapshot(
+        CommercialSubscriptionDefinition $subscription,
+        bool $hasAcceptedEffectiveFrom,
+    ): array {
+        return [
+            'family' => $subscription->family->value,
+            'subject_reference' => $subscription->subjectReference,
+            'commercial_account_reference' => $subscription->commercialAccountReference,
+            'product_reference' => $subscription->productReference,
+            'product_version' => $subscription->productVersion,
+            'accepted_terms' => $subscription->acceptedTerms,
+            'effective_from' => $hasAcceptedEffectiveFrom ? CommercialInstant::encode($subscription->effectiveFrom) : null,
+            'effective_until' => $subscription->effectiveUntil === null
+                ? null : CommercialInstant::encode($subscription->effectiveUntil),
+        ];
     }
 
     /** Withdraw one scheduled subscription change only before its effective time. */

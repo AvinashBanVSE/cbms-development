@@ -72,13 +72,23 @@ final readonly class CommercialSubscriptionDefinition
                     foreach ($value as $item) {
                         if (is_array($item)) {
                             self::assertSafeTerms($item);
+                        } elseif (! self::isCanonicalJsonScalar($item)) {
+                            throw new InvalidArgumentException('Commercial subscription terms are unavailable.');
                         }
                     }
                 } else {
                     self::assertSafeTerms($value);
                 }
+            } elseif (! self::isCanonicalJsonScalar($value)) {
+                throw new InvalidArgumentException('Commercial subscription terms are unavailable.');
             }
         }
+    }
+
+    private static function isCanonicalJsonScalar(mixed $value): bool
+    {
+        return $value === null || is_bool($value) || is_int($value) || is_string($value)
+            || (is_float($value) && is_finite($value));
     }
 
     /** @param array<array-key,mixed> &$value */

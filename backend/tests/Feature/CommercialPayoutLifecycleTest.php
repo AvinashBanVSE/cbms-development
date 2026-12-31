@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialExecutionOutcomeBinding;
 use App\Application\Commercial\CommercialPayoutDefinition;
+use App\Application\Commercial\CommercialPayoutExecutionWorker;
 use App\Application\Commercial\CommercialPayoutOutcomeEvidence;
+use App\Application\Commercial\CommercialPayoutProviderAdapter;
 use App\Application\Commercial\CommercialPayoutState;
 use App\Application\Commercial\CommercialPayoutStore;
 use App\Application\Commercial\CommercialSettlementObligationDefinition;
 use App\Application\Commercial\CommercialSettlementObligationStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -138,6 +142,151 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
 
         self::assertSame(CommercialPayoutState::Pending->value, $payouts->snapshot($payout)['state']);
         self::assertSame(1, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+    }
+
+    public function test_provider_worker_commits_exact_processing_binding_before_recording_verified_outcome(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:worker', 'obligation:worker', 'provider:worker', 700, 'INR',
+        ), $actor, 'register worker payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:worker', 'provider:worker', 'bank:worker', 'INR',
+            [['obligation_reference' => 'obligation:worker', 'amount_minor' => 700]], 'payout:worker:success',
+        ), $actor, 'prepare payout worker success');
+        $provider = new class implements CommercialPayoutProviderAdapter
+        {
+            public ?CommercialExecutionOutcomeBinding $submitted = null;
+
+            public function methodReference(): string
+            {
+                return 'bank:worker';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): CommercialPayoutOutcomeEvidence
+            {
+                $this->submitted = $binding;
+
+                return new CommercialPayoutOutcomeEvidence(CommercialPayoutState::Successful,
+                    'bank:worker:transfer', 700, 'INR', 'evidence:worker:transfer');
+            }
+        };
+        $worker = new CommercialPayoutExecutionWorker($payouts, $provider);
+
+        self::assertSame(3, $worker->execute($payout, 1, $actor, 'execute exact payout worker binding'));
+        self::assertNotNull($provider->submitted);
+        self::assertSame(CommercialPayoutState::Processing->value, $provider->submitted->state);
+        self::assertSame($payout->value, $provider->submitted->executionReference);
+        self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
+    }
+
+    public function test_provider_worker_leaves_uncertain_payout_processing_without_retry(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:worker-unknown', 'obligation:worker-unknown', 'provider:worker', 500, 'INR',
+        ), $actor, 'register uncertain worker payout obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:worker-unknown', 'provider:worker', 'bank:worker', 'INR',
+            [['obligation_reference' => 'obligation:worker-unknown', 'amount_minor' => 500]],
+            'payout:worker:uncertain',
+        ), $actor, 'prepare uncertain payout worker');
+        $provider = new class implements CommercialPayoutProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'bank:worker';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+        $worker = new CommercialPayoutExecutionWorker($payouts, $provider);
+
+        self::assertNull($worker->execute($payout, 1, $actor, 'retain uncertain payout outcome'));
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+        self::assertSame(1, $provider->calls);
+    }
+
+    public function test_database_rejects_a_payout_revision_without_corresponding_history(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:history-guard', 'provider:one', 500, 'INR',
+        ), $actor, 'register payout history guard obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:history-guard', 'amount_minor' => 500]], 'payout:key:history-guard',
+        ), $actor, 'create payout for history guard');
+
+        DB::table('commercial_payouts')->where('id', $payout->value)->update(['revision' => 2]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_payout_parent_history_alignment IMMEDIATE');
+    }
+
+    public function test_database_rejects_a_payout_amount_that_differs_from_its_allocations(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:allocation-guard', 'provider:one', 500, 'INR',
+        ), $actor, 'register payout allocation guard obligation');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:allocation-guard', 'amount_minor' => 500]], 'payout:key:allocation-guard',
+        ), $actor, 'create payout for allocation guard');
+
+        DB::table('commercial_payouts')->where('id', $payout->value)->update(['amount_minor' => 400]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_payout_parent_allocation_alignment IMMEDIATE');
+    }
+
+    public function test_database_rejects_allocations_that_exceed_the_settlement_obligation(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligation = $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:settlement-1', 'obligation:capacity-guard', 'provider:one', 1000, 'INR',
+        ), $actor, 'register payout capacity guard obligation');
+        $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:settlement-1', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:capacity-guard', 'amount_minor' => 600]], 'payout:key:capacity-first',
+        ), $actor, 'reserve first payout capacity');
+
+        $payout = CanonicalIdentifier::generate();
+        DB::table('commercial_payouts')->insert([
+            'id' => $payout->value,
+            'context_reference' => 'commercial-account:settlement-1',
+            'beneficiary_reference' => 'provider:one',
+            'method_reference' => 'bank:test',
+            'amount_minor' => 500,
+            'currency' => 'INR',
+            'idempotency_key' => 'payout:key:capacity-second',
+            'state' => CommercialPayoutState::Pending->value,
+            'revision' => 1,
+            'snapshot' => json_encode(['payout_id' => $payout->value, 'state' => 'pending'], JSON_THROW_ON_ERROR),
+            'actor_reference' => $actor->value,
+            'reason' => 'create over-allocated payout fixture',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('commercial_payout_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'payout_id' => $payout->value,
+            'obligation_id' => $obligation->value,
+            'amount_minor' => 500,
+            'currency' => 'INR',
+            'created_at' => now(),
+        ]);
+
+        $this->expectException(QueryException::class);
+        DB::statement('SET CONSTRAINTS commercial_allocation_obligation_capacity_guard IMMEDIATE');
     }
 
     public function test_rejects_wrong_beneficiary_and_over_allocation_while_cancel_releases_reservation(): void
