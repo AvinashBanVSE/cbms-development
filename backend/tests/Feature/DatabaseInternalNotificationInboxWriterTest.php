@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Communication\DatabaseInternalNotificationInboxWriter;
+use App\Application\Communication\InternalNotificationPersistenceWorkflow;
+use App\Application\Communication\NotificationDeliveryLedger;
+use App\Application\Communication\NotificationDeliveryEvidenceType;
 use App\Application\Communication\RenderedMessage;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
@@ -59,6 +62,31 @@ final class DatabaseInternalNotificationInboxWriterTest extends TestCase
         }
         self::assertSame('This is a test notification.', DB::table('communication_notification_inbox_items')
             ->where('delivery_id', $delivery->value)->value('content'));
+    }
+
+    public function test_successful_internal_persistence_records_evidence_for_the_exact_dispatching_attempt(): void
+    {
+        $delivery = $this->delivery();
+        $actor = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::fromString(DB::table('communication_notification_deliveries')
+            ->where('id', $delivery->value)->value('claimed_by'));
+        $ledger = new NotificationDeliveryLedger;
+        $attempt = DB::transaction(function () use ($ledger, $delivery, $worker, $actor): CanonicalIdentifier {
+            $attempt = $ledger->prepareAttempt($delivery, 2, $worker, 'prepare in-app attempt');
+            $ledger->beginAttempt($attempt, 1, $worker, 'begin in-app attempt');
+
+            return $attempt;
+        });
+        $workflow = new InternalNotificationPersistenceWorkflow(new DatabaseInternalNotificationInboxWriter, $ledger);
+
+        $item = DB::transaction(fn (): string => $workflow->persist(
+            $delivery, $attempt, $worker, $this->message(), $actor, 'persist internal notice'));
+
+        $evidence = DB::table('communication_notification_delivery_evidence')->where('attempt_id', $attempt->value)->first();
+        self::assertNotNull($evidence);
+        self::assertSame(NotificationDeliveryEvidenceType::InternalPersistenceConfirmed->value, $evidence->evidence_type);
+        self::assertSame('inbox-item.'.$item, $evidence->evidence_reference);
+        self::assertNull($evidence->provider_reference);
     }
 
     public function test_writer_rejects_non_in_app_and_expired_claims(): void
