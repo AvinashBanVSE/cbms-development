@@ -44,9 +44,10 @@ final class RecordNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new RecordNotificationRecipientSelector($reader));
+        $request = $this->request($record, $occurredAt);
+        $registry->registerForCapability($request->capability, new RecordNotificationRecipientSelector($reader));
 
-        $selection = $registry->resolve($this->request($record, $occurredAt));
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([$record, 'organization', 'org-1', 'support.communication', 'event', $occurredAt], $reader->received);

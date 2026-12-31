@@ -38,9 +38,10 @@ final class ContextNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new ContextNotificationRecipientSelector($reader));
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new ContextNotificationRecipientSelector($reader));
 
-        $selection = $registry->resolve($this->request());
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame(['organization', 'org-1', 'support.communication', 'current_authorized', null], $reader->received);

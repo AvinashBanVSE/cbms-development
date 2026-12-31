@@ -66,7 +66,7 @@ final class DatabaseNotificationEventOccurrenceReaderTest extends TestCase imple
                 )];
             }
         };
-        $registry->register($selector);
+        $registry->registerForCapability($this->capability(), $selector);
         $occurrence = (new DatabaseNotificationEventOccurrenceReader())->forRegisteredConsumer(
             $occurrenceId, 'notification.worker',
         );

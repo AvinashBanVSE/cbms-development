@@ -38,9 +38,10 @@ final class ActorSubjectNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new ActorSubjectNotificationRecipientSelector($reader, 'actor'));
+        $request = $this->request(actor: 'actor:synthetic');
+        $registry->registerForCapability($request->capability, new ActorSubjectNotificationRecipientSelector($reader, 'actor'));
 
-        $selection = $registry->resolve($this->request(actor: 'actor:synthetic'));
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame(['actor', 'actor:synthetic', 'main', 'portal-1', 'account.security', 'current_authorized', null], $reader->received);

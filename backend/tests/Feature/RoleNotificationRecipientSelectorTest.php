@@ -38,9 +38,10 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new RoleNotificationRecipientSelector($reader, 'role'));
+        $request = $this->request($role);
+        $registry->registerForCapability($request->capability, new RoleNotificationRecipientSelector($reader, 'role'));
 
-        $selection = $registry->resolve($this->request($role));
+        $selection = $registry->resolve($request);
 
         self::assertSame($candidates, $selection->recipients);
         self::assertSame([$role, 'main', 'portal-1', 'account.security', 'current_authorized', null], $reader->received);
@@ -56,9 +57,10 @@ final class RoleNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new RoleNotificationRecipientSelector($reader, 'role'));
+        $request = $this->request('018f2b1a-9c10-7abc-8def-0123456789ab');
+        $registry->registerForCapability($request->capability, new RoleNotificationRecipientSelector($reader, 'role'));
 
-        self::assertSame([], $registry->resolve($this->request('018f2b1a-9c10-7abc-8def-0123456789ab'))->recipients);
+        self::assertSame([], $registry->resolve($request)->recipients);
     }
 
     public function test_candidate_for_another_context_fails_closed(): void

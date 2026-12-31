@@ -37,9 +37,10 @@ final class SpecificUserNotificationRecipientSelectorTest extends TestCase
         };
         $selector = new SpecificUserNotificationRecipientSelector($reader, 'account');
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register($selector);
+        $request = $this->request($account, $occurredAt);
+        $registry->registerForCapability($request->capability, $selector);
 
-        $resolved = $registry->resolve($this->request($account, $occurredAt));
+        $resolved = $registry->resolve($request);
 
         self::assertSame('specific_user', $selector->family());
         self::assertSame([$candidate], $resolved->recipients);

@@ -36,9 +36,10 @@ final class ExternalNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new ExternalNotificationRecipientSelector($reader, 'external_recipient'));
+        $request = $this->request($reference);
+        $registry->registerForCapability($request->capability, new ExternalNotificationRecipientSelector($reader, 'external_recipient'));
 
-        $selection = $registry->resolve($this->request($reference));
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([

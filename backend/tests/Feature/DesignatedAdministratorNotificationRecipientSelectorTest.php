@@ -36,9 +36,10 @@ final class DesignatedAdministratorNotificationRecipientSelectorTest extends Tes
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new DesignatedAdministratorNotificationRecipientSelector($reader));
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new DesignatedAdministratorNotificationRecipientSelector($reader));
 
-        $selection = $registry->resolve($this->request());
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame(['organization', 'org-1', 'support.communication', 'current_authorized', null], $reader->received);

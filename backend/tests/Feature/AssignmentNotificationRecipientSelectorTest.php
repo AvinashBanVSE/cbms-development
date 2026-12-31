@@ -43,9 +43,10 @@ final class AssignmentNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new AssignmentNotificationRecipientSelector($reader));
+        $request = $this->request($assignment, 4);
+        $registry->registerForCapability($request->capability, new AssignmentNotificationRecipientSelector($reader));
 
-        $selection = $registry->resolve($this->request($assignment, 4));
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([$assignment, 4, 'organization', 'org-1', 'support.communication', 'current_authorized', null], $reader->received);

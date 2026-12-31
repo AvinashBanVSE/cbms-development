@@ -41,11 +41,12 @@ final class WorkflowNotificationRecipientSelectorTest extends TestCase
             }
         };
         $registry = new NotificationRecipientSelectorRegistry;
-        $registry->register(new WorkflowNotificationRecipientSelector($reader, [
+        $request = $this->request();
+        $registry->registerForCapability($request->capability, new WorkflowNotificationRecipientSelector($reader, [
             'support.workflow_reviewer' => 'eligible_reviewer',
         ]));
 
-        $selection = $registry->resolve($this->request());
+        $selection = $registry->resolve($request);
 
         self::assertSame([$candidate], $selection->recipients);
         self::assertSame([
