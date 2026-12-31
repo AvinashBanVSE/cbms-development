@@ -16,7 +16,42 @@ final readonly class AuthorizedNotificationPreferenceOperations
     public function __construct(
         private DatabaseNotificationPreferenceFactStore $facts,
         private AuthorityChangeGuard $authority,
+        private NotificationPreferenceEvaluator $evaluator = new NotificationPreferenceEvaluator,
     ) {}
+
+    /** @param array<string,list<string>> $applicableScopeReferences */
+    public function assessOwn(
+        CanonicalIdentifier $actor,
+        string $accountContextReference,
+        string $purpose,
+        string $channel,
+        string $reason,
+        array $applicableScopeReferences = [],
+    ): NotificationPreferenceEvaluation {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+            throw new InvalidArgumentException('Notification preference operation is unavailable.');
+        }
+
+        return DB::transaction(function () use ($actor, $accountContextReference, $purpose, $channel,
+            $reason, $applicableScopeReferences): NotificationPreferenceEvaluation {
+            SecurityChangeFence::acquire();
+            $this->authority->verify('notification_preferences.read_own', $actor, [], [
+                'recipient_account_reference' => $actor->value,
+                'account_context_reference' => $accountContextReference,
+                'purpose' => $purpose,
+                'channel' => $channel,
+            ], $reason);
+
+            return $this->evaluator->evaluate(
+                $actor->value,
+                $accountContextReference,
+                $purpose,
+                $channel,
+                $this->facts->currentForAccountContext($actor->value, $accountContextReference),
+                $applicableScopeReferences,
+            );
+        }, 3);
+    }
 
     public function changeOwn(CanonicalIdentifier $actor, NotificationPreferenceFact $fact, string $reason): int
     {

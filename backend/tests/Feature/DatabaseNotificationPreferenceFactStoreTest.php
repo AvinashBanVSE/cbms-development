@@ -142,6 +142,36 @@ final class DatabaseNotificationPreferenceFactStoreTest extends TestCase
             DB::table('communication_notification_preference_facts')->where('recipient_account_reference', $account->value)->value('value'));
     }
 
+    public function test_own_assessment_passes_current_authority_before_returning_preference(): void
+    {
+        $account = $this->account();
+        $store = new DatabaseNotificationPreferenceFactStore;
+        DB::transaction(fn (): int => $store->append(
+            $this->fact($account, NotificationPreferenceValue::Disable, 'preference-own-read'),
+            $account,
+            'disable optional notifications',
+        ));
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after,
+                string $reason): void
+            {
+                $this->calls++;
+                if ($operation !== 'notification_preferences.read_own' || $actor?->value !== $after['recipient_account_reference']) {
+                    throw new InvalidArgumentException('Notification preference authority unavailable.');
+                }
+            }
+        };
+        $operations = new AuthorizedNotificationPreferenceOperations($store, $guard);
+
+        $result = $operations->assessOwn($account, 'context-1', 'account.security', 'email', 'read own preference');
+
+        self::assertSame(NotificationPreferenceDecision::Disabled, $result->decision);
+        self::assertSame(1, $guard->calls);
+    }
+
     private function account(): CanonicalIdentifier
     {
         $id = CanonicalIdentifier::generate();
