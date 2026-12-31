@@ -104,6 +104,26 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         );
     }
 
+    public function test_finalization_admission_rejects_request_keys_over_the_execution_identity_limit(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = new class implements ProtectedInstallationFinalizationReadiness
+        {
+            public function assertReady(InstallationStagingPlan $plan, InstallationStagingReconciliation $reconciliation): void
+            {
+                throw new \LogicException('Readiness must not run for an invalid finalization request key.');
+            }
+        };
+
+        try {
+            $this->admission($readiness)->admit($plan, $reconciliation,
+                'Confirm exact protected installation target', str_repeat('k', 151));
+            self::fail('An oversized finalization request key was accepted.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
     /** @return array{0: InstallationStagingPlan, 1: InstallationStagingReconciliation} */
     private function stagedPlan(): array
     {

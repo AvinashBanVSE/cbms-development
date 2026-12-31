@@ -23,6 +23,8 @@ final class ProtectedInstallationFinalizationAdmission implements ProtectedInsta
 
     private const OPERATION = 'installation.finalization-admit';
 
+    private const MAX_REQUEST_KEY_BYTES = 150;
+
     public function __construct(
         private readonly DomainTransactionBoundary $transactions,
         private readonly ProtectedConsoleAuthority $console,
@@ -38,7 +40,8 @@ final class ProtectedInstallationFinalizationAdmission implements ProtectedInsta
     ): InstallationFinalizationAdmission {
         $this->assertBinding($plan, $reconciliation);
         $confirmation = trim($confirmation);
-        if ($confirmation === '' || strlen($confirmation) > 255 || trim($requestKey) === '' || strlen($requestKey) > 255) {
+        if ($confirmation === '' || strlen($confirmation) > 255 || trim($requestKey) === ''
+            || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
             throw new InvalidArgumentException('Installation confirmation unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);
