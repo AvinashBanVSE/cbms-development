@@ -360,9 +360,10 @@ final class CommercialCatalogueDefinitionStore
             ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
             ->where('catalogues.stable_reference', $priceBook->productReference)
             ->where('versions.version', $priceBook->productVersion)
+            ->where('versions.state', CommercialCatalogueVersionState::Published->value)
             ->exists();
         if (! $exists) {
-            throw new InvalidArgumentException('Commercial price book product version is unavailable.');
+            throw new InvalidArgumentException('Commercial price book requires a published product version.');
         }
     }
 

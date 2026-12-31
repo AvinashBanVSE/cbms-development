@@ -682,12 +682,21 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             self::assertStringContainsString('product version', strtolower($exception->getMessage()));
         }
 
-        $store->registerDraft(new CommercialCatalogueDefinition(
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'missing.product', 1,
-            ['family' => 'service_provider', 'module_references' => ['module.core'], 'entitlement_references' => [],
+            ['family' => 'service_provider', 'module_references' => [], 'entitlement_references' => [],
                 'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register referenced product');
+        try {
+            $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'reject unpublished product version');
+            self::fail('A price book referencing a Draft product version was published.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial price book requires a published product version.', $exception->getMessage());
+        }
+        $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish referenced product');
         self::assertSame(2, $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
             $actor, 'publish bound price book'));
     }
