@@ -43,17 +43,15 @@ final class SupportSlaThresholdPolicyTest extends TestCase
     {
         $target = PHP_INT_MAX;
         $policy = new SupportSlaThresholdPolicy(
-            SupportSlaCycleType::Resolution, $target, ['0.9000'], false,
+            SupportSlaCycleType::Resolution, $target, ['0.9000', '1.0000'], false,
         );
-        $numerator = 9000;
-        $denominator = 10000;
-        $whole = intdiv($target, $denominator);
-        $remainder = $target % $denominator;
-        $cutoff = ($whole * $numerator)
-            + intdiv(($remainder * $numerator) + $denominator - 1, $denominator);
+        // 0.9 is exactly 9/10; split quotient/remainder to keep this oracle
+        // independent from the production four-decimal threshold calculation.
+        $cutoff = (intdiv($target, 10) * 9) + intdiv((($target % 10) * 9) + 9, 10);
 
         self::assertSame([], $policy->reachedThresholds($cutoff - 1));
         self::assertSame(['0.9000'], $policy->reachedThresholds($cutoff));
+        self::assertSame(['0.9000', '1.0000'], $policy->reachedThresholds($target));
     }
 
     public function test_countable_seconds_exclude_only_enabled_customer_wait_intervals(): void
