@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Commercial;
+
+use App\Application\Provisioning\CreationCapacity;
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+
+/** Current, server-resolved onboarding terms. Never deserialize a client selection into this contract. */
+final readonly class CommercialInitialOffer
+{
+    public function __construct(
+        public CommercialSubscriptionDefinition $subscription,
+        public CommercialSubscriptionState $activation,
+        public ?CanonicalIdentifier $provider,
+        public string $commercialContext,
+        public CreationCapacity $capacity,
+        public int $reservationSeconds,
+        public string $acceptanceReference,
+        public string $activationEvidence,
+    ) {
+        if (! in_array($activation, [CommercialSubscriptionState::Trial, CommercialSubscriptionState::Active], true)
+            || ($activation === CommercialSubscriptionState::Trial && $subscription->effectiveUntil === null)
+            || $reservationSeconds < 1 || $capacity->user === null || $capacity->businessUnit !== null) {
+            throw new InvalidArgumentException('Initial commercial terms are unavailable.');
+        }
+        foreach ([$acceptanceReference, $activationEvidence, $commercialContext, $capacity->user] as $reference) {
+            if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $reference)) {
+                throw new InvalidArgumentException('Initial commercial reference is unavailable.');
+            }
+        }
+    }
+}

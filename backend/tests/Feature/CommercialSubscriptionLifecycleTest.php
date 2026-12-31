@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Authorization\TemplateSelection;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
@@ -12,11 +13,18 @@ use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
+use App\Application\Commercial\CommercialInitialOffer;
+use App\Application\Commercial\CommercialInitialProvisioning;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
+use App\Application\Execution\CapacityReservation;
+use App\Application\Execution\TrustedContext;
+use App\Application\Provisioning\CreationCapacity;
+use App\Application\Provisioning\CreationPlan;
+use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
@@ -38,6 +46,62 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
         $this->operations[] = $operation;
+    }
+
+    public function test_initial_trial_selection_reserves_first_user_and_rolls_back_when_capacity_is_missing(): void
+    {
+        [$actor] = $this->storeWithActiveProduct();
+        $this->travelTo(new DateTimeImmutable('2028-05-01T00:00:00Z'));
+        $trusted = TrustedContext::fromVerifiedFacts($actor, $actor, 'main', CanonicalIdentifier::generate(), 'provisioning');
+        $business = CanonicalIdentifier::generate();
+        $binding = hash('sha256', 'test-initial-account');
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null,
+            new TemplateSelection(CanonicalIdentifier::generate(), 1), false, $binding);
+        $legal = CanonicalIdentifier::generate();
+        $professional = CanonicalIdentifier::generate();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal->value, 'legal_name' => 'Fixture', 'legal_form' => 'Company',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional->value, 'trading_name' => 'Fixture', 'legal_identity_id' => $legal->value,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->insert([
+            'id' => $business->value, 'kind' => 'organization', 'professional_identity_id' => $professional->value,
+            'state' => 'Draft', 'version' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_provider_relationships')->insert([
+            'organization_id' => $business->value, 'provider_kind' => 'main', 'version' => 1,
+            'effective_at' => DB::raw('clock_timestamp()'),
+        ]);
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'business-identity', 'operation' => $plan->operation(),
+            'context_key' => $trusted->context->value, 'request_key' => $attempt, 'status' => 'pending',
+            'request_binding' => $plan->binding($trusted), 'fingerprint' => hash('sha256', $attempt), 'created_at' => now(),
+        ]);
+        $terms = new CommercialSubscriptionDefinition(CommercialSubscriptionFamily::Customer, $business->value,
+            'commercial-account:customer-1', 'customer.base', 1, ['terms_reference' => 'test.trial'],
+            new DateTimeImmutable('2028-05-01T00:00:00Z'), new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        $offer = new CommercialInitialOffer($terms, CommercialSubscriptionState::Trial, null, 'main-portal:direct',
+            new CreationCapacity('users.fixture', null, null), 60, 'acceptance:fixture', 'approval:fixture');
+        $commercial = new CommercialInitialProvisioning($this, new CapacityReservation);
+        foreach ([[], [$offer, $offer], [$offer]] as $candidates) {
+            try {
+                $commercial->establish($trusted, $plan, $attempt, null, $candidates, 'deny incomplete activation');
+                self::fail('Missing, ambiguous or unfunded trial established.');
+            } catch (InvalidArgumentException $error) {
+                self::assertSame(count($candidates) === 1 ? 'Unknown capacity pool.' : 'Initial Trial selection is missing or ambiguous.',
+                    $error->getMessage());
+            }
+            self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        }
+        DB::table('capacity_pools')->insert(['pool_key' => 'users.fixture', 'limit_value' => 1, 'version' => 1]);
+        $commercial->establish($trusted, $plan, $attempt, null, [$offer], 'establish accepted trial');
+        self::assertSame('trial', DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->value('state'));
+        self::assertSame($binding, DB::table('capacity_allocations')->where('attempt_id', $attempt)
+            ->where('state', 'reserved')->value('subject_key'));
     }
 
     public function test_creates_pending_subscription_with_immutable_terms_and_history(): void
