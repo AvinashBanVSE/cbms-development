@@ -279,9 +279,9 @@ final class CommercialCatalogueDefinitionStore
             ]);
             if ($target === CommercialCatalogueVersionState::Published
                 && $definition->recordType === CommercialCatalogueRecordType::Product) {
-                $this->persistProductEntitlementBindings(
-                    $rowId, CommercialProductDefinition::fromArray($definition->definition),
-                );
+                $product = CommercialProductDefinition::fromArray($definition->definition);
+                $this->persistProductModuleBindings($rowId, $product);
+                $this->persistProductEntitlementBindings($rowId, $product);
             }
             $this->history($catalogueId, $rowId, $next, 'version_'.$target->value, $from,
                 $target, $actor, $reason, $after);
@@ -660,6 +660,27 @@ final class CommercialCatalogueDefinitionStore
                 'product_version_id' => $productVersionId,
                 'entitlement_reference' => $reference,
                 'entitlement_version' => $this->integerValue($version->version),
+                'created_at' => now(),
+            ]);
+        }
+    }
+
+    private function persistProductModuleBindings(string $productVersionId, CommercialProductDefinition $product): void
+    {
+        foreach ($product->moduleReferences as $reference) {
+            $version = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')->sharedLock()->first(['versions.version']);
+            if ($version === null) {
+                throw new InvalidArgumentException('Commercial product Module has no exact Published version.');
+            }
+            DB::table('commercial_product_module_bindings')->insert([
+                'product_version_id' => $productVersionId,
+                'module_reference' => $reference,
+                'module_version' => $this->integerValue($version->version),
                 'created_at' => now(),
             ]);
         }
