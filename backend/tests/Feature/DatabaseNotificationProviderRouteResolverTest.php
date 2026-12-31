@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Communication\DatabaseNotificationProviderRouteResolver;
 use App\Application\Communication\NotificationProviderRouteDispatchAdmission;
 use App\Application\Communication\ProviderChannel;
+use App\Application\Communication\ProviderEmailSubmission;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ final class DatabaseNotificationProviderRouteResolverTest extends TestCase
     public function test_route_resolution_fails_closed_when_no_active_exact_scope_route_exists(): void
     {
         $admission = new class implements NotificationProviderRouteDispatchAdmission {
-            public function assertCurrent(array $snapshot): void
+            public function assertCurrent(array $snapshot, ?ProviderEmailSubmission $submission = null): void
             {
                 throw new \RuntimeException('Route admission must not run when there are no persisted matching routes.');
             }
@@ -43,7 +44,7 @@ final class DatabaseNotificationProviderRouteResolverTest extends TestCase
     public function test_route_resolution_requires_transaction_and_supported_channel(): void
     {
         $admission = new class implements NotificationProviderRouteDispatchAdmission {
-            public function assertCurrent(array $snapshot): void {}
+            public function assertCurrent(array $snapshot, ?ProviderEmailSubmission $submission = null): void {}
         };
         $resolver = new DatabaseNotificationProviderRouteResolver($admission);
         try {

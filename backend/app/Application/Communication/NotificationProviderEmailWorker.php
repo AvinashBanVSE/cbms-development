@@ -63,7 +63,7 @@ final readonly class NotificationProviderEmailWorker
             $this->routes->assertCurrent($snapshot + [
                 'adapter_identity' => $connection->adapterIdentity,
                 'adapter_version' => $connection->adapterVersion,
-            ]);
+            ], $input->submission);
             $this->assertCurrentEligibility($snapshot, $input);
             $this->deliveries->bindRecipientEndpoint(
                 $attempt,
@@ -112,7 +112,7 @@ final readonly class NotificationProviderEmailWorker
             $this->routes->assertCurrent($snapshot + [
                 'adapter_identity' => $connection->adapterIdentity,
                 'adapter_version' => $connection->adapterVersion,
-            ]);
+            ], $input->submission);
             $this->assertCurrentEligibility($snapshot, $input);
             if ($snapshot['recipient_endpoint_reference'] !== $input->recipientEndpointReference) {
                 throw new InvalidArgumentException('Notification provider endpoint binding is unavailable or stale.');

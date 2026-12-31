@@ -22,7 +22,7 @@ final readonly class DatabaseNotificationProviderRouteDispatchAdmission implemen
      *     credential_generation:int,sender_identity_reference:string,adapter_identity:string,adapter_version:int
      * } $snapshot
      */
-    public function assertCurrent(array $snapshot): void
+    public function assertCurrent(array $snapshot, ?ProviderEmailSubmission $submission = null): void
     {
         if (DB::transactionLevel() < 1 || $snapshot['channel'] !== ProviderChannel::Email->value) {
             throw new InvalidArgumentException('Notification provider route admission is unavailable.');
@@ -77,7 +77,9 @@ final readonly class DatabaseNotificationProviderRouteDispatchAdmission implemen
         if ($sender->state !== ProviderConfigurationState::Active->value
             || $sender->connection_id !== $connection->id || $sender->channel !== $snapshot['channel']
             || $sender->purpose !== $snapshot['purpose']
-            || ($senderDetails['external_identity_reference'] ?? null) !== $snapshot['sender_identity_reference']) {
+            || ($senderDetails['external_identity_reference'] ?? null) !== $snapshot['sender_identity_reference']
+            || ($submission !== null && (($senderDetails['email_address'] ?? null) !== $submission->senderAddress
+                || ($senderDetails['display_name'] ?? null) !== $submission->senderName))) {
             throw new InvalidArgumentException('Notification provider route admission is unavailable.');
         }
 

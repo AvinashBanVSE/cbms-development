@@ -59,7 +59,9 @@ final readonly class ProviderConfigurationDraft
                 && $this->connection !== null && $this->channel !== null && $this->purpose !== null
                 && $this->senderIdentity === null && $this->externalRegistration === null
                 && $this->channelContractVersion === null && $this->channelContractRevision === null
-                && $this->hasStringDetail('external_identity_reference'),
+                && ($this->channel === ProviderChannel::Email
+                    ? $this->hasEmailSenderDetails()
+                    : $this->hasStringDetail('external_identity_reference')),
             ProviderConfigurationKind::ExternalRegistration => $this->providerDefinition === null
                 && $this->connection !== null && $this->channel !== null && $this->purpose !== null
                 && $this->externalRegistration === null && $this->channelContractVersion === null
@@ -86,6 +88,18 @@ final readonly class ProviderConfigurationDraft
     {
         return $this->hasExactKeys([$key])
             && $this->hasStringValue($key);
+    }
+
+    private function hasEmailSenderDetails(): bool
+    {
+        $name = $this->details['display_name'] ?? null;
+
+        return $this->hasExactKeys(['display_name', 'email_address', 'external_identity_reference'])
+            && $this->hasStringValue('external_identity_reference')
+            && EmailEndpointValidator::accepts($this->details['email_address'] ?? null)
+            && is_string($name) && $name !== '' && $name === trim($name)
+            && mb_strlen($name) <= 150 && mb_check_encoding($name, 'UTF-8')
+            && preg_match('/[\x00-\x1F\x7F]/', $name) !== 1;
     }
 
     private function hasStringValue(string $key): bool
