@@ -141,6 +141,7 @@ final class NotificationDigestLedger
         $eligibilityRequest = new NotificationDigestItemEligibilityRequest(
             $collection,
             $eventOccurrence,
+            $itemReference,
             DatabaseRow::string($row, 'recipient_reference'),
             $recipientContextKind,
             $recipientContextReference,
@@ -149,6 +150,7 @@ final class NotificationDigestLedger
         $eligibilityEvidence = $this->itemEligibility->admit($eligibilityRequest);
         if ($eligibilityEvidence->collectionReference !== $collection->value
             || $eligibilityEvidence->eventOccurrenceReference !== $eventOccurrence->value
+            || $eligibilityEvidence->itemReference !== $itemReference
             || $eligibilityEvidence->recipientReference !== $eligibilityRequest->recipientReference
             || $eligibilityEvidence->contextKind !== $recipientContextKind
             || $eligibilityEvidence->contextReference !== $recipientContextReference

@@ -67,7 +67,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $this->expectExceptionMessage('Notification digest item eligibility authority is unavailable.');
         (new \App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard)->admit(
             new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
-                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'recipient-reference',
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item', 'recipient-reference',
                 'main', 'portal.fixture', 'account.security',
             ),
         );
@@ -568,8 +568,8 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
         \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
     ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
         return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
-            $request->collection->value, $request->eventOccurrence->value, $request->recipientReference,
-            $request->contextKind, $request->contextReference, $request->purpose,
+            $request->collection->value, $request->eventOccurrence->value, $request->itemReference,
+            $request->recipientReference, $request->contextKind, $request->contextReference, $request->purpose,
             'fixture:authorization', 'fixture:classification', 'fixture:recipient-eligibility',
         );
     }

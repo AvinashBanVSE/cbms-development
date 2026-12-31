@@ -13,12 +13,14 @@ final readonly class NotificationDigestItemEligibilityRequest
     public function __construct(
         public CanonicalIdentifier $collection,
         public CanonicalIdentifier $eventOccurrence,
+        public string $itemReference,
         public string $recipientReference,
         public string $contextKind,
         public string $contextReference,
         public string $purpose,
     ) {
-        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientReference) !== 1
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,199}$/D', $itemReference) !== 1
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $contextKind) !== 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $contextReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1) {

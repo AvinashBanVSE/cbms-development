@@ -12,6 +12,7 @@ final readonly class NotificationDigestItemEligibilityEvidence
     public function __construct(
         public string $collectionReference,
         public string $eventOccurrenceReference,
+        public string $itemReference,
         public string $recipientReference,
         public string $contextKind,
         public string $contextReference,
@@ -22,6 +23,7 @@ final readonly class NotificationDigestItemEligibilityEvidence
     ) {
         if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $collectionReference) !== 1
             || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $eventOccurrenceReference) !== 1
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,199}$/D', $itemReference) !== 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $recipientReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $contextKind) !== 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $contextReference) !== 1
