@@ -102,10 +102,12 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $policy = CanonicalIdentifier::generate();
         $event = CanonicalIdentifier::generate();
         $outOfWindowEvent = CanonicalIdentifier::generate();
+        $otherPurposeEvent = CanonicalIdentifier::generate();
         $eventDefinition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         DB::transaction(function () use (
-            $ledger, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent, $eventDefinition, $actor,
+            $ledger, $collection, $occurrence, $intent, $policy, $event, $outOfWindowEvent, $otherPurposeEvent,
+            $eventDefinition, $actor,
         ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
                 'id' => $occurrence->value, 'policy_version_id' => $policy->value,
@@ -124,6 +126,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $end = CarbonImmutable::now()->addHour();
             $this->insertEventOccurrence($event, $eventDefinition, $start, $actor, 'digest.event.in-window');
             $this->insertEventOccurrence($outOfWindowEvent, $eventDefinition, $end, $actor, 'digest.event.outside-window');
+            $this->insertEventOccurrence($otherPurposeEvent, $eventDefinition, $start, $actor,
+                'digest.event.other-purpose', 'account.billing');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
                 'digest-key-1', $actor, 'open digest collection');
             $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference', $start, $end,
@@ -138,6 +142,13 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 self::fail('An event at the exclusive digest window end was admitted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Notification digest event is outside its collection window.', $exception->getMessage());
+            }
+            try {
+                $ledger->addItem($collection, $otherPurposeEvent, 'other-purpose-item', 'other-purpose-membership',
+                    $actor, 'reject cross-purpose event');
+                self::fail('An event from another purpose was admitted to this digest collection.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest event purpose does not match its collection.', $exception->getMessage());
             }
             try {
                 $ledger->addItem($collection, $event, 'item-reference-1', 'membership-key-2', $actor,
@@ -403,6 +414,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         CarbonImmutable $occurredAt,
         CanonicalIdentifier $actor,
         string $code,
+        string $purpose = 'account.security',
     ): void {
         if (! DB::table('communication_event_definitions')->where('id', $definition->value)->exists()) {
             DB::table('communication_event_definitions')->insert([
@@ -414,7 +426,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         }
         DB::table('communication_event_occurrences')->insert([
             'id' => $occurrence->value, 'definition_id' => $definition->value, 'definition_revision' => 1,
-            'code' => $code, 'source' => 'digest.test', 'producer' => 'digest.test', 'purpose' => 'account.security',
+            'code' => $code, 'source' => 'digest.test', 'producer' => 'digest.test', 'purpose' => $purpose,
             'context' => '{}', 'payload' => '{}', 'occurred_at' => $occurredAt, 'outcome' => 'success',
             'related_record_reference' => null, 'correlation_reference' => null, 'causation_reference' => null,
             'operation_reference' => null, 'actor_reference' => $actor->value, 'reason' => 'seed digest event fixture',

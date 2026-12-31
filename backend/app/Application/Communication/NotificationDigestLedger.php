@@ -86,10 +86,18 @@ final class NotificationDigestLedger
         if ($row === null || DatabaseRow::string($row, 'state') !== NotificationDigestCollectionState::Open->value) {
             throw new InvalidArgumentException('Open notification digest collection is unavailable.');
         }
+        $sourceIntent = DB::table('communication_notification_intents')
+            ->where('id', DatabaseRow::string($row, 'source_intent_id'))->sharedLock()->first(['purpose']);
+        if ($sourceIntent === null) {
+            throw new InvalidArgumentException('Notification digest source intent is unavailable.');
+        }
         $event = DB::table('communication_event_occurrences')->where('id', $eventOccurrence->value)
-            ->sharedLock()->first(['occurred_at']);
+            ->sharedLock()->first(['occurred_at', 'purpose']);
         if ($event === null) {
             throw new InvalidArgumentException('Notification digest event occurrence is unavailable.');
+        }
+        if (DatabaseRow::string($event, 'purpose') !== DatabaseRow::string($sourceIntent, 'purpose')) {
+            throw new InvalidArgumentException('Notification digest event purpose does not match its collection.');
         }
         try {
             $occurredAt = CarbonImmutable::parse(DatabaseRow::string($event, 'occurred_at'))->utc();
