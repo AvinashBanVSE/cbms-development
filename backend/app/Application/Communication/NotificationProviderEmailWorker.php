@@ -54,12 +54,15 @@ final readonly class NotificationProviderEmailWorker
             || $currentEndpoint->destination !== $input->submission->recipientAddress) {
             throw new InvalidArgumentException('Notification provider recipient endpoint is unavailable or stale.');
         }
-        if ($input->deliveryEligibility->consentScope->purpose !== $snapshot['purpose']) {
+        $consentScope = $input->deliveryEligibility->consentScope;
+        if ($consentScope->purpose !== $snapshot['purpose']
+            || $consentScope->senderIdentityReference !== $snapshot['sender_identity_reference']
+            || $consentScope->businessContextReference !== $snapshot['route_context_id']) {
             throw new InvalidArgumentException('Notification provider recipient eligibility scope is unavailable or stale.');
         }
         $eligibility = $this->eligibility->assess(new NotificationRecipientDeliveryEligibilityRequest(
             $input->recipientCandidate,
-            $input->deliveryEligibility->consentScope,
+            $consentScope,
             $input->deliveryEligibility->applicablePreferenceScopeReferences,
             CarbonImmutable::now('UTC'),
         ));

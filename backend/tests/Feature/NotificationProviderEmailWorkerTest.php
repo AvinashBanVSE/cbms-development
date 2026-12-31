@@ -151,7 +151,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $recipient->reference, 'email', 'email-endpoint.'.str_repeat('a', 64), 'person@example.test',
         );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, $recipient, $endpoint, $this->deliveryEligibility($recipient, $endpoint->endpointReference),
+            $submission, $recipient, $endpoint,
+            $this->deliveryEligibility($recipient, $endpoint->endpointReference, $route->contextId->value),
             $route->route->value, 3, 'sender.notification',
         );
 
@@ -220,7 +221,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
             $recipient->reference, 'email', 'email-endpoint.'.str_repeat('b', 64), 'person@example.test',
         );
         $input = new NotificationProviderEmailDispatchInput(
-            $submission, $recipient, $endpoint, $this->deliveryEligibility($recipient, $endpoint->endpointReference),
+            $submission, $recipient, $endpoint,
+            $this->deliveryEligibility($recipient, $endpoint->endpointReference, $route->contextId->value),
             $route->route->value, 3, 'sender.notification',
         );
 
@@ -252,11 +254,13 @@ final class NotificationProviderEmailWorkerTest extends TestCase
     private function deliveryEligibility(
         NotificationRecipientCandidate $candidate,
         string $endpointReference,
+        ?string $businessContextReference = null,
     ): NotificationRecipientDeliveryEligibilityRequest {
         return new NotificationRecipientDeliveryEligibilityRequest(
             $candidate,
             new NotificationConsentScope(
-                $candidate->reference, $candidate->contextReference, $candidate->contextReference,
+                $candidate->reference, $candidate->contextReference,
+                $businessContextReference ?? $candidate->contextReference,
                 'sender.notification', 'account.security', 'email', $endpointReference, 'statement.default',
             ),
             [],
