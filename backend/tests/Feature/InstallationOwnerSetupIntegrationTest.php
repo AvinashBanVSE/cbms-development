@@ -356,6 +356,42 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertCount(1, $channel->deliveries);
     }
 
+    public function test_later_authoritative_outcome_can_reuse_the_same_provider_evidence_reference(): void
+    {
+        $channel = $this->channel();
+        $channel->failPurpose = 'installation.temporary';
+        $plan = $this->plan();
+        $reconciler = new class implements InstallationOwnerDeliveryReconciler
+        {
+            private int $calls = 0;
+
+            public function reconcile(InstallationStagingPlan $plan, string $setup, string $purpose,
+                string $deliveryReference): InstallationOwnerDeliveryReconciliation
+            {
+                $this->calls++;
+                $outcome = $this->calls === 1
+                    ? InstallationOwnerDeliveryReconciliationOutcome::Unknown
+                    : InstallationOwnerDeliveryReconciliationOutcome::Delivered;
+                return new InstallationOwnerDeliveryReconciliation($outcome, 'provider-operation:stable-1');
+            }
+        };
+        $setup = $this->ownerSetup($channel, $reconciler);
+        try {
+            $setup->begin($plan);
+            self::fail('Interrupted delivery unexpectedly succeeded.');
+        } catch (InvalidArgumentException) {
+        }
+
+        $setup->reconcileDelivery($plan, 'installation.temporary');
+        $setup->reconcileDelivery($plan, 'installation.temporary');
+        $outcomes = DB::table('installation_owner_delivery_reconciliations')->pluck('outcome')->all();
+        sort($outcomes, SORT_STRING);
+        self::assertSame(['delivered', 'unknown'], $outcomes);
+        self::assertSame('delivered', DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->value('temporary_delivery_state'));
+        self::assertCount(1, $channel->deliveries);
+    }
+
     public function test_owner_proofs_gate_password_establishment_and_one_time_totp_delivery(): void
     {
         $channel = $this->channel();
