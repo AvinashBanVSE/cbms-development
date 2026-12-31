@@ -83,7 +83,7 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
         }
     }
 
-    public function test_replaced_designation_resolves_the_historical_account_at_event_time(): void
+    public function test_replaced_designation_does_not_authorize_delivery_to_the_historical_account(): void
     {
         $reader = new DatabaseNotificationDesignatedAdministratorEligibilityReader(
             new DatabaseNotificationSpecificUserEligibilityReader,
@@ -111,9 +111,8 @@ final class DatabaseNotificationDesignatedAdministratorEligibilityReaderTest ext
             'provider', $scope->value, 'support.communication', 'current_authorized', null,
         );
 
-        self::assertNotNull($historical);
+        self::assertNull($historical);
         self::assertNotNull($current);
-        self::assertSame($previous->value, $historical->reference);
         self::assertSame($successor->value, $current->reference);
     }
 

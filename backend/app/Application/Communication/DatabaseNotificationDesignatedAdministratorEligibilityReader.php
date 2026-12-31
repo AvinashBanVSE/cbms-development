@@ -50,6 +50,11 @@ final readonly class DatabaseNotificationDesignatedAdministratorEligibilityReade
                 $accountReference = DatabaseRow::string($replacement, 'previous_account_id');
                 $designationVersion = DatabaseRow::integer($replacement, 'version') - 1;
             }
+            // Event-time designation identifies the intended candidate, but a
+            // replaced designation no longer authorizes a new delivery.
+            if ($accountReference !== DatabaseRow::string($designation, 'account_id')) {
+                return null;
+            }
         }
         $candidate = $this->accounts->eligibleCandidate(
             $accountReference, $context, $scope->value, $purpose, $eventTimeBasis,
