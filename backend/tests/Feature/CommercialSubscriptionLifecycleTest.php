@@ -40,6 +40,7 @@ use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -843,6 +844,54 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $renewal->value)->value('state'));
         self::assertSame('expired', DB::table('commercial_subscription_history')
             ->where('subscription_id', $current->value)->where('revision', 3)->value('to_state'));
+    }
+
+    public function test_database_rejects_overlapping_scheduled_subscription_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create current subscription for overlap guard');
+        CommercialSubscriptionTestSupport::activate($store, $current, 1, $actor,
+            'activate current subscription for overlap guard');
+
+        $overlap = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['terms_reference' => 'approved.overlapping.terms'],
+            new DateTimeImmutable('2028-06-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $id = CanonicalIdentifier::generate();
+        try {
+            DB::transaction(function () use ($id, $overlap, $actor): void {
+                DB::table('commercial_subscriptions')->insert([
+                    'id' => $id->value,
+                    'family' => $overlap->family->value,
+                    'subject_reference' => $overlap->subjectReference,
+                    'commercial_account_reference' => $overlap->commercialAccountReference,
+                    'product_reference' => $overlap->productReference,
+                    'product_version' => $overlap->productVersion,
+                    'accepted_terms' => $overlap->canonicalTerms(),
+                    'accepted_terms_fingerprint' => $overlap->termsFingerprint(),
+                    'effective_from' => $overlap->effectiveFrom,
+                    'effective_until' => $overlap->effectiveUntil,
+                    'state' => CommercialSubscriptionState::PendingActivation->value,
+                    'revision' => 1,
+                    'actor_reference' => $actor->value,
+                    'reason' => 'test overlapping subscription terms',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                DB::statement('SET CONSTRAINTS commercial_subscription_term_overlap_guard IMMEDIATE');
+            });
+            self::fail('The database accepted overlapping subscription terms.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('Commercial subscription terms overlap', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('id', $id->value)->exists());
     }
 
     public function test_trial_conversion_requires_exact_acceptance_and_schedules_a_new_paid_term_after_trial(): void
