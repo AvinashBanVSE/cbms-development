@@ -37,6 +37,9 @@ final readonly class SupportParticipantLedger
         ] as [$value, $max, $message]) {
             $this->requireReference($value, $max, $message);
         }
+        if (SupportConversationAuthorRole::tryFrom($participantRole) === null) {
+            throw new InvalidArgumentException('Support participant role is unavailable.');
+        }
         if (! in_array($classification, ['normal', 'sensitive'], true)) {
             throw new InvalidArgumentException('Support participant classification is unavailable.');
         }

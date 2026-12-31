@@ -74,4 +74,26 @@ final class SupportParticipantLedgerTest extends TestCase
             );
         });
     }
+
+    public function test_unregistered_participant_role_is_rejected_before_persistence(): void
+    {
+        $tickets = new SupportTicketLedger;
+        $participants = new SupportParticipantLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        $this->expectExceptionMessage('Support participant role is unavailable.');
+        DB::transaction(function () use ($tickets, $participants, $ticket, $actor): void {
+            $tickets->materializeSubmitted(
+                $ticket, 'TKT-000105', 'question', 'Unregistered role ticket', 'Details.',
+                'requester-105', 'account-105', 'organization-105', 'unit-105', 'provider-105', 'provider-105',
+                'support-ticket-key-105', $actor, 'materialize role validation ticket',
+            );
+            $participants->add(
+                CanonicalIdentifier::generate(), $ticket, 'participant-105', 'support_admin', 'account-105',
+                'support.ticket', 'synthetic-membership:105', 'normal', 'support-participant-key-105', $actor,
+                'reject unregistered participant role',
+            );
+        });
+    }
 }
