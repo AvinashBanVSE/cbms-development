@@ -415,6 +415,20 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->value('state'));
     }
 
+    public function test_snapshot_rejects_addon_terms_without_a_matching_fingerprint(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create add-on for snapshot integrity');
+        DB::table('commercial_purchased_addons')->where('id', $addon->value)->update([
+            'accepted_terms' => json_encode(['terms_reference' => 'changed.snapshot.terms'], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Purchased add-on accepted terms integrity check failed.');
+        $addons->snapshot($addon);
+    }
+
     public function test_changed_addon_terms_cannot_bypass_integrity_checks_through_cancellation(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures();
