@@ -41,23 +41,28 @@ final readonly class CommercialPaymentReconciliationStore
             // Payment state and every allocation total share one MVCC snapshot.
             // Target-invoice allocations remain stable because this transaction
             // holds the invoice row lock and allocation writers lock it too.
-            $payments = DB::table('commercial_payment_attempts as payments')
-                ->join('commercial_invoices as payment_invoices', 'payment_invoices.id', '=', 'payments.invoice_id')
-                ->where('payments.context_reference', $definition->contextReference)
+            $payments = DB::table('commercial_payment_attempts as attempts')
+                ->leftJoin('commercial_payments as recorded_payments',
+                    'recorded_payments.payment_attempt_id', '=', 'attempts.id')
+                ->join('commercial_invoices as payment_invoices', 'payment_invoices.id', '=', 'attempts.invoice_id')
+                ->where('attempts.context_reference', $definition->contextReference)
                 ->where('payment_invoices.context_reference', $definition->contextReference)
                 ->where('payment_invoices.commercial_account_reference', $invoice->commercial_account_reference)
                 ->where(function (Builder $query) use ($definition, $paymentIds): void {
-                    $query->where('payments.invoice_id', $definition->invoice->value);
+                    $query->where('attempts.invoice_id', $definition->invoice->value);
                     if ($paymentIds !== []) {
-                        $query->orWhereIn('payments.id', $paymentIds);
+                        $query->orWhereIn('attempts.id', $paymentIds);
                     }
                 })
-                ->select(['payments.id', 'payments.context_reference', 'payments.invoice_id', 'payments.state',
-                    'payments.amount_minor', 'payments.revision'])
+                ->select(['attempts.id', 'attempts.context_reference', 'attempts.invoice_id',
+                    'attempts.state', 'attempts.amount_minor', 'attempts.revision',
+                    'recorded_payments.id as commercial_payment_id',
+                    'recorded_payments.state as commercial_payment_state',
+                    'recorded_payments.amount_minor as commercial_payment_amount_minor'])
                 ->selectSub(DB::table('commercial_payment_allocations as all_allocations')
                     ->selectRaw('COALESCE(SUM(all_allocations.amount_minor), 0)')
-                    ->whereColumn('all_allocations.payment_attempt_id', 'payments.id'), 'total_allocated')
-                ->orderBy('payments.id')->get();
+                    ->whereColumn('all_allocations.payment_id', 'recorded_payments.id'), 'total_allocated')
+                ->orderBy('attempts.id')->get();
             $totals = [];
             $paymentById = [];
             foreach ($payments as $payment) {
@@ -83,30 +88,37 @@ final readonly class CommercialPaymentReconciliationStore
                     'Commercial allocation identity');
                 $paymentId = $this->stringValue($this->rowValue($allocation, 'payment_attempt_id'),
                     'Commercial allocation payment');
+                $recordedPaymentId = $this->stringValue($this->rowValue($allocation, 'payment_id'),
+                    'Commercial allocation Payment');
                 $amount = $this->integerValue($this->rowValue($allocation, 'amount_minor'));
                 $allocatedTotal = $this->safeAdd($allocatedTotal, $amount);
                 $allocatedByPayment[$paymentId] = $this->safeAdd($allocatedByPayment[$paymentId] ?? 0, $amount);
                 $payment = $paymentById[$paymentId] ?? null;
                 if ($payment === null) {
                     $exceptions[] = ['kind' => 'allocation_without_payment', 'allocation_id' => $allocationId,
-                        'payment_attempt_id' => $paymentId];
+                        'payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId];
 
                     continue;
                 }
                 if ($this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state')
                     !== CommercialPaymentAttemptState::Successful->value) {
                     $exceptions[] = ['kind' => 'allocation_without_successful_payment', 'allocation_id' => $allocationId,
-                        'payment_attempt_id' => $paymentId];
+                        'payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId];
+                }
+                if ($this->rowValue($payment, 'commercial_payment_id') !== $recordedPaymentId) {
+                    $exceptions[] = ['kind' => 'allocation_payment_binding_mismatch', 'allocation_id' => $allocationId,
+                        'payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId];
                 }
                 if ($amount > $this->integerValue($this->rowValue($payment, 'amount_minor'))) {
                     $exceptions[] = ['kind' => 'allocation_exceeds_payment', 'allocation_id' => $allocationId,
-                        'payment_attempt_id' => $paymentId];
+                        'payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId];
                 }
             }
 
             $successfulTotal = 0;
             $unresolved = [];
             $observations = [];
+            $successfulPayments = [];
             foreach ([
                 ['refund', $refundExecutions],
                 ['chargeback', $chargebackExecutions],
@@ -130,17 +142,33 @@ final readonly class CommercialPaymentReconciliationStore
                 $paymentId = $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity');
                 $state = $this->stringValue($this->rowValue($payment, 'state'), 'Commercial payment state');
                 if ($state === CommercialPaymentAttemptState::Successful->value) {
-                    $amount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
+                    $recordedPaymentId = $this->rowValue($payment, 'commercial_payment_id');
+                    if (! is_string($recordedPaymentId) || $recordedPaymentId === '') {
+                        $exceptions[] = ['kind' => 'successful_attempt_without_payment',
+                            'payment_attempt_id' => $paymentId];
+
+                        continue;
+                    }
+                    $attemptAmount = $this->integerValue($this->rowValue($payment, 'amount_minor'));
+                    $amount = $this->integerValue($this->rowValue($payment, 'commercial_payment_amount_minor'));
+                    if ($amount !== $attemptAmount) {
+                        $exceptions[] = ['kind' => 'payment_amount_binding_mismatch', 'payment_id' => $recordedPaymentId,
+                            'payment_attempt_id' => $paymentId];
+                    }
+                    $successfulPayments[] = ['payment_id' => $recordedPaymentId, 'payment_attempt_id' => $paymentId,
+                        'state' => $this->rowValue($payment, 'commercial_payment_state'), 'amount_minor' => $amount];
                     $allocated = $this->integerValue($totals[$paymentId] ?? 0);
                     $origin = $this->rowValue($payment, 'invoice_id') === $definition->invoice->value;
                     // Attribute residual funds once, to the originating invoice.
                     $share = $allocatedByPayment[$paymentId] ?? 0;
                     if ($allocated > $amount) {
-                        $exceptions[] = ['kind' => 'payment_over_allocated', 'payment_attempt_id' => $paymentId];
+                        $exceptions[] = ['kind' => 'payment_over_allocated', 'payment_id' => $recordedPaymentId,
+                            'payment_attempt_id' => $paymentId];
                     }
                     if ($origin && $allocated < $amount) {
                         $share = $this->safeAdd($share, $amount - $allocated);
-                        $observations[] = ['kind' => 'successful_payment_unallocated', 'payment_attempt_id' => $paymentId,
+                        $observations[] = ['kind' => 'successful_payment_unallocated', 'payment_id' => $recordedPaymentId,
+                            'payment_attempt_id' => $paymentId,
                             'amount_minor' => $amount - $allocated];
                     }
                     $successfulTotal = $this->safeAdd($successfulTotal, $share);
@@ -175,6 +203,7 @@ final readonly class CommercialPaymentReconciliationStore
                 : ($unresolved !== [] ? CommercialReconciliationOutcome::Uncertain : CommercialReconciliationOutcome::Matched);
             $report = ['invoice_id' => $definition->invoice->value, 'context_reference' => $definition->contextReference,
                 'invoice_total_minor' => $total, 'successful_payment_total_minor' => $successfulTotal,
+                'successful_payments' => $successfulPayments,
                 'allocated_total_minor' => $allocatedTotal, 'recorded_invoice_state' => $currentState->value,
                 'outcome' => $outcome->value, 'exceptions' => $exceptions, 'unresolved' => $unresolved,
                 'observations' => $observations];
@@ -182,12 +211,17 @@ final readonly class CommercialPaymentReconciliationStore
                 'allocation_totals' => $this->sortedTotals($totals),
                 'invoice_revision' => $this->integerValue($this->rowValue($invoice, 'revision')),
                 'payments' => array_map(fn (object $payment): array => [
-                    'id' => $this->rowValue($payment, 'id'), 'revision' => $this->rowValue($payment, 'revision'),
+                    'id' => $this->rowValue($payment, 'id'),
+                    'commercial_payment_id' => $this->rowValue($payment, 'commercial_payment_id'),
+                    'commercial_payment_state' => $this->rowValue($payment, 'commercial_payment_state'),
+                    'commercial_payment_amount_minor' => $this->rowValue($payment, 'commercial_payment_amount_minor'),
+                    'revision' => $this->rowValue($payment, 'revision'),
                     'state' => $this->rowValue($payment, 'state'), 'amount_minor' => $this->rowValue($payment, 'amount_minor'),
                 ], $payments->all()),
                 'allocations' => array_map(fn (object $allocation): array => [
-                    'id' => $this->rowValue($allocation, 'id'), 'payment_attempt_id' => $this->rowValue($allocation,
-                        'payment_attempt_id'), 'amount_minor' => $this->rowValue($allocation, 'amount_minor'),
+                    'id' => $this->rowValue($allocation, 'id'), 'payment_id' => $this->rowValue($allocation, 'payment_id'),
+                    'payment_attempt_id' => $this->rowValue($allocation, 'payment_attempt_id'),
+                    'amount_minor' => $this->rowValue($allocation, 'amount_minor'),
                 ], $allocations->all()),
                 'refund_executions' => array_map(fn (object $execution): array => [
                     'id' => $this->rowValue($execution, 'id'),

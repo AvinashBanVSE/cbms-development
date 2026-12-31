@@ -69,6 +69,15 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         self::assertSame('matched', $report['outcome']);
         self::assertSame(1500, $report['successful_payment_total_minor']);
         self::assertSame(1500, $report['allocated_total_minor']);
+        $successfulPayments = $report['successful_payments'] ?? null;
+        self::assertIsArray($successfulPayments);
+        self::assertCount(1, $successfulPayments);
+        $successfulPayment = $successfulPayments[0] ?? null;
+        self::assertIsArray($successfulPayment);
+        self::assertIsString($successfulPayment['payment_id'] ?? null);
+        self::assertNotSame($attempt->value, $successfulPayment['payment_id']);
+        self::assertSame($attempt->value, $successfulPayment['payment_attempt_id']);
+        self::assertSame('successful', $successfulPayment['state']);
         self::assertSame([], $report['exceptions']);
     }
 
