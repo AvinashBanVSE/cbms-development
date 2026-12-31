@@ -342,6 +342,22 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         ]);
 
         $acceptanceVerifier = new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
+        $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
+            'reject stale regular offer before onboarding');
+        try {
+            DB::transaction(fn () => (new CommercialInitialProvisioning(
+                $this, new CapacityReservation, $acceptanceVerifier,
+            ))->establish($trusted, $plan, $attempt, $offer, [], 'reject stale selected regular Plan'));
+            self::fail('Onboarding established a regular offer after its policy became inactive.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('Commercial policy is missing or conflicting.', $error->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->exists());
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $attempt)->exists());
+        self::assertCount(0, $acceptanceVerifier->bindings);
+
+        $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'restore the accepted regular policy for onboarding');
         DB::transaction(fn () => (new CommercialInitialProvisioning(
             $this, new CapacityReservation, $acceptanceVerifier,
         ))->establish($trusted, $plan, $attempt, $offer, [], 'establish selected regular Plan before first account'));
@@ -353,15 +369,6 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame('active', $acceptanceVerifier->bindings[0]['activation_state']);
         self::assertSame($selection->snapshot(), $acceptanceVerifier->bindings[0]['regular_offer']);
         self::assertSame($offer->binding(), $plan->selectedRegularCommercialOffer?->binding());
-
-        $catalogue->transitionCatalogue($policyCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
-            'invalidate a regular offer after selection');
-        try {
-            (new CommercialInitialOfferResolver)->assertSelectedRegular($offer);
-            self::fail('An onboarding regular offer survived policy deactivation.');
-        } catch (InvalidArgumentException $error) {
-            self::assertSame('Commercial policy is missing or conflicting.', $error->getMessage());
-        }
     }
 
     public function test_unit_creation_reserves_the_parent_subscription_business_unit_pool_without_a_unit_subscription(): void
