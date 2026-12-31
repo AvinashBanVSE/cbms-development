@@ -183,6 +183,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
             self::assertSame($expectedRecipients, $deliveries->pluck('recipient_reference')->all());
             foreach ($deliveries as $delivery) {
                 self::assertSame('synthetic-eligibility-evidence', $delivery->recipient_eligibility_evidence_reference);
+                self::assertSame('notification.worker', $delivery->recipient_consumer_reference);
                 self::assertSame($catalogue->value, $delivery->channel_catalogue_id);
             }
             $firstDeliveryId = DatabaseRow::string($deliveries->first(), 'id');
@@ -190,6 +191,8 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
                 ->where('delivery_id', $firstDeliveryId)->where('revision', 1)->first();
             self::assertSame('synthetic-eligibility-evidence',
                 json_decode($history->snapshot, true, flags: JSON_THROW_ON_ERROR)['recipient_eligibility_evidence_reference']);
+            self::assertSame('notification.worker',
+                json_decode($history->snapshot, true, flags: JSON_THROW_ON_ERROR)['recipient_consumer_reference']);
             self::assertSame('completed', DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
                 ->where('id', $occurrence->value)->value('state'));

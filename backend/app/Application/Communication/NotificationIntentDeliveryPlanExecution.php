@@ -89,6 +89,7 @@ final readonly class NotificationIntentDeliveryPlanExecution
                 $recipient->eligibilityEvidenceReference,
                 $recipient->context,
                 $recipient->contextReference,
+                $resolved->consumerReference,
             );
             $deliveryIds[] = $delivery;
         }
