@@ -42,6 +42,27 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
         self::assertSame($journal->value, $replayed->value);
     }
 
+    public function test_posting_history_is_required_and_seals_the_entry_set(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $journal = $store->post($this->definition(), $actor, 'seal journal');
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history IMMEDIATE');
+        DB::statement('SET CONSTRAINTS commercial_journal_requires_history DEFERRED');
+        try {
+            DB::transaction(static function () use ($journal): void {
+                DB::table('commercial_ledger_entries')->insert([
+                    'id' => CanonicalIdentifier::generate()->value, 'journal_id' => $journal->value,
+                    'line_reference' => 'line:late', 'account_reference' => 'account:receivable',
+                    'side' => 'debit', 'amount_minor' => 1, 'created_at' => now(),
+                ]);
+            });
+            self::fail('Posted journal accepted a late line.');
+        } catch (\Illuminate\Database\QueryException $error) {
+            self::assertStringContainsString('Commercial ledger entry is unavailable', $error->getMessage());
+        }
+        self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
+    }
+
     public function test_rejects_unbalanced_postings_unknown_accounts_closed_periods_and_conflicts(): void
     {
         [$actor, $store] = $this->fixtures();
