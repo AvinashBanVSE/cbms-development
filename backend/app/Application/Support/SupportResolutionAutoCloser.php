@@ -15,6 +15,7 @@ final readonly class SupportResolutionAutoCloser
     public function __construct(
         private SupportResolutionReminderSchedule $schedule = new SupportResolutionReminderSchedule,
         private SupportTicketLedger $tickets = new SupportTicketLedger,
+        private SupportResolutionClosureFence $closureFence = new SupportResolutionClosureFence,
     ) {}
 
     public function closeIfDue(
@@ -54,6 +55,9 @@ final readonly class SupportResolutionAutoCloser
                 throw new InvalidArgumentException('Support resolution timestamp is unavailable.', previous: $exception);
             }
             if ($this->schedule->automaticClosureAt($resolvedAt)->greaterThan($currentTime)) {
+                return null;
+            }
+            if ($this->closureFence->blocksAutomaticClosure($ticket)) {
                 return null;
             }
 

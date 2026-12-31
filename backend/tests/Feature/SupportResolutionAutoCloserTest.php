@@ -55,14 +55,35 @@ final class SupportResolutionAutoCloserTest extends TestCase
             DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
     }
 
+    public function test_active_independent_complaint_review_fences_automatic_closure(): void
+    {
+        [$ticket, $actor, $resolvedAt] = $this->resolvedTicket('SUP-AUTO-CLOSE-COMPLAINT', 'complaint');
+        DB::table('support_complaint_reviews')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'ticket_id' => $ticket->value,
+            'complaint_reference' => 'complaint-auto-close-001', 'complaint_kind' => 'service_concern',
+            'restricted_queue_reference' => 'restricted-queue', 'reviewer_reference' => 'independent-reviewer',
+            'accused_actor_reference' => 'accused-actor', 'conflict_fence_reference' => 'conflict-fence',
+            'disclosure_scope_reference' => 'disclosure-scope', 'review_purpose' => 'independent-review',
+            'independent_authority_reference' => 'authority-reference',
+            'idempotency_key' => 'complaint-review-auto-close-001', 'actor_reference' => $actor->value,
+            'reason' => 'active complaint review', 'created_at' => $resolvedAt,
+        ]);
+
+        self::assertNull((new SupportResolutionAutoCloser)->closeIfDue(
+            $ticket, $resolvedAt->addDays(7), $actor, 'must remain open during complaint review',
+        ));
+        self::assertSame(SupportTicketState::Resolved->value,
+            DB::table('support_tickets')->where('id', $ticket->value)->value('state'));
+    }
+
     /** @return array{0:CanonicalIdentifier,1:CanonicalIdentifier,2:CarbonImmutable} */
-    private function resolvedTicket(string $reference): array
+    private function resolvedTicket(string $reference, string $type = 'service_request'): array
     {
         $ticket = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $resolvedAt = CarbonImmutable::parse('2027-01-01T10:00:00Z');
         DB::table('support_tickets')->insert([
-            'id' => $ticket->value, 'ticket_reference' => $reference, 'ticket_type' => 'service_request',
+            'id' => $ticket->value, 'ticket_reference' => $reference, 'ticket_type' => $type,
             'subject' => 'Automatic closure', 'description' => 'Automatic closure description',
             'requester_reference' => 'requester-reference', 'account_context_reference' => 'account-context',
             'scope_reference' => 'support-scope', 'affected_entity_reference' => 'affected-entity',
