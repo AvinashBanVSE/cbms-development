@@ -217,6 +217,7 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         $organization = $this->activeBusiness('organization');
         $sibling = $this->activeBusiness('organization');
         $unit = $this->activeBusiness('shop', $organization);
+        $siblingUnit = $this->activeBusiness('shop', $organization);
         $writer = new BusinessPresentationSettingsGateway(new BusinessPresentationSettings(
             app(\App\Shared\Configuration\TypedConfiguration::class),
             $this,
@@ -244,7 +245,7 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
             'YYYY-MM-DD', 0, CanonicalIdentifier::generate(), 'set own unit date format'));
 
         foreach ([[$organizationContext, $sibling], [$providerContext, $organization],
-            [$organizationContext, $provider]] as [$context, $scope]) {
+            [$organizationContext, $provider], [$unitContext, $siblingUnit]] as [$context, $scope]) {
             try {
                 $writer->set($context, $scope, 'platform.date_display_format', 'YYYY-MM-DD', 0,
                     CanonicalIdentifier::generate(), 'reject cross-scope setting write');
@@ -254,6 +255,17 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
             }
         }
 
+        $wrongPurposeContext = TrustedContext::fromVerifiedFacts(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'unit', $unit->id, 'support',
+        );
+        try {
+            $writer->set($wrongPurposeContext, $unit, 'platform.date_display_format', 'DD/MM/YYYY', 0,
+                CanonicalIdentifier::generate(), 'reject non-configuration trusted context');
+            self::fail('A trusted context for another purpose changed configuration.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business presentation setting context is unavailable.', $exception->getMessage());
+        }
+
         self::assertSame(4, count($this->verified));
         self::assertSame($provider->id->value, $this->verified[0]['after']['scope_id']);
         self::assertSame($organization->id->value, $this->verified[1]['after']['scope_id']);
@@ -261,6 +273,8 @@ final class MainPortalPresentationSettingsTest extends TestCase implements Autho
         self::assertSame($unit->id->value, $this->verified[3]['after']['scope_id']);
         self::assertSame(0, DB::table('business_presentation_setting_revisions')
             ->where('scope_id', $sibling->id->value)->count());
+        self::assertSame(0, DB::table('business_presentation_setting_revisions')
+            ->where('scope_id', $siblingUnit->id->value)->count());
         self::assertTrue(DB::table('main_portal_identity')->where('id', $portal->value)->exists());
     }
 
