@@ -24,7 +24,7 @@ final readonly class ProviderEmailCallbackRequest
         foreach ($headers as $name => $value) {
             if (! is_string($name) || preg_match('/^[a-z0-9-]{1,100}$/D', $name) !== 1
                 || ! is_string($value) || strlen($value) > 8192
-                || preg_match('/[\r\n\x00]/', $value) === 1) {
+                || preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $value) === 1) {
                 throw new InvalidArgumentException('Provider Email callback request is unavailable.');
             }
         }

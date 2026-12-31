@@ -45,7 +45,7 @@ final readonly class NotificationRecipientSelectionRequest
         foreach ([$actorReference, $subjectReference, $recordReference, $assignmentReference,
             $workflowReference, $workflowStageReference] as $reference) {
             if ($reference !== null && ($reference === '' || trim($reference) !== $reference
-                || mb_strlen($reference) > 150 || preg_match('/[\r\n\x00]/', $reference) === 1)) {
+                || mb_strlen($reference) > 150 || preg_match('/[\x00-\x1F\x7F]/', $reference) === 1)) {
                 throw new InvalidArgumentException('Notification occurrence identity is unavailable.');
             }
         }

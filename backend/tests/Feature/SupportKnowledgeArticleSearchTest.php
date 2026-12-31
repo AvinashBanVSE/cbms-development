@@ -188,12 +188,28 @@ final class SupportKnowledgeArticleSearchTest extends TestCase
         };
         $search = new SupportKnowledgeArticleSearch($access);
 
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte", "control\x01byte", "del\x7Fbyte"] as $reason) {
             try {
                 $search->search('guide', 'provider-a', 'customer', null, $actor, $reason);
                 self::fail('A control character was accepted in a knowledge search reason.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Support knowledge article search is unavailable.', $exception->getMessage());
+            }
+        }
+        foreach (["gui\x01de", "gui\x7Fde"] as $query) {
+            try {
+                $search->search($query, 'provider-a', 'customer', null, $actor, 'valid search reason');
+                self::fail('A control character was accepted in a knowledge search query.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support knowledge article search is unavailable.', $exception->getMessage());
+            }
+        }
+        foreach (["provider-\x01a", "provider-\x7Fa"] as $scope) {
+            try {
+                $search->search('guide', $scope, 'customer', null, $actor, 'valid search reason');
+                self::fail('A control character was accepted in a knowledge search scope.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support knowledge article reference is unavailable.', $exception->getMessage());
             }
         }
 

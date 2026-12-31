@@ -127,6 +127,10 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         self::assertSame('version:01JSTORAGE', $snapshot->latestVersion->versionReference);
         self::assertSame('evidence:01JSTORAGE', $snapshot->latestVersion->evidenceReference);
         self::assertSame('scan:01JSTORAGE', $snapshot->latestVersion->scanEvidenceReference);
+        self::assertSame('scanner:test-qualified', $snapshot->latestVersion->scannerReference);
+        self::assertSame('scanner-version:test-1', $snapshot->latestVersion->scannerVersion);
+        self::assertSame('invoice.pdf', $snapshot->latestVersion->actualFileName?->value);
+        self::assertSame('application/pdf', $snapshot->latestVersion->actualMediaType);
         self::assertSame(1, $repository->appendVersion(
             $reference,
             $request,
@@ -208,7 +212,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             }
         });
 
-        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry"] as $reason) {
+        foreach (["read\nforged-entry", "read\rforged-entry", "read\0forged-entry", "read\x01forged-entry", "read\x7Fforged-entry"] as $reason) {
             try {
                 $repository->inspect(
                     ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST'),
@@ -238,7 +242,7 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         $repository = new DatabaseObjectStorageMetadataRepository($access);
         $search = new ObjectStorageMetadataSearch($repository, $access);
 
-        foreach (["search\nforged-entry", "search\rforged-entry", "search\0forged-entry"] as $reason) {
+        foreach (["search\nforged-entry", "search\rforged-entry", "search\0forged-entry", "search\x01forged-entry", "search\x7Fforged-entry"] as $reason) {
             try {
                 $search->byReferencePrefix(
                     'main.portal', 'object:', 'main', CanonicalIdentifier::generate(),
@@ -536,6 +540,32 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_scanner_provenance_reference_and_version_must_be_persisted_together(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:scanner-provenance-shape');
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original');
+        $this->insertVersion($object, CanonicalIdentifier::generate(), 'committed');
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table('object_storage_versions')->where('object_id', $object->value)->update([
+            'scanner_reference' => 'scanner:test-qualified',
+        ]);
+    }
+
+    public function test_scanner_observed_filename_cannot_become_a_storage_path(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:scanner-observation-shape');
+        $context = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original');
+        $this->insertVersion($object, CanonicalIdentifier::generate(), 'committed');
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table('object_storage_versions')->where('object_id', $object->value)->update([
+            'actual_file_name' => '../unsafe.pdf',
+        ]);
+    }
+
     public function test_copy_like_storage_placements_require_logical_lineage(): void
     {
         $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
@@ -636,6 +666,36 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         );
     }
 
+    public function test_history_rejects_control_characters_in_persisted_inspector_media_type(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:stored-media-control');
+        $context = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $object = $this->insertObject($reference, $context, 'original');
+        $repository = new DatabaseObjectStorageMetadataRepository(new class implements ObjectStorageAccessAuthorizer
+        {
+            public function authorize(ObjectStorageAccessRequest $request): void {}
+        });
+        $request = $this->putRequest($reference, ObjectStorageObjectKind::Original);
+        $repository->appendVersion(
+            $reference,
+            $request,
+            new ObjectStorageOperationResult(
+                ObjectStorageOperationState::Committed, $reference, $request->operationId,
+                'provider-version:stored-media-control', 'provider-evidence:stored-media-control',
+            ),
+            $this->passedScan($request, ObjectStorageFileName::fromString('report.pdf'), 'scan:stored-media-control'),
+            ObjectStorageFileName::fromString('report.pdf'), 'application/pdf', $context, $actor,
+            'store valid media type before corruption fixture',
+        );
+        DB::table('object_storage_versions')->where('operation_id', $request->operationId->value)
+            ->update(['actual_media_type' => "application/pdf\t"]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage metadata version is unavailable.');
+        $repository->history($reference, $context, $actor, 'reject unsafe persisted media type');
+    }
+
     public function test_history_fails_closed_when_the_current_version_ledger_is_inconsistent(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JTEST');
@@ -721,6 +781,10 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
         $snapshot = $repository->inspect($reference, $context, $actor, 'inspect pending write journal');
         self::assertSame(ObjectStorageOperationState::Uncertain, $snapshot->latestVersion?->operationState);
         self::assertSame('scan:journaled', $snapshot->latestVersion?->scanEvidenceReference);
+        self::assertSame('scanner:test-qualified', $snapshot->latestVersion?->scannerReference);
+        self::assertSame('scanner-version:test-1', $snapshot->latestVersion?->scannerVersion);
+        self::assertSame('journaled.pdf', $snapshot->latestVersion?->actualFileName?->value);
+        self::assertSame('application/pdf', $snapshot->latestVersion?->actualMediaType);
 
         try {
             $nextRequest = $this->putRequest($reference, ObjectStorageObjectKind::Original);
@@ -961,6 +1025,10 @@ final class ObjectStorageMetadataRepositoryTest extends TestCase
             $declaredMediaType,
             $request->contentLength,
             $request->sha256,
+            'scanner:test-qualified',
+            'scanner-version:test-1',
+            $fileName?->value,
+            $declaredMediaType,
         );
     }
 }

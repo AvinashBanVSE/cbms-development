@@ -19,12 +19,15 @@ use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDeliveryRetryPolicy;
 use App\Application\Communication\NotificationDeliveryState;
 use App\Application\Communication\NotificationIntentState;
+use App\Application\Communication\NotificationProviderEmailCallbackWorker;
 use App\Application\Communication\NotificationPolicyChannelBinding;
 use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
 use App\Application\Communication\ProviderChannel;
+use App\Application\Communication\ProviderEmailCallbackAdapter;
+use App\Application\Communication\ProviderEmailCallbackRequest;
 use App\Application\Communication\ProviderEmailEvidenceResult;
 use App\Application\Communication\ProviderEmailEvidenceState;
 use App\Application\Communication\ProviderEmailSubmissionResult;
@@ -1124,6 +1127,111 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
         });
     }
 
+    public function test_callback_worker_authenticates_provider_input_before_recording_and_deduplicates_replay(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $connection = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, 'account.security', 'main',
+            CanonicalIdentifier::generate(), 1, 1, $connection, 7,
+            'credential.callback.worker', 4, 'sender.callback.worker',
+        );
+        $attempt = DB::transaction(function () use ($ledger, $delivery, $actor, $connection, $route): CanonicalIdentifier {
+            $ledger->materializePending($delivery, null, null, 'recipient-callback-worker', 'account.security',
+                'email', 'callback-worker-delivery-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize callback worker delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(), 'claim callback worker delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare callback worker attempt', $route);
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin callback worker attempt');
+            $ledger->transitionDelivery($delivery, 2, NotificationDeliveryState::AwaitingEvidence,
+                $actor, 'await callback worker evidence');
+            $ledger->transitionAttempt($attempt, 2, NotificationDeliveryAttemptState::AwaitingEvidence,
+                null, $actor, 'await callback worker attempt evidence');
+
+            return $attempt;
+        });
+        $adapter = new class($connection, $attempt) implements ProviderEmailCallbackAdapter
+        {
+            public function __construct(
+                private readonly CanonicalIdentifier $connection,
+                private readonly CanonicalIdentifier $attempt,
+            ) {}
+
+            public function identity(): string { return 'callback.fixture'; }
+
+            public function version(): int { return 1; }
+
+            public function authenticateAndInterpret(ProviderEmailCallbackRequest $request): AuthenticatedProviderCallbackEvidence
+            {
+                return new AuthenticatedProviderCallbackEvidence(
+                    $this->connection->value, 7, 'provider-event.worker-1',
+                    'notification-attempt.'.$this->attempt->value, hash('sha256', $request->rawBody),
+                    NotificationDeliveryEvidenceType::ConfirmedDelivered, 'provider-message.worker-1',
+                    CarbonImmutable::now('UTC'),
+                );
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition(
+            'callback.fixture', 1,
+            [ProviderChannel::Email->value => [ProviderAdapterCapability::AuthenticatedCallback]],
+            emailCallbackAdapter: $adapter,
+        ));
+        $worker = new NotificationProviderEmailCallbackWorker($adapters, $ledger, $actor);
+        $request = new ProviderEmailCallbackRequest(
+            $connection->value, 7, '{"status":"delivered"}', ['x-signature' => 'synthetic-test-signature'],
+        );
+
+        self::assertTrue($worker->accept('callback.fixture', 1, $request, 'record authenticated callback worker result'));
+        self::assertFalse($worker->accept('callback.fixture', 1, $request, 'replay authenticated callback worker result'));
+        self::assertSame(1, DB::table('communication_notification_delivery_evidence')
+            ->where('attempt_id', $attempt->value)->count());
+    }
+
+    public function test_callback_worker_rejects_authenticated_evidence_for_different_payload(): void
+    {
+        $connection = CanonicalIdentifier::generate();
+        $attempt = CanonicalIdentifier::generate();
+        $adapter = new class($connection, $attempt) implements ProviderEmailCallbackAdapter
+        {
+            public function __construct(
+                private readonly CanonicalIdentifier $connection,
+                private readonly CanonicalIdentifier $attempt,
+            ) {}
+
+            public function identity(): string { return 'callback.fixture'; }
+
+            public function version(): int { return 1; }
+
+            public function authenticateAndInterpret(ProviderEmailCallbackRequest $request): AuthenticatedProviderCallbackEvidence
+            {
+                return new AuthenticatedProviderCallbackEvidence(
+                    $this->connection->value, 7, 'provider-event.worker-2',
+                    'notification-attempt.'.$this->attempt->value, hash('sha256', 'different-payload'),
+                    NotificationDeliveryEvidenceType::ConfirmedDelivered, 'provider-message.worker-2',
+                    CarbonImmutable::now('UTC'),
+                );
+            }
+        };
+        $adapters = new ProviderAdapterRegistry;
+        $adapters->register(new ProviderAdapterDefinition(
+            'callback.fixture', 1,
+            [ProviderChannel::Email->value => [ProviderAdapterCapability::AuthenticatedCallback]],
+            emailCallbackAdapter: $adapter,
+        ));
+        $worker = new NotificationProviderEmailCallbackWorker(
+            $adapters, new NotificationDeliveryLedger, CanonicalIdentifier::generate(),
+        );
+        $request = new ProviderEmailCallbackRequest(
+            $connection->value, 7, '{"status":"delivered"}', ['x-signature' => 'synthetic-test-signature'],
+        );
+
+        $this->expectExceptionMessage('Provider Email callback authentication binding is unavailable.');
+        $worker->accept('callback.fixture', 1, $request, 'reject mismatched callback bytes');
+    }
+
     public function test_authenticated_provider_callback_rejects_connection_and_replay_conflicts(): void
     {
         $ledger = new NotificationDeliveryLedger;
@@ -1320,6 +1428,41 @@ final class NotificationDeliveryLedgerTest extends TestCase implements Authority
                     ->value('evidence_type'));
             self::assertNull(DB::table('communication_notification_delivery_evidence')->where('attempt_id', $attempt->value)
                 ->value('provider_reference'));
+        });
+    }
+
+    public function test_provider_submission_replay_rejects_a_changed_transport_status(): void
+    {
+        $ledger = new NotificationDeliveryLedger;
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $observedAt = CarbonImmutable::now();
+
+        DB::transaction(function () use ($ledger, $delivery, $actor, $observedAt): void {
+            $ledger->materializePending($delivery, null, null, 'recipient-reference', 'account.security',
+                'email', 'provider-submission-status-replay-key', CarbonImmutable::now()->addHour(), $actor,
+                'materialize submission status replay delivery');
+            $ledger->claimPending($delivery, $actor, CarbonImmutable::now()->addMinute(),
+                'claim submission status replay delivery');
+            $attempt = $ledger->prepareAttempt($delivery, 2, $actor, 'prepare submission status replay attempt');
+            $ledger->beginAttempt($attempt, 1, $actor, 'begin submission status replay attempt');
+            $attemptReference = 'notification-attempt.'.$attempt->value;
+            $ledger->recordProviderEmailSubmission($attemptReference,
+                new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::Rejected, 422),
+                $observedAt, $actor, 'record original submission rejection');
+
+            try {
+                $ledger->recordProviderEmailSubmission($attemptReference,
+                    new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::Rejected, 550),
+                    $observedAt, $actor, 'reject changed submission status replay');
+                self::fail('A changed provider transport status was accepted as the same submission replay.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification provider submission result conflicts with the Attempt.',
+                    $exception->getMessage());
+            }
+
+            self::assertSame(1, DB::table('communication_notification_delivery_evidence')
+                ->where('attempt_id', $attempt->value)->count());
         });
     }
 

@@ -187,6 +187,21 @@ final class ProviderAdapterRegistryTest extends TestCase
         $registry->requireEmailCallbackAdapter('callback.fixture', 1);
     }
 
+    public function test_email_callback_headers_reject_forbidden_control_bytes_but_allow_horizontal_tab(): void
+    {
+        $request = new ProviderEmailCallbackRequest('connection.fixture', 1, '{}', ['x-signature' => "sig\tvalue"]);
+        self::assertSame("sig\tvalue", $request->headers['x-signature']);
+
+        foreach (["bad\x01value", "bad\x0Bvalue", "bad\x7Fvalue"] as $headerValue) {
+            try {
+                new ProviderEmailCallbackRequest('connection.fixture', 1, '{}', ['x-signature' => $headerValue]);
+                self::fail('A forbidden control byte was accepted in an Email callback header.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Provider Email callback request is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_callback_worker_rejects_adapter_output_not_bound_to_the_raw_payload(): void
     {
         $authenticator = new class implements ProviderEmailCallbackAdapter

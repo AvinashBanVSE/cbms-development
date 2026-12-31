@@ -141,14 +141,21 @@ final class ObjectStorageWriteWorkflowTest extends TestCase
         $metadata->expects(self::never())->method('inspect');
         $metadata->expects(self::never())->method('reserveUncertainVersion');
 
-        $this->expectExceptionMessage('Object storage operation reason unavailable.');
-        $this->workflow($adapter, new ObjectStorageContentScanResult(
+        $workflow = $this->workflow($adapter, new ObjectStorageContentScanResult(
             ObjectStorageContentScanState::Passed, 'scan:workflow', 'clean',
-        ), $metadata)->write(
-            new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
-            $request, $content, ObjectStorageFileName::fromString('supporting-document.pdf'),
-            'application/pdf', "invalid\r\nreason",
-        );
+        ), $metadata);
+        foreach (["invalid\r\nreason", "invalid\x01reason", "invalid\x7Freason"] as $reason) {
+            try {
+                $workflow->write(
+                    new ObjectStorageAccessRequest($reference, $actor, $context, 'storage.create'),
+                    $request, $content, ObjectStorageFileName::fromString('supporting-document.pdf'),
+                    'application/pdf', $reason,
+                );
+                self::fail('A control character was accepted in an object storage write reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Object storage operation reason unavailable.', $exception->getMessage());
+            }
+        }
     }
 
     public function test_metadata_failure_can_be_retried_with_the_same_idempotent_provider_operation(): void

@@ -62,6 +62,22 @@ final class ConfigurationInitializationTest extends TestCase
             ]));
     }
 
+    public function test_only_fixed_platform_boundaries_are_current_without_an_owner_fact(): void
+    {
+        self::assertTrue(ConfigurationInitialization::isCurrentSettingResolved([
+            'owner' => 'platform', 'initialCategory' => 'fixed',
+        ], false));
+        self::assertFalse(ConfigurationInitialization::isCurrentSettingResolved([
+            'owner' => 'platform', 'initialCategory' => 'approved-default',
+        ], false));
+        self::assertFalse(ConfigurationInitialization::isCurrentSettingResolved([
+            'owner' => 'platform', 'initialCategory' => 'explicit',
+        ], false));
+        self::assertTrue(ConfigurationInitialization::isCurrentSettingResolved([
+            'owner' => 'platform', 'initialCategory' => 'approved-default',
+        ], true));
+    }
+
     public function test_operation_prerequisites_read_only_registered_dependencies_and_reject_stale_values(): void
     {
         $configuration = app(TypedConfiguration::class);

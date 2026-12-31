@@ -97,22 +97,28 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
         $authority = new class implements AuthorityChangeGuard
         {
             public int $transactionLevel = 0;
+            public int $calls = 0;
+            public bool $denyOnSecondCall = false;
 
             public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
                 array $after, string $reason): void
             {
                 SecurityChangeFence::assertHeld();
+                $this->calls++;
                 $this->transactionLevel = DB::transactionLevel();
                 if ($operation !== 'support_attachments.download'
                     || ($after['ticket_id'] ?? null) === null
                     || ($after['purpose'] ?? null) !== 'support.attachment.download') {
                     throw new InvalidArgumentException('Support attachment download binding unavailable.');
                 }
+                if ($this->denyOnSecondCall && $this->calls === 2) {
+                    throw new InvalidArgumentException('Support attachment authority was revoked during retrieval.');
+                }
             }
         };
         $operations = new AuthorizedSupportAttachmentDownloadOperations($attachments, $authority, $retrieval);
 
-        DB::transaction(function () use ($tickets, $attachments, $evidence, $ticket, $attachment, $actor, $operations): void {
+        DB::transaction(function () use ($tickets, $attachments, $evidence, $ticket, $attachment, $actor, $operations, $authority): void {
             $tickets->materializeSubmitted(
                 $ticket, 'TKT-000017', 'question', 'Download ticket', 'Details.',
                 'requester-17', 'account-17', 'organization-17', 'unit-17', 'provider-17', 'provider-17',
@@ -134,6 +140,18 @@ final class AuthorizedSupportAttachmentDownloadOperationsTest extends TestCase
 
             $result = $operations->retrieve($attachment, $ticket, $actor, 'download exact attachment');
             self::assertSame('quarantine:attachment-23', $result->reference->key());
+            self::assertSame(2, $authority->calls);
+
+            // Revoke Support authority at the response-boundary check, after
+            // the storage coordinator has completed provider inspection.
+            $authority->calls = 0;
+            $authority->denyOnSecondCall = true;
+            try {
+                $operations->retrieve($attachment, $ticket, $actor, 'download exact attachment after revocation');
+                self::fail('A retrieval must not return after Support authority is revoked.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support attachment authority was revoked during retrieval.', $exception->getMessage());
+            }
         });
         self::assertSame(3, $authority->transactionLevel);
     }

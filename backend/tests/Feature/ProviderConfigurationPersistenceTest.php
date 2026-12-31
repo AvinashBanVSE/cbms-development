@@ -153,6 +153,15 @@ final class ProviderConfigurationPersistenceTest extends TestCase implements Aut
         $this->expectInvalid(fn () => new ProviderConfigurationDraft(ProviderConfigurationKind::ProviderConnection,
             $owner, $owner, 'mail:connection:stale-credential-binding', null, null, $definition, null, null, null,
             ['external_account_reference' => 'account', 'credential_reference' => 'vault:email:one', 'credential_generation' => 0]));
+        $this->expectInvalid(fn () => new ProviderConfigurationDraft(ProviderConfigurationKind::SenderIdentity,
+            $owner, $owner, 'mail:sender:missing-email-identity', ProviderChannel::Email, 'account.security',
+            null, CanonicalIdentifier::generate(), null, null,
+            ['external_identity_reference' => 'sender-one']));
+        $this->expectInvalid(fn () => new ProviderConfigurationDraft(ProviderConfigurationKind::SenderIdentity,
+            $owner, $owner, 'mail:sender:invalid-display-name', ProviderChannel::Email, 'account.security',
+            null, CanonicalIdentifier::generate(), null, null,
+            ['external_identity_reference' => 'sender-one', 'email_address' => 'sender@example.test',
+                'display_name' => "CBMS\x7f Sender"]));
         self::assertSame(2, DB::table('communication_provider_configurations')->count());
         self::assertSame(2, DB::table('communication_provider_configuration_history')->count());
     }
@@ -662,7 +671,8 @@ final class ProviderConfigurationPersistenceTest extends TestCase implements Aut
     {
         return new ProviderConfigurationDraft(ProviderConfigurationKind::SenderIdentity, $owner, $owner,
             'mail:sender:one', ProviderChannel::Email, $purpose, null, $connection, null, null,
-            ['external_identity_reference' => 'sender-one']);
+            ['external_identity_reference' => 'sender-one', 'email_address' => 'sender@example.test',
+                'display_name' => 'CBMS Sender']);
     }
 
     private function registration(

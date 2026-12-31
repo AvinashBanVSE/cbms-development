@@ -15,6 +15,7 @@ use App\Application\Communication\ProviderChannel;
 use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -66,6 +67,84 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
                     CarbonImmutable::now()->addMinute(), CarbonImmutable::now()->addMinute(),
                     'claim exact occurrence intent work'));
         });
+    }
+
+    public function test_due_occurrence_intent_pairs_are_claimed_only_after_all_time_boundaries(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $worker = CanonicalIdentifier::generate();
+        $dueOccurrence = CanonicalIdentifier::generate();
+        $dueIntent = CanonicalIdentifier::generate();
+        $futureOccurrence = CanonicalIdentifier::generate();
+        $futureIntent = CanonicalIdentifier::generate();
+        $duePolicy = CanonicalIdentifier::generate();
+        $futurePolicy = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use (
+            $coordinator, $worker, $dueOccurrence, $dueIntent, $futureOccurrence, $futureIntent,
+            $duePolicy, $futurePolicy,
+        ): void {
+            $now = CarbonImmutable::now('UTC');
+            foreach ([
+                [$dueOccurrence, $dueIntent, $duePolicy, $now->subMinute(), $now->subMinute(), 'claimable'],
+                [$futureOccurrence, $futureIntent, $futurePolicy, $now->subMinute(), $now->addMinute(), 'not-yet-eligible'],
+            ] as [$occurrence, $intent, $policy, $scheduledFor, $eligibleFrom, $suffix]) {
+                DB::table('communication_notification_schedule_occurrences')->insert([
+                    'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                    'idempotency_key' => 'due-pair-occurrence-'.$suffix,
+                    'scheduled_for' => $scheduledFor, 'eligible_from' => $eligibleFrom,
+                    'valid_until' => $now->addHour(), 'state' => 'pending', 'revision' => 1,
+                    'actor_reference' => $worker->value, 'reason' => 'due pair fixture',
+                    'created_at' => $now, 'updated_at' => $now,
+                ]);
+                DB::table('communication_notification_intents')->insert([
+                    'id' => $intent->value, 'occurrence_id' => $occurrence->value,
+                    'policy_version_id' => $policy->value, 'purpose' => 'account.security',
+                    'idempotency_key' => 'due-pair-intent-'.$suffix,
+                    'state' => 'pending', 'revision' => 1,
+                    'actor_reference' => $worker->value, 'reason' => 'due pair fixture',
+                    'created_at' => $now, 'updated_at' => $now,
+                ]);
+            }
+
+            $claimed = $coordinator->claimDueOccurrenceIntents(
+                $worker, $now->addMinute(), 'claim due occurrence intent pairs', 10,
+            );
+
+            self::assertCount(1, $claimed);
+            self::assertSame($dueOccurrence->value, $claimed[0]['occurrence']->value);
+            self::assertSame($dueIntent->value, $claimed[0]['intent']->value);
+            self::assertSame(2, $claimed[0]['occurrence_revision']);
+            self::assertSame(2, $claimed[0]['intent_revision']);
+            self::assertSame('pending', DB::table('communication_notification_schedule_occurrences')
+                ->where('id', $futureOccurrence->value)->value('state'));
+            self::assertSame('pending', DB::table('communication_notification_intents')
+                ->where('id', $futureIntent->value)->value('state'));
+        });
+    }
+
+    public function test_due_occurrence_claim_requires_transaction_and_bounded_limit(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $worker = CanonicalIdentifier::generate();
+
+        try {
+            $coordinator->claimDueOccurrenceIntents(
+                $worker, CarbonImmutable::now()->addMinute(), 'claim outside transaction',
+            );
+            self::fail('Due occurrence work was claimed outside its owning transaction.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification worker claim work requires its owning transaction.', $exception->getMessage());
+        }
+
+        try {
+            DB::transaction(fn () => $coordinator->claimDueOccurrenceIntents(
+                $worker, CarbonImmutable::now()->addMinute(), 'reject excessive due occurrence batch', 101,
+            ));
+            self::fail('An excessive due occurrence batch was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Notification occurrence claim limit is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_delivery_claim_requires_a_completed_matching_intent(): void
@@ -166,6 +245,27 @@ final class NotificationWorkerClaimCoordinatorTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification retry claim limit is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_due_retry_claim_uses_skip_locked_batch_selection(): void
+    {
+        $coordinator = new NotificationWorkerClaimCoordinator(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $worker = CanonicalIdentifier::generate();
+        $observedClaimSql = null;
+        DB::listen(static function (QueryExecuted $query) use (&$observedClaimSql): void {
+            $sql = strtolower($query->sql);
+            if (str_contains($sql, 'communication_notification_deliveries')
+                && str_contains($sql, 'next_retry_at')) {
+                $observedClaimSql = $sql;
+            }
+        });
+
+        DB::transaction(fn () => $coordinator->claimDueRetries(
+            $worker, CarbonImmutable::now()->addMinute(), 'claim retry without waiting on another worker', 1,
+        ));
+
+        self::assertIsString($observedClaimSql);
+        self::assertStringContainsString('for update skip locked', $observedClaimSql);
     }
 
     public function test_expired_occurrence_and_intent_claims_are_released_together(): void

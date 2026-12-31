@@ -21,6 +21,7 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
         private AuthorityScope $scopes,
         private SessionSettings $sessions,
         private SecuritySettings $security,
+        private DatabaseMainPortalPresentationSettingReader $platformPresentation,
     ) {}
 
     /**
@@ -37,6 +38,14 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
             $context = in_array($owner->type, ['distributor', 'shop'], true) ? 'unit' : $owner->type;
             $effective = [];
             $metadata = [];
+            $platformResolution = $this->platformPresentation->forOwner($owner);
+            foreach ($platformResolution['settings'] as $key => $setting) {
+                $effective[$key] = $setting;
+                $metadata[$key] = [
+                    'sourceScope' => $platformResolution['sources'][$key],
+                    'scopeRevisions' => $platformResolution['revisions'][$key],
+                ];
+            }
             $nonSessionKeys = 0;
             $nonSessionResolved = 0;
             foreach ($this->inventory->settings($context) as $entry) {
@@ -88,11 +97,23 @@ final readonly class ConfigurationInitialization implements CredentialSetupPolic
                     'currentResolved' => isset($metadata[$key])
                         || ($entry['owner'] === 'platform'
                             && in_array($entry['initialCategory'], ['fixed', 'approved-default'], true)),
+                    'currentOwnerFactResolved' => self::isCurrentSettingResolved($entry, isset($metadata[$key])),
                     ...($metadata[$key] ?? [])];
             }
 
             return $entries;
         });
+    }
+
+    /**
+     * A registered default is current only when it is a fixed product boundary; configurable defaults need an owner read.
+     *
+     * @param  array<string, mixed>  $entry
+     */
+    public static function isCurrentSettingResolved(array $entry, bool $hasCurrentOwnerFact): bool
+    {
+        return $hasCurrentOwnerFact
+            || (($entry['owner'] ?? null) === 'platform' && ($entry['initialCategory'] ?? null) === 'fixed');
     }
 
     /**

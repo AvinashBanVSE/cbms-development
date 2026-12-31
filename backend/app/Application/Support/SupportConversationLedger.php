@@ -147,7 +147,7 @@ final readonly class SupportConversationLedger
     private function requireReference(string $value, int $max, string $message): void
     {
         if ($value === '' || trim($value) !== $value || mb_strlen($value) > $max
-            || preg_match('/[\r\n\x00]/', $value)) {
+            || preg_match('/[\x00-\x1F\x7F]/', $value)) {
             throw new InvalidArgumentException($message);
         }
     }
@@ -162,7 +162,7 @@ final readonly class SupportConversationLedger
     private function requireReason(string $reason): void
     {
         if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Support message operation reason is invalid.');
         }
     }

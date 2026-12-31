@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Storage;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
@@ -27,7 +28,7 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
     ): int {
         if (! in_array($contextKind, ['main', 'provider', 'organization', 'unit'], true)
             || $reason === '' || $reason !== trim($reason) || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage logical database usage request unavailable.');
         }
         $this->access->authorize($contextKind, $context, $actor, $reason);
@@ -35,6 +36,12 @@ final readonly class DatabaseObjectStorageLogicalDatabaseUsageReader implements 
         if ($measurement->contextKind !== $contextKind || $measurement->context->value !== $context->value) {
             throw new InvalidArgumentException('Object storage logical database measurement context mismatch.');
         }
+        if ($measurement->measuredAt->greaterThan(CarbonImmutable::now('UTC'))) {
+            throw new InvalidArgumentException('Object storage logical database measurement time is unavailable.');
+        }
+        // Authoritative measurement may involve a separate provider. Revalidate
+        // the caller's current scope before disclosing the byte count.
+        $this->access->authorize($contextKind, $context, $actor, $reason);
 
         return $measurement->logicalBytes;
     }

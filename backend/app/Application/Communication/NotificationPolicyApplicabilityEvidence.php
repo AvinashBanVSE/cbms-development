@@ -30,7 +30,7 @@ final readonly class NotificationPolicyApplicabilityEvidence
             || trim($authorityEvidenceReference) !== $authorityEvidenceReference
             || $authorityEvidenceReference === ''
             || mb_strlen($authorityEvidenceReference) > 150
-            || preg_match('/[\r\n\x00]/', $authorityEvidenceReference) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $authorityEvidenceReference) === 1) {
             throw new InvalidArgumentException('Notification policy applicability evidence is unavailable.');
         }
     }

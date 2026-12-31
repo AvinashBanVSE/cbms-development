@@ -98,11 +98,18 @@ final readonly class SupportResponsibilityLedger
     /** @return array<string,string|int|null> */
     public function snapshot(CanonicalIdentifier $ticket): array
     {
+        return $this->currentSnapshot($ticket)
+            ?? throw new InvalidArgumentException('Current support responsibility is unavailable.');
+    }
+
+    /** @return array<string,string|int|null>|null */
+    public function currentSnapshot(CanonicalIdentifier $ticket): ?array
+    {
         $this->requireTransaction();
         $row = DB::table('support_ticket_responsibilities')->where('ticket_id', $ticket->value)
             ->whereNull('ended_at')->lockForUpdate()->first();
         if ($row === null) {
-            throw new InvalidArgumentException('Current support responsibility is unavailable.');
+            return null;
         }
 
         return [

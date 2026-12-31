@@ -15,6 +15,7 @@ use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventOccurrence;
 use App\Application\Communication\NotificationEventOccurrenceReader;
+use App\Application\Communication\NotificationDueIntentPlanningWorker;
 use App\Application\Communication\NotificationIntentDeliveryPlanExecution;
 use App\Application\Communication\NotificationIntentRecipientSelectionWorkflow;
 use App\Application\Communication\NotificationIntentState;
@@ -31,6 +32,7 @@ use App\Application\Communication\NotificationRecipientSelector;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
 use App\Application\Communication\NotificationScheduleOccurrenceState;
 use App\Application\Communication\NotificationTimingLedger;
+use App\Application\Communication\NotificationWorkerClaimCoordinator;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -121,6 +123,47 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
             self::assertSame(NotificationIntentState::Processing->value,
                 DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
         });
+    }
+
+    public function test_due_worker_claims_recipient_work_and_materializes_deliveries_atomically(): void
+    {
+        $worker = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $version = CanonicalIdentifier::generate();
+        $recipient = CanonicalIdentifier::generate();
+        $timing = new NotificationTimingLedger;
+        $deliveries = new NotificationDeliveryLedger;
+        $timing->materializeOccurrence($occurrence, $version, 'due-worker-occurrence',
+            CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), $worker,
+            'materialize due worker occurrence');
+        $timing->materializeIntent($intent, $occurrence, $version, 'account.security', 'due-worker-intent',
+            $worker, 'materialize due worker intent');
+        $selection = new NotificationIntentRecipientSelectionWorkflow(
+            $this->selectionService($occurrence, $version, $recipient), $this->channelBindingResolver(),
+        );
+        $plans = new NotificationIntentDeliveryPlanExecution($selection, $deliveries, $timing);
+        $runner = new NotificationDueIntentPlanningWorker(
+            new NotificationWorkerClaimCoordinator($timing, $deliveries), $plans,
+        );
+
+        $planned = $runner->planDue($worker, CarbonImmutable::now()->addMinute(), 'plan due notification intent');
+
+        self::assertCount(1, $planned);
+        self::assertSame($occurrence->value, $planned[0]['occurrence']->value);
+        self::assertSame($intent->value, $planned[0]['intent']->value);
+        self::assertCount(1, $planned[0]['deliveries']);
+        self::assertSame(NotificationIntentState::Completed->value,
+            DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
+        self::assertSame(NotificationScheduleOccurrenceState::Completed->value,
+            DB::table('communication_notification_schedule_occurrences')->where('id', $occurrence->value)->value('state'));
+        self::assertSame($intent->value, DB::table('communication_notification_deliveries')
+            ->where('id', $planned[0]['deliveries'][0]->value)->value('source_intent_id'));
+
+        self::assertSame([], $runner->planDue($worker, CarbonImmutable::now()->addMinute(),
+            'replay completed notification intent plan'));
+        self::assertSame(1, DB::table('communication_notification_deliveries')
+            ->where('source_intent_id', $intent->value)->count());
     }
 
     public function test_unclaimed_intent_cannot_resolve_recipients(): void

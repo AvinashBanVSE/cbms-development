@@ -51,6 +51,29 @@ final class NotificationProviderEmailWorkerTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public static function invalidHeaderControlValues(): array
+    {
+        return [
+            'sender display name tab' => ["\tCBMS", 'Account Holder', 'Security notice'],
+            'recipient display name DEL' => ['CBMS', "Account\x7f Holder", 'Security notice'],
+            'subject vertical tab' => ['CBMS', 'Account Holder', "Security\x0b notice"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidHeaderControlValues')]
+    public function test_provider_email_submission_rejects_ascii_control_characters_in_header_fields(
+        string $senderName,
+        string $recipientName,
+        string $subject,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Provider Email submission is unavailable.');
+        new ProviderEmailSubmission(
+            'attempt-reference', 'dispatch-key', 'sender@example.test', $senderName,
+            'recipient@example.test', $recipientName, $subject, 'Security notice body.',
+        );
+    }
+
     public function test_dispatch_input_rejects_an_email_address_not_bound_to_the_resolved_endpoint(): void
     {
         $this->expectExceptionMessage('Notification provider dispatch endpoint is unavailable or mismatched.');
@@ -171,6 +194,8 @@ final class NotificationProviderEmailWorkerTest extends TestCase
         self::assertSame(2, $routeAdmission->calls);
         self::assertSame('test.notification_provider', $routeAdmission->lastSnapshot['adapter_identity']);
         self::assertSame(1, $routeAdmission->lastSnapshot['adapter_version']);
+        self::assertSame('sender@example.test', $routeAdmission->lastSnapshot['sender_address']);
+        self::assertSame('CBMS', $routeAdmission->lastSnapshot['sender_name']);
         self::assertSame(2, $endpointReader->calls);
         $observedAt = DB::table('communication_notification_delivery_evidence')
             ->where('attempt_id', $attempt->value)->where('evidence_type', 'dispatch_submitted')->value('observed_at');
@@ -349,9 +374,13 @@ final class TestNotificationProviderRouteDispatchAdmission implements Notificati
     /** @var array<string,mixed> */
     public array $lastSnapshot = [];
 
-    public function assertCurrent(array $snapshot): void
+    public function assertCurrent(array $snapshot, ?ProviderEmailSubmission $submission = null): void
     {
         $this->calls++;
         $this->lastSnapshot = $snapshot;
+        if ($submission !== null) {
+            $this->lastSnapshot['sender_address'] = $submission->senderAddress;
+            $this->lastSnapshot['sender_name'] = $submission->senderName;
+        }
     }
 }

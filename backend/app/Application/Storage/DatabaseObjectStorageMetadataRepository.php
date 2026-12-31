@@ -308,7 +308,11 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                     || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
                     || DatabaseRow::nullableString($existing, 'version_reference') !== $operation->versionReference
                     || DatabaseRow::nullableString($existing, 'evidence_reference') !== $expectedEvidence
-                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference
+                    || DatabaseRow::nullableString($existing, 'scanner_reference') !== $scan->scannerReference
+                    || DatabaseRow::nullableString($existing, 'scanner_version') !== $scan->scannerVersion
+                    || DatabaseRow::nullableString($existing, 'actual_file_name') !== $scan->actualFileName
+                    || DatabaseRow::nullableString($existing, 'actual_media_type') !== $scan->actualMediaType) {
                     throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
                 }
 
@@ -332,6 +336,10 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 'version_reference' => $operation->versionReference,
                 'evidence_reference' => $operation->evidenceReference ?? $scan->evidenceReference,
                 'scan_evidence_reference' => $scan->evidenceReference,
+                'scanner_reference' => $scan->scannerReference,
+                'scanner_version' => $scan->scannerVersion,
+                'actual_file_name' => $scan->actualFileName,
+                'actual_media_type' => $scan->actualMediaType,
                 'created_at' => now(),
             ]);
             DB::table('object_storage_objects')->where('id', DatabaseRow::string($object, 'id'))->update([
@@ -394,7 +402,11 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                     || ! in_array($existingState, [ObjectStorageOperationState::Uncertain->value,
                         ObjectStorageOperationState::Unavailable->value], true)
                     || DatabaseRow::string($existing, 'scan_state') !== $scan->state->value
-                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference) {
+                    || DatabaseRow::nullableString($existing, 'scan_evidence_reference') !== $scan->evidenceReference
+                    || DatabaseRow::nullableString($existing, 'scanner_reference') !== $scan->scannerReference
+                    || DatabaseRow::nullableString($existing, 'scanner_version') !== $scan->scannerVersion
+                    || DatabaseRow::nullableString($existing, 'actual_file_name') !== $scan->actualFileName
+                    || DatabaseRow::nullableString($existing, 'actual_media_type') !== $scan->actualMediaType) {
                     throw new InvalidArgumentException('Object storage operation identity conflicts with persisted evidence.');
                 }
 
@@ -432,6 +444,10 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
                 'version_reference' => null,
                 'evidence_reference' => null,
                 'scan_evidence_reference' => $scan->evidenceReference,
+                'scanner_reference' => $scan->scannerReference,
+                'scanner_version' => $scan->scannerVersion,
+                'actual_file_name' => $scan->actualFileName,
+                'actual_media_type' => $scan->actualMediaType,
                 'created_at' => now(),
             ]);
             DB::table('object_storage_objects')->where('id', $objectId)->update([
@@ -452,7 +468,7 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
     private function assertReason(string $reason): void
     {
         if ($reason === '' || $reason !== trim($reason) || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Object storage operation reason unavailable.');
         }
     }
@@ -494,6 +510,11 @@ final readonly class DatabaseObjectStorageMetadataRepository implements ObjectSt
             $versionReference,
             $evidenceReference,
             DatabaseRow::nullableString($version, 'scan_evidence_reference'),
+            DatabaseRow::nullableString($version, 'scanner_reference'),
+            DatabaseRow::nullableString($version, 'scanner_version'),
+            ($actualFileName = DatabaseRow::nullableString($version, 'actual_file_name')) === null
+                ? null : ObjectStorageFileName::fromString($actualFileName),
+            DatabaseRow::nullableString($version, 'actual_media_type'),
         );
     }
 }

@@ -129,6 +129,20 @@ final class IndianReferenceDataImporterTest extends TestCase
         self::assertSame('node-1199', $batch->records[1199]->code);
     }
 
+    public function test_canonical_snapshot_reconstruction_enforces_the_import_record_limit(): void
+    {
+        $records = array_fill(0, ReferenceDataImportBatch::MAX_RECORDS + 1, [
+            'dataset' => 'india.reference', 'code' => 'A', 'label' => 'Fixture', 'parent_code' => null,
+        ]);
+        $snapshot = json_encode([
+            'dataset' => 'india.reference', 'version' => 1, 'source_reference' => 'synthetic-test-source',
+            'source_digest' => str_repeat('a', 64), 'records' => $records,
+        ], JSON_THROW_ON_ERROR);
+
+        $this->expectExceptionMessage('Reference-data snapshot is unavailable.');
+        ReferenceDataImportBatch::fromCanonicalJson($snapshot);
+    }
+
     public function test_csv_import_preserves_numeric_codes_as_source_strings_and_binds_digest_to_bytes(): void
     {
         $csv = "code,label\n110001,Delhi\n";

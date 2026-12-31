@@ -35,6 +35,11 @@ final readonly class QualifiedObjectStorageContentScanner implements ObjectStora
         if ($inspection->contentLength !== $contentLength || ! hash_equals($inspection->sha256, $sha256)) {
             throw new InvalidArgumentException('Object storage inspection does not match the supplied content.');
         }
+        $current = $this->qualifications->current();
+        if ($current === null || $current->reference !== $qualification->reference
+            || $current->version !== $qualification->version) {
+            throw new InvalidArgumentException('Object storage scanner qualification changed during inspection.');
+        }
         $state = match ($inspection->outcome) {
             ObjectStorageInspectionOutcome::Clear => ObjectStorageContentScanState::Passed,
             ObjectStorageInspectionOutcome::Malicious => ObjectStorageContentScanState::Rejected,

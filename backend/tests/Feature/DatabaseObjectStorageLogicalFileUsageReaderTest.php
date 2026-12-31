@@ -25,13 +25,32 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
                 throw new \RuntimeException('Invalid reason reached the access authorizer.');
             }
         });
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte", "control\x01byte", "del\x7Fbyte"] as $reason) {
             try {
                 $reader->forContext('main', CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $reason);
                 self::fail('A control character was accepted in a logical file usage reason.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Object storage operation reason unavailable.', $exception->getMessage());
             }
+        }
+    }
+
+    public function test_usage_rejects_unknown_context_kind_before_authorization_or_database_access(): void
+    {
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void
+            {
+                throw new \RuntimeException('Unknown context reached the access authorizer.');
+            }
+        });
+
+        try {
+            $reader->forContext('unregistered', CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(), 'reject unknown storage context');
+            self::fail('An unknown storage context was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Object storage usage context is unavailable.', $exception->getMessage());
         }
     }
 
@@ -52,6 +71,28 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
             CanonicalIdentifier::generate(),
             'calculate logical file usage',
         ));
+    }
+
+    public function test_access_is_revalidated_after_usage_aggregation(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:revoked-during-read', 'original', $context, 'document:revoked', 1, 12);
+        $authorizer = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public int $calls = 0;
+
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void
+            {
+                if (++$this->calls === 2) {
+                    throw new InvalidArgumentException('Object storage usage access changed during measurement.');
+                }
+            }
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($authorizer);
+
+        $this->expectExceptionMessage('usage access changed during measurement');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'revalidate logical file usage access');
     }
 
     public function test_usage_isolated_by_exact_context_kind_even_when_ids_match(): void

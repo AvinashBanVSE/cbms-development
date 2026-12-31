@@ -79,7 +79,7 @@ final class SupportConversationLedgerTest extends TestCase
                 'support.conversation', 'synthetic-membership:40', 'normal', 'support-participant-key-40', $actor,
                 'grant customer conversation participant',
             );
-            foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
+            foreach (["line\nbreak", "line\rbreak", "nul\0byte", "tab\tbyte", "del\x7fbyte"] as $index => $reason) {
                 try {
                     $messages->append(
                         CanonicalIdentifier::generate(), $ticket, 1, 'MSG-UNSAFE-'.$index,
@@ -92,6 +92,23 @@ final class SupportConversationLedgerTest extends TestCase
                 }
             }
             self::assertSame(0, DB::table('support_ticket_messages')->where('ticket_id', $ticket->value)->count());
+            foreach ([
+                ["MSG\tUNSAFE", 'provider-40', 'main-desk-40', 'Support message reference is unavailable.'],
+                ['MSG-UNSAFE-TAB', "provider\t40", 'main-desk-40', 'Support message visibility context is unavailable.'],
+                ['MSG-UNSAFE-DEL', 'provider-40', "recipient\x7f40", 'Support message recipient is unavailable.'],
+            ] as [$messageReference, $visibility, $recipient, $expectedMessage]) {
+                try {
+                    $messages->append(
+                        CanonicalIdentifier::generate(), $ticket, 1, $messageReference,
+                        SupportConversationProjection::EscalationMessage, $visibility, $recipient,
+                        $actor, 'Escalation message.', 'support-message-'.strtolower($messageReference), $actor,
+                        'reject control characters in message references',
+                    );
+                    self::fail('A control character was accepted in a Support message reference.');
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame($expectedMessage, $exception->getMessage());
+                }
+            }
             $messages->append(
                 $first, $ticket, 1, 'MSG-000001', SupportConversationProjection::CustomerReply,
                 'provider-40', null, $participant, 'Customer reply.', 'support-message-key-40', $actor,

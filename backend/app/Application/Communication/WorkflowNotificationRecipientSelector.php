@@ -64,7 +64,8 @@ final readonly class WorkflowNotificationRecipientSelector implements Notificati
                 || $entry->context !== $request->capability->context
                 || $entry->contextReference !== $request->context['reference']
                 || $entry->candidate->context !== $request->capability->context
-                || $entry->candidate->contextReference !== $request->context['reference']) {
+                || $entry->candidate->contextReference !== $request->context['reference']
+                || $entry->eligibilityEvidenceReference !== $entry->candidate->eligibilityEvidenceReference) {
                 throw new InvalidArgumentException('Notification workflow recipient eligibility is unavailable.');
             }
             $candidates[] = $entry->candidate;

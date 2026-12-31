@@ -77,8 +77,10 @@ final class NotificationTimingLedger
         $row = DB::table('communication_notification_schedule_occurrences')->where('id', $occurrence->value)
             ->lockForUpdate()->first();
         $rowValidUntil = $row === null ? null : DatabaseRow::nullableString($row, 'valid_until');
+        $rowEligibleFrom = $row === null ? null : DatabaseRow::nullableString($row, 'eligible_from');
         if ($row === null || DatabaseRow::string($row, 'state') !== NotificationScheduleOccurrenceState::Pending->value
             || CarbonImmutable::parse(DatabaseRow::string($row, 'scheduled_for'))->greaterThan(CarbonImmutable::now())
+            || ($rowEligibleFrom !== null && CarbonImmutable::parse($rowEligibleFrom)->greaterThan(CarbonImmutable::now()))
             || ($rowValidUntil !== null && CarbonImmutable::parse($rowValidUntil)->lessThanOrEqualTo(CarbonImmutable::now()))
             || DatabaseRow::nullableString($row, 'claimed_by') !== null
             || DatabaseRow::nullableString($row, 'claimed_until') !== null) {

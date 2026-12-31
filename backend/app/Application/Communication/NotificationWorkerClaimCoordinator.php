@@ -50,6 +50,67 @@ final class NotificationWorkerClaimCoordinator
         return ['occurrence_revision' => $occurrenceRevision, 'intent_revision' => $intentRevision];
     }
 
+    /** @return list<array{occurrence:CanonicalIdentifier,intent:CanonicalIdentifier,occurrence_revision:int,intent_revision:int}> */
+    public function claimDueOccurrenceIntents(
+        CanonicalIdentifier $worker,
+        CarbonImmutable $leaseUntil,
+        string $reason,
+        int $limit = 50,
+    ): array {
+        $this->requireTransaction();
+        $this->requireReason($reason);
+        if ($limit < 1 || $limit > 100) {
+            throw new InvalidArgumentException('Notification occurrence claim limit is unavailable.');
+        }
+        $now = CarbonImmutable::now('UTC');
+        if ($leaseUntil->lessThanOrEqualTo($now)) {
+            throw new InvalidArgumentException('Notification occurrence claim lease is unavailable.');
+        }
+
+        // Lock the intent first to preserve the lifecycle's intent -> occurrence
+        // lock order. A joined occurrence is revalidated by claimOccurrenceAndIntent.
+        $rows = DB::table('communication_notification_intents as intents')
+            ->join('communication_notification_schedule_occurrences as occurrences',
+                'occurrences.id', '=', 'intents.occurrence_id')
+            ->where('intents.state', NotificationIntentState::Pending->value)
+            ->whereNull('intents.claimed_by')->whereNull('intents.claimed_until')
+            ->where('occurrences.state', NotificationScheduleOccurrenceState::Pending->value)
+            ->where('occurrences.scheduled_for', '<=', $now)
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('occurrences.eligible_from')->orWhere('occurrences.eligible_from', '<=', $now);
+            })
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('occurrences.valid_until')->orWhere('occurrences.valid_until', '>', $now);
+            })
+            ->whereColumn('intents.policy_version_id', 'occurrences.policy_version_id')
+            ->whereNotExists(static function ($query): void {
+                $query->select(DB::raw('1'))
+                    ->from('communication_notification_intents as other_intents')
+                    ->whereColumn('other_intents.occurrence_id', 'occurrences.id')
+                    ->whereColumn('other_intents.id', '<>', 'intents.id');
+            })
+            ->orderBy('occurrences.scheduled_for')->orderBy('intents.id')
+            ->limit($limit)->lock('FOR UPDATE OF intents SKIP LOCKED')
+            ->get(['occurrences.id as occurrence_id', 'intents.id as intent_id']);
+
+        $claimed = [];
+        foreach ($rows as $row) {
+            $occurrence = CanonicalIdentifier::fromString(DatabaseRow::string($row, 'occurrence_id'));
+            $intent = CanonicalIdentifier::fromString(DatabaseRow::string($row, 'intent_id'));
+            $revisions = $this->claimOccurrenceAndIntent(
+                $occurrence, $intent, $worker, $leaseUntil, $leaseUntil, $reason,
+            );
+            $claimed[] = [
+                'occurrence' => $occurrence,
+                'intent' => $intent,
+                'occurrence_revision' => $revisions['occurrence_revision'],
+                'intent_revision' => $revisions['intent_revision'],
+            ];
+        }
+
+        return $claimed;
+    }
+
     public function claimDeliveryForCompletedIntent(
         CanonicalIdentifier $delivery,
         CanonicalIdentifier $worker,
@@ -101,7 +162,7 @@ final class NotificationWorkerClaimCoordinator
                 $query->whereNull('valid_until')->orWhere('valid_until', '>', $now);
             })
             ->orderBy('next_retry_at')->orderBy('created_at')->orderBy('id')
-            ->limit($limit)->lockForUpdate()->get(['id']);
+            ->limit($limit)->lock('FOR UPDATE SKIP LOCKED')->get(['id']);
 
         $claimed = [];
         foreach ($rows as $row) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Communication;
 
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /** Applies an authoritative decision only when it binds the exact policy, version and event context. */
@@ -44,7 +45,8 @@ final readonly class EvidenceBackedNotificationPolicyApplicabilityResolver imple
             || $evidence->context !== $context
             || $evidence->contextReference !== $contextReference
             || $evidence->applicability !== $policy->configuration->applicability
-            || $evidence->evaluatedAt->lt($occurrence->occurredAt)) {
+            || $evidence->evaluatedAt->lt($occurrence->occurredAt)
+            || $evidence->evaluatedAt->greaterThan(CarbonImmutable::now('UTC'))) {
             throw new InvalidArgumentException('Notification policy applicability authority is unavailable.');
         }
 

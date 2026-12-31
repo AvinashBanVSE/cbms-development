@@ -283,13 +283,12 @@ final class ObjectStorageContractTest extends TestCase
         new ObjectStorageUsageSnapshot(-1, 0);
     }
 
-    public function test_logical_usage_total_rejects_integer_overflow(): void
+    public function test_logical_usage_snapshot_rejects_integer_overflow_at_aggregation_boundary(): void
     {
-        $snapshot = new ObjectStorageUsageSnapshot(PHP_INT_MAX, 1);
-
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Object storage usage unavailable.');
 
-        $snapshot->totalLogicalBytes();
+        new ObjectStorageUsageSnapshot(PHP_INT_MAX, 1);
     }
 
     public function test_default_logical_usage_reader_fails_closed_before_attribution_is_qualified(): void

@@ -93,9 +93,15 @@ final readonly class SupportTicketLedger
         SupportTicketState $next,
         CanonicalIdentifier $actor,
         string $reason,
+        ?string $customerWaitAction = null,
     ): int {
         $this->requireTransaction();
         $this->requireReason($reason);
+        if ($next === SupportTicketState::AwaitingCustomer) {
+            $this->requireCustomerWaitAction($customerWaitAction);
+        } elseif ($customerWaitAction !== null) {
+            throw new InvalidArgumentException('Support customer wait action is unavailable for this transition.');
+        }
         $row = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first();
         if ($row === null || DatabaseRow::integer($row, 'revision') !== $expectedRevision) {
             throw new InvalidArgumentException('Support ticket is unavailable or stale.');
@@ -114,9 +120,10 @@ final readonly class SupportTicketLedger
                 DatabaseRow::string($row, 'original_provider_reference'), DatabaseRow::string($row, 'current_provider_reference'),
                 $this->nullableString($row, 'impact'), $this->nullableString($row, 'urgency'),
                 DatabaseRow::string($row, 'priority'),
-                $next->value, $revision));
+                $next->value, $revision, $next === SupportTicketState::AwaitingCustomer ? $customerWaitAction : null));
         DB::table('support_tickets')->where('id', $rowId)->update([
             'state' => $next->value, 'revision' => $revision,
+            'customer_wait_action' => $next === SupportTicketState::AwaitingCustomer ? $customerWaitAction : null,
             'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
         ]);
 
@@ -149,10 +156,11 @@ final readonly class SupportTicketLedger
                 DatabaseRow::string($row, 'affected_entity_reference'),
                 DatabaseRow::string($row, 'original_provider_reference'),
                 DatabaseRow::string($row, 'current_provider_reference'), $assessment->impact->value,
-                $assessment->urgency->value, $assessment->priority->value, $state->value, $revision));
+                $assessment->urgency->value, $assessment->priority->value, $state->value, $revision,
+                $this->nullableString($row, 'customer_wait_action')));
         DB::table('support_tickets')->where('id', $id)->update([
             'impact' => $assessment->impact->value, 'urgency' => $assessment->urgency->value,
-            'priority' => $assessment->priority->value, 'revision' => $revision,
+            'priority' => $assessment->priority->value, 'triaged_at' => now('UTC'), 'revision' => $revision,
             'actor_reference' => $actor->value, 'reason' => $reason, 'updated_at' => now(),
         ]);
 
@@ -178,6 +186,8 @@ final readonly class SupportTicketLedger
             'original_provider_reference' => DatabaseRow::string($row, 'original_provider_reference'),
             'current_provider_reference' => DatabaseRow::string($row, 'current_provider_reference'),
             'impact' => $this->nullableString($row, 'impact'), 'urgency' => $this->nullableString($row, 'urgency'),
+            'triaged_at' => $this->nullableString($row, 'triaged_at'),
+            'customer_wait_action' => $this->nullableString($row, 'customer_wait_action'),
             'priority' => DatabaseRow::string($row, 'priority'),
             'state' => DatabaseRow::string($row, 'state'), 'revision' => DatabaseRow::integer($row, 'revision'),
         ];
@@ -251,6 +261,7 @@ final readonly class SupportTicketLedger
         string $priority,
         string $state,
         int $revision,
+        ?string $customerWaitAction = null,
     ): array {
         return [
             'id' => $id, 'ticket_reference' => $reference, 'ticket_type' => $type,
@@ -259,7 +270,16 @@ final readonly class SupportTicketLedger
             'original_provider_reference' => $originalProvider,
             'current_provider_reference' => $currentProvider, 'impact' => $impact, 'urgency' => $urgency,
             'priority' => $priority, 'state' => $state, 'revision' => $revision,
+            'customer_wait_action' => $customerWaitAction,
         ];
+    }
+
+    private function requireCustomerWaitAction(?string $action): void
+    {
+        if ($action === null || $action === '' || trim($action) !== $action || mb_strlen($action) > 500
+            || preg_match('/[\r\n\x00]/', $action) === 1) {
+            throw new InvalidArgumentException('A specific Support customer action is required.');
+        }
     }
 
     private function nullableString(object $row, string $column): ?string

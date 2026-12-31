@@ -29,9 +29,9 @@ final readonly class SupportSlaCalendarDefinition
         array $holidays = [],
     ) {
         if ($reference === '' || trim($reference) !== $reference || mb_strlen($reference) > 150
-            || preg_match('/[\r\n\x00]/', $reference)
+            || preg_match('/[\x00-\x1F\x7F]/', $reference) === 1
             || $version === '' || trim($version) !== $version || mb_strlen($version) > 80
-            || preg_match('/[\r\n\x00]/', $version) || ! array_is_list($holidays)) {
+            || preg_match('/[\x00-\x1F\x7F]/', $version) === 1 || ! array_is_list($holidays)) {
             throw new InvalidArgumentException('Support SLA calendar definition is unavailable.');
         }
 

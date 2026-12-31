@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Storage;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
 
 /**
  * Non-secret metadata for one immutable object version. Physical locations,
@@ -27,5 +28,14 @@ final readonly class ObjectStorageMetadataVersion
         public ?string $versionReference,
         public ?string $evidenceReference,
         public ?string $scanEvidenceReference,
-    ) {}
+        public ?string $scannerReference = null,
+        public ?string $scannerVersion = null,
+        public ?ObjectStorageFileName $actualFileName = null,
+        public ?string $actualMediaType = null,
+    ) {
+        if ($actualMediaType !== null && ($actualMediaType === '' || trim($actualMediaType) !== $actualMediaType
+            || mb_strlen($actualMediaType) > 255 || preg_match('/[\x00-\x1F\x7F]/', $actualMediaType) === 1)) {
+            throw new InvalidArgumentException('Object storage metadata version is unavailable.');
+        }
+    }
 }

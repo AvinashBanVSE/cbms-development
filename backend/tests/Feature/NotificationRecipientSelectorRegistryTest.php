@@ -10,6 +10,7 @@ use App\Application\Communication\NotificationRecipientCapabilityContract;
 use App\Application\Communication\NotificationRecipientSelectionRequest;
 use App\Application\Communication\NotificationRecipientSelector;
 use App\Application\Communication\NotificationRecipientSelectorRegistry;
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 final class NotificationRecipientSelectorRegistryTest extends TestCase
@@ -282,6 +283,23 @@ final class NotificationRecipientSelectorRegistryTest extends TestCase
             $event, $capability, 'account.security',
             ['type' => 'main', 'reference' => 'portal-1'], [],
         );
+    }
+
+    public function test_occurrence_identity_rejects_all_ascii_control_bytes(): void
+    {
+        $base = $this->request();
+
+        foreach (["actor:\x01synthetic", "actor:\x7Fsynthetic"] as $actorReference) {
+            try {
+                new NotificationRecipientSelectionRequest(
+                    $base->event, $base->capability, $base->purpose, $base->context, $base->payload,
+                    actorReference: $actorReference,
+                );
+                self::fail('A control character was accepted in notification occurrence identity.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification occurrence identity is unavailable.', $exception->getMessage());
+            }
+        }
     }
 
     private function request(): NotificationRecipientSelectionRequest
