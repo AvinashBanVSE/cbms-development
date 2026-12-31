@@ -6,6 +6,7 @@ namespace App\Application\Support;
 
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -27,6 +28,7 @@ final readonly class SupportResolutionAutoCloser
         string $reason,
     ): ?int {
         return DB::transaction(function () use ($ticket, $now, $actor, $reason): ?int {
+            SecurityChangeFence::acquire();
             $row = DB::table('support_tickets')->where('id', $ticket->value)->lockForUpdate()->first([
                 'state', 'revision',
             ]);
