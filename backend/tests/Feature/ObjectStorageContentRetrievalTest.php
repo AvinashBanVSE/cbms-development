@@ -127,6 +127,28 @@ final class ObjectStorageContentRetrievalTest extends TestCase
         $coordinator->retrieveContent($this->request($reference, $context), 'reject changed content');
     }
 
+    public function test_content_larger_than_its_authoritative_length_is_rejected_while_streaming(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');
+        $context = CanonicalIdentifier::generate();
+        $version = $this->version('small', 'provider-version:01JCONTENT');
+        $adapter = new ContentRetrievalAdapter(
+            $reference, 'provider-version:01JCONTENT', str_repeat('x', 131072),
+        );
+        $coordinator = new ObjectStorageRetrievalCoordinator(
+            $adapter,
+            new class implements ObjectStorageAccessAuthorizer
+            {
+                public function authorize(ObjectStorageAccessRequest $request): void {}
+            },
+            new ObjectStorageCapabilityGuard,
+            $this->metadata($reference, $context, $version),
+        );
+
+        $this->expectExceptionMessage('Object storage content integrity check failed.');
+        $coordinator->retrieveContent($this->request($reference, $context), 'reject oversized provider content');
+    }
+
     public function test_content_from_a_different_context_is_rejected_before_provider_read(): void
     {
         $reference = ObjectStorageReference::fromStrings('main.portal', 'object:01JCONTENT');

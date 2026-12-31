@@ -171,9 +171,13 @@ final readonly class ObjectStorageRetrievalCoordinator
                 if ($chunk === '') {
                     break;
                 }
-                $length += strlen($chunk);
+                $chunkLength = strlen($chunk);
+                if ($chunkLength > $version->contentLength - $length) {
+                    throw new InvalidArgumentException('Object storage content integrity check failed.');
+                }
+                $length += $chunkLength;
                 hash_update($hash, $chunk);
-                if (fwrite($output, $chunk) !== strlen($chunk)) {
+                if (fwrite($output, $chunk) !== $chunkLength) {
                     throw new InvalidArgumentException('Object storage content stream is unavailable.');
                 }
             }
