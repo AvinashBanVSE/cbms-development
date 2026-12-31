@@ -551,6 +551,47 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->where('id', $renewal->value)->value('replaces_subscription_id'));
     }
 
+    public function test_renewal_replay_returns_the_exact_replacement_and_rejects_changed_terms(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $current = $store->createPending($this->definition(), $actor, 'create idempotent renewal source');
+        $store->transition($current, 1, CommercialSubscriptionState::Active, $actor,
+            'activate idempotent renewal source');
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['price_reference' => 'approved.price.v2', 'policy_reference' => 'approved.policy.v2'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $renewal = $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $replacement),
+            $actor, 'schedule idempotent renewal');
+
+        self::assertSame($renewal->value, $store->scheduleRenewal(
+            new CommercialSubscriptionRenewalDefinition($current, $replacement), $actor,
+            'replay idempotent renewal',
+        )->value);
+        self::assertSame(1, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $current->value)->count());
+
+        $changed = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            ['price_reference' => 'approved.price.v3', 'policy_reference' => 'approved.policy.v3'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        );
+        $this->expectExceptionMessage('renewal idempotency key conflicts');
+        $store->scheduleRenewal(new CommercialSubscriptionRenewalDefinition($current, $changed), $actor,
+            'reject changed renewal replay');
+    }
+
     public function test_inactive_product_sale_state_does_not_decide_renewal_eligibility(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();

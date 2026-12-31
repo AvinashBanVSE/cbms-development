@@ -274,16 +274,30 @@ final readonly class CommercialSubscriptionStore
                 || $this->stringValue($this->rowValue($current, 'subject_reference'), 'Commercial subscription subject')
                     !== $replacement->subjectReference
                 || $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
-                    !== $replacement->commercialAccountReference
-                || ! in_array($this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
-                    [CommercialSubscriptionState::Trial->value, CommercialSubscriptionState::Active->value,
-                        CommercialSubscriptionState::GracePeriod->value, CommercialSubscriptionState::Suspended->value], true)) {
+                    !== $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial subscription is unavailable for renewal.');
+            }
+            $acceptedTerms = $this->assertAcceptedTermsIntegrity($current);
+            $existingRenewal = DB::table('commercial_subscriptions')
+                ->where('replaces_subscription_id', $definition->currentSubscription->value)
+                ->lockForUpdate()->first();
+            if ($existingRenewal !== null) {
+                $this->assertAcceptedTermsIntegrity($existingRenewal);
+                if (! $this->renewalMatches($existingRenewal, $replacement)) {
+                    throw new InvalidArgumentException('Commercial subscription renewal idempotency key conflicts.');
+                }
+
+                return CanonicalIdentifier::fromString($this->stringValue($this->rowValue($existingRenewal, 'id'),
+                    'Commercial renewal identity'));
+            }
+            if (! in_array($this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
+                [CommercialSubscriptionState::Trial->value, CommercialSubscriptionState::Active->value,
+                    CommercialSubscriptionState::GracePeriod->value, CommercialSubscriptionState::Suspended->value], true)) {
                 throw new InvalidArgumentException('Commercial subscription is unavailable for renewal.');
             }
             $currentState = CommercialSubscriptionState::from(
                 $this->stringValue($this->rowValue($current, 'state'), 'Commercial subscription state'),
             );
-            $acceptedTerms = $this->assertAcceptedTermsIntegrity($current);
             $currentUntil = $this->rowValue($current, 'effective_until');
             if (! is_string($currentUntil)) {
                 throw new InvalidArgumentException('Commercial subscription renewal would overlap the current term.');
@@ -353,6 +367,40 @@ final readonly class CommercialSubscriptionStore
         DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [
             'commercial-subscription:'.$definition->family->value.':'.$definition->subjectReference,
         ]);
+    }
+
+    private function renewalMatches(object $row, CommercialSubscriptionDefinition $replacement): bool
+    {
+        $effectiveUntil = $this->rowValue($row, 'effective_until');
+
+        return $this->stringValue($this->rowValue($row, 'family'), 'Commercial renewal family')
+                === $replacement->family->value
+            && $this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial renewal subject')
+                === $replacement->subjectReference
+            && $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial renewal account')
+                === $replacement->commercialAccountReference
+            && $this->stringValue($this->rowValue($row, 'product_reference'), 'Commercial renewal product')
+                === $replacement->productReference
+            && $this->integerValue($this->rowValue($row, 'product_version')) === $replacement->productVersion
+            && $this->stringValue($this->rowValue($row, 'accepted_terms_fingerprint'), 'Commercial renewal terms')
+                === $replacement->termsFingerprint()
+            && $this->sameInstant($this->rowValue($row, 'effective_from'), $replacement->effectiveFrom)
+            && $this->sameInstant($effectiveUntil, $replacement->effectiveUntil);
+    }
+
+    private function sameInstant(mixed $stored, ?\DateTimeImmutable $expected): bool
+    {
+        if ($stored === null || $expected === null) {
+            return $stored === null && $expected === null;
+        }
+        if (! is_string($stored)) {
+            return false;
+        }
+        try {
+            return (new \DateTimeImmutable($stored))->format('U.u') === $expected->format('U.u');
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private function assertActivePublishedProduct(
