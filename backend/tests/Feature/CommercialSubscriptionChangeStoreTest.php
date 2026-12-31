@@ -329,6 +329,40 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
         $changes->withdrawBeforeEffectiveTime($order, 2, $actor, 'reject withdrawal at cutoff');
     }
 
+    public function test_different_pending_changes_for_one_subscription_require_explicit_resolution(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription();
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $first = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Downgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:conflict-first',
+        ), $actor, 'schedule first subscription change');
+
+        try {
+            $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+                $subscription, CommercialSubscriptionChangeType::Cancellation,
+                ['reason_reference' => 'accepted'],
+                new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:conflict-second',
+            ), $actor, 'reject conflicting subscription change');
+            self::fail('A second pending change replaced or overlapped the first without resolution.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Another scheduled commercial change already exists.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_orders')->where('subject_reference', 'organization:customer-1')
+            ->whereIn('operation_reference', ['subscription.downgrade', 'subscription.cancellation'])->count());
+
+        $orders->cancel($first, 1, $actor, 'resolve the first scheduled change');
+        $replacement = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Cancellation,
+            ['reason_reference' => 'accepted'],
+            new DateTimeImmutable('2028-12-31T00:00:00Z'), null, 'subscription-change:after-resolution',
+        ), $actor, 'schedule a change after explicit resolution');
+        self::assertSame('subscription.cancellation', $orders->snapshot($replacement)['operation_reference']);
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function activeSubscription(string $accountReference = 'commercial-account:customer-1',
         string $subjectReference = 'organization:customer-1'): array

@@ -18749,7 +18749,7 @@ The following structured block is part of this sole Status Register; it is not a
             "backend/tests/Feature/CommercialSubscriptionChangeStoreTest.php",
             "backend/tests/Feature/Commercial/CommercialInstantTest.php"
           ],
-          "integration": "11.07–09 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Scheduled changes can be withdrawn before effective time. Internal only.",
+          "integration": "11.07–09 finite Trial activation, restoration and scheduled non-overlapping conversion using separately accepted, revalidated Product/Price/Agreement/Policy terms; replacement remains Pending Activation. Scheduled changes can be withdrawn before effective time. A second Draft/Pending subscription change is rejected under the source subscription lock until the existing change is explicitly resolved. Internal only.",
           "publication_ci": "Development synchronization only. Qualification and CI evidence pending.",
           "remaining": "Production acceptance-evidence adapter and verified payment or approved activation path for scheduled conversion; executable upgrade/downgrade/amendment effects; capacity, usage, add-on and restoration revalidation; and clause/adverse-scenario reconciliation. Database checks and qualification deferred.",
           "dependency": "GF-07A",

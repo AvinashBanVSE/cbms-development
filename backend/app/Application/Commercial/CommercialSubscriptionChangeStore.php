@@ -46,6 +46,18 @@ final readonly class CommercialSubscriptionChangeStore
             }
             $contextReference = $this->stringValue($this->rowValue($account, 'provider_context_reference'),
                 'Commercial subscription change context');
+            $conflict = DB::table('commercial_orders')
+                ->where('context_reference', $contextReference)
+                ->where('commercial_account_reference', $accountReference)
+                ->where('subject_reference', $subjectReference)
+                ->where('operation_reference', 'like', 'subscription.%')
+                ->whereIn('state', [CommercialOrderState::Draft->value, CommercialOrderState::Pending->value])
+                ->where('idempotency_key', '<>', $definition->idempotencyKey)
+                ->whereRaw("accepted_terms->>'current_subscription_id' = ?", [$definition->currentSubscription->value])
+                ->exists();
+            if ($conflict) {
+                throw new InvalidArgumentException('Another scheduled commercial change already exists.');
+            }
             if (in_array($definition->type, [CommercialSubscriptionChangeType::Upgrade,
                 CommercialSubscriptionChangeType::Downgrade], true)) {
                 $replay = DB::table('commercial_orders')->where('context_reference', $contextReference)
