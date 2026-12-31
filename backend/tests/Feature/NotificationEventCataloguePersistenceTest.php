@@ -300,6 +300,24 @@ final class NotificationEventCataloguePersistenceTest extends TestCase implement
         self::assertSame(0, DB::table('communication_event_occurrences')->count());
     }
 
+    public function test_event_definition_reason_rejects_control_characters_before_persistence(): void
+    {
+        $catalogue = new NotificationEventCatalogueStore($this);
+        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+            try {
+                $catalogue->register(
+                    'account.owner.created', 'Owner created', 'Owner creation event',
+                    $this->contract(), CanonicalIdentifier::generate(), $reason,
+                );
+                self::fail('A control character was accepted in the event definition reason.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification event operation reason is invalid.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('communication_event_definitions')->count());
+    }
+
     public function test_occurrence_context_reference_rejects_padding_and_control_characters(): void
     {
         $contract = $this->contract();
