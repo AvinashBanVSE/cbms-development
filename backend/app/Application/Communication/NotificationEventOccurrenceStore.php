@@ -114,7 +114,8 @@ final readonly class NotificationEventOccurrenceStore
         if ($revision < 1 || ! in_array($outcome, ['success', 'failure'], true)) {
             throw new InvalidArgumentException('Notification event occurrence input is unavailable.');
         }
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
+            || preg_match('/[\r\n\x00]/', $reason) === 1) {
             throw new InvalidArgumentException('Notification event occurrence reason is invalid.');
         }
     }
