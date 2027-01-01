@@ -28,7 +28,8 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
 
         $outcome = $this->outcome($plan);
         ArchiveRestoreWorkOutcomeEvidenceBinding::assertMatches($work, $plan, $outcome);
-        self::assertSame('audit:restore-outcome-1', $outcome->mandatoryAuditEvidenceReference);
+        self::assertSame($plan->mandatoryAuditEvidenceReference, $outcome->mandatoryAuditEvidenceReference);
+        self::assertContains($plan->mandatoryAuditEvidenceReference, $work->versionReferences);
     }
 
     public function test_changed_source_target_or_operation_outcome_cannot_complete_the_work(): void
@@ -45,6 +46,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             ['destinationContext' => 'organization:other'],
             ['targetState' => 'suspended'],
             ['operationId' => CanonicalIdentifier::generate()],
+            ['mandatoryAuditEvidenceReference' => 'audit:another-restore'],
         ] as $changes) {
             try {
                 ArchiveRestoreWorkOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan, $changes));
@@ -120,7 +122,8 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         return new ArchiveRestorePublicationPlan(
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2, str_repeat('a', 64),
             'business', 'organization', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-            'organization:current', 'record:exact', 'active', 7, 'evidence:restore-publication-1', true, true,
+            'organization:current', 'record:exact', 'active', 7,
+            'evidence:restore-publication-1', 'audit:restore-publication-1', true, true,
         );
     }
 
@@ -137,7 +140,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             'targetState' => $plan->targetState,
             'targetVersion' => $plan->targetVersion,
             'outcomeEvidenceReference' => 'outcome:restore-1',
-            'mandatoryAuditEvidenceReference' => 'audit:restore-outcome-1',
+            'mandatoryAuditEvidenceReference' => $plan->mandatoryAuditEvidenceReference,
             'occurredAt' => new DateTimeImmutable('2026-01-02T00:00:00Z'),
         ], $changes);
 

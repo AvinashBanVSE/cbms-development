@@ -200,6 +200,26 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         }
     }
 
+    public function test_outcome_requires_nonempty_sorted_unique_canonical_revalidation_references(): void
+    {
+        [$plan] = $this->registeredWork();
+
+        foreach ([
+            [],
+            ['policy-version:1', 'evidence:dependencies-1'],
+            ['authority:copy-removal-1', 'authority:copy-removal-1'],
+            ['authority:copy-removal-1', 7],
+            ['unsafe reference'],
+        ] as $references) {
+            try {
+                $this->outcome($plan, ['revalidatedEvidenceReferences' => $references]);
+                self::fail('Malformed final revalidation evidence references were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Operational copy removal outcome evidence is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_outcome_predating_the_archive_source_cutoff_is_rejected(): void
     {
         [$plan, $work] = $this->registeredWork();

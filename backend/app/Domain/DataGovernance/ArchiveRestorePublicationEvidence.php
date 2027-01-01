@@ -35,6 +35,7 @@ final readonly class ArchiveRestorePublicationEvidence
         public ?bool $atomicPublicationBoundaryPrepared,
         public ?bool $auditAvailable,
         public string $evidenceReference,
+        public string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function passesFor(ArchiveRestorePlan $request): bool
@@ -62,6 +63,7 @@ final readonly class ArchiveRestorePublicationEvidence
             && $this->stagingIsolationAndSideEffectSuppressionVerified === true
             && $this->atomicPublicationBoundaryPrepared === true
             && $this->auditAvailable === true
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->evidenceReference) === 1;
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->evidenceReference) === 1
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
     }
 }

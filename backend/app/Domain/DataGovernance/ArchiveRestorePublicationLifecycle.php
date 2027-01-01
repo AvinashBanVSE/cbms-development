@@ -35,6 +35,7 @@ final class ArchiveRestorePublicationLifecycle
             $request->expectedTargetState,
             $request->expectedTargetVersion,
             $evidence->evidenceReference,
+            $evidence->mandatoryAuditEvidenceReference,
             true,
             true,
         );

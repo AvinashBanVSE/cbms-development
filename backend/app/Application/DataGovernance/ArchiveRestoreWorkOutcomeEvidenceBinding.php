@@ -22,6 +22,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBinding
             'archive:'.$plan->archiveId->value,
             'manifest:'.$plan->sourceManifestFingerprint,
             'publication_evidence:'.$plan->evidenceReference,
+            $plan->mandatoryAuditEvidenceReference,
             'source_scope:'.$plan->sourceScope,
             'source_context:'.$plan->sourceContext,
         ];
@@ -45,6 +46,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBinding
             || $outcome->targetIdentity !== $plan->targetIdentity
             || $outcome->targetState !== $plan->targetState
             || $outcome->targetVersion !== $plan->targetVersion
+            || $outcome->mandatoryAuditEvidenceReference !== $plan->mandatoryAuditEvidenceReference
             || $outcome->occurredAt < $plan->sourceCutoff
             || array_diff($requiredReferences, $work->versionReferences) !== []) {
             throw new InvalidArgumentException('Archive restore outcome evidence does not match registered work.');

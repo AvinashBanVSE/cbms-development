@@ -35,6 +35,7 @@ final class ArchiveRestoreWorkRegistrationTest extends TestCase
             'archive:'.$plan->archiveId->value,
             'manifest:'.$plan->sourceManifestFingerprint,
             'publication_evidence:'.$plan->evidenceReference,
+            $plan->mandatoryAuditEvidenceReference,
             'source_scope:'.$plan->sourceScope,
             'source_context:'.$plan->sourceContext,
         ], $work->versionReferences);
@@ -58,6 +59,7 @@ final class ArchiveRestoreWorkRegistrationTest extends TestCase
             $plan->targetState,
             $plan->targetVersion,
             $plan->evidenceReference,
+            $plan->mandatoryAuditEvidenceReference,
             false,
             true,
         );
@@ -89,6 +91,7 @@ final class ArchiveRestoreWorkRegistrationTest extends TestCase
             'active',
             7,
             'evidence:restore-publication-1',
+            'audit:restore-publication-1',
             true,
             true,
         );
