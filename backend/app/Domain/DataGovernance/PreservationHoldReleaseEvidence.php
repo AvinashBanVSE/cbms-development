@@ -9,7 +9,9 @@ final readonly class PreservationHoldReleaseEvidence
 {
     public function __construct(
         public ?bool $releaseAuthorityVerified,
+        public bool $approvalRequired,
         public ?bool $approvalSatisfied,
+        public ?bool $impactedRecordsReviewed,
         public ?bool $overlappingHoldsReviewed,
         public ?string $reason,
     ) {}

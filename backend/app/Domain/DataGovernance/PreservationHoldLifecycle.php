@@ -93,7 +93,8 @@ final class PreservationHoldLifecycle
     ): PreservationHoldReleasePlan {
         if ($expectedVersion < 1 || $current !== PreservationHoldState::Active
             || $evidence->releaseAuthorityVerified !== true
-            || $evidence->approvalSatisfied !== true
+            || ($evidence->approvalRequired && $evidence->approvalSatisfied !== true)
+            || $evidence->impactedRecordsReviewed !== true
             || $evidence->overlappingHoldsReviewed !== true
             || ! is_string($evidence->reason)
             || trim($evidence->reason) === '') {
