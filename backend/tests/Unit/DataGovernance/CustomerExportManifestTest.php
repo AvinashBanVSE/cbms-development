@@ -8,6 +8,8 @@ use App\Application\Storage\ObjectStorageReference;
 use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportManifestVerification;
+use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
+use App\Domain\DataGovernance\CustomerExportRequestPlan;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -29,6 +31,24 @@ final class CustomerExportManifestTest extends TestCase
         self::assertSame(['account.identity' => 1, 'business.records' => 12], $verified->includedCounts);
         self::assertSame(['field:provider_secret'], $verified->intentionallyOmittedReferences);
         self::assertSame(['record:unavailable-7'], $verified->missingOrFailedReferences);
+        $request = new CustomerExportRequestPlan(
+            $verified->operationId,
+            $verified->authorizedContext,
+            $verified->scopeReference,
+            $verified->schemaVersion,
+            $verified->selectedTypeIds,
+            $verified->sourceCutoff,
+            $verified->requestSelectionFingerprint,
+        );
+        self::assertTrue($verified->correspondsToRequest($request));
+        self::assertFalse($verified->correspondsToRequest(new CustomerExportRequestPlan(
+            $request->operationId, $request->authorizedContext, $request->scopeReference,
+            $request->schemaVersion, ['account.identity'], $request->sourceCutoff,
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
+                ['account.identity'], $request->sourceCutoff,
+            ),
+        )));
         self::assertFalse($verified->isCompleteForAuthorizedScope());
         self::assertSame('file:export-1', $verified->files[0]->fileId);
         self::assertSame(
@@ -42,7 +62,11 @@ final class CustomerExportManifestTest extends TestCase
     {
         try {
             new CustomerExportManifest(
-                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+                CustomerExportRequestLifecycle::selectionFingerprint(
+                    'organization', 'organization:customer-1', 'json_v1', ['business.records'],
+                    new DateTimeImmutable('2026-02-01T00:00:00Z'),
+                ), 'organization',
                 'organization:customer-1', 'json_v1', ['business.records'], ['business.records' => -1],
                 ['record:item-1'], ['record:item-1'], new DateTimeImmutable('2026-02-01T00:00:00Z'),
                 new DateTimeImmutable('2026-02-02T00:00:00Z'), [], [],
@@ -60,7 +84,8 @@ final class CustomerExportManifestTest extends TestCase
             CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-02-03T00:00:00Z'), true,
         ));
         $changed = new CustomerExportManifest(
-            $verified->packageId, $verified->operationId, $verified->authorizedContext,
+            $verified->packageId, $verified->operationId, $verified->requestSelectionFingerprint,
+            $verified->authorizedContext,
             $verified->scopeReference, $verified->schemaVersion, $verified->selectedTypeIds,
             $verified->includedCounts, [], $verified->missingOrFailedReferences, $verified->sourceCutoff,
             $verified->generatedAt, $verified->files, $verified->provenanceReferences,
@@ -86,7 +111,11 @@ final class CustomerExportManifestTest extends TestCase
     private function manifest(): CustomerExportManifest
     {
         return new CustomerExportManifest(
-            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                'organization', 'organization:customer-1', 'json_v1',
+                ['account.identity', 'business.records'], new DateTimeImmutable('2026-02-01T00:00:00Z'),
+            ), 'organization',
             'organization:customer-1', 'json_v1', ['account.identity', 'business.records'],
             ['account.identity' => 1, 'business.records' => 12], ['field:provider_secret'],
             ['record:unavailable-7'], new DateTimeImmutable('2026-02-01T00:00:00Z'),
