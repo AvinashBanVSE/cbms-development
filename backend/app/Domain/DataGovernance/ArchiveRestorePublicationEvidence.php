@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 
 /** Fresh exact-target facts required before restored staging may be published. */
 final readonly class ArchiveRestorePublicationEvidence
@@ -14,6 +15,9 @@ final readonly class ArchiveRestorePublicationEvidence
         public CanonicalIdentifier $archiveId,
         public int $sourceArchiveVersion,
         public string $sourceManifestFingerprint,
+        public string $sourceScope,
+        public string $sourceContext,
+        public DateTimeImmutable $sourceCutoff,
         public string $destinationContext,
         public ArchiveRestoreMode $mode,
         public string $purpose,
@@ -39,6 +43,9 @@ final readonly class ArchiveRestorePublicationEvidence
             && $this->archiveId->value === $request->archiveId->value
             && $this->sourceArchiveVersion === $request->sourceArchiveVersion
             && hash_equals($this->sourceManifestFingerprint, $request->sourceManifestFingerprint)
+            && $this->sourceScope === $request->sourceScope
+            && $this->sourceContext === $request->sourceContext
+            && $this->sourceCutoff == $request->sourceCutoff
             && $this->destinationContext === $request->destinationContext
             && $this->mode === $request->mode
             && $this->purpose === $request->purpose
