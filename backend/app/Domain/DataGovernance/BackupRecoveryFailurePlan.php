@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use App\Shared\Identity\CanonicalIdentifier;
+
+/** Failure handling preserves the last qualified recovery set and never claims success. */
+final readonly class BackupRecoveryFailurePlan
+{
+    public function __construct(
+        public CanonicalIdentifier $failedAttemptOperationId,
+        public CanonicalIdentifier $priorBackupId,
+        public string $priorManifestFingerprint,
+        public bool $retainPriorCoverage,
+        public bool $alertAuthorizedOperations,
+        public bool $replacementCoverageRequired,
+        public bool $failedAttemptIsNotQualifiedBackup,
+    ) {}
+}
