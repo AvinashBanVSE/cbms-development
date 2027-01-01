@@ -102,6 +102,32 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         }
     }
 
+    public function test_control_characters_and_invalid_utf8_in_scope_text_are_rejected(): void
+    {
+        foreach ([
+            ["organization:\ncurrent", 'recovery', 'record:exact'],
+            ['organization:current', "recover\0y", 'record:exact'],
+            ['organization:current', 'recovery', "record:\x7fexact"],
+            ["organization:\xFFcurrent", 'recovery', 'record:exact'],
+        ] as [$context, $purpose, $target]) {
+            $source = $this->verifiedArchive();
+            $operation = CanonicalIdentifier::generate();
+            try {
+                ArchiveRestoreRequestLifecycle::plan(
+                    $operation, $source, 1, $context,
+                    ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, 1,
+                    $this->evidence(
+                        $operation, $source, 1, $context,
+                        ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, 1,
+                    ),
+                );
+                self::fail('Control or malformed text was accepted in restore scope.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive restore request is not eligible.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_restore_evidence_cannot_be_reused_for_another_destination_or_target(): void
     {
         $source = $this->verifiedArchive();
