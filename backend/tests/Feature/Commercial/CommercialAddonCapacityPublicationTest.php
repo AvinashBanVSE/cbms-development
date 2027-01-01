@@ -76,6 +76,18 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
         self::assertSame('draft', DB::table('commercial_catalogue_versions')
             ->where('id', $serviceWithoutContribution->value)->value('state'));
 
+        $serviceWithContribution = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.service.seats.valid', 1,
+            $this->addonDefinition([[
+                'capacity_reference' => 'capacity.seats', 'capacity_version' => 1,
+                'measurement_unit' => 'seat', 'composition' => 'additive', 'per_unit_contribution' => 1,
+            ]], 'service'),
+        ), $actor, 'register service Add-on with exact capacity contribution');
+        $catalogue->transitionVersion($serviceWithContribution, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish service Add-on with exact capacity contribution');
+        self::assertSame('published', DB::table('commercial_catalogue_versions')
+            ->where('id', $serviceWithContribution->value)->value('state'));
+
         $wrongUnit = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::AddonType, 'addon.seats.wrong-unit', 1,
             $this->addonDefinition([[
