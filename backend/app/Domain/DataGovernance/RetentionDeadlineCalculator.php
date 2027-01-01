@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use InvalidArgumentException;
+use Throwable;
 
 /** Calculates an evaluation deadline; it never schedules or executes retention work. */
 final class RetentionDeadlineCalculator
@@ -57,13 +58,17 @@ final class RetentionDeadlineCalculator
     {
         $utc = DateTimeImmutable::createFromInterface($anchor)->setTimezone(new DateTimeZone('UTC'));
 
-        return match ($period->unit) {
-            RetentionTimeUnit::ElapsedDays => $utc->add(new \DateInterval('P'.$period->amount.'D')),
-            RetentionTimeUnit::CalendarMonths => self::addCalendarMonths($utc, $period->amount)
-                ->setTimezone(new DateTimeZone('UTC')),
-            RetentionTimeUnit::CalendarYears => self::addCalendarYears($utc, $period->amount)
-                ->setTimezone(new DateTimeZone('UTC')),
-        };
+        try {
+            return match ($period->unit) {
+                RetentionTimeUnit::ElapsedDays => $utc->add(new \DateInterval('P'.$period->amount.'D')),
+                RetentionTimeUnit::CalendarMonths => self::addCalendarMonths($utc, $period->amount)
+                    ->setTimezone(new DateTimeZone('UTC')),
+                RetentionTimeUnit::CalendarYears => self::addCalendarYears($utc, $period->amount)
+                    ->setTimezone(new DateTimeZone('UTC')),
+            };
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException('Retention deadline is unavailable.', previous: $exception);
+        }
     }
 
     /** Date-only anchors are interpreted at the start of that Asia/Kolkata calendar date. */
@@ -71,14 +76,18 @@ final class RetentionDeadlineCalculator
     {
         $anchor = self::businessDateAnchor($anchorDate);
 
-        return match ($period->unit) {
-            RetentionTimeUnit::ElapsedDays => $anchor->setTimezone(new DateTimeZone('UTC'))
-                ->add(new \DateInterval('P'.$period->amount.'D')),
-            RetentionTimeUnit::CalendarMonths => self::addCalendarMonths($anchor, $period->amount)
-                ->setTimezone(new DateTimeZone('UTC')),
-            RetentionTimeUnit::CalendarYears => self::addCalendarYears($anchor, $period->amount)
-                ->setTimezone(new DateTimeZone('UTC')),
-        };
+        try {
+            return match ($period->unit) {
+                RetentionTimeUnit::ElapsedDays => $anchor->setTimezone(new DateTimeZone('UTC'))
+                    ->add(new \DateInterval('P'.$period->amount.'D')),
+                RetentionTimeUnit::CalendarMonths => self::addCalendarMonths($anchor, $period->amount)
+                    ->setTimezone(new DateTimeZone('UTC')),
+                RetentionTimeUnit::CalendarYears => self::addCalendarYears($anchor, $period->amount)
+                    ->setTimezone(new DateTimeZone('UTC')),
+            };
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException('Retention deadline is unavailable.', previous: $exception);
+        }
     }
 
     private static function businessDateAnchor(string $anchorDate): DateTimeImmutable

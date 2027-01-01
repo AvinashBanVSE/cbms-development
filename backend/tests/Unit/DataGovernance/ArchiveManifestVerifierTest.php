@@ -186,6 +186,22 @@ final class ArchiveManifestVerifierTest extends TestCase
             self::assertSame('Archive manifest object verification failed.', $exception->getMessage());
         }
         self::assertFalse(is_resource($mismatch->lastContent?->stream));
+
+        $reportedMatch = new QueueArchiveSegmentContentReader([
+            $this->content($object, 1, 'altered-data', hash('sha256', 'archive-data')),
+        ]);
+        try {
+            $verificationId = CanonicalIdentifier::generate();
+            (new ArchiveManifestVerifier($reportedMatch))->verify(
+                $manifest, [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($object))],
+                $this->evidence($manifest, $verificationId), $verificationId,
+                new DateTimeImmutable('2026-01-03T00:00:00Z'),
+            );
+            self::fail('Altered bytes with matching reported digest passed manifest verification.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest object verification failed.', $exception->getMessage());
+        }
+        self::assertFalse(is_resource($reportedMatch->lastContent?->stream));
     }
 
     private function manifest(): ArchiveManifest
@@ -223,14 +239,19 @@ final class ArchiveManifestVerifierTest extends TestCase
         );
     }
 
-    private function content(ObjectStorageReference $reference, int $version, string $payload): ObjectStorageRetrievedContent
-    {
+    private function content(
+        ObjectStorageReference $reference,
+        int $version,
+        string $payload,
+        ?string $reportedDigest = null,
+    ): ObjectStorageRetrievedContent {
         $stream = fopen('php://temp', 'w+b');
         fwrite($stream, $payload);
         rewind($stream);
 
         return new ObjectStorageRetrievedContent(
-            $stream, $reference, $version, 'version:'.$version, strlen($payload), hash('sha256', $payload),
+            $stream, $reference, $version, 'version:'.$version, strlen($payload),
+            $reportedDigest ?? hash('sha256', $payload),
         );
     }
 }

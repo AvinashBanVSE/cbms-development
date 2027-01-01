@@ -23,7 +23,7 @@ final class ServiceProviderMigrationLifecycle
         ServiceProviderMigrationEvidence $evidence,
     ): ServiceProviderMigrationPlan {
         if ($sourceProviderId->value === $destinationProviderId->value
-            || $expectedRelationshipVersion < 1
+            || $expectedRelationshipVersion < 1 || $expectedRelationshipVersion === PHP_INT_MAX
             || ! $evidence->isReadyFor(
                 $operationId,
                 $organizationId,

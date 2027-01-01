@@ -77,4 +77,25 @@ final class RetentionDeadlineCalculatorTest extends TestCase
             }
         }
     }
+
+    public function test_unrepresentable_elapsed_deadlines_fail_with_the_domain_error(): void
+    {
+        foreach ([
+            static fn (): DateTimeImmutable => RetentionDeadlineCalculator::fromInstant(
+                new DateTimeImmutable('2026-01-01T00:00:00Z'),
+                new RetentionPeriod(PHP_INT_MAX, RetentionTimeUnit::ElapsedDays),
+            ),
+            static fn (): DateTimeImmutable => RetentionDeadlineCalculator::fromBusinessDate(
+                '2026-01-01',
+                new RetentionPeriod(PHP_INT_MAX, RetentionTimeUnit::ElapsedDays),
+            ),
+        ] as $calculate) {
+            try {
+                $calculate();
+                self::fail('An unrepresentable retention deadline was returned.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Retention deadline is unavailable.', $exception->getMessage());
+            }
+        }
+    }
 }

@@ -29,7 +29,7 @@ final class BackupRecoveryOutcomeEvidenceTest extends TestCase
         self::assertSame($source->fingerprint(), $outcome->manifestFingerprint);
         self::assertSame(2, $outcome->lostRecordCount);
         self::assertSame(18, $outcome->recoveredRecordCount);
-        self::assertSame(new DateTimeImmutable('2026-01-04T00:00:00Z'), $outcome->actualRecoveryCutoff);
+        self::assertEquals(new DateTimeImmutable('2026-01-04T00:00:00Z'), $outcome->actualRecoveryCutoff);
         self::assertTrue($outcome->hasApprovedProductionReleaseEvidence());
     }
 

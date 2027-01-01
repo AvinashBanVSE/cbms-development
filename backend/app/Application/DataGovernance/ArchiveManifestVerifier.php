@@ -57,15 +57,17 @@ final readonly class ArchiveManifestVerifier
         foreach ($manifest->segments as $segment) {
             $request = $requestBySegment[$segment->segmentId];
             $content = $this->content->read($request->access, 'archive manifest verification');
-            $matches = $content->reference->key() === $segment->storageObjectReference->key()
-                && $content->version === $segment->storageObjectVersion
-                && $content->contentLength === $segment->contentLength
-                && hash_equals($segment->sha256, $content->sha256);
-            if (is_resource($content->stream)) {
-                fclose($content->stream);
-            }
-            if (! $matches) {
-                throw new InvalidArgumentException('Archive manifest object verification failed.');
+            try {
+                $verifiedContent = ArchiveStoredContentVerifier::verify(
+                    $content,
+                    $segment->storageObjectReference,
+                    $segment->storageObjectVersion,
+                    $segment->contentLength,
+                    $segment->sha256,
+                );
+                fclose($verifiedContent->stream);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Archive manifest object verification failed.', 0, $exception);
             }
         }
 

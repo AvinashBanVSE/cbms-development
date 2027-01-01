@@ -104,6 +104,29 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         self::assertFalse(is_resource($reader->lastStream));
     }
 
+    public function test_altered_file_bytes_with_matching_reported_digest_are_rejected(): void
+    {
+        $manifest = $this->manifest([]);
+        $file = $this->file($manifest);
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader(
+            $reference, $file->objectVersion, $file->contentLength, $file->sha256, 'alteredfile',
+        );
+        $access = $this->access($reference);
+
+        try {
+            (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+                $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
+                $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
+            );
+            self::fail('Altered export bytes with matching reported digest were disclosed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export file integrity mismatch.', $exception->getMessage());
+        }
+
+        self::assertFalse(is_resource($reader->lastStream));
+    }
+
     public function test_download_rejects_manifest_for_a_different_original_request_before_read(): void
     {
         $manifest = $this->manifest([]);
@@ -279,7 +302,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             'organization:customer-1', 'json_v1', ['business.records'], ['business.records' => 1],
             [], $missing, new DateTimeImmutable('2026-02-01T00:00:00Z'),
             new DateTimeImmutable('2026-02-02T00:00:00Z'), [new CustomerExportFile(
-                'file:export-1', ObjectStorageReference::fromStrings('exports', 'internal-object'), 3, 2048,
+                'file:export-1', ObjectStorageReference::fromStrings('exports', 'internal-object'), 3, strlen('export-file'),
                 hash('sha256', 'export-file'), 'source:business-record-collection', true, 'key-reference:secret',
             )], ['source:business-record-collection'],
         );
@@ -351,12 +374,15 @@ final class FakeCustomerExportContentReader implements ArchiveSegmentContentRead
         private int $version,
         private int $length,
         private string $sha256,
+        private string $payload = 'export-file',
     ) {}
 
     public function read(ObjectStorageAccessRequest $request, string $reason): ObjectStorageRetrievedContent
     {
         $this->wasRead = true;
         $this->lastStream = fopen('php://memory', 'r+');
+        fwrite($this->lastStream, $this->payload);
+        rewind($this->lastStream);
 
         return new ObjectStorageRetrievedContent(
             $this->lastStream,
