@@ -26,6 +26,7 @@ final class BackupResidualWorkRegistration
             || ! $plan->backupResidualPending
             || ! $plan->normalAccessSuppressed
             || ! $plan->backupReusePrevented
+            || ! $plan->awaitingExternalVerification
             || $plan->destructionPerformed
             || $plan->verifiedDisposedWithinDefinedScope
             || ! $plan->commonDisposalGovernanceRequired) {

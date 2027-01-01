@@ -205,6 +205,42 @@ final class BackupResidualLifecycleTest extends TestCase
         }
     }
 
+    public function test_pending_registration_requires_external_verification_to_remain_outstanding(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $pending = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+        $inconsistent = new BackupResidualPlan(
+            $pending->operationId,
+            $pending->backupId,
+            $pending->backupManifestFingerprint,
+            $pending->backupScopeReference,
+            $pending->backupCutoff,
+            $pending->suppressionMarkerEvidenceReference,
+            $pending->lawfulDeadlineEvidenceReference,
+            $pending->authorizedSanitizationPathEvidenceReference,
+            $pending->residualAuditEvidenceReference,
+            $pending->outcome,
+            $pending->normalAccessSuppressed,
+            $pending->backupReusePrevented,
+            $pending->backupResidualPending,
+            false,
+            false,
+            false,
+            $pending->commonDisposalGovernanceRequired,
+        );
+
+        try {
+            BackupResidualWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $inconsistent, new GovernanceWorkScope('scope', 'application'),
+                'authority:disposal-review-1',
+            );
+            self::fail('Residual work was registered without external verification remaining outstanding.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup residual work registration is unavailable.', $exception->getMessage());
+        }
+    }
+
     /** @param array<string, bool|null> $gateOverrides
      *  @param array<string, string> $referenceOverrides
      */
