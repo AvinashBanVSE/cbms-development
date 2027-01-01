@@ -17,6 +17,8 @@ final readonly class PermanentRecordDisposalPlan
     /**
      * @param  list<string>  $currentPolicyVersionReferences
      * @param  list<string>  $revalidationEvidenceReferences
+     * @param  list<string>  $copyInventoryReferences
+     * @param  list<string>  $dependencyReferences
      */
     private function __construct(
         public CanonicalIdentifier $operationId,
@@ -28,6 +30,10 @@ final readonly class PermanentRecordDisposalPlan
         public string $reasonReference,
         public DateTimeImmutable $sourceCutoff,
         public string $copyInventoryFingerprint,
+        public array $copyInventoryReferences,
+        public array $dependencyReferences,
+        public int $estimatedRecordCount,
+        public int $estimatedBytes,
         public array $currentPolicyVersionReferences,
         public array $revalidationEvidenceReferences,
         public string $mandatoryAuditEvidenceReference,
@@ -41,13 +47,20 @@ final readonly class PermanentRecordDisposalPlan
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $targetReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reasonReference) !== 1
             || preg_match('/^[a-f0-9]{64}$/D', $copyInventoryFingerprint) !== 1
+            || $estimatedRecordCount < 1
+            || $estimatedBytes < 0
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $mandatoryAuditEvidenceReference) !== 1
             || preg_match('/^[a-f0-9]{64}$/D', $disposalEvidenceFingerprint) !== 1
             || $currentPolicyVersionReferences === []
             || $revalidationEvidenceReferences === []) {
             throw new InvalidArgumentException('Permanent record disposal plan is unavailable.');
         }
-        foreach ([$currentPolicyVersionReferences, $revalidationEvidenceReferences] as $references) {
+        foreach ([
+            $copyInventoryReferences,
+            $dependencyReferences,
+            $currentPolicyVersionReferences,
+            $revalidationEvidenceReferences,
+        ] as $references) {
             if (! array_is_list($references) || count(array_unique($references)) !== count($references)) {
                 throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
             }
@@ -63,12 +76,17 @@ final readonly class PermanentRecordDisposalPlan
                 throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
             }
         }
+        if ($copyInventoryReferences === []) {
+            throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
+        }
     }
 
     /**
      * @param  array<array-key, mixed>  $disposalEvidence
      * @param  list<string>  $currentPolicyVersionReferences
      * @param  list<string>  $revalidationEvidenceReferences
+     * @param  list<string>  $copyInventoryReferences
+     * @param  list<string>  $dependencyReferences
      */
     public static function prepare(
         CanonicalIdentifier $operationId,
@@ -78,13 +96,22 @@ final readonly class PermanentRecordDisposalPlan
         RecordPurpose $purpose,
         string $reasonReference,
         DateTimeImmutable $sourceCutoff,
-        string $copyInventoryFingerprint,
+        array $copyInventoryReferences,
+        array $dependencyReferences,
+        int $estimatedRecordCount,
+        int $estimatedBytes,
         array $currentPolicyVersionReferences,
         array $revalidationEvidenceReferences,
         string $mandatoryAuditEvidenceReference,
         DateTimeImmutable $evaluatedAt,
         array $disposalEvidence,
     ): self {
+        if (! self::hasCanonicalReferences($copyInventoryReferences, false)
+            || ! self::hasCanonicalReferences($dependencyReferences, true)
+            || ! self::hasCanonicalReferences($currentPolicyVersionReferences, false)
+            || ! self::hasCanonicalReferences($revalidationEvidenceReferences, false)) {
+            throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
+        }
         foreach ($disposalEvidence as $gate => $result) {
             if (! is_string($gate) || (! is_bool($result) && $result !== null)) {
                 throw new InvalidArgumentException('Permanent record disposal is not eligible.');
@@ -98,8 +125,14 @@ final readonly class PermanentRecordDisposalPlan
         $canonicalEvidence = $disposalEvidence;
         ksort($canonicalEvidence, SORT_STRING);
         $fingerprint = hash('sha256', json_encode($canonicalEvidence, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        sort($copyInventoryReferences, SORT_STRING);
+        sort($dependencyReferences, SORT_STRING);
         sort($currentPolicyVersionReferences, SORT_STRING);
         sort($revalidationEvidenceReferences, SORT_STRING);
+        $copyInventoryFingerprint = hash('sha256', json_encode(
+            $copyInventoryReferences,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        ));
 
         return new self(
             $operationId,
@@ -111,12 +144,36 @@ final readonly class PermanentRecordDisposalPlan
             $reasonReference,
             $sourceCutoff,
             $copyInventoryFingerprint,
+            $copyInventoryReferences,
+            $dependencyReferences,
+            $estimatedRecordCount,
+            $estimatedBytes,
             $currentPolicyVersionReferences,
             $revalidationEvidenceReferences,
             $mandatoryAuditEvidenceReference,
             $fingerprint,
             $evaluatedAt,
         );
+    }
+
+    /** @param array<array-key, mixed> $references */
+    private static function hasCanonicalReferences(array $references, bool $allowEmpty): bool
+    {
+        if (! array_is_list($references) || (! $allowEmpty && $references === [])) {
+            return false;
+        }
+
+        $seen = [];
+        foreach ($references as $reference) {
+            if (! is_string($reference)
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1
+                || isset($seen[$reference])) {
+                return false;
+            }
+            $seen[$reference] = true;
+        }
+
+        return true;
     }
 
     /** Stable binding for immutable pending work; this plan performs no deletion. */
@@ -132,6 +189,10 @@ final readonly class PermanentRecordDisposalPlan
             $this->reasonReference,
             $this->sourceCutoff->format('Y-m-d\\TH:i:s.uP'),
             $this->copyInventoryFingerprint,
+            $this->copyInventoryReferences,
+            $this->dependencyReferences,
+            $this->estimatedRecordCount,
+            $this->estimatedBytes,
             $this->currentPolicyVersionReferences,
             $this->revalidationEvidenceReferences,
             $this->mandatoryAuditEvidenceReference,

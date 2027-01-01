@@ -28,7 +28,10 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
             $this->purpose(),
             'reason:approved-cleanup',
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
-            hash('sha256', 'exact-copy-inventory'),
+            ['storage-copy:primary-v4', 'backup-copy:retained-v2'],
+            ['dependency:legal-hold-clearance'],
+            1,
+            4096,
             ['policy-version:retention-3'],
             ['evidence:authority-1', 'evidence:copy-inventory-1'],
             'audit:disposal-preview-1',
@@ -46,9 +49,19 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
         self::assertSame('organization:org-1', $work->sourceScope->key());
         self::assertNull($work->targetScope);
         self::assertSame($plan->sourceCutoff, $work->sourceCutoff);
+        self::assertSame(['backup-copy:retained-v2', 'storage-copy:primary-v4'], $plan->copyInventoryReferences);
+        self::assertSame(['dependency:legal-hold-clearance'], $plan->dependencyReferences);
+        self::assertSame(1, $plan->estimatedRecordCount);
+        self::assertSame(4096, $plan->estimatedBytes);
         self::assertContains('target:record:target-1', $work->versionReferences);
         self::assertContains('target_version:4', $work->versionReferences);
-        self::assertContains('copy_inventory:'.hash('sha256', 'exact-copy-inventory'), $work->versionReferences);
+        self::assertContains('copy_inventory:'.hash('sha256', json_encode(
+            ['backup-copy:retained-v2', 'storage-copy:primary-v4'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        )), $work->versionReferences);
+        self::assertContains('copy:storage-copy:primary-v4', $work->versionReferences);
+        self::assertContains('dependency:dependency:legal-hold-clearance', $work->versionReferences);
+        self::assertContains('estimated_records:1', $work->versionReferences);
+        self::assertContains('estimated_bytes:4096', $work->versionReferences);
         self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $work->selectionFingerprint);
     }
 
@@ -73,7 +86,7 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
             PermanentRecordDisposalEligibility::prepare(
                 CanonicalIdentifier::generate(), new GovernanceWorkScope('unit', 'unit-1'), 'record:target-1', 1,
                 $this->purpose(), 'reason:cleanup', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-                hash('sha256', 'inventory'), ['policy-version:retention-3'], ['evidence:revalidation-1'],
+                ['copy:primary-v1'], [], 1, 50, ['policy-version:retention-3'], ['evidence:revalidation-1'],
                 'audit:disposal-preview-1', new DateTimeImmutable('2026-01-02T00:00:00Z'), $this->completeEvidence(),
             );
             self::fail('A purpose outside its registered context was eligible for disposal.');
@@ -85,7 +98,7 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
             PermanentRecordDisposalEligibility::prepare(
                 CanonicalIdentifier::generate(), new GovernanceWorkScope('organization', 'org-1'), 'record:target-1', 1,
                 $this->purpose(disposalEligible: false), 'reason:cleanup', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-                hash('sha256', 'inventory'), ['policy-version:retention-3'], ['evidence:revalidation-1'],
+                ['copy:primary-v1'], [], 1, 50, ['policy-version:retention-3'], ['evidence:revalidation-1'],
                 'audit:disposal-preview-1', new DateTimeImmutable('2026-01-02T00:00:00Z'), $this->completeEvidence(),
             );
             self::fail('A registered non-disposable purpose became eligible for disposal.');
@@ -107,7 +120,7 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
             PermanentRecordDisposalEligibility::prepare(
                 CanonicalIdentifier::generate(), new GovernanceWorkScope('organization', 'org-1'), 'record:target-1', 1,
                 $this->purpose(), 'reason:cleanup', new DateTimeImmutable('2026-01-03T00:00:00Z'),
-                hash('sha256', 'inventory'), ['policy-version:retention-3'], ['evidence:revalidation-1'],
+                ['copy:primary-v1'], [], 1, 50, ['policy-version:retention-3'], ['evidence:revalidation-1'],
                 'audit:disposal-preview-1', new DateTimeImmutable('2026-01-02T00:00:00Z'), $this->completeEvidence(),
             );
             self::fail('Disposal plan with a future source cutoff was accepted.');
@@ -123,7 +136,7 @@ final class PermanentRecordDisposalEligibilityTest extends TestCase
             PermanentRecordDisposalEligibility::prepare(
                 CanonicalIdentifier::generate(), new GovernanceWorkScope('organization', 'org-1'), 'record:target-1', 1,
                 $this->purpose(), 'reason:cleanup', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-                hash('sha256', 'inventory'), ['policy-version:retention-3'], ['evidence:revalidation-1'],
+                ['copy:primary-v1'], [], 1, 50, ['policy-version:retention-3'], ['evidence:revalidation-1'],
                 'audit:disposal-preview-1', new DateTimeImmutable('2026-01-02T00:00:00Z'), $evidence,
             );
             self::fail('Incomplete disposal evidence was accepted.');
