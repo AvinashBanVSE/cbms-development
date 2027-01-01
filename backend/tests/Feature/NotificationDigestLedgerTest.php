@@ -457,6 +457,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 ->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
                 ->where('id', $occurrence->value)->value('state'));
+            self::assertSame(2, $eligibility->admissionCalls,
+                'The composed ledger must admit each item through the configured guard.');
             self::assertSame(2, $eligibility->revalidationCalls,
                 'The composed execution must revalidate current disclosure for every item before delivery.');
         });
@@ -738,9 +740,19 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
 
     public ?string $revalidatedRecipientEvidence = null;
 
+    public int $admissionCalls = 0;
+
     public int $revalidationCalls = 0;
 
     public function admit(
+        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
+    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        $this->admissionCalls++;
+
+        return $this->evidence($request);
+    }
+
+    private function evidence(
         \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
     ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
         return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
@@ -755,7 +767,7 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
         \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
     ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
         $this->revalidationCalls++;
-        $evidence = $this->admit($request);
+        $evidence = $this->evidence($request);
         if ($this->revalidatedRecipientEvidence === null) {
             return $evidence;
         }
