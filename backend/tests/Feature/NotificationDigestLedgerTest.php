@@ -80,6 +80,15 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         );
     }
 
+    public function test_container_resolved_digest_execution_defaults_to_fail_closed_item_eligibility(): void
+    {
+        $execution = $this->app->make(NotificationDigestExecution::class);
+        $guard = (new \ReflectionProperty(NotificationDigestExecution::class, 'itemEligibility'))
+            ->getValue($execution);
+
+        self::assertInstanceOf(FailClosedNotificationDigestItemEligibilityGuard::class, $guard);
+    }
+
     public function test_database_digest_admission_requires_the_owning_transaction(): void
     {
         $guard = new DatabaseNotificationDigestItemEligibilityGuard(
