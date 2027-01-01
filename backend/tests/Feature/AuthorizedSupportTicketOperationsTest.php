@@ -32,6 +32,45 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_provider_own_ticket_preserves_origin_and_routes_to_main_portal_without_relationship_generation(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public array $after = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+                if ($operation === 'support_tickets.create') {
+                    $this->after = $after;
+                }
+            }
+        };
+        $originProvider = 'provider-origin';
+        $mainPortal = 'main-portal-provider-desk';
+        $operations = $this->operations($guard,
+            new SyntheticSupportTicketRoutingResolver($mainPortal, $originProvider, null));
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        $operations->create(
+            $ticket, 'TKT-000030', 'service_request', 'Provider service request', 'Request review of a provider issue.',
+            'provider-requester', $originProvider, $originProvider, $originProvider,
+            $originProvider, $mainPortal, 'provider-own-ticket-30', $actor, 'route provider-owned ticket',
+        );
+
+        self::assertSame($originProvider, DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('original_provider_reference'));
+        self::assertSame($mainPortal, DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('current_provider_reference'));
+        self::assertNull(DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('provider_relationship_version'));
+        self::assertSame($originProvider, $guard->after['original_provider_reference']);
+        self::assertSame($mainPortal, $guard->after['current_provider_reference']);
+        self::assertNull($guard->after['provider_relationship_version']);
+    }
+
     public function test_support_triage_uses_the_normative_matrix_and_persists_authorized_history(): void
     {
         $expected = [
@@ -604,7 +643,11 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
 /** Synthetic routing facts are confined to operation-level tests. */
 final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutingResolver
 {
-    public function __construct(private readonly ?string $providerOverride = null) {}
+    public function __construct(
+        private readonly ?string $providerOverride = null,
+        private readonly ?string $originalProviderOverride = null,
+        private readonly ?int $providerRelationshipVersion = 4,
+    ) {}
 
     public function resolve(
         string $requesterReference,
@@ -617,7 +660,8 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
 
         return new SupportTicketRoutingEvidence(
             $requesterReference, 'support-requester-eligibility.fixture', $accountContextReference,
-            $scopeReference, $affectedEntityReference, $provider, 4,
+            $scopeReference, $affectedEntityReference, $provider,
+            $this->providerRelationshipVersion, $this->originalProviderOverride ?? $provider,
         );
     }
 }

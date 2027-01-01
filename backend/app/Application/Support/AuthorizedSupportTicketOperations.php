@@ -81,7 +81,7 @@ final readonly class AuthorizedSupportTicketOperations
                     || $routing->accountContextReference !== $accountContextReference
                     || $routing->scopeReference !== $scopeReference
                     || $routing->affectedEntityReference !== $affectedEntityReference
-                    || $routing->providerReference !== $originalProviderReference
+                    || ($routing->originalProviderReference ?? $routing->providerReference) !== $originalProviderReference
                     || $routing->providerReference !== $currentProviderReference) {
                     throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
                 }
