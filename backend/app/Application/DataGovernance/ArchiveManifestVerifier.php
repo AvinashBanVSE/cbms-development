@@ -46,10 +46,14 @@ final readonly class ArchiveManifestVerifier
                 throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
             }
             $request = $requestBySegment[$segment->segmentId];
-            if ($request->access->reference->key() !== $segment->storageObjectReference->key()) {
+            if ($request->access->purpose !== 'archive_verify'
+                || $request->access->reference->key() !== $segment->storageObjectReference->key()) {
                 throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
             }
+        }
 
+        foreach ($manifest->segments as $segment) {
+            $request = $requestBySegment[$segment->segmentId];
             $content = $this->content->read($request->access, 'archive manifest verification');
             $matches = $content->reference->key() === $segment->storageObjectReference->key()
                 && $content->version === $segment->storageObjectVersion

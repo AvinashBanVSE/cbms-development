@@ -98,6 +98,31 @@ final class ArchiveManifestVerifierTest extends TestCase
         }
     }
 
+    public function test_non_verification_storage_purpose_is_rejected_before_any_segment_read(): void
+    {
+        $manifest = $this->manifest();
+        $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $reader = new QueueArchiveSegmentContentReader([$this->content($reference, 1, 'archive-data')]);
+        $request = new ArchiveSegmentVerificationRequest(
+            'segment:records-1',
+            new ObjectStorageAccessRequest(
+                $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'archive_read',
+            ),
+        );
+
+        try {
+            (new ArchiveManifestVerifier($reader))->verify(
+                $manifest, [$request], new ArchiveManifestVerificationEvidence(true, true, true, true),
+                CanonicalIdentifier::generate(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
+            );
+            self::fail('Archive verification proceeded under a non-verification storage purpose.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest verification requests are unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $reader->calls);
+    }
+
     public function test_wrong_exact_object_or_wrong_bytes_fail_and_close_read_stream(): void
     {
         $manifest = $this->manifest();
