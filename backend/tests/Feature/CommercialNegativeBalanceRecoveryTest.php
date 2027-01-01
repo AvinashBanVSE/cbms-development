@@ -113,6 +113,20 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
             self::assertSame('Commercial recovery account is unavailable.', $exception->getMessage());
         }
 
+        (new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier))->registerAccount(
+            'commercial-account:recovery-1', 'account:unrelated', 'INR', $actor,
+            'register unrelated recovery account',
+        );
+        try {
+            $store->record(new CommercialNegativeBalanceRecoveryDefinition(
+                'commercial-account:recovery-1', 'recovery:unrelated-account', $journal,
+                'account:unrelated', 1000, 'INR', CommercialNegativeBalanceRecoveryMode::Repayment,
+            ), $actor, 'reject recovery account absent from source journal');
+            self::fail('A recovery account absent from its source journal was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial recovery source account is unavailable.', $exception->getMessage());
+        }
+
         $definition = new CommercialNegativeBalanceRecoveryDefinition(
             'commercial-account:recovery-1', 'recovery:duplicate-source', $journal,
             'account:receivable', 1000, 'INR', CommercialNegativeBalanceRecoveryMode::CarryForward,

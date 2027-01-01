@@ -834,6 +834,42 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
             ->whereRaw("payload->>'journal_id' = ?", [$id->value])->count());
     }
 
+    public function test_one_confirmed_payment_reversal_event_can_reverse_multiple_split_allocation_journals(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $firstOriginal = $store->post($this->definition(), $actor, 'post first allocation journal');
+        $secondOriginal = $store->post(new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-1', 'period:2028', 'INR', 'event:invoice-2', 'key:invoice-2',
+            new DateTimeImmutable('2028-01-02T00:00:00Z'), new DateTimeImmutable('2028-01-02T00:00:00Z'), [
+                ['line_reference' => 'line:debit-2', 'account_reference' => 'account:receivable',
+                    'side' => 'debit', 'amount_minor' => 500],
+                ['line_reference' => 'line:credit-2', 'account_reference' => 'account:revenue',
+                    'side' => 'credit', 'amount_minor' => 500],
+            ],
+        ), $actor, 'post second allocation journal');
+        $reversal = static fn (CanonicalIdentifier $original, int $amount, string $key) => new CommercialLedgerCorrectionDefinition($original, new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-1', 'period:2028', 'INR', 'event:refund:shared', 'key:'.$key,
+            new DateTimeImmutable('2028-01-03T00:00:00Z'), new DateTimeImmutable('2028-01-03T00:00:00Z'), [
+                ['line_reference' => 'line:reversal-debit:'.$key, 'account_reference' => 'account:revenue',
+                    'side' => 'debit', 'amount_minor' => $amount],
+                ['line_reference' => 'line:reversal-credit:'.$key, 'account_reference' => 'account:receivable',
+                    'side' => 'credit', 'amount_minor' => $amount],
+            ],
+        ), 'reversal');
+
+        $firstReversal = $store->postCorrection($reversal($firstOriginal, 1000, 'first'), $actor,
+            'reverse first allocation after shared refund');
+        $secondReversal = $store->postCorrection($reversal($secondOriginal, 500, 'second'), $actor,
+            'reverse second allocation after shared refund');
+
+        self::assertSame($firstOriginal->value, DB::table('commercial_ledger_journals')
+            ->where('id', $firstReversal->value)->value('linked_journal_id'));
+        self::assertSame($secondOriginal->value, DB::table('commercial_ledger_journals')
+            ->where('id', $secondReversal->value)->value('linked_journal_id'));
+        self::assertSame(2, DB::table('commercial_ledger_journals')
+            ->where('source_event_reference', 'event:refund:shared')->where('journal_kind', 'reversal')->count());
+    }
+
     /** @return array{CanonicalIdentifier,CommercialLedgerStore} */
     private function fixtures(): array
     {

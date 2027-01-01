@@ -7,14 +7,18 @@ namespace App\Providers;
 use App\Application\Authorization\CentralAuthorization;
 use App\Application\Authorization\FoundationAuthorization;
 use App\Application\Commercial\CommercialEventContracts;
+use App\Application\Commercial\CommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\CommercialPaymentAllocationLedgerPostingService;
+use App\Application\Commercial\CommercialPaymentReversalLedgerPostingService;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier;
-use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Communication\DatabaseRecoveryNoticeDispatchAdmission;
@@ -85,6 +89,8 @@ use App\Application\Installation\RequestAttributeProtectedConsoleOwnerRecovery;
 use App\Application\Installation\RequestAttributeProtectedConsoleSessionRevocation;
 use App\Application\Installation\RequestAttributeProtectedInstallationContext;
 use App\Application\Installation\RequestAttributeProtectedOwnerHandover;
+use App\Application\Provisioning\CreationPrerequisites;
+use App\Application\Provisioning\FailClosedCreationPrerequisites;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialSetupDefinitions;
 use App\Application\Security\CredentialSetupPolicyResolver;
@@ -169,7 +175,10 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
         $this->app->bind(CommercialLedgerPostingContractVerifier::class,
-            FailClosedCommercialLedgerPostingContractVerifier::class);
+            DatabaseCommercialLedgerPostingContractVerifier::class);
+        $this->app->bind(CreationPrerequisites::class, FailClosedCreationPrerequisites::class);
+        $this->app->singleton(CommercialPaymentAllocationLedgerPostingService::class);
+        $this->app->singleton(CommercialPaymentReversalLedgerPostingService::class);
         $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
             DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class);
         $this->app->bind(RecoveryNoticeProviderAccess::class, FailClosedRecoveryNoticeProviderAccess::class);
@@ -227,6 +236,8 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->app->bind(CommercialTrialConversionAcceptanceEvidenceVerifier::class,
             DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier::class);
+        $this->app->bind(CommercialInitialOfferAcceptanceEvidenceVerifier::class,
+            DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier::class);
         // Provider migration acceptance and cutover remain unavailable until their evidence adapters are qualified.
         $this->app->bind(CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class,
             FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class);

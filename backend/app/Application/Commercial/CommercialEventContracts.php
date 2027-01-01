@@ -10,15 +10,27 @@ use App\Application\Execution\EventRegistry;
 final class CommercialEventContracts
 {
     public const INVOICE_ISSUED = 'commercial.invoice_issued';
+
     public const PAYMENT_SUCCESSFUL = 'commercial.payment_successful';
+
+    public const PAYMENT_ALLOCATED = 'commercial.payment_allocated';
+
     public const PAYMENT_REVERSED = 'commercial.payment_reversed';
+
     public const REFUND_SUCCESSFUL = 'commercial.refund_successful';
+
     public const CHARGEBACK_SUCCESSFUL = 'commercial.chargeback_successful';
+
     public const PAYOUT_SUCCESSFUL = 'commercial.payout_successful';
+
     public const ORDER_COMPLETED = 'commercial.order_completed';
+
     public const LEDGER_JOURNAL_POSTED = 'commercial.ledger_journal_posted';
+
     public const SUBSCRIPTION_ACTIVATED = 'commercial.subscription_activated';
+
     public const SUBSCRIPTION_EXPIRED = 'commercial.subscription_expired';
+
     public const PURCHASED_ADDON_ACTIVATED = 'commercial.purchased_addon_activated';
 
     public static function register(EventRegistry $events): void
@@ -28,6 +40,9 @@ final class CommercialEventContracts
         ]);
         $events->register(self::PAYMENT_SUCCESSFUL, 'commercial', [
             'payment_id' => 'uuidv7', 'attempt_id' => 'uuidv7', 'invoice_id' => 'uuidv7',
+        ]);
+        $events->register(self::PAYMENT_ALLOCATED, 'commercial', [
+            'allocation_id' => 'uuidv7', 'payment_id' => 'uuidv7', 'attempt_id' => 'uuidv7', 'invoice_id' => 'uuidv7',
         ]);
         $events->register(self::PAYMENT_REVERSED, 'commercial', [
             'payment_id' => 'uuidv7', 'execution_id' => 'uuidv7',

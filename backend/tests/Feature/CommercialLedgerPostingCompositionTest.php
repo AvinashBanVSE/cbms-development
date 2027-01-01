@@ -6,16 +6,18 @@ namespace Tests\Feature;
 
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\CommercialPaymentAllocationLedgerPostingService;
+use App\Application\Commercial\CommercialPaymentReversalLedgerPostingService;
 use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
-use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
 use Tests\TestCase;
 
 final class CommercialLedgerPostingCompositionTest extends TestCase
 {
-    public function test_application_composition_keeps_unconfigured_posting_contract_fail_closed(): void
+    public function test_application_composition_uses_database_evidence_bound_posting_contract_verifier(): void
     {
         self::assertInstanceOf(
-            FailClosedCommercialLedgerPostingContractVerifier::class,
+            DatabaseCommercialLedgerPostingContractVerifier::class,
             app(CommercialLedgerPostingContractVerifier::class),
         );
     }
@@ -26,5 +28,17 @@ final class CommercialLedgerPostingCompositionTest extends TestCase
             DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class,
             app(CommercialLedgerPeriodGovernanceEvidenceVerifier::class),
         );
+    }
+
+    public function test_application_composition_registers_internal_allocation_ledger_posting_service(): void
+    {
+        self::assertInstanceOf(CommercialPaymentAllocationLedgerPostingService::class,
+            app(CommercialPaymentAllocationLedgerPostingService::class));
+    }
+
+    public function test_application_composition_registers_internal_payment_reversal_ledger_posting_service(): void
+    {
+        self::assertInstanceOf(CommercialPaymentReversalLedgerPostingService::class,
+            app(CommercialPaymentReversalLedgerPostingService::class));
     }
 }

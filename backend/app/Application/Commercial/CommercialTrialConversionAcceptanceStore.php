@@ -33,22 +33,25 @@ final readonly class CommercialTrialConversionAcceptanceStore
             $binding->selection,
             $binding->acceptanceReference,
         );
-        $selection = $binding->selection;
-        $currentOffer = (new CommercialOfferResolver)->resolve(
-            $selection->agreement->definition->providerReference,
-            $selection->price->productReference,
-            $selection->price->productVersion,
-            $selection->price->commercialContextReference,
-            $selection->price->eligibilityReference,
-            $selection->termReference,
-            $binding->replacement->effectiveFrom,
-        );
-        if ($currentOffer->snapshot() !== $selection->snapshot()) {
-            throw new InvalidArgumentException('Accepted Trial conversion terms have changed.');
-        }
 
         return DB::transaction(function () use ($binding, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
+            // Resolve the quote after acquiring the shared catalogue change fence.
+            // Resolving before this transaction could persist an acceptance for an
+            // offer that was withdrawn between the read and the acceptance write.
+            $selection = $binding->selection;
+            $currentOffer = (new CommercialOfferResolver)->resolve(
+                $selection->agreement->definition->providerReference,
+                $selection->price->productReference,
+                $selection->price->productVersion,
+                $selection->price->commercialContextReference,
+                $selection->price->eligibilityReference,
+                $selection->termReference,
+                $binding->replacement->effectiveFrom,
+            );
+            if ($currentOffer->snapshot() !== $selection->snapshot()) {
+                throw new InvalidArgumentException('Accepted Trial conversion terms have changed.');
+            }
             $trial = DB::table('commercial_subscriptions')->where('id', $binding->currentTrial->value)
                 ->lockForUpdate()->first();
             if ($trial === null

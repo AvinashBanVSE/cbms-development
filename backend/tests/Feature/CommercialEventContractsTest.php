@@ -24,6 +24,9 @@ final class CommercialEventContractsTest extends TestCase
             CommercialEventContracts::PAYMENT_SUCCESSFUL => [
                 'payment_id' => $id, 'attempt_id' => $id, 'invoice_id' => $id,
             ],
+            CommercialEventContracts::PAYMENT_ALLOCATED => [
+                'allocation_id' => $id, 'payment_id' => $id, 'attempt_id' => $id, 'invoice_id' => $id,
+            ],
             CommercialEventContracts::PAYMENT_REVERSED => [
                 'payment_id' => $id, 'execution_id' => $id, 'execution_kind' => 'refund',
             ],
@@ -64,11 +67,18 @@ final class CommercialEventContractsTest extends TestCase
         $id = CanonicalIdentifier::generate()->value;
 
         foreach ([
-            ['payment_id' => $id, 'attempt_id' => $id],
-            ['payment_id' => 'not-an-id', 'attempt_id' => $id, 'invoice_id' => $id],
-        ] as $payload) {
+            [CommercialEventContracts::PAYMENT_SUCCESSFUL, ['payment_id' => $id, 'attempt_id' => $id]],
+            [CommercialEventContracts::PAYMENT_SUCCESSFUL,
+                ['payment_id' => 'not-an-id', 'attempt_id' => $id, 'invoice_id' => $id]],
+            [CommercialEventContracts::PAYMENT_ALLOCATED, [
+                'allocation_id' => $id, 'payment_id' => $id, 'attempt_id' => $id,
+            ]],
+            [CommercialEventContracts::PAYMENT_ALLOCATED, [
+                'allocation_id' => 'not-an-id', 'payment_id' => $id, 'attempt_id' => $id, 'invoice_id' => $id,
+            ]],
+        ] as [$event, $payload]) {
             try {
-                $events->assertPayload(CommercialEventContracts::PAYMENT_SUCCESSFUL, $payload);
+                $events->assertPayload($event, $payload);
                 self::fail('Invalid commercial payment event payload was accepted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Event payload is unavailable.', $exception->getMessage());
