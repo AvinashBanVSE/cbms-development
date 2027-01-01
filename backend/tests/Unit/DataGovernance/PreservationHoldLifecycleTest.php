@@ -157,7 +157,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             $holdId,
             7,
             PreservationHoldState::Active,
-            $this->evidence(),
+            $this->evidence($holdId, 7),
         );
 
         self::assertSame($holdId->value, $plan->holdId->value);
@@ -170,22 +170,24 @@ final class PreservationHoldLifecycleTest extends TestCase
     #[Test]
     public function unresolved_or_missing_release_checks_fail_closed(): void
     {
+        $holdId = CanonicalIdentifier::generate();
+        $version = 1;
         $incomplete = [
-            $this->evidence(releaseAuthorityVerified: null),
-            $this->evidence(releaseAuthorityVerified: false),
-            $this->evidence(approvalSatisfied: null),
-            $this->evidence(approvalSatisfied: false),
-            $this->evidence(overlappingHoldsReviewed: null),
-            $this->evidence(overlappingHoldsReviewed: false),
-            $this->evidence(reason: null),
-            $this->evidence(reason: '   '),
+            $this->evidence($holdId, $version, releaseAuthorityVerified: null),
+            $this->evidence($holdId, $version, releaseAuthorityVerified: false),
+            $this->evidence($holdId, $version, approvalSatisfied: null),
+            $this->evidence($holdId, $version, approvalSatisfied: false),
+            $this->evidence($holdId, $version, overlappingHoldsReviewed: null),
+            $this->evidence($holdId, $version, overlappingHoldsReviewed: false),
+            $this->evidence($holdId, $version, reason: null),
+            $this->evidence($holdId, $version, reason: '   '),
         ];
 
         foreach ($incomplete as $evidence) {
             try {
                 PreservationHoldLifecycle::planRelease(
-                    CanonicalIdentifier::generate(),
-                    1,
+                    $holdId,
+                    $version,
                     PreservationHoldState::Active,
                     $evidence,
                 );
@@ -201,21 +203,44 @@ final class PreservationHoldLifecycleTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
+        $holdId = CanonicalIdentifier::generate();
         PreservationHoldLifecycle::planRelease(
-            CanonicalIdentifier::generate(),
+            $holdId,
             1,
             PreservationHoldState::Released,
-            $this->evidence(),
+            $this->evidence($holdId, 1),
         );
     }
 
+    #[Test]
+    public function release_evidence_cannot_be_reused_for_another_hold_or_version(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($holdId, 4);
+
+        foreach ([[CanonicalIdentifier::generate(), 4], [$holdId, 5]] as [$attemptHoldId, $version]) {
+            try {
+                PreservationHoldLifecycle::planRelease(
+                    $attemptHoldId, $version, PreservationHoldState::Active, $evidence,
+                );
+                self::fail('Release evidence for another hold or version was reused.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
     private function evidence(
+        CanonicalIdentifier $holdId,
+        int $version,
         ?bool $releaseAuthorityVerified = true,
         ?bool $approvalSatisfied = true,
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
+            $holdId,
+            $version,
             $releaseAuthorityVerified,
             $approvalSatisfied,
             $overlappingHoldsReviewed,
