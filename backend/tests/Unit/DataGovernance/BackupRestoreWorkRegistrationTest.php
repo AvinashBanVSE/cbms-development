@@ -24,8 +24,11 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
     {
         $sourceScope = new GovernanceWorkScope('scope', 'application');
         $targetScope = new GovernanceWorkScope('tenant', 'original');
+        $operation = CanonicalIdentifier::generate();
+        $manifest = $this->verifiedManifest();
         $plan = BackupRestoreSafetyLifecycle::plan(
-            CanonicalIdentifier::generate(), $this->verifiedManifest(), $targetScope->key(), 4, $this->evidence(),
+            $operation, $manifest, $targetScope->key(), 4,
+            $this->evidence($operation, $manifest, $targetScope->key(), 4),
         );
         $work = BackupRestoreWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $plan, $sourceScope, $targetScope, 'restore_authority:proof-1',
@@ -49,8 +52,10 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
     {
         $source = new GovernanceWorkScope('scope', 'application');
         $target = new GovernanceWorkScope('tenant', 'original');
+        $operation = CanonicalIdentifier::generate();
+        $manifest = $this->verifiedManifest();
         $plan = BackupRestoreSafetyLifecycle::plan(
-            CanonicalIdentifier::generate(), $this->verifiedManifest(), $target->key(), 1, $this->evidence(),
+            $operation, $manifest, $target->key(), 1, $this->evidence($operation, $manifest, $target->key(), 1),
         );
 
         foreach ([new GovernanceWorkScope('tenant', 'different'), $source] as $invalidTarget) {
@@ -78,8 +83,10 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
     public function test_same_scope_recovery_is_allowed_when_manifest_and_plan_bind_that_scope(): void
     {
         $scope = new GovernanceWorkScope('scope', 'application');
+        $operation = CanonicalIdentifier::generate();
+        $manifest = $this->verifiedManifest();
         $plan = BackupRestoreSafetyLifecycle::plan(
-            CanonicalIdentifier::generate(), $this->verifiedManifest(), $scope->key(), 7, $this->evidence(),
+            $operation, $manifest, $scope->key(), 7, $this->evidence($operation, $manifest, $scope->key(), 7),
         );
         $work = BackupRestoreWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $plan, $scope, $scope, 'restore_authority:proof-1',
@@ -103,8 +110,15 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         ));
     }
 
-    private function evidence(): BackupRestoreSafetyEvidence
-    {
-        return new BackupRestoreSafetyEvidence(true, true, true, true, true, true, true, true, true);
+    private function evidence(
+        CanonicalIdentifier $operation,
+        BackupRecoveryManifest $source,
+        string $context,
+        int $version,
+    ): BackupRestoreSafetyEvidence {
+        return new BackupRestoreSafetyEvidence(
+            $operation, $source->backupId, $source->fingerprint(), $context, $version,
+            true, true, true, true, true, true, true, true, true,
+        );
     }
 }

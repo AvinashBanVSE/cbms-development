@@ -20,7 +20,7 @@ final class BackupRestoreSafetyLifecycle
         if (! $source->isQualified()
             || trim($destinationContext) === ''
             || $expectedTargetVersion < 0
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor($operationId, $source, $destinationContext, $expectedTargetVersion)) {
             throw new InvalidArgumentException('Backup restore is not safe to stage.');
         }
 

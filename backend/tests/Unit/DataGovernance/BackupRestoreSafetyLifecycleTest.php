@@ -21,7 +21,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         $source = $this->verifiedManifest();
         $operation = CanonicalIdentifier::generate();
         $plan = BackupRestoreSafetyLifecycle::plan(
-            $operation, $source, 'tenant:original', 12, $this->evidence(),
+            $operation, $source, 'tenant:original', 12, $this->evidence($operation, $source, 'tenant:original', 12),
         );
 
         self::assertSame($operation, $plan->operationId);
@@ -46,14 +46,34 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
             'targetConflictChecked', 'auditAvailable',
         ];
         foreach ($fields as $failed) {
-            $values = array_fill_keys($fields, true);
-            $values[$failed] = null;
+            $operation = CanonicalIdentifier::generate();
+            $source = $this->verifiedManifest();
             try {
                 BackupRestoreSafetyLifecycle::plan(
-                    CanonicalIdentifier::generate(), $this->verifiedManifest(), 'tenant:original', 1,
-                    new BackupRestoreSafetyEvidence(...array_values($values)),
+                    $operation, $source, 'tenant:original', 1,
+                    $this->evidence($operation, $source, 'tenant:original', 1, [$failed => null]),
                 );
                 self::fail("Unresolved restore safety fact {$failed} was accepted.");
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_restore_safety_evidence_cannot_be_reused_for_another_operation_or_destination(): void
+    {
+        $source = $this->verifiedManifest();
+        $operation = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($operation, $source, 'tenant:original', 12);
+
+        foreach ([
+            [CanonicalIdentifier::generate(), 'tenant:original', 12],
+            [$operation, 'tenant:other', 12],
+            [$operation, 'tenant:original', 13],
+        ] as [$attemptOperation, $context, $version]) {
+            try {
+                BackupRestoreSafetyLifecycle::plan($attemptOperation, $source, $context, $version, $evidence);
+                self::fail('Restore safety evidence was reused for another operation, destination, or version.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
             }
@@ -64,9 +84,11 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
     {
         foreach ([[$this->unverifiedManifest(), 'tenant:original', 1],
             [$this->verifiedManifest(), '', 1], [$this->verifiedManifest(), 'tenant:original', -1]] as [$source, $context, $version]) {
+            $operation = CanonicalIdentifier::generate();
             try {
                 BackupRestoreSafetyLifecycle::plan(
-                    CanonicalIdentifier::generate(), $source, $context, $version, $this->evidence(),
+                    $operation, $source, $context, $version,
+                    $this->evidence($operation, $source, $context, $version),
                 );
                 self::fail('Unqualified backup restore plan was accepted.');
             } catch (InvalidArgumentException $exception) {
@@ -98,8 +120,23 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true);
     }
 
-    private function evidence(): BackupRestoreSafetyEvidence
-    {
-        return new BackupRestoreSafetyEvidence(true, true, true, true, true, true, true, true, true);
+    private function evidence(
+        CanonicalIdentifier $operation,
+        BackupRecoveryManifest $source,
+        string $context,
+        int $version,
+        array $overrides = [],
+    ): BackupRestoreSafetyEvidence {
+        $fields = array_fill_keys([
+            'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
+            'currentRestrictionsAndHoldsApplied', 'pendingExternalOperationsReplaySuppressed',
+            'historyAuditAndLedgerReconciled', 'tenantIdentityAndOwnershipPreserved', 'sideEffectsInhibited',
+            'targetConflictChecked', 'auditAvailable',
+        ], true);
+        $fields = array_replace($fields, $overrides);
+
+        return new BackupRestoreSafetyEvidence(
+            $operation, $source->backupId, $source->fingerprint(), $context, $version, ...array_values($fields),
+        );
     }
 }
