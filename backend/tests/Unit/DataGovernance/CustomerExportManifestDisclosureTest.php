@@ -47,6 +47,30 @@ final class CustomerExportManifestDisclosureTest extends TestCase
         }
     }
 
+    public function test_disclosure_evidence_cannot_be_reused_after_manifest_changes(): void
+    {
+        $manifest = $this->manifest();
+        $evidence = $this->evidence($manifest);
+        $changedUnverified = new CustomerExportManifest(
+            $manifest->packageId, $manifest->operationId, $manifest->requestSelectionFingerprint,
+            $manifest->authorizedContext, $manifest->scopeReference, $manifest->schemaVersion,
+            $manifest->selectedTypeIds, ['business.records' => 2], $manifest->intentionallyOmittedReferences,
+            $manifest->missingOrFailedReferences, $manifest->sourceCutoff, $manifest->generatedAt,
+            $manifest->files, $manifest->provenanceReferences,
+        );
+        $changed = $changedUnverified->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(), $changedUnverified->fingerprint(),
+            new DateTimeImmutable('2026-02-03T00:00:00Z'), true,
+        ));
+
+        try {
+            CustomerExportManifestDisclosure::fromVerifiedManifest($changed, $evidence);
+            self::fail('Disclosure evidence for an earlier manifest was reused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export manifest disclosure is unavailable.', $exception->getMessage());
+        }
+    }
+
     private function manifest(): CustomerExportManifest
     {
         $manifest = $this->unverifiedManifest();
@@ -76,7 +100,7 @@ final class CustomerExportManifestDisclosureTest extends TestCase
     private function evidence(CustomerExportManifest $manifest, ?bool $authority = true): CustomerExportManifestDisclosureEvidence
     {
         return new CustomerExportManifestDisclosureEvidence(
-            $manifest->packageId, $manifest->authorizedContext, $manifest->scopeReference,
+            $manifest->packageId, $manifest->authorizedContext, $manifest->scopeReference, $manifest->fingerprint(),
             $authority, true, true, true, true, true,
         );
     }
