@@ -32,6 +32,15 @@ final class RecoveryNoticeProviderWorkerCompositionTest extends TestCase
         });
     }
 
+    public function test_worker_rejects_evidence_reconciliation_inside_an_owning_transaction(): void
+    {
+        $this->expectExceptionMessage('Provider work requires an independent commit.');
+
+        DB::transaction(function (): void {
+            app(RecoveryNoticeProviderWorker::class)->reconcile(CanonicalIdentifier::generate());
+        });
+    }
+
     public function test_worker_closes_no_attempt_when_route_resolution_fails_before_provider_entry(): void
     {
         $this->expectExceptionMessage('Recovery Notice Attempt is unavailable.');
