@@ -21,6 +21,7 @@ final readonly class ArchiveRestoreWorkOutcomeEvidence
         public ?string $targetState,
         public ?int $targetVersion,
         public string $outcomeEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
         public DateTimeImmutable $occurredAt,
     ) {
         if ($sourceArchiveVersion < 1 || ($targetVersion !== null && $targetVersion < 0)
@@ -28,7 +29,8 @@ final readonly class ArchiveRestoreWorkOutcomeEvidence
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $destinationContext) !== 1
             || ($targetIdentity !== null && trim($targetIdentity) === '')
             || ($targetState !== null && trim($targetState) === '')
-            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1) {
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $mandatoryAuditEvidenceReference) !== 1) {
             throw new InvalidArgumentException('Archive restore outcome evidence is unavailable.');
         }
     }
