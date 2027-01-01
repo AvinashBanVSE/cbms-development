@@ -226,6 +226,47 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
         self::assertSame(1, $provider->calls);
     }
 
+    public function test_provider_exception_after_possible_acceptance_keeps_payout_uncertain_without_resubmission(): void
+    {
+        [$actor, $obligations, $payouts] = $this->fixtures();
+        $obligations->register(new CommercialSettlementObligationDefinition(
+            'commercial-account:worker-exception', 'obligation:worker-exception', 'provider:worker', 500, 'INR',
+        ), $actor, 'register payout obligation for lost provider response');
+        $payout = $payouts->initiate(new CommercialPayoutDefinition(
+            'commercial-account:worker-exception', 'provider:worker', 'bank:worker', 'INR',
+            [['obligation_reference' => 'obligation:worker-exception', 'amount_minor' => 500]],
+            'payout:worker:exception',
+        ), $actor, 'prepare payout for lost provider response');
+        $provider = new class implements CommercialPayoutProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'bank:worker';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialPayoutOutcomeEvidence
+            {
+                $this->calls++;
+                throw new \RuntimeException('Provider accepted payout but response was lost.');
+            }
+        };
+        $worker = new CommercialPayoutExecutionWorker($payouts, $provider);
+
+        self::assertNull($worker->execute($payout, 1, $actor, 'retain payout after lost provider response'));
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+        self::assertSame(1, $provider->calls);
+        try {
+            $worker->execute($payout, 2, $actor, 'prevent payout resubmission after uncertain response');
+            self::fail('An uncertain payout was resubmitted after the provider response was lost.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payout provider binding is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(1, $provider->calls);
+        self::assertSame(CommercialPayoutState::Processing->value, $payouts->snapshot($payout)['state']);
+    }
+
     public function test_reconciliation_inquires_exact_processing_payout_and_records_verified_outcome(): void
     {
         [$actor, $obligations, $payouts] = $this->fixtures();
