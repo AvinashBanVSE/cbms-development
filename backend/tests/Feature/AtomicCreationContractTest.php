@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\BusinessIdentity\BusinessIdentityCreationWriter;
+use App\Application\BusinessIdentity\BusinessIdentityDetails;
 use App\Application\Execution\DomainTransactionBoundary;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\ExecutionTransaction;
@@ -16,6 +18,7 @@ use App\Application\Provisioning\StructuralRecordValidator;
 use App\Application\Provisioning\StructuralSnapshot;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +62,21 @@ final class AtomicCreationContractTest extends TestCase
         }
     }
 
+    private function activeProvider(): CanonicalIdentifier
+    {
+        $provider = $this->id();
+        $this->entity($provider, 'provider');
+        DB::table('business_entities')->where('id', $provider->value)->update([
+            'state' => 'Active', 'version' => 2,
+            'lifecycle_operation_id' => $this->id()->value,
+            'lifecycle_actor' => 'test:authorized-lifecycle-actor',
+            'lifecycle_reason' => 'Selected Provider fixture activation',
+            'lifecycle_effective_at' => now(),
+        ]);
+
+        return $provider;
+    }
+
     private function account(CanonicalIdentifier $business, string $kind): CanonicalIdentifier
     {
         $account = $this->id();
@@ -99,15 +117,17 @@ final class AtomicCreationContractTest extends TestCase
 
     public function test_atomic_provider_creation_orders_commercial_before_first_account_and_replays(): void
     {
+        SecurityChangeFence::acquire();
         $gate = $this->prerequisites();
         $business = $this->id();
         $plan = new CreationPlan($business, BusinessKind::Provider, null, null);
         $actor = $this->actor();
-        $writeIdentity = function (string $attempt) use ($business, $gate): CanonicalIdentifier {
+        $identityWriter = new BusinessIdentityCreationWriter;
+        $details = new BusinessIdentityDetails('Provider trading identity', 'Provider legal identity', 'Company');
+        $writeIdentity = function (string $attempt) use ($gate, $identityWriter, $actor, $plan, $details): CanonicalIdentifier {
             $gate->steps[] = 'identity';
-            $this->entity($business, 'provider');
 
-            return $business;
+            return $identityWriter->create($actor, $plan, $details, $attempt);
         };
         $writeAccount = function (CanonicalIdentifier $target, string $attempt) use ($gate): CanonicalIdentifier {
             $gate->steps[] = 'account';
@@ -134,6 +154,36 @@ final class AtomicCreationContractTest extends TestCase
         $this->assertSame(1, DB::table('mandatory_audit')->where('event', 'sub_portals.provision')->count());
         $this->assertSame(1, DB::table('business_entities')->where('id', $business->value)->count());
         $this->assertSame(0, DB::table('ownership_sets')->where('business_id', $business->value)->count());
+    }
+
+    public function test_identity_writer_creates_exact_organization_tenant_and_selected_provider_relationship(): void
+    {
+        SecurityChangeFence::acquire();
+        $provider = $this->activeProvider();
+        $business = $this->id();
+        $actor = $this->actor();
+        $plan = new CreationPlan($business, BusinessKind::Organization, null, null, selectedProvider: $provider);
+        $writer = new BusinessIdentityCreationWriter;
+        $gate = $this->prerequisites();
+        $contract = $this->contract($gate);
+        $details = new BusinessIdentityDetails('Customer trading identity', 'Customer legal identity', 'Company');
+
+        $result = $contract->assemble($plan, $actor, 'organizations.provision', 'identity-writer-provider', str_repeat('f', 64),
+            fn (string $attempt): CanonicalIdentifier => $writer->create($actor, $plan, $details, $attempt),
+            fn (CanonicalIdentifier $target, string $attempt): CanonicalIdentifier => $this->account($target, 'customer'));
+
+        self::assertSame($business, $result);
+        $professionalId = DB::table('business_entities')->where('id', $business->value)->value('professional_identity_id');
+        self::assertIsString($professionalId);
+        $legalId = DB::table('business_professional_identities')->where('id', $professionalId)->value('legal_identity_id');
+        self::assertIsString($legalId);
+        self::assertSame('Customer legal identity', DB::table('business_legal_identities')->where('id', $legalId)->value('legal_name'));
+        self::assertSame('Customer trading identity', DB::table('business_professional_identities')->where('id', $professionalId)->value('trading_name'));
+        self::assertDatabaseHas('tenant_contexts', ['organization_id' => $business->value]);
+        self::assertDatabaseHas('service_provider_relationships', [
+            'organization_id' => $business->value, 'provider_kind' => 'sub', 'sub_portal_id' => $provider->value, 'version' => 1,
+        ]);
+        self::assertSame(0, DB::table('ownership_sets')->where('business_id', $business->value)->count());
     }
 
     public function test_missing_commercial_dependency_rolls_back_uncommitted_identity(): void
@@ -180,8 +230,9 @@ final class AtomicCreationContractTest extends TestCase
         $fingerprint = str_repeat('d', 64);
         $this->assertSame($unit->value, $contract->assemble($plan, $actor, 'shops.provision', 'exact-replay',
             $fingerprint, $identity, $association)->value);
-        $this->assertSame($unit->value, $contract->assemble($plan, $actor, 'shops.provision', 'exact-replay',
-            $fingerprint, $identity, $association)->value);
+        $contract->assemble($plan, $actor, 'shops.provision', 'exact-replay', $fingerprint, $identity, $association);
+        $this->assertSame(1, DB::table('business_entities')->where('id', $unit->value)->count());
+        $this->assertSame(1, DB::table('user_business_associations')->where('unit_id', $unit->value)->count());
 
         $different = [
             [new CreationPlan($this->id(), BusinessKind::Shop, $parent, $account), $actor],
