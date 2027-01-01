@@ -27,7 +27,9 @@ final readonly class ArchiveManifestVerifier
         CanonicalIdentifier $verificationId,
         DateTimeImmutable $verifiedAt,
     ): ArchiveManifest {
-        if (! $evidence->passesFor($manifest, $verificationId) || count($requests) !== count($manifest->segments)) {
+        if (! $evidence->passesFor($manifest, $verificationId)
+            || $verifiedAt < $manifest->generatedAt
+            || count($requests) !== count($manifest->segments)) {
             throw new InvalidArgumentException('Archive manifest verification is incomplete.');
         }
 

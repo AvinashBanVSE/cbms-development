@@ -84,11 +84,12 @@ final class ArchiveManifestVerifierTest extends TestCase
     {
         $manifest = $this->manifest();
         $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $reader = new QueueArchiveSegmentContentReader([
+            $this->content($reference, 1, 'archive-data'),
+        ]);
         $verificationId = CanonicalIdentifier::generate();
         try {
-            (new ArchiveManifestVerifier(new QueueArchiveSegmentContentReader([
-                $this->content($reference, 1, 'archive-data'),
-            ])))->verify(
+            (new ArchiveManifestVerifier($reader))->verify(
                 $manifest,
                 [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference))],
                 $this->evidence($manifest, $verificationId),
@@ -97,8 +98,9 @@ final class ArchiveManifestVerifierTest extends TestCase
             );
             self::fail('Verification was recorded before archive generation.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Archive manifest verification is not bound to a passing inventory.', $exception->getMessage());
+            self::assertSame('Archive manifest verification is incomplete.', $exception->getMessage());
         }
+        self::assertSame(0, $reader->calls);
     }
 
     public function test_non_verification_storage_purpose_is_rejected_before_any_segment_read(): void
