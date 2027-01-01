@@ -53,6 +53,23 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
         }
     }
 
+    public function test_manifest_cannot_complete_work_with_a_changed_registered_selection_fingerprint(): void
+    {
+        [$request, $work] = $this->registeredWork();
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            hash('sha256', 'different customer export selection'), $work->authorityEvidenceReference,
+            $work->versionReferences, $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+
+        try {
+            CustomerExportManifestWorkBinding::assertCompletes($tamperedWork, $request, $this->manifest($request));
+            self::fail('Manifest for work with a changed selection fingerprint was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export manifest cannot complete unrelated or incomplete work.', $exception->getMessage());
+        }
+    }
+
     /** @return array{CustomerExportRequestPlan, ControlledGovernanceWork} */
     private function registeredWork(): array
     {
