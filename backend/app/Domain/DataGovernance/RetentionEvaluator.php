@@ -33,7 +33,9 @@ final class RetentionEvaluator
             RetentionPolicyResolutionOutcome::NoMatch,
             RetentionPolicyResolutionOutcome::Indeterminate => RetentionEvaluationOutcome::Indeterminate,
             RetentionPolicyResolutionOutcome::PolicyConflict => RetentionEvaluationOutcome::PolicyConflict,
-            RetentionPolicyResolutionOutcome::Resolved => self::evaluate($evidence),
+            RetentionPolicyResolutionOutcome::Resolved => $evidence->appliesToResolvedPolicies($resolution)
+                ? self::evaluate($evidence)
+                : RetentionEvaluationOutcome::Indeterminate,
         };
     }
 

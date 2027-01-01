@@ -52,4 +52,16 @@ final readonly class RetentionPolicyResolution
 
         return new self(RetentionPolicyResolutionOutcome::Resolved, array_values($verified));
     }
+
+    public function fingerprint(): string
+    {
+        if ($this->outcome !== RetentionPolicyResolutionOutcome::Resolved) {
+            throw new InvalidArgumentException('Retention policy resolution is unavailable.');
+        }
+
+        return hash('sha256', json_encode(
+            array_map(static fn (RetentionPolicyDefinition $definition): string => $definition->fingerprint(), $this->definitions),
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        ));
+    }
 }
