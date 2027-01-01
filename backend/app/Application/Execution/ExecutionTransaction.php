@@ -76,7 +76,9 @@ final class ExecutionTransaction
             $result = $work($id);
             $outcome = $result instanceof ExecutionOutcome ? $result->key : $result;
             $facts = $result instanceof ExecutionOutcome ? $result->auditFacts : (object) [];
-            ExecutionOutcome::assertKey($outcome);
+            if ($outcome === '') {
+                throw new InvalidArgumentException('Missing committed outcome.');
+            }
 
             DB::table('mandatory_audit')->insert([
                 'id' => CanonicalIdentifier::generate()->value, 'attempt_id' => $id, 'owner' => $owner,
