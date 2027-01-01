@@ -29,6 +29,7 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         $plan = BackupRestoreSafetyLifecycle::plan(
             $operation, $manifest, $targetScope->key(), 4,
             $this->evidence($operation, $manifest, $targetScope->key(), 4),
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
         );
         $work = BackupRestoreWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $plan, $sourceScope, $targetScope, 'restore_authority:proof-1',
@@ -58,6 +59,7 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         $manifest = $this->verifiedManifest();
         $plan = BackupRestoreSafetyLifecycle::plan(
             $operation, $manifest, $target->key(), 1, $this->evidence($operation, $manifest, $target->key(), 1),
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
         );
 
         foreach ([new GovernanceWorkScope('tenant', 'different'), $source] as $invalidTarget) {
@@ -89,6 +91,7 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         $manifest = $this->verifiedManifest();
         $plan = BackupRestoreSafetyLifecycle::plan(
             $operation, $manifest, $scope->key(), 7, $this->evidence($operation, $manifest, $scope->key(), 7),
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
         );
         $work = BackupRestoreWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $plan, $scope, $scope, 'restore_authority:proof-1',

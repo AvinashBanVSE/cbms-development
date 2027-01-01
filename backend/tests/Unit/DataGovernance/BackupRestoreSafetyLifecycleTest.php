@@ -21,7 +21,9 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         $source = $this->verifiedManifest();
         $operation = CanonicalIdentifier::generate();
         $plan = BackupRestoreSafetyLifecycle::plan(
-            $operation, $source, 'tenant:original', 12, $this->evidence($operation, $source, 'tenant:original', 12),
+            $operation, $source, 'tenant:original', 12,
+            $this->evidence($operation, $source, 'tenant:original', 12),
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
         );
 
         self::assertSame($operation, $plan->operationId);
@@ -59,6 +61,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
                 BackupRestoreSafetyLifecycle::plan(
                     $operation, $source, 'tenant:original', 1,
                     $this->evidence($operation, $source, 'tenant:original', 1, [$failed => null]),
+                    new DateTimeImmutable('2026-01-04T00:00:00Z'),
                 );
                 self::fail("Unresolved restore safety fact {$failed} was accepted.");
             } catch (InvalidArgumentException $exception) {
@@ -79,7 +82,10 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
             [$operation, 'tenant:original', 13],
         ] as [$attemptOperation, $context, $version]) {
             try {
-                BackupRestoreSafetyLifecycle::plan($attemptOperation, $source, $context, $version, $evidence);
+                BackupRestoreSafetyLifecycle::plan(
+                    $attemptOperation, $source, $context, $version, $evidence,
+                    new DateTimeImmutable('2026-01-04T00:00:00Z'),
+                );
                 self::fail('Restore safety evidence was reused for another operation, destination, or version.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
@@ -96,6 +102,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
                 BackupRestoreSafetyLifecycle::plan(
                     $operation, $source, $context, $version,
                     $this->evidence($operation, $source, $context, $version),
+                    new DateTimeImmutable('2026-01-04T00:00:00Z'),
                 );
                 self::fail('Unqualified backup restore plan was accepted.');
             } catch (InvalidArgumentException $exception) {
@@ -112,6 +119,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
             try {
                 BackupRestoreSafetyLifecycle::plan(
                     $operation, $source, $context, 1, $this->evidence($operation, $source, $context, 1),
+                    new DateTimeImmutable('2026-01-04T00:00:00Z'),
                 );
                 self::fail('Control or malformed text was accepted as restore destination.');
             } catch (InvalidArgumentException $exception) {
@@ -129,11 +137,29 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
                 BackupRestoreSafetyLifecycle::plan(
                     $operation, $source, 'tenant:original', 1,
                     $this->evidence($operation, $source, 'tenant:original', 1, [], $reference),
+                    new DateTimeImmutable('2026-01-04T00:00:00Z'),
                 );
                 self::fail('Missing or malformed reconciliation evidence reference was accepted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
             }
+        }
+    }
+
+    public function test_expired_backup_cannot_be_staged_for_restore(): void
+    {
+        $manifest = $this->manifestWithExpiry(new DateTimeImmutable('2026-01-05T00:00:00Z'));
+        $operation = CanonicalIdentifier::generate();
+
+        try {
+            BackupRestoreSafetyLifecycle::plan(
+                $operation, $manifest, 'tenant:original', 1,
+                $this->evidence($operation, $manifest, 'tenant:original', 1),
+                new DateTimeImmutable('2026-01-05T00:00:00Z'),
+            );
+            self::fail('An expired backup was accepted for restore staging.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
         }
     }
 
@@ -149,6 +175,19 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
     private function verifiedManifest(): BackupRecoveryManifest
     {
         $manifest = $this->unverifiedManifest();
+
+        return $manifest->withVerification(new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        ));
+    }
+
+    private function manifestWithExpiry(DateTimeImmutable $expiresAt): BackupRecoveryManifest
+    {
+        $manifest = new BackupRecoveryManifest(
+            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
+            new DateTimeImmutable('2026-01-02T00:00:00Z'), $expiresAt, 'hold-evidence:ref', $this->manifestEvidence(),
+        );
 
         return $manifest->withVerification(new BackupRecoveryManifestVerification(
             CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
