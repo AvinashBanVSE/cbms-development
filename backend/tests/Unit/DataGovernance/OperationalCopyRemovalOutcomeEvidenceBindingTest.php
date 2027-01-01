@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\DataGovernance;
+
+use App\Application\DataGovernance\OperationalCopyRemovalOutcomeEvidence;
+use App\Application\DataGovernance\OperationalCopyRemovalOutcomeEvidenceBinding;
+use App\Application\DataGovernance\OperationalCopyRemovalPlan;
+use App\Application\DataGovernance\OperationalCopyRemovalWorkRegistration;
+use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageObjectKind;
+use App\Application\Storage\ObjectStorageReference;
+use App\Domain\DataGovernance\ControlledGovernanceWork;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
+{
+    public function test_confirmed_removal_binds_to_exact_registered_work(): void
+    {
+        [$plan, $work] = $this->registeredWork();
+
+        OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
+    }
+
+    public function test_changed_selection_or_unconfirmed_removal_cannot_complete_work(): void
+    {
+        [$plan, $work] = $this->registeredWork();
+
+        foreach ([
+            ['expectedTargetVersion' => $plan->expectedTargetVersion + 1],
+            ['targetLogicalReference' => ObjectStorageLogicalReference::fromStrings('business', 'other-record')],
+            ['verifiedArchiveFingerprint' => str_repeat('b', 64)],
+            ['removalConfirmed' => false],
+            ['removalConfirmed' => null],
+        ] as $changes) {
+            try {
+                OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan, $changes));
+                self::fail('Changed or unconfirmed copy removal was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_outcome_predating_the_archive_source_cutoff_is_rejected(): void
+    {
+        [$plan, $work] = $this->registeredWork();
+
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches(
+                $work,
+                $plan,
+                $this->outcome($plan, ['occurredAt' => new DateTimeImmutable('2025-12-31T23:59:59Z')]),
+            );
+            self::fail('Outcome before archive source cutoff was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
+    }
+
+    /** @return array{OperationalCopyRemovalPlan, ControlledGovernanceWork} */
+    private function registeredWork(): array
+    {
+        $plan = new OperationalCopyRemovalPlan(
+            CanonicalIdentifier::generate(),
+            ObjectStorageReference::fromStrings('business', 'copy-1'),
+            ObjectStorageLogicalReference::fromStrings('business', 'record-1'),
+            ObjectStorageObjectKind::Original,
+            3,
+            CanonicalIdentifier::generate(),
+            str_repeat('a', 64),
+            new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            false,
+        );
+
+        return [$plan, OperationalCopyRemovalWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, 'copy_removal_authority:proof-1',
+        )];
+    }
+
+    /** @param array<string, mixed> $changes */
+    private function outcome(OperationalCopyRemovalPlan $plan, array $changes = []): OperationalCopyRemovalOutcomeEvidence
+    {
+        $values = array_replace([
+            'operationId' => $plan->operationId,
+            'targetReference' => $plan->targetReference,
+            'targetLogicalReference' => $plan->targetLogicalReference,
+            'targetKind' => $plan->targetKind,
+            'expectedTargetVersion' => $plan->expectedTargetVersion,
+            'verifiedArchiveId' => $plan->verifiedArchiveId,
+            'verifiedArchiveFingerprint' => $plan->verifiedArchiveFingerprint,
+            'removalConfirmed' => true,
+            'outcomeEvidenceReference' => 'evidence:copy-removal-1',
+            'occurredAt' => new DateTimeImmutable('2026-01-02T00:00:00Z'),
+        ], $changes);
+
+        return new OperationalCopyRemovalOutcomeEvidence(...array_values($values));
+    }
+}
