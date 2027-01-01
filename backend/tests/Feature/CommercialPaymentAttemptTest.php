@@ -322,6 +322,43 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
         self::assertSame(CommercialPaymentAttemptState::Processing->value, $attempts->snapshot($attempt)['state']);
     }
 
+    public function test_reconciliation_rejects_a_different_provider_method_before_inquiry(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 200, 'INR', 'payment:reconcile-method-mismatch',
+        ), $actor, 'prepare payment inquiry method mismatch');
+        $attempts->markProcessing($attempt, 1, $actor, 'persist payment Processing before method mismatch');
+        $provider = new class implements CommercialPaymentOutcomeInquiryAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:other';
+            }
+
+            public function inquire(CommercialPaymentOutcomeBinding $binding): ?CommercialPaymentOutcomeEvidence
+            {
+                $this->calls++;
+
+                return null;
+            }
+        };
+
+        try {
+            (new CommercialPaymentExecutionReconciliationWorker($attempts, $provider))
+                ->reconcile($attempt, 2, $actor, 'reject mismatched payment inquiry method');
+            self::fail('A different payment method reached provider inquiry.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment reconciliation binding is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $provider->calls);
+        self::assertSame(CommercialPaymentAttemptState::Processing->value, $attempts->snapshot($attempt)['state']);
+    }
+
     public function test_database_admission_holds_in_flight_collection_before_dispatching_another_attempt(): void
     {
         [$actor, $invoice] = $this->fixtures();
