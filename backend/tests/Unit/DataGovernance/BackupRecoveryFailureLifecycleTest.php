@@ -26,6 +26,10 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
 
         self::assertSame($prior->backupId, $plan->priorBackupId);
         self::assertSame($prior->fingerprint(), $plan->priorManifestFingerprint);
+        self::assertSame('evidence:failure-outcome', $plan->failureOutcomeEvidenceReference);
+        self::assertSame('evidence:coverage-gap', $plan->coverageGapEvidenceReference);
+        self::assertSame('evidence:operations-alert', $plan->operationsAlertEvidenceReference);
+        self::assertSame('evidence:failure-audit', $plan->failureAuditReference);
         self::assertTrue($plan->retainPriorCoverage);
         self::assertTrue($plan->alertAuthorizedOperations);
         self::assertTrue($plan->replacementCoverageRequired);
@@ -71,19 +75,52 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         }
     }
 
-    /** @param array<string, ?bool> $overrides */
+    public function test_missing_or_malformed_failure_reconciliation_references_block_closure(): void
+    {
+        $fields = [
+            'failureOutcomeEvidenceReference', 'coverageGapEvidenceReference',
+            'operationsAlertEvidenceReference', 'failureAuditReference',
+        ];
+
+        foreach ($fields as $field) {
+            $attempt = CanonicalIdentifier::generate();
+            $prior = $this->verifiedManifest();
+            foreach (['', "evidence:\nmissing", "evidence:\xFFinvalid"] as $invalid) {
+                $evidence = $this->evidence($attempt, $prior, [], [$field => $invalid]);
+                try {
+                    BackupRecoveryFailureLifecycle::plan($attempt, $prior, $evidence);
+                    self::fail("Malformed recovery reference {$field} was accepted.");
+                } catch (InvalidArgumentException $exception) {
+                    self::assertSame('Backup recovery failure is not eligible for closure.', $exception->getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, ?bool>  $gateOverrides
+     * @param  array<string, string>  $referenceOverrides
+     */
     private function evidence(
         CanonicalIdentifier $attempt,
         BackupRecoveryManifest $prior,
-        array $overrides = [],
+        array $gateOverrides = [],
+        array $referenceOverrides = [],
     ): BackupRecoveryFailureEvidence {
         $fields = array_replace(array_fill_keys([
             'attemptOutcomeDefinitivelyFailed', 'priorCoverageStillRecoverable', 'coverageGapRecorded',
             'authorizedOperationsAlertAvailable', 'failureAuditAvailable',
-        ], true), $overrides);
+        ], true), $gateOverrides);
 
         return new BackupRecoveryFailureEvidence(
-            $attempt, $prior->backupId, $prior->fingerprint(), ...array_values($fields),
+            $attempt,
+            $prior->backupId,
+            $prior->fingerprint(),
+            $referenceOverrides['failureOutcomeEvidenceReference'] ?? 'evidence:failure-outcome',
+            $referenceOverrides['coverageGapEvidenceReference'] ?? 'evidence:coverage-gap',
+            $referenceOverrides['operationsAlertEvidenceReference'] ?? 'evidence:operations-alert',
+            $referenceOverrides['failureAuditReference'] ?? 'evidence:failure-audit',
+            ...array_values($fields),
         );
     }
 
