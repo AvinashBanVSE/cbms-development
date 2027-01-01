@@ -17,6 +17,16 @@ final class CommercialCapacityComposition
         if ($base !== null && $base < 0) {
             throw new InvalidArgumentException('Commercial capacity limit is unavailable.');
         }
+        foreach ($contributions as $contribution) {
+            if (! is_array($contribution) || array_is_list($contribution)
+                || array_diff(array_keys($contribution), ['composition', 'per_unit', 'quantity']) !== []
+                || array_diff(['composition', 'per_unit', 'quantity'], array_keys($contribution)) !== []
+                || ! ($contribution['composition'] ?? null) instanceof CommercialEntitlementComposition
+                || ! is_int($contribution['per_unit'] ?? null)
+                || ! is_int($contribution['quantity'] ?? null)) {
+                throw new InvalidArgumentException('Commercial capacity composition is unavailable.');
+            }
+        }
         if ($contributions === []) {
             return $base;
         }
