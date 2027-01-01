@@ -39,6 +39,7 @@ jobs:
       - uses: ramsey/composer-install@a8d0d959dab41457692a5e2041bd9b757a119e3f
         with:
           working-directory: backend
+          ignore-cache: "yes"
       - name: Provision isolated PostgreSQL roles
         shell: bash
         run: |
@@ -120,6 +121,27 @@ jobs:
           APP_ENV: testing
           CBMS_TEST_DB_MODE: migration
           CBMS_TEST_DB_ROLE: cbms_test_migrator
+      - name: Verify repeat migration is a no-op
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DB_USERNAME=cbms_test_migrator
+          export DB_PASSWORD="$CBMS_TEST_MIGRATOR_PASSWORD"
+          export CBMS_TEST_DB_MODE=migration
+          export CBMS_TEST_DB_ROLE=cbms_test_migrator
+          php tools/verify-test-database.php
+          source_migrations=$(find database/migrations -maxdepth 1 -type f -name '*.php' | wc -l | tr -d '[:space:]')
+          ledger_state() {
+            PGPASSWORD="$DB_PASSWORD" psql -X -h "$DB_HOST" -p "$DB_PORT" \
+              -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 -Atc \
+              "SELECT count(*)::text || ':' || count(DISTINCT migration)::text || ':' || coalesce(md5(string_agg(migration || ':' || batch::text, E'\\n' ORDER BY migration)), md5('')) FROM migrations"
+          }
+          before=$(ledger_state)
+          test "${before%%:*}" = "$source_migrations"
+          test "$(cut -d: -f2 <<<"$before")" = "$source_migrations"
+          php artisan migrate --force
+          after=$(ledger_state)
+          test "$after" = "$before"
       - name: Confirm checks used the exact committed source
         run: git diff --exit-code -- .
       - name: Transfer schema ownership to isolated fixture identity
