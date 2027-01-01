@@ -29,6 +29,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         self::assertSame($source, $plan->sourceProviderId);
         self::assertSame($destination, $plan->destinationProviderId);
         self::assertSame(4, $plan->expectedRelationshipVersion);
+        self::assertSame('migration:continuity-evidence-1', $plan->migrationContinuityEvidenceReference);
         self::assertTrue($plan->preservesBusinessIdentityOwnershipAndStructure);
         self::assertTrue($plan->requiresAtomicRelationshipCutover);
         self::assertTrue($plan->requiresFormerProviderAccessFence);
@@ -71,7 +72,8 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             $source = CanonicalIdentifier::generate();
             $destination = CanonicalIdentifier::generate();
             $evidence = new ServiceProviderMigrationEvidence(
-                $operation, $organization, $source, $destination, 1, ...array_values($values),
+                $operation, $organization, $source, $destination, 1,
+                ...array_merge(array_values($values), ['migration:continuity-evidence-1']),
             );
 
             try {
@@ -160,7 +162,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             $destination ?? CanonicalIdentifier::generate(),
             $version,
             true, true, true, true, true, true, true, true, true, true, true, true,
-            true, true, true, true, true,
+            true, true, true, true, true, 'migration:continuity-evidence-1',
         );
     }
 }

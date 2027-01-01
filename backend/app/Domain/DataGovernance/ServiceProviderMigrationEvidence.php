@@ -32,6 +32,7 @@ final readonly class ServiceProviderMigrationEvidence
         public ?bool $providerResponsibilityIntervalsPreserved,
         public ?bool $supportPendingWorkRevalidated,
         public ?bool $restrictedSupportDataExcludedFromHandover,
+        public string $migrationContinuityEvidenceReference,
     ) {}
 
     public function isReadyFor(
@@ -46,6 +47,7 @@ final readonly class ServiceProviderMigrationEvidence
             && $this->sourceProviderId->value === $sourceProviderId->value
             && $this->destinationProviderId->value === $destinationProviderId->value
             && $this->expectedRelationshipVersion === $expectedRelationshipVersion
+            && self::isSafeRequiredReference($this->migrationContinuityEvidenceReference)
             && $this->passesContinuityGates();
     }
 
@@ -68,5 +70,10 @@ final readonly class ServiceProviderMigrationEvidence
             && $this->providerResponsibilityIntervalsPreserved === true
             && $this->supportPendingWorkRevalidated === true
             && $this->restrictedSupportDataExcludedFromHandover === true;
+    }
+
+    private static function isSafeRequiredReference(string $reference): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 }
