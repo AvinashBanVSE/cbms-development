@@ -106,6 +106,13 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
         }
+
+        try {
+            $this->plan($this->evidence(), expectedRelationshipVersion: PHP_INT_MAX);
+            self::fail('A relationship version without a representable successor was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
+        }
     }
 
     public function test_evidence_cannot_be_reused_for_another_operation_scope_provider_pair_or_version(): void
