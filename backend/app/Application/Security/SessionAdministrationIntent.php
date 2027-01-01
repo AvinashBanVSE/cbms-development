@@ -21,6 +21,10 @@ final readonly class SessionAdministrationIntent
     public function __construct(public SessionAdministrationOperation $operation, public CanonicalIdentifier $account,
         array $targets, string $reason)
     {
+        if (! array_is_list($targets) || $targets === []
+            || array_filter($targets, static fn (mixed $target): bool => ! $target instanceof SessionAdministrationTarget) !== []) {
+            throw new InvalidArgumentException('Invalid session administration intent.');
+        }
         $operation->conditionFacts(count($targets));
         $ids = array_map(static fn (SessionAdministrationTarget $target): string => $target->session->value, $targets);
         if (count($ids) !== count(array_unique($ids)) || trim($reason) === '' || strlen($reason) > 150

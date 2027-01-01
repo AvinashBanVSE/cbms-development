@@ -47,6 +47,8 @@ final readonly class ValidatingProtectedInstallationFinalizationReadiness implem
         sort($evidenceOwners);
 
         if ($evidence->target->value !== $plan->target->value
+            || $evidence->secretId !== $plan->secretId
+            || ! hash_equals($evidence->inputFingerprint, $plan->inputFingerprint)
             || $evidence->generation !== $plan->generation
             || $evidence->operatorReference !== $plan->operatorReference
             || $evidence->ingress->host !== $plan->ingress->host

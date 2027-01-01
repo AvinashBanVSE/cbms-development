@@ -36,6 +36,7 @@ final readonly class RoleCommand
         $definition = $create || in_array($operation, ['roles.revise', 'templates.revise'], true);
         $assignment = in_array($operation, ['assignments.grant', 'assignments.revoke'], true);
         if (! in_array($operation, FoundationAuthorization::ROLE_OPERATIONS, true) || trim($reason) === ''
+            || ! array_is_list($permissions)
             || ($create ? $record !== null || $version !== 0 : $record === null || $version < 1)
             || ($assignment !== ($subject !== null))
             || (($definition || $operation === 'templates.from_role') !== (trim($name) !== ''))
@@ -49,7 +50,13 @@ final readonly class RoleCommand
             throw new InvalidArgumentException('Invalid Role command.');
         }
         foreach ($permissions as $permission) {
+            if (! is_string($permission)) {
+                throw new InvalidArgumentException('Invalid Role command.');
+            }
             CanonicalIdentifier::fromString($permission);
+        }
+        if (count($permissions) !== count(array_unique($permissions))) {
+            throw new InvalidArgumentException('Invalid Role command.');
         }
         sort($permissions, SORT_STRING);
         $this->permissions = $permissions;

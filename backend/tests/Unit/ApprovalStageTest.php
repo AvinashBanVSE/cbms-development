@@ -16,6 +16,9 @@ final class ApprovalStageTest extends TestCase
             ['user'],
             [['kind' => 'user']],
             [['kind' => 'user', 'reference' => 17]],
+            [['kind' => 'user', 'reference' => str_repeat('r', 151)]],
+            [['kind' => 'user', 'reference' => "reviewer\nspoofed"]],
+            [['kind' => 'user', 'reference' => 'reviewer-1', 'elevated' => true]],
             ['named' => ['kind' => 'user', 'reference' => 'reviewer-1']],
         ] as $selectors) {
             try {
@@ -35,6 +38,20 @@ final class ApprovalStageTest extends TestCase
         $selectors = [['kind' => 'role', 'reference' => 'approver-role']];
 
         self::assertSame($selectors, $this->stage($selectors)->reviewerSelectors);
+    }
+
+    public function test_stage_key_fits_persistence_limit_and_rejects_unsafe_bytes(): void
+    {
+        foreach ([str_repeat('k', 101), "review\tstage", "review\xFF", '   '] as $key) {
+            try {
+                new ApprovalStage($key, 0, 1, []);
+                self::fail('Invalid approval stage key was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid approval stage.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame('révision', (new ApprovalStage('révision', 0, 1, []))->key);
     }
 
     /** @param array<array-key, mixed> $selectors */
