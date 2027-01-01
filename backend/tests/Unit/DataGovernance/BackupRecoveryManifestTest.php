@@ -6,6 +6,7 @@ namespace Tests\Unit\DataGovernance;
 
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
+use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -15,7 +16,7 @@ final class BackupRecoveryManifestTest extends TestCase
 {
     public function test_manifest_preserves_exact_backup_and_recovery_qualification_references(): void
     {
-        $manifest = $this->manifest($this->evidence());
+        $manifest = $this->verifiedManifest();
 
         self::assertSame('scope:application', $manifest->scopeReference);
         self::assertSame('format:v2', $manifest->formatVersion);
@@ -24,6 +25,37 @@ final class BackupRecoveryManifestTest extends TestCase
         self::assertSame('location:registered-provider-object', $manifest->locationReference);
         self::assertSame(['base:1', 'increment:2'], $manifest->dependencyChain);
         self::assertTrue($manifest->isQualified());
+    }
+
+    public function test_qualification_must_bind_to_exact_manifest_fingerprint(): void
+    {
+        $manifest = $this->manifest($this->evidence());
+        $verification = new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        );
+        self::assertTrue($manifest->withVerification($verification)->isQualified());
+
+        $changed = new BackupRecoveryManifest(
+            $manifest->backupId, $manifest->scopeReference, $manifest->cutoff, $manifest->dependencyChain,
+            $manifest->formatVersion, $manifest->keyReference, 'sha256:changed', $manifest->locationReference,
+            $manifest->createdAt, $manifest->holdAndEvidenceReference, $manifest->evidence,
+        );
+        self::assertNotSame($manifest->fingerprint(), $changed->fingerprint());
+        self::assertFalse($changed->isQualified());
+    }
+
+    public function test_creation_time_cannot_precede_the_recovery_cutoff(): void
+    {
+        try {
+            new BackupRecoveryManifest(
+                CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-02T00:00:00Z'),
+                ['base:1'], 'format:v2', 'key:v2', 'digest', 'location',
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'evidence', $this->evidence(),
+            );
+            self::fail('Backup manifest created before its recovery cutoff was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery manifest identity is incomplete.', $exception->getMessage());
+        }
     }
 
     public function test_unresolved_recovery_qualification_never_marks_manifest_qualified(): void
@@ -66,6 +98,15 @@ final class BackupRecoveryManifestTest extends TestCase
             'location:registered-provider-object', new DateTimeImmutable('2026-01-02T00:00:00Z'),
             'hold-evidence:ref', $evidence,
         );
+    }
+
+    private function verifiedManifest(): BackupRecoveryManifest
+    {
+        $manifest = $this->manifest($this->evidence());
+
+        return $manifest->withVerification(new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        ));
     }
 
     private function evidence(): BackupRecoveryManifestEvidence
