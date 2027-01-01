@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domain\DataGovernance\PreservationHoldCoverage;
+use App\Domain\DataGovernance\RetentionAnchor;
 use App\Domain\DataGovernance\RetentionEvaluationEvidence;
 use App\Domain\DataGovernance\RetentionEvaluationOutcome;
 use App\Domain\DataGovernance\RetentionEvaluator;
+use App\Domain\DataGovernance\RetentionMode;
+use App\Domain\DataGovernance\RetentionPeriod;
+use App\Domain\DataGovernance\RetentionPolicyDefinition;
+use App\Domain\DataGovernance\RetentionTimeUnit;
+use App\Shared\Identity\CanonicalIdentifier;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -108,6 +114,17 @@ final class RetentionEvaluatorTest extends TestCase
         );
     }
 
+    #[Test]
+    public function record_scoped_evaluation_rejects_evidence_from_another_context(): void
+    {
+        self::assertSame(
+            RetentionEvaluationOutcome::Indeterminate,
+            RetentionEvaluator::evaluateForRecord(
+                'context:other', 'audit.events', [$this->definition()], $this->evidence(),
+            ),
+        );
+    }
+
     private function evidence(
         ?bool $policyResolved = true,
         ?bool $policyConflict = false,
@@ -119,6 +136,8 @@ final class RetentionEvaluatorTest extends TestCase
         ?bool $dependenciesResolved = true,
     ): RetentionEvaluationEvidence {
         return new RetentionEvaluationEvidence(
+            'context:foundation',
+            'audit.events',
             $policyResolved,
             $policyConflict,
             $holdCoverage,
@@ -127,6 +146,16 @@ final class RetentionEvaluatorTest extends TestCase
             $retentionComplete,
             $purposeEnded,
             $dependenciesResolved,
+        );
+    }
+
+    private function definition(): RetentionPolicyDefinition
+    {
+        return new RetentionPolicyDefinition(
+            CanonicalIdentifier::generate(), 'foundation', 'audit_events', 'purpose:audit', ['audit.events'],
+            'context:foundation', 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
+            RetentionMode::Finite, new RetentionPeriod(1, RetentionTimeUnit::ElapsedDays), null,
+            null, null, null, null, [], 'action:governed_review', ['policy-version:1'],
         );
     }
 }
