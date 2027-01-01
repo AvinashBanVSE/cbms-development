@@ -9,6 +9,7 @@ use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportManifestVerification;
 use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
 use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Domain\DataGovernance\OffboardingDownloadWindowConfiguration;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -45,6 +46,34 @@ final class CustomerExportAvailabilityWindowTest extends TestCase
         $window = CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
 
         self::assertSame($offboarding->closesAt, $window->expiresAt);
+        self::assertTrue($window->allows($manifest, $offboarding->availableAt));
+        self::assertFalse($window->allows($manifest, $offboarding->closesAt));
+    }
+
+    public function test_configured_offboarding_deadline_and_configuration_identity_reach_export_availability(): void
+    {
+        $manifest = $this->verifiedManifest();
+        $readyAt = new DateTimeImmutable('2026-02-04T00:00:00Z');
+        $configurationId = CanonicalIdentifier::generate();
+        $offboarding = OffboardingDownloadWindow::open(
+            $manifest->packageId,
+            $readyAt,
+            new DateTimeImmutable('2026-02-05T00:00:00Z'),
+            true,
+            true,
+            true,
+            new OffboardingDownloadWindowConfiguration(
+                45,
+                $configurationId,
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                true,
+            ),
+        );
+        $window = CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
+
+        self::assertSame($offboarding->closesAt, $window->expiresAt);
+        self::assertSame($configurationId->value, $window->offboardingConfigurationId?->value);
         self::assertTrue($window->allows($manifest, $offboarding->availableAt));
         self::assertFalse($window->allows($manifest, $offboarding->closesAt));
     }
