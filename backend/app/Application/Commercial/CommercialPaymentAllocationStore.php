@@ -148,7 +148,7 @@ final readonly class CommercialPaymentAllocationStore
             'invoice:'.$invoice->value,
             hash('sha256', json_encode([$attempt->value, $invoice->value, $amountMinor], JSON_THROW_ON_ERROR)),
             $actor->value,
-            function (string $executionAttempt) use ($work, $execution, $attempt, $invoice): string {
+            function (string $executionAttempt) use ($work, $execution, $attempt, $invoice, $actor, $reason): string {
                 $allocation = $work();
                 $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)
                     ->sharedLock()->first();
@@ -161,16 +161,26 @@ final readonly class CommercialPaymentAllocationStore
                     'attempt_id' => $attempt->value,
                     'invoice_id' => $invoice->value,
                 ]);
+                $this->postLedgerAllocation($allocation, $actor, $reason);
 
                 return $allocation->value;
             },
-            onCommittedReplay: function () use ($work, $attempt, $invoice): void {
+            onCommittedReplay: function () use ($work, $attempt, $invoice, $actor, $reason): void {
                 $allocation = $work();
                 $this->assertAllocationEvent($allocation, $attempt, $invoice);
+                $this->postLedgerAllocation($allocation, $actor, $reason);
             },
         );
 
         return CanonicalIdentifier::fromString($result);
+    }
+
+    private function postLedgerAllocation(CanonicalIdentifier $allocation, CanonicalIdentifier $actor, string $reason): void
+    {
+        $contracts = new DatabaseCommercialLedgerPostingContractVerifier;
+        $ledger = new CommercialLedgerStore($this->authority, $contracts);
+        (new CommercialPaymentAllocationLedgerPostingService($ledger, $contracts))
+            ->postAllocation($allocation, $actor, $reason);
     }
 
     private function assertAllocationEvent(

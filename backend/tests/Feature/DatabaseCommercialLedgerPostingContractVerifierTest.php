@@ -93,33 +93,25 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
 
     public function test_application_service_fails_closed_without_a_governed_mapping(): void
     {
-        [$actor, $allocation] = $this->allocatedPayment();
-        $this->openLedgerPeriod($actor);
+        [$actor, $invoice, $attempt] = $this->successfulPaymentFixture();
         try {
-            (new CommercialPaymentAllocationLedgerPostingService(
-                new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
-                new DatabaseCommercialLedgerPostingContractVerifier,
-            ))->postAllocation($allocation, $actor, 'reject unconfigured allocation posting');
-            self::fail('An allocation without governed ledger configuration was posted.');
+            (new CommercialPaymentAllocationStore($this))->allocate(
+                $attempt, $invoice, 1500, $actor, 'reject allocation without governed ledger mapping',
+            );
+            self::fail('An allocation committed without governed ledger configuration.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial payment allocation ledger posting is unavailable.', $exception->getMessage());
         }
+        self::assertSame(0, DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value)->count());
+        self::assertSame(0, DB::table('durable_outbox')->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)->count());
         self::assertSame(0, DB::table('commercial_ledger_journals')
-            ->where('source_event_reference', $allocation->value)->count());
+            ->where('context_reference', 'commercial-account:ledger-verifier')->count());
     }
 
-    public function test_rejects_missing_mapping_and_amount_mismatch(): void
+    public function test_rejects_context_and_amount_mismatches_against_governed_mapping(): void
     {
         [$actor, $allocation] = $this->allocatedPayment();
         $verifier = new DatabaseCommercialLedgerPostingContractVerifier;
-        try {
-            $verifier->verifyOriginal($this->posting($allocation->value, 1500));
-            self::fail('An allocation without a governed posting template was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
-        }
-
-        $this->registerMapping($actor);
         try {
             $verifier->verifyOriginal($this->posting(
                 $allocation->value, 1500, 'commercial-account:other-tenant',
@@ -227,6 +219,8 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
     public function test_rejects_reversal_event_for_a_different_payment_than_the_original_journal(): void
     {
         [$actor, $invoice, $firstAttempt] = $this->successfulPaymentFixture();
+        $this->registerMapping($actor);
+        $this->openLedgerPeriod($actor);
         $allocations = new CommercialPaymentAllocationStore($this);
         $originalAllocation = $allocations->allocate($firstAttempt, $invoice, 750, $actor,
             'allocate original journal payment');
@@ -276,6 +270,8 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
     private function allocatedPayment(): array
     {
         [$actor, $invoice, $attempt] = $this->successfulPaymentFixture();
+        $this->registerMapping($actor);
+        $this->openLedgerPeriod($actor);
         $allocation = (new CommercialPaymentAllocationStore($this))->allocate(
             $attempt, $invoice, 1500, $actor, 'allocate ledger verifier payment',
         );
@@ -287,6 +283,8 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
     private function splitAllocatedPayment(): array
     {
         [$actor, $invoice, $attempt] = $this->successfulPaymentFixture();
+        $this->registerMapping($actor);
+        $this->openLedgerPeriod($actor);
         $allocations = new CommercialPaymentAllocationStore($this);
         $first = $allocations->allocate($attempt, $invoice, 500, $actor, 'allocate first ledger verifier split');
         $second = $allocations->allocate($attempt, $invoice, 1000, $actor, 'allocate second ledger verifier split');

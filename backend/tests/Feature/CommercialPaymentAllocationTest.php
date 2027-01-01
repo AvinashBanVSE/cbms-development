@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
+use Tests\Support\CommercialPaymentLedgerPostingTestSupport;
 use Tests\TestCase;
 
 final class CommercialPaymentAllocationTest extends TestCase implements AuthorityChangeGuard
@@ -49,8 +50,13 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
         $allocation = new CommercialPaymentAllocationStore($this);
         $first = $this->successfulPayment($payments, $actor, $invoice, 1000, 'payment:allocation-1');
-        $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
+        $firstAllocation = $allocation->allocate($first, $invoice, 1000, $actor, 'allocate first payment');
         self::assertSame('partially_paid', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        self::assertDatabaseHas('commercial_ledger_journals', [
+            'context_reference' => 'commercial-account:allocation-1',
+            'source_event_reference' => $firstAllocation->value,
+            'journal_kind' => 'original', 'state' => 'posted',
+        ]);
 
         $second = $this->successfulPayment($payments, $actor, $invoice, 500, 'payment:allocation-2');
         $finalAllocation = $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment');
@@ -68,6 +74,30 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         self::assertSame(2, DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->count());
         self::assertSame(2, DB::table('durable_outbox')->where('owner', 'commercial')
             ->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)->count());
+        self::assertSame(2, DB::table('commercial_ledger_journals')
+            ->where('context_reference', 'commercial-account:allocation-1')
+            ->where('journal_kind', 'original')->where('state', 'posted')->count());
+    }
+
+    public function test_allocation_rolls_back_when_the_governed_ledger_template_is_missing(): void
+    {
+        [$actor, $invoice] = $this->fixtures(configureLedger: false);
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $this->successfulPayment($payments, $actor, $invoice, 1500, 'payment:allocation-no-ledger-template');
+
+        try {
+            (new CommercialPaymentAllocationStore($this))->allocate(
+                $attempt, $invoice, 1500, $actor, 'reject allocation without governed ledger template',
+            );
+            self::fail('Payment allocation committed without its governed ledger posting contract.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment allocation ledger posting is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('commercial_payment_allocations')->where('payment_attempt_id', $attempt->value)->count());
+        self::assertSame('open', DB::table('commercial_invoices')->where('id', $invoice->value)->value('state'));
+        self::assertSame(0, DB::table('durable_outbox')->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)->count());
+        self::assertSame(0, DB::table('commercial_ledger_journals')->count());
     }
 
     public function test_rejects_duplicate_and_overallocation(): void
@@ -189,12 +219,13 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'draft second invoice');
         $store->issue($invoice, 1, $actor, 'issue second invoice');
+        CommercialPaymentLedgerPostingTestSupport::configure($this, $actor, $account);
 
         return $invoice;
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
-    private function fixtures(): array
+    private function fixtures(bool $configureLedger = true): array
     {
         $actor = CanonicalIdentifier::generate();
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
@@ -210,6 +241,9 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'create allocation invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue allocation invoice');
+        if ($configureLedger) {
+            CommercialPaymentLedgerPostingTestSupport::configure($this, $actor, 'commercial-account:allocation-1');
+        }
 
         return [$actor, $invoice];
     }
