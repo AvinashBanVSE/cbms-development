@@ -16,13 +16,17 @@ final readonly class AuthorizedSupportTicketOperations
 {
     private SupportResponsibilityLedger $responsibilities;
 
+    private SupportTicketRoutingResolver $routing;
+
     public function __construct(
         private SupportTicketLedger $ledger,
         private AuthorityChangeGuard $authority,
         private ExecutionTransaction $execution,
         ?SupportResponsibilityLedger $responsibilities = null,
+        ?SupportTicketRoutingResolver $routing = null,
     ) {
         $this->responsibilities = $responsibilities ?? new SupportResponsibilityLedger;
+        $this->routing = $routing ?? new DatabaseSupportTicketRoutingResolver;
     }
 
     public function create(
@@ -70,6 +74,13 @@ final readonly class AuthorizedSupportTicketOperations
                 $reportedImpact, $reportedUrgency,
             ): ExecutionOutcome {
                 SecurityChangeFence::acquire();
+                $routing = $this->routing->resolve($scopeReference, $affectedEntityReference);
+                if ($routing->scopeReference !== $scopeReference
+                    || $routing->affectedEntityReference !== $affectedEntityReference
+                    || $routing->providerReference !== $originalProviderReference
+                    || $routing->providerReference !== $currentProviderReference) {
+                    throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
+                }
                 $this->authority->verify('support_tickets.create', $actor, [], [
                     'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
                     'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
@@ -79,6 +90,7 @@ final readonly class AuthorizedSupportTicketOperations
                     'affected_entity_reference' => $affectedEntityReference,
                     'original_provider_reference' => $originalProviderReference,
                     'current_provider_reference' => $currentProviderReference,
+                    'provider_relationship_version' => $routing->providerRelationshipVersion,
                     'impact' => $reportedImpact?->value, 'urgency' => $reportedUrgency?->value,
                     'priority' => SupportTicketPriority::P3->value,
                     'state' => SupportTicketState::Submitted->value,
@@ -88,7 +100,7 @@ final readonly class AuthorizedSupportTicketOperations
                     $ticket, $ticketReference, $ticketType, $subject, $description, $requesterReference,
                     $accountContextReference, $scopeReference, $affectedEntityReference,
                     $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
-                    $reportedImpact, $reportedUrgency,
+                    $reportedImpact, $reportedUrgency, $routing->providerRelationshipVersion,
                 );
                 SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
