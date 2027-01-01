@@ -22,6 +22,7 @@ use App\Application\Security\SecretVerifier;
 use App\Application\Security\TotpAuthenticator;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -152,6 +153,73 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         }
 
         self::assertCount(2, $channel->deliveries);
+    }
+
+    public function test_expired_owner_setup_cannot_issue_or_verify_installation_otp(): void
+    {
+        $plan = $this->plan();
+        $this->ownerSetup($this->channel())->begin($plan);
+        $setupId = $this->setupId($plan);
+        DB::table('installation_owner_setups')->where('id', $setupId)->update(['expires_at' => now()->subSecond()]);
+        $otp = new DeliveredOtp(new SecretVerifier);
+
+        foreach ([
+            fn () => $otp->issueInstallation($plan->target, 'installation.email', $setupId),
+            fn () => $otp->verifyInstallation($plan->target, 'installation.email', '000000', $setupId),
+        ] as $attempt) {
+            try {
+                $attempt();
+                self::fail('An expired owner setup accepted an installation OTP operation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Installation proof unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('installation_otp_channels')->where('user_id', $plan->target->value)->count());
+    }
+
+    public function test_owner_setup_expiry_during_channel_lock_rolls_back_otp_issue(): void
+    {
+        $plan = $this->plan();
+        $this->ownerSetup($this->channel())->begin($plan);
+        $setupId = $this->setupId($plan);
+        DB::table('installation_owner_setups')->where('id', $setupId)->update(['expires_at' => now()->addSecond()]);
+        $otp = new DeliveredOtp(new SecretVerifier);
+        $this->waitPastSetupExpiryAfterOtpChannelLock();
+
+        try {
+            $otp->issueInstallation($plan->target, 'installation.email', $setupId);
+            self::fail('An OTP was issued after the protected setup expired while waiting on its channel lock.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Installation proof unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('installation_otp_channels')->where('user_id', $plan->target->value)->count());
+        self::assertSame(0, DB::table('installation_otp_issues')->where('user_id', $plan->target->value)->count());
+    }
+
+    public function test_owner_setup_expiry_during_channel_lock_preserves_otp_issue(): void
+    {
+        $plan = $this->plan();
+        $this->ownerSetup($this->channel())->begin($plan);
+        $setupId = $this->setupId($plan);
+        $otp = new DeliveredOtp(new SecretVerifier);
+        $code = $otp->issueInstallation($plan->target, 'installation.email', $setupId);
+        self::assertIsString($code);
+        DB::table('installation_owner_setups')->where('id', $setupId)->update(['expires_at' => now()->addSecond()]);
+        $this->waitPastSetupExpiryAfterOtpChannelLock();
+
+        try {
+            $otp->verifyInstallation($plan->target, 'installation.email', $code, $setupId);
+            self::fail('An OTP was verified after the protected setup expired while waiting on its channel lock.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Installation proof unavailable.', $exception->getMessage());
+        }
+
+        $issue = DB::table('installation_otp_issues')->where('user_id', $plan->target->value)
+            ->where('purpose', 'installation.email')->sole();
+        self::assertNull($issue->consumed_at);
+        self::assertSame(0, $issue->wrong_attempts);
     }
 
     public function test_expired_temporary_credential_is_not_sent_by_delivery_resume(): void
@@ -817,6 +885,18 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
     private function channel(): RecordingInstallationOwnerChannel
     {
         return new RecordingInstallationOwnerChannel;
+    }
+
+    private function waitPastSetupExpiryAfterOtpChannelLock(): void
+    {
+        $waited = false;
+        DB::listen(function (QueryExecuted $query) use (&$waited): void {
+            $sql = strtolower(ltrim($query->sql));
+            if (! $waited && str_starts_with($sql, 'select') && str_contains($sql, 'installation_otp_channels')) {
+                $waited = true;
+                usleep(1_100_000);
+            }
+        });
     }
 
     private function ownerSetup(InstallationOwnerChannel $channel, ?InstallationOwnerDeliveryReconciler $reconciler = null): InstallationOwnerSetup
