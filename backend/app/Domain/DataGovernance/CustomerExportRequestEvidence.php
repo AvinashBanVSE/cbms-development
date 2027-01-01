@@ -24,6 +24,7 @@ final readonly class CustomerExportRequestEvidence
         public ?bool $consistentCutoffAvailable,
         public ?bool $sizeAndProcessingReviewComplete,
         public ?bool $auditAvailable,
+        public ?string $auditEvidenceReference,
     ) {}
 
     public function passesFor(
@@ -46,6 +47,8 @@ final readonly class CustomerExportRequestEvidence
             && $this->retentionAndLegalRestrictionsChecked === true
             && $this->consistentCutoffAvailable === true
             && $this->sizeAndProcessingReviewComplete === true
-            && $this->auditAvailable === true;
+            && $this->auditAvailable === true
+            && $this->auditEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->auditEvidenceReference) === 1;
     }
 }

@@ -19,5 +19,6 @@ final readonly class CustomerExportRequestPlan
         public array $selectedTypeIds,
         public DateTimeImmutable $sourceCutoff,
         public string $selectionFingerprint,
+        public string $auditEvidenceReference,
     ) {}
 }

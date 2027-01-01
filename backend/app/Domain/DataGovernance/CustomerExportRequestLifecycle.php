@@ -42,6 +42,7 @@ final class CustomerExportRequestLifecycle
             $selected,
             $sourceCutoff,
             $fingerprint,
+            $evidence->auditEvidenceReference,
         );
     }
 
