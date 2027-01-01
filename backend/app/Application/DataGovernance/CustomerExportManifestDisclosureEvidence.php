@@ -14,6 +14,7 @@ final readonly class CustomerExportManifestDisclosureEvidence
         public CanonicalIdentifier $packageId,
         public string $authorizedContext,
         public string $scopeReference,
+        public string $manifestFingerprint,
         public ?bool $metadataReadAuthorityCurrent,
         public ?bool $recipientContextCurrent,
         public ?bool $scopeCurrent,
@@ -27,6 +28,7 @@ final readonly class CustomerExportManifestDisclosureEvidence
         return $this->packageId->value === $manifest->packageId->value
             && $this->authorizedContext === $manifest->authorizedContext
             && $this->scopeReference === $manifest->scopeReference
+            && hash_equals($this->manifestFingerprint, $manifest->fingerprint())
             && $this->metadataReadAuthorityCurrent === true
             && $this->recipientContextCurrent === true
             && $this->scopeCurrent === true
