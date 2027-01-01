@@ -791,6 +791,36 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             $actor, 'publish product with published references'));
     }
 
+    public function test_product_publication_rejects_unresolved_restriction_and_override_references(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        foreach ([
+            ['restriction_references' => ['commercial.restriction.pending'], 'override_references' => [],
+                'error' => 'Commercial Product restrictions have no registered evaluator.'],
+            ['restriction_references' => [], 'override_references' => ['commercial.override.pending'],
+                'error' => 'Commercial Product overrides have no registered evaluator.'],
+        ] as $index => $case) {
+            $version = $store->registerDraft(new CommercialCatalogueDefinition(
+                CommercialCatalogueRecordType::Product, 'product.unresolved-control-'.$index, 1,
+                ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                    'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                    'restriction_references' => $case['restriction_references'],
+                    'override_references' => $case['override_references']],
+            ), $actor, 'register Product with unresolved control references');
+
+            try {
+                $store->transitionVersion($version, 1, CommercialCatalogueVersionState::Published,
+                    $actor, 'reject Product with unresolved control references');
+                self::fail('A Product with an unresolved restriction or override reference was published.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame($case['error'], $exception->getMessage());
+            }
+            self::assertSame(CommercialCatalogueVersionState::Draft->value,
+                DB::table('commercial_catalogue_versions')->where('id', $version->value)->value('state'));
+        }
+    }
+
     public function test_product_publication_requires_published_compatibility_products(): void
     {
         $actor = CanonicalIdentifier::generate();
