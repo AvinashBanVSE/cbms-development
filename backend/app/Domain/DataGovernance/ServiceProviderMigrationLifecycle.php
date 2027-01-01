@@ -40,6 +40,7 @@ final class ServiceProviderMigrationLifecycle
             $sourceProviderId,
             $destinationProviderId,
             $expectedRelationshipVersion,
+            $evidence->migrationContinuityEvidenceReference,
             true,
             true,
             true,
