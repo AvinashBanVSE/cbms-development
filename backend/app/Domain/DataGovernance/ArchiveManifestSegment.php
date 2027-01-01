@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageReference;
 use InvalidArgumentException;
 
 /** Immutable, non-secret inventory for one independently addressable archive segment. */
@@ -13,6 +14,8 @@ final readonly class ArchiveManifestSegment
     /** @param list<mixed> $dependencyReferences */
     public function __construct(
         public string $segmentId,
+        public ObjectStorageReference $storageObjectReference,
+        public int $storageObjectVersion,
         public string $recordSet,
         public string $schemaVersion,
         public int $recordCount,
@@ -22,6 +25,7 @@ final readonly class ArchiveManifestSegment
         public array $dependencyReferences = [],
     ) {
         if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $segmentId) !== 1
+            || $storageObjectVersion < 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $recordSet) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $schemaVersion) !== 1
             || $recordCount < 0 || $contentLength < 0

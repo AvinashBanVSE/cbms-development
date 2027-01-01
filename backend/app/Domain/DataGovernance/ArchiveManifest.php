@@ -72,6 +72,8 @@ final readonly class ArchiveManifest
             }
             $segments[] = [
                 $segment->segmentId,
+                $segment->storageObjectReference->key(),
+                $segment->storageObjectVersion,
                 $segment->recordSet,
                 $segment->schemaVersion,
                 $segment->recordCount,
