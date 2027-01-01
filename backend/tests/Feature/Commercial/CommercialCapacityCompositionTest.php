@@ -44,6 +44,22 @@ final class CommercialCapacityCompositionTest extends TestCase
         ]));
     }
 
+    public function test_additive_maximum_and_exclusive_addons_preserve_an_unlimited_base(): void
+    {
+        foreach ([Composition::Additive, Composition::Maximum, Composition::Exclusive] as $composition) {
+            self::assertNull(CommercialCapacityComposition::effectiveLimit(null, [
+                ['composition' => $composition, 'per_unit' => 6, 'quantity' => 2],
+            ]));
+        }
+    }
+
+    public function test_one_explicit_replacement_addon_replaces_an_unlimited_base(): void
+    {
+        self::assertSame(8, CommercialCapacityComposition::effectiveLimit(null, [
+            ['composition' => Composition::Replacement, 'per_unit' => 4, 'quantity' => 2],
+        ]));
+    }
+
     public function test_multiple_replacement_addons_fail_closed(): void
     {
         $this->expectException(InvalidArgumentException::class);
