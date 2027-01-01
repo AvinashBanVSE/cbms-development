@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -15,6 +16,7 @@ final readonly class CustomerExportAvailabilityWindow
         public DateTimeImmutable $availableAt,
         public DateTimeImmutable $expiresAt,
         private string $manifestFingerprint,
+        public ?CanonicalIdentifier $offboardingConfigurationId,
     ) {}
 
     public static function routine(
@@ -32,6 +34,7 @@ final readonly class CustomerExportAvailabilityWindow
             $actuallyAvailableAt,
             $actuallyAvailableAt->modify('+7 days'),
             $manifest->fingerprint(),
+            null,
         );
     }
 
@@ -46,7 +49,13 @@ final readonly class CustomerExportAvailabilityWindow
             throw new InvalidArgumentException('Customer export availability is not eligible.');
         }
 
-        return new self($manifest->packageId->value, $window->availableAt, $window->closesAt, $manifest->fingerprint());
+        return new self(
+            $manifest->packageId->value,
+            $window->availableAt,
+            $window->closesAt,
+            $manifest->fingerprint(),
+            $window->configurationId,
+        );
     }
 
     public function allows(CustomerExportManifest $manifest, DateTimeImmutable $at): bool
