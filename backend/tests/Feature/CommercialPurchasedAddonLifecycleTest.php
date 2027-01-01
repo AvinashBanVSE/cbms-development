@@ -468,7 +468,10 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $allocation = $reservations->reserve(
             $subscription, 'capacity.addon-test', 'organization:addon-test', $firstAttempt->value, 60,
         );
-        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+        $reservations->convert(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $allocation, $firstAttempt->value,
+        );
+        self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
 
         $addons->transition($addon, 2, CommercialAddonState::Suspended, $actor,
             'suspend Capacity Add-on');
@@ -487,7 +490,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Capacity unavailable.', $exception->getMessage());
         }
-        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+        self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
         self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $secondAttempt->value)->count());
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
