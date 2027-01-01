@@ -15,6 +15,7 @@ final readonly class BackupRecoveryManifestEvidence
         public ?bool $manifestIntegrityVerified,
         public ?bool $registeredRecoveryCapabilityQualified,
         public ?bool $holdsAndEvidenceMetadataPreserved,
+        public ?bool $expiryAndHoldRulesResolved,
     ) {}
 
     public function passes(): bool
@@ -25,6 +26,7 @@ final readonly class BackupRecoveryManifestEvidence
             && $this->keyRecoveryQualified === true
             && $this->manifestIntegrityVerified === true
             && $this->registeredRecoveryCapabilityQualified === true
-            && $this->holdsAndEvidenceMetadataPreserved === true;
+            && $this->holdsAndEvidenceMetadataPreserved === true
+            && $this->expiryAndHoldRulesResolved === true;
     }
 }
