@@ -37,24 +37,6 @@ final class OperationalCopyRemovalWorkRegistration
             $plan->targetReference->scope,
             $plan->targetReference->stableId,
         );
-        $selectionFingerprint = hash('sha256', json_encode([
-            $plan->operationId->value,
-            $plan->targetReference->key(),
-            $plan->targetLogicalReference->key(),
-            $plan->targetKind->value,
-            $plan->expectedTargetVersion,
-            $plan->verifiedArchiveId->value,
-            $plan->verifiedArchiveFingerprint,
-            $plan->recordPurposeCode,
-            $plan->retentionPolicyCode,
-            $plan->disposalEvidenceFingerprint,
-            $plan->sourceCutoff->format('Y-m-d\\TH:i:s.uP'),
-            $plan->closureRelated,
-            $plan->offboardingWindowFingerprint,
-            $sourceScope->key(),
-            $targetScope->key(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-
         $versionReferences = [
             'archive:'.$plan->verifiedArchiveId->value,
             'archive_manifest:'.$plan->verifiedArchiveFingerprint,
@@ -78,12 +60,36 @@ final class OperationalCopyRemovalWorkRegistration
             GovernanceWorkKind::OperationalCopyRemoval,
             $sourceScope,
             $targetScope,
-            $selectionFingerprint,
+            self::selectionFingerprint($plan, $sourceScope, $targetScope),
             $authorityEvidenceReference,
             $versionReferences,
             $plan->sourceCutoff,
             null,
             null,
         );
+    }
+
+    public static function selectionFingerprint(
+        OperationalCopyRemovalPlan $plan,
+        GovernanceWorkScope $sourceScope,
+        GovernanceWorkScope $targetScope,
+    ): string {
+        return hash('sha256', json_encode([
+            $plan->operationId->value,
+            $plan->targetReference->key(),
+            $plan->targetLogicalReference->key(),
+            $plan->targetKind->value,
+            $plan->expectedTargetVersion,
+            $plan->verifiedArchiveId->value,
+            $plan->verifiedArchiveFingerprint,
+            $plan->recordPurposeCode,
+            $plan->retentionPolicyCode,
+            $plan->disposalEvidenceFingerprint,
+            $plan->sourceCutoff->format('Y-m-d\\TH:i:s.uP'),
+            $plan->closureRelated,
+            $plan->offboardingWindowFingerprint,
+            $sourceScope->key(),
+            $targetScope->key(),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

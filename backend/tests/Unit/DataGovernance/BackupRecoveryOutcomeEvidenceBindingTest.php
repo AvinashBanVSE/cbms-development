@@ -50,6 +50,28 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
         }
     }
 
+    public function test_outcome_cannot_complete_work_with_a_changed_selection_fingerprint(): void
+    {
+        [$source, $work, $objectives, $plan] = $this->registeredWork();
+        $exercise = $this->exercise($source, $work->logicalOperationId, $objectives, $plan);
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            hash('sha256', 'different backup exercise selection'), $work->authorityEvidenceReference,
+            $work->versionReferences, $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+
+        try {
+            BackupRecoveryOutcomeEvidenceBinding::assertMatches(
+                $tamperedWork,
+                $exercise,
+                $this->outcome($source, $work->logicalOperationId),
+            );
+            self::fail('Outcome for work with a changed recovery selection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery exercise evidence does not match registered work.', $exception->getMessage());
+        }
+    }
+
     public function test_recovery_cutoff_before_registered_source_cutoff_is_rejected(): void
     {
         [$source, $work, $objectives, $plan] = $this->registeredWork();

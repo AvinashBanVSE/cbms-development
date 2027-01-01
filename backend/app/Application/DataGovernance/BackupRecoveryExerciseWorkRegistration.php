@@ -34,26 +34,24 @@ final class BackupRecoveryExerciseWorkRegistration
             throw new InvalidArgumentException('Backup recovery exercise work registration is unavailable.');
         }
 
-        $selectionFingerprint = hash('sha256', json_encode([
-            $operationId->value,
-            $source->backupId->value,
-            $source->fingerprint(),
-            $source->cutoff->format('Y-m-d\\TH:i:s.uP'),
-            $scope->key(),
-            $objectives->approvalEvidenceReference,
-            $objectives->approvedRpoSeconds,
-            $objectives->approvedRtoSeconds,
-            $operationalPlan->planId->value,
-            $operationalPlan->fingerprint(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-
         return new ControlledGovernanceWork(
             $workId,
             $operationId,
             GovernanceWorkKind::BackupOrDisasterRecovery,
             $scope,
             null,
-            $selectionFingerprint,
+            self::selectionFingerprint(
+                $operationId,
+                $source->backupId,
+                $source->fingerprint(),
+                $source->cutoff,
+                $scope,
+                $objectives->approvalEvidenceReference,
+                $objectives->approvedRpoSeconds,
+                $objectives->approvedRtoSeconds,
+                $operationalPlan->planId,
+                $operationalPlan->fingerprint(),
+            ),
             $authorityEvidenceReference,
             [
                 'backup:'.$source->backupId->value,
@@ -66,5 +64,31 @@ final class BackupRecoveryExerciseWorkRegistration
             null,
             null,
         );
+    }
+
+    public static function selectionFingerprint(
+        CanonicalIdentifier $operationId,
+        CanonicalIdentifier $backupId,
+        string $manifestFingerprint,
+        \DateTimeImmutable $sourceCutoff,
+        GovernanceWorkScope $scope,
+        string $objectivesEvidenceReference,
+        int $approvedRpoSeconds,
+        int $approvedRtoSeconds,
+        CanonicalIdentifier $operationalPlanId,
+        string $operationalPlanFingerprint,
+    ): string {
+        return hash('sha256', json_encode([
+            $operationId->value,
+            $backupId->value,
+            $manifestFingerprint,
+            $sourceCutoff->format('Y-m-d\\TH:i:s.uP'),
+            $scope->key(),
+            $objectivesEvidenceReference,
+            $approvedRpoSeconds,
+            $approvedRtoSeconds,
+            $operationalPlanId->value,
+            $operationalPlanFingerprint,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }
