@@ -355,6 +355,9 @@ final readonly class CommercialCapacityReservation
             $this->integerValue($this->rowValue($row, 'product_version')),
             $capacityReference,
         );
+        if ($capacity->kind === CommercialCapacityKind::UnifiedStorage) {
+            throw new InvalidArgumentException('Unified storage requires usage-based capacity admission.');
+        }
         if ($capacity->reservationReference === '') {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
         }

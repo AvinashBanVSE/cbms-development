@@ -20,6 +20,7 @@ use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
 use App\Application\Commercial\CommercialOfferResolver;
 use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProductDefinition;
 use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
@@ -243,10 +244,29 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $offer = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.entitlement-pin',
             new DateTimeImmutable('2000-01-01T00:00:00Z'), entitlementReferences: ['entitlement.initial.trial']);
 
+        $productVersionId = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', 'product.initial.customer')
+            ->where('versions.version', 1)->value('versions.id');
+        self::assertIsString($productVersionId);
         self::assertSame(1, (int) DB::table('commercial_product_entitlement_bindings')
+            ->where('product_version_id', $productVersionId)
             ->where('entitlement_reference', 'entitlement.initial.trial')->value('entitlement_version'));
         self::assertSame(CommercialCatalogueVersionState::Published->value,
             DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+
+        try {
+            (new \App\Application\Commercial\CommercialTrialEntitlementValidator)->assertEligible(
+                ['trial_entitlement_references' => ['entitlement.initial.trial']],
+                new CommercialProductDefinition(CommercialSubscriptionFamily::Customer, [],
+                    ['entitlement.initial.trial'], [], [], [], [], []),
+                CanonicalIdentifier::generate()->value,
+            );
+            self::fail('Trial entitlement validation accepted a Product version without its immutable binding.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial Entitlement binding is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_configured_trial_is_established_before_the_first_user_reservation(): void

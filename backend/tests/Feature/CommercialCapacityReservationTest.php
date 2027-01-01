@@ -63,6 +63,26 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueValue);
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active, $actor,
             'activate capacity contract');
+        $storageVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity,
+            'capacity.storage',
+            1,
+            [
+                'kind' => 'storage.unified',
+                'measurement_reference' => 'storage.logical.aggregate',
+                'reservation_reference' => 'storage.capacity.reservation',
+                'restriction_references' => [],
+                'measurement_unit' => 'byte',
+            ],
+        ), $actor, 'register unified storage capacity contract');
+        $catalogue->transitionVersion($storageVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish unified storage capacity contract');
+        $storageCatalogueValue = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.storage')->value('id');
+        self::assertIsString($storageCatalogueValue);
+        $storageCatalogue = CanonicalIdentifier::fromString($storageCatalogueValue);
+        $catalogue->transitionCatalogue($storageCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate unified storage capacity contract');
 
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product,
@@ -70,7 +90,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             1,
             [
                 'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => ['capacity.users'], 'compatibility_references' => [],
+                'capacity_references' => ['capacity.users', 'capacity.storage'], 'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
             ],
         ), $actor, 'register capacity product');
@@ -126,7 +146,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'customer.capacity-plan',
             [
                 'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => ['capacity.users'], 'compatibility_references' => [],
+                'capacity_references' => ['capacity.users', 'capacity.storage'], 'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
             ],
             $actor,
@@ -274,6 +294,22 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             $scopeLocks,
         );
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+
+        $storageAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $storageAttempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:capacity-1', 'request_key' => $storageAttempt->value,
+            'fingerprint' => hash('sha256', $storageAttempt->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservation->reserve($subscription, 'capacity.storage', 'organization:capacity-1',
+                $storageAttempt->value, 60);
+            self::fail('Byte-based unified storage was admitted through the count-based allocation ledger.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Unified storage requires usage-based capacity admission.', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $storageAttempt->value)->exists());
 
         try {
             $reservation->reserve($subscription, '', 'organization:capacity-1', $attempt->value, 60);
