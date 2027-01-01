@@ -40,6 +40,16 @@ final class ServiceProviderMigrationFailureBindingTest extends TestCase
             $migration->mandatoryAuditEvidenceReference,
             true, true, true, true, true, true, true, true, true, true,
         );
+        $ineligibleMigration = new ServiceProviderMigrationPlan(
+            $migration->operationId,
+            $migration->organizationId,
+            $migration->sourceProviderId,
+            $migration->destinationProviderId,
+            $migration->expectedRelationshipVersion,
+            $migration->migrationContinuityEvidenceReference,
+            $migration->mandatoryAuditEvidenceReference,
+            true, true, true, true, true, true, true, false, true, true,
+        );
         $tampered = new ServiceProviderMigrationFailureEvidence(
             $evidence->attemptId,
             $evidence->organizationId,
@@ -56,7 +66,11 @@ final class ServiceProviderMigrationFailureBindingTest extends TestCase
             'audit:tampered-failure',
         );
 
-        foreach ([[$otherMigration, $failure, $evidence], [$migration, $failure, $tampered]] as [$plan, $recovery, $actualEvidence]) {
+        foreach ([
+            [$otherMigration, $failure, $evidence],
+            [$ineligibleMigration, $failure, $evidence],
+            [$migration, $failure, $tampered],
+        ] as [$plan, $recovery, $actualEvidence]) {
             try {
                 ServiceProviderMigrationFailureBinding::assertMatches($plan, $recovery, $actualEvidence);
                 self::fail('Failure evidence outside the exact migration attempt was accepted.');

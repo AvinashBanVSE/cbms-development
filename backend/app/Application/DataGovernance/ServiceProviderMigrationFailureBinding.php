@@ -30,8 +30,16 @@ final class ServiceProviderMigrationFailureBinding
             || ! $failure->keepsDestinationNonAuthoritative
             || ! $failure->requiresFreshAuthorityAndContinuityBeforeRetry
             || ! $failure->retryRequiresSeparateOperation
+            || ! $migration->preservesBusinessIdentityOwnershipAndStructure
+            || ! $migration->requiresAtomicRelationshipCutover
+            || ! $migration->requiresFormerProviderAccessFence
             || ! $migration->requiresPriorStatePreservationOnFailedCutover
             || ! $migration->requiresOutcomeReconciliationBeforeRetry
+            || ! $migration->preservesSupportTicketIdentityConversationAndSlaHistory
+            || ! $migration->requiresEligibleSupportTicketHandover
+            || ! $migration->requiresSupportRelationshipGenerationFencing
+            || ! $migration->requiresPendingSupportWorkRevalidation
+            || ! $migration->excludesRestrictedSupportDataFromHandover
             || ! $evidence->confirmsPriorStatePreserved(
                 $migration->operationId,
                 $migration->organizationId,
