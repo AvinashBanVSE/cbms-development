@@ -1599,8 +1599,8 @@ final readonly class CommercialSubscriptionStore
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+        if ($reason === '' || trim($reason) !== $reason || preg_match('//u', $reason) !== 1
+            || mb_strlen($reason) > 500 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Commercial subscription reason is unavailable.');
         }
     }

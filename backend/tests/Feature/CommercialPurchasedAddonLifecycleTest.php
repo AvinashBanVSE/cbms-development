@@ -96,6 +96,24 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         }
     }
 
+    public function test_addon_creation_rejects_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $definition = $this->definition($subscription);
+        $before = DB::table('commercial_purchased_addons')->count();
+
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $reason) {
+            try {
+                $addons->createPending($definition, $actor, $reason);
+                self::fail('A malformed audit reason was accepted for Add-on creation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Purchased add-on reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame($before, DB::table('commercial_purchased_addons')->count());
+    }
+
     public function test_active_addon_cannot_cancel_before_its_accepted_term_ends(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));

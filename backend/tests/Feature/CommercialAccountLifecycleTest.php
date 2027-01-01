@@ -58,6 +58,22 @@ final class CommercialAccountLifecycleTest extends TestCase implements Authority
         self::assertSame(1, DB::table('commercial_account_history')->where('account_id', $account->value)->count());
     }
 
+    public function test_account_registration_rejects_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialAccountStore($this);
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $index => $reason) {
+            $reference = 'commercial-account:invalid-reason-'.$index;
+            try {
+                $store->register(new CommercialAccountDefinition($reference, 'main-portal:direct'), $actor, $reason);
+                self::fail('A malformed audit reason was accepted for commercial account registration.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial account reason is unavailable.', $exception->getMessage());
+            }
+            self::assertDatabaseMissing('commercial_accounts', ['stable_reference' => $reference]);
+        }
+    }
+
     public function test_account_registration_replay_rechecks_current_authority_without_duplicate_history(): void
     {
         $actor = CanonicalIdentifier::generate();
