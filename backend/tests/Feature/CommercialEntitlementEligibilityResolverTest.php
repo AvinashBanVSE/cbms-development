@@ -444,6 +444,13 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00+00:00'));
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+
+        CommercialSubscriptionTestSupport::store($this)->transition($subscription, 2,
+            CommercialSubscriptionState::Suspended, $actor, 'restrict base subscription without mutating add-on');
+        self::assertSame(CommercialAddonState::Active->value, $purchased->snapshot($purchasedAddon)['state']);
+        self::assertSame(CommercialAddonState::Active->value, $purchased->snapshot($stackedAddon)['state']);
+        self::assertSame(CommercialEntitlementEligibilityState::Restricted,
+            (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
