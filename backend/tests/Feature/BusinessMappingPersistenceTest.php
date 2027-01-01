@@ -10,6 +10,7 @@ use App\Application\BusinessIdentity\BusinessLifecycleOrganizationClosureWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleProviderWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
+use App\Application\BusinessRelationships\PendingBusinessMappingExpiry;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
@@ -194,7 +195,13 @@ final class BusinessMappingPersistenceTest extends TestCase
         return [$distributor, $shop];
     }
 
-    private function insertMapping(string $distributor, string $shop, string $initiator, string $recipient): string
+    private function insertMapping(
+        string $distributor,
+        string $shop,
+        string $initiator,
+        string $recipient,
+        ?DateTimeImmutable $expiresAt = null,
+    ): string
     {
         $mapping = $this->id();
         DB::table('business_mappings')->insert([
@@ -204,7 +211,7 @@ final class BusinessMappingPersistenceTest extends TestCase
             'initiator_id' => $initiator,
             'recipient_id' => $recipient,
             'state' => 'Pending',
-            'expires_at' => now()->addDays(7),
+            'expires_at' => $expiresAt ?? now()->addDays(7),
             'version' => 1,
             'lifecycle_operation_id' => $this->id(),
             'lifecycle_actor' => 'test:authorized-initiator',
@@ -261,6 +268,33 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame(2, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
         self::assertSame(['Pending', 'Active'], DB::table('business_mapping_history')->where('mapping_id', $mapping)
             ->orderBy('version')->pluck('next_state')->all());
+    }
+
+    public function test_pending_mapping_expiry_is_bounded_idempotent_and_preserves_history(): void
+    {
+        [$distributor, $shop] = $this->activePair();
+        $expired = $this->insertMapping($distributor, $shop, $distributor, $shop,
+            new DateTimeImmutable('+1 second'));
+
+        [$nextDistributor, $nextShop] = $this->activePair();
+        $notDue = $this->insertMapping($nextDistributor, $nextShop, $nextShop, $nextDistributor);
+        usleep(1_100_000);
+
+        $expiry = new PendingBusinessMappingExpiry;
+        self::assertSame(1, $expiry->expireDue(1));
+        self::assertSame(0, $expiry->expireDue(1));
+        $this->assertDatabaseHas('business_mappings', [
+            'id' => $expired, 'state' => 'Expired', 'version' => 2,
+            'lifecycle_actor' => 'system:business-mapping-expiry',
+        ]);
+        $this->assertDatabaseHas('business_mappings', ['id' => $notDue, 'state' => 'Pending', 'version' => 1]);
+        $history = DB::table('business_mapping_history')->where('mapping_id', $expired)->orderBy('version')->get();
+        self::assertCount(2, $history);
+        self::assertSame(['Pending', 'Expired'], $history->pluck('next_state')->all());
+        self::assertSame(2, $history[1]->version);
+        self::assertSame('system:business-mapping-expiry', $history[1]->actor_reference);
+        $snapshot = json_decode((string) $history[1]->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Expired', $snapshot['state'] ?? null);
     }
 
     public function test_transaction_bound_writer_commits_policy_plans_and_history_as_one_operation(): void
