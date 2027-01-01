@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
@@ -65,6 +66,8 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
         self::assertSame($finalAllocation->value,
             $allocation->allocate($second, $invoice, 500, $actor, 'allocate final payment')->value);
         self::assertSame(2, DB::table('commercial_payment_allocations')->where('invoice_id', $invoice->value)->count());
+        self::assertSame(2, DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)->count());
     }
 
     public function test_rejects_duplicate_and_overallocation(): void
@@ -82,8 +85,31 @@ final class CommercialPaymentAllocationTest extends TestCase implements Authorit
             self::assertSame('Commercial invoice allocation exceeds its payable total.', $exception->getMessage());
         }
         $allocation->allocate($attempt, $invoice, 500, $actor, 'allocate exact invoice total');
-        $this->expectExceptionMessage('already allocated');
+        $this->expectExceptionMessage('Attempt conflict');
         $allocation->allocate($attempt, $invoice, 1, $actor, 'reject duplicate allocation');
+    }
+
+    public function test_exact_replay_fails_closed_when_its_durable_event_is_missing(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempt = $this->successfulPayment(
+            new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier),
+            $actor, $invoice, 1500, 'payment:allocation-event-integrity',
+        );
+        $store = new CommercialPaymentAllocationStore($this);
+        $allocation = $store->allocate($attempt, $invoice, 1500, $actor, 'allocate payment with event');
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)
+            ->whereRaw("payload->>'allocation_id' = ?", [$allocation->value])->delete();
+
+        try {
+            $store->allocate($attempt, $invoice, 1500, $actor, 'reject replay without event');
+            self::fail('An allocation replay succeeded without its durable event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment allocation event is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_payment_allocations')
+            ->where('payment_attempt_id', $attempt->value)->where('invoice_id', $invoice->value)->count());
     }
 
     public function test_one_payment_splits_only_within_account_and_reconciles_without_double_counting(): void
