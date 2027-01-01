@@ -70,6 +70,7 @@ final class BackupRecoveryFailureLifecycle
             $failurePlan->failedAttemptIsNotQualifiedBackup,
             $replacementBackup->backupId,
             $replacementBackup->fingerprint(),
+            $evidence->coverageGapEvidenceReference,
             $evidence->replacementCoverageEvidenceReference,
             $evidence->dependencyChainEvidenceReference,
             $evidence->holdAndLegalReviewEvidenceReference,

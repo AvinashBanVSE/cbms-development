@@ -24,6 +24,7 @@ final readonly class BackupRecoveryFailurePlan
         public bool $failedAttemptIsNotQualifiedBackup,
         public ?CanonicalIdentifier $replacementBackupId = null,
         public ?string $replacementManifestFingerprint = null,
+        public ?string $replacementCoverageGapEvidenceReference = null,
         public ?string $replacementCoverageEvidenceReference = null,
         public ?string $replacementDependencyChainEvidenceReference = null,
         public ?string $replacementHoldReviewEvidenceReference = null,

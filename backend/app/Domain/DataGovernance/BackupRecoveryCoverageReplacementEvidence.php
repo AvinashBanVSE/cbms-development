@@ -9,6 +9,7 @@ final readonly class BackupRecoveryCoverageReplacementEvidence
 {
     public function __construct(
         public string $failedAttemptEvidenceReference,
+        public string $coverageGapEvidenceReference,
         public string $priorManifestFingerprint,
         public string $replacementManifestFingerprint,
         public string $replacementCoverageEvidenceReference,
@@ -25,6 +26,7 @@ final readonly class BackupRecoveryCoverageReplacementEvidence
         BackupRecoveryManifest $replacementBackup,
     ): bool {
         return $this->failedAttemptEvidenceReference === $failurePlan->failureOutcomeEvidenceReference
+            && $this->coverageGapEvidenceReference === $failurePlan->coverageGapEvidenceReference
             && hash_equals($this->priorManifestFingerprint, $failurePlan->priorManifestFingerprint)
             && hash_equals($this->replacementManifestFingerprint, $replacementBackup->fingerprint())
             && self::isSafeRequiredReference($this->replacementCoverageEvidenceReference)
