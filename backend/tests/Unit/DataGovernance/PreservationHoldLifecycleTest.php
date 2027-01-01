@@ -99,7 +99,8 @@ final class PreservationHoldLifecycleTest extends TestCase
         $plan = PreservationHoldLifecycle::planScopeAmendment(
             $amendmentId, $holdId, 3, $previousScope, $scope, PreservationHoldScopeChange::Narrowing, 'reason:scope-review',
             new \DateTimeImmutable('2026-02-01T00:00:00Z'),
-            new PreservationHoldAmendmentEvidence(true, true, true, false, null, true, true, null, true),
+            $this->amendmentEvidence($amendmentId, $holdId, 3, $previousScope, $scope,
+                PreservationHoldScopeChange::Narrowing, 'reason:scope-review', new \DateTimeImmutable('2026-02-01T00:00:00Z')),
         );
 
         self::assertSame($amendmentId, $plan->amendmentId);
@@ -123,7 +124,9 @@ final class PreservationHoldLifecycleTest extends TestCase
             PreservationHoldLifecycle::planScopeAmendment(
                 $amendmentId, $holdId, 2, $previousScope, $scope, PreservationHoldScopeChange::Broadening, 'reason:expanded',
                 new \DateTimeImmutable('2026-02-01T00:00:00Z'),
-                new PreservationHoldAmendmentEvidence(true, true, true, true, true, true, true, null, true),
+                $this->amendmentEvidence($amendmentId, $holdId, 2, $previousScope, $scope,
+                    PreservationHoldScopeChange::Broadening, 'reason:expanded', new \DateTimeImmutable('2026-02-01T00:00:00Z'),
+                    ['broadeningBoundedAndJustified' => null]),
             );
             self::fail('Broadening without bounded justification was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -134,7 +137,9 @@ final class PreservationHoldLifecycleTest extends TestCase
             PreservationHoldLifecycle::planScopeAmendment(
                 $amendmentId, $holdId, 2, $previousScope, $scope, PreservationHoldScopeChange::Other, 'reason:changed',
                 new \DateTimeImmutable('2026-02-01T00:00:00Z'),
-                new PreservationHoldAmendmentEvidence(null, true, true, true, true, true, true, true, true),
+                $this->amendmentEvidence($amendmentId, $holdId, 2, $previousScope, $scope,
+                    PreservationHoldScopeChange::Other, 'reason:changed', new \DateTimeImmutable('2026-02-01T00:00:00Z'),
+                    ['currentAuthorityVerified' => null]),
             );
             self::fail('An amendment without current authority was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -145,15 +150,17 @@ final class PreservationHoldLifecycleTest extends TestCase
     public function test_scope_amendment_rejects_a_noop_and_requires_a_linked_distinct_identity(): void
     {
         $holdId = CanonicalIdentifier::generate();
+        $amendmentId = CanonicalIdentifier::generate();
         $scope = new PreservationHoldScope(
             PreservationHoldScopeKind::Record, 'organization', 'record-1', PreservationHoldCoverageMode::FixedMembership,
         );
 
         try {
             PreservationHoldLifecycle::planScopeAmendment(
-                CanonicalIdentifier::generate(), $holdId, 1, $scope, $scope, PreservationHoldScopeChange::Other,
+                $amendmentId, $holdId, 1, $scope, $scope, PreservationHoldScopeChange::Other,
                 'reason:scope-review', new \DateTimeImmutable('2026-02-01T00:00:00Z'),
-                new PreservationHoldAmendmentEvidence(true, true, true, false, null, true, true, null, true),
+                $this->amendmentEvidence($amendmentId, $holdId, 1, $scope, $scope,
+                    PreservationHoldScopeChange::Other, 'reason:scope-review', new \DateTimeImmutable('2026-02-01T00:00:00Z')),
             );
             self::fail('A no-op scope amendment was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -161,16 +168,43 @@ final class PreservationHoldLifecycleTest extends TestCase
         }
 
         try {
+            $newScope = new PreservationHoldScope(
+                PreservationHoldScopeKind::RecordSet, 'organization', 'record-set-1', PreservationHoldCoverageMode::FixedMembership,
+            );
             PreservationHoldLifecycle::planScopeAmendment(
-                $holdId, $holdId, 1, $scope, new PreservationHoldScope(
-                    PreservationHoldScopeKind::RecordSet, 'organization', 'record-set-1', PreservationHoldCoverageMode::FixedMembership,
-                ), PreservationHoldScopeChange::Narrowing, 'reason:scope-review',
+                $holdId, $holdId, 1, $scope, $newScope, PreservationHoldScopeChange::Narrowing, 'reason:scope-review',
                 new \DateTimeImmutable('2026-02-01T00:00:00Z'),
-                new PreservationHoldAmendmentEvidence(true, true, true, false, null, true, true, null, true),
+                $this->amendmentEvidence($holdId, $holdId, 1, $scope, $newScope, PreservationHoldScopeChange::Narrowing,
+                    'reason:scope-review', new \DateTimeImmutable('2026-02-01T00:00:00Z')),
             );
             self::fail('An amendment sharing the hold identity was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Preservation hold scope amendment is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_amendment_evidence_cannot_be_reused_for_another_amendment_or_version(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+        $amendmentId = CanonicalIdentifier::generate();
+        $previousScope = $this->scope(PreservationHoldScopeKind::Record, 'record-1');
+        $newScope = $this->scope(PreservationHoldScopeKind::RecordSet, 'records-1');
+        $effectiveAt = new \DateTimeImmutable('2026-02-01T00:00:00Z');
+        $change = PreservationHoldScopeChange::Narrowing;
+        $reason = 'reason:scope-review';
+        $evidence = $this->amendmentEvidence(
+            $amendmentId, $holdId, 3, $previousScope, $newScope, $change, $reason, $effectiveAt,
+        );
+
+        foreach ([[CanonicalIdentifier::generate(), $holdId, 3], [$amendmentId, $holdId, 4]] as [$attemptId, $attemptHold, $version]) {
+            try {
+                PreservationHoldLifecycle::planScopeAmendment(
+                    $attemptId, $attemptHold, $version, $previousScope, $newScope, $change, $reason, $effectiveAt, $evidence,
+                );
+                self::fail('Evidence for another hold scope amendment was reused.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
         }
     }
 
@@ -288,6 +322,45 @@ final class PreservationHoldLifecycleTest extends TestCase
         return new PreservationHoldReviewEvidence(
             $reviewId, $holdId, $version, $reviewedAt,
             $holdActive, $reviewerAuthority, $lawfulPurpose, $scopeReviewed, $reviewDue, $auditAvailable,
+        );
+    }
+
+    /** @param array<string, mixed> $overrides */
+    private function amendmentEvidence(
+        CanonicalIdentifier $amendmentId,
+        CanonicalIdentifier $holdId,
+        int $version,
+        PreservationHoldScope $previousScope,
+        PreservationHoldScope $newScope,
+        PreservationHoldScopeChange $change,
+        string $reason,
+        \DateTimeImmutable $effectiveAt,
+        array $overrides = [],
+    ): PreservationHoldAmendmentEvidence {
+        $values = array_replace([
+            'currentAuthorityVerified' => true,
+            'activeHoldVerified' => true,
+            'affectedRecordsReviewed' => true,
+            'approvalRequired' => false,
+            'applicableApprovalSatisfied' => null,
+            'scopeContextAuthorized' => true,
+            'changeClassificationVerified' => true,
+            'broadeningBoundedAndJustified' => null,
+            'mandatoryAuditAvailable' => true,
+        ], $overrides);
+
+        return new PreservationHoldAmendmentEvidence(
+            $amendmentId, $holdId, $version, $previousScope, $newScope, $change, $reason, $effectiveAt,
+            $values['currentAuthorityVerified'], $values['activeHoldVerified'], $values['affectedRecordsReviewed'],
+            $values['approvalRequired'], $values['applicableApprovalSatisfied'], $values['scopeContextAuthorized'],
+            $values['changeClassificationVerified'], $values['broadeningBoundedAndJustified'], $values['mandatoryAuditAvailable'],
+        );
+    }
+
+    private function scope(PreservationHoldScopeKind $kind, string $reference): PreservationHoldScope
+    {
+        return new PreservationHoldScope(
+            $kind, 'organization', $reference, PreservationHoldCoverageMode::FixedMembership,
         );
     }
 }
