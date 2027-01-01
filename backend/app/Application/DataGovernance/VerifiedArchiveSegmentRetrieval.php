@@ -20,7 +20,7 @@ final readonly class VerifiedArchiveSegmentRetrieval
         ObjectStorageAccessRequest $access,
         string $reason,
     ): ObjectStorageRetrievedContent {
-        if (! $manifest->isVerified()) {
+        if ($access->purpose !== 'archive_read' || ! $manifest->isVerified()) {
             throw new InvalidArgumentException('Verified archive retrieval is unavailable.');
         }
         $segment = $manifest->segment($segmentId);

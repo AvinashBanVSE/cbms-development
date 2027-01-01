@@ -61,6 +61,31 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         self::assertSame(0, $reader->calls);
     }
 
+    public function test_non_archive_storage_purpose_is_rejected_before_read(): void
+    {
+        $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
+
+        try {
+            (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
+                $this->verifiedManifest(),
+                'segment:records-1',
+                new ObjectStorageAccessRequest(
+                    $reference,
+                    CanonicalIdentifier::generate(),
+                    CanonicalIdentifier::generate(),
+                    'customer_export',
+                ),
+                'reason',
+            );
+            self::fail('Archive content was retrieved under a non-archive purpose.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Verified archive retrieval is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $reader->calls);
+    }
+
     public function test_wrong_version_or_content_integrity_closes_stream_and_rejects_disclosure(): void
     {
         $manifest = $this->verifiedManifest();
