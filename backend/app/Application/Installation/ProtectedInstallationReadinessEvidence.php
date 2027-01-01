@@ -75,6 +75,7 @@ final readonly class ProtectedInstallationReadinessEvidence
     private static function safeReference(string $value, int $maximumBytes): bool
     {
         return $value !== '' && trim($value) === $value && strlen($value) <= $maximumBytes
+            && mb_check_encoding($value, 'UTF-8')
             && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
     }
 

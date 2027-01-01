@@ -22,8 +22,10 @@ final readonly class ProtectedInstallationReadinessEvidenceComponent
         public ?string $purpose = null,
     ) {
         if ($reference === '' || $reference !== trim($reference) || strlen($reference) > 255
-            || preg_match('/[\r\n\x00]/', $reference) === 1
+            || ! mb_check_encoding($reference, 'UTF-8')
+            || preg_match('/[\x00-\x1F\x7F]/', $reference) === 1
             || trim($secretId) === '' || strlen($secretId) > 150
+            || ! mb_check_encoding($secretId, 'UTF-8')
             || preg_match('/[\x00-\x1F\x7F]/', $secretId) === 1
             || $generation < 1 || preg_match('/^[a-f0-9]{64}$/D', $inputFingerprint) !== 1
             || ($purpose !== null && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1)) {
