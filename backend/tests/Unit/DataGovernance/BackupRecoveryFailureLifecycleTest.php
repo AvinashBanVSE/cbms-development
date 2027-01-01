@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\DataGovernance;
 
+use App\Domain\DataGovernance\BackupRecoveryCoverageReplacementEvidence;
 use App\Domain\DataGovernance\BackupRecoveryFailureEvidence;
 use App\Domain\DataGovernance\BackupRecoveryFailureLifecycle;
+use App\Domain\DataGovernance\BackupRecoveryFailurePlan;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
@@ -34,6 +36,91 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         self::assertTrue($plan->alertAuthorizedOperations);
         self::assertTrue($plan->replacementCoverageRequired);
         self::assertTrue($plan->failedAttemptIsNotQualifiedBackup);
+        self::assertFalse($plan->replacementCoverageVerified);
+    }
+
+    public function test_verified_replacement_coverage_is_bound_without_releasing_prior_backup(): void
+    {
+        $prior = $this->verifiedManifest();
+        $failedAttempt = CanonicalIdentifier::generate();
+        $failurePlan = BackupRecoveryFailureLifecycle::plan(
+            $failedAttempt, $prior, $this->evidence($failedAttempt, $prior),
+        );
+        $replacement = $this->verifiedManifest();
+        $replacementEvidence = $this->replacementEvidence($failurePlan, $replacement);
+
+        $plan = BackupRecoveryFailureLifecycle::recordReplacementCoverage(
+            $failurePlan, $replacement, $replacementEvidence,
+        );
+
+        self::assertTrue($plan->retainPriorCoverage);
+        self::assertTrue($plan->replacementCoverageRequired);
+        self::assertTrue($plan->replacementCoverageVerified);
+        self::assertSame($replacement->backupId, $plan->replacementBackupId);
+        self::assertSame($replacement->fingerprint(), $plan->replacementManifestFingerprint);
+        self::assertSame('evidence:replacement-coverage', $plan->replacementCoverageEvidenceReference);
+        self::assertSame('evidence:dependency-chain', $plan->replacementDependencyChainEvidenceReference);
+        self::assertSame('evidence:hold-review', $plan->replacementHoldReviewEvidenceReference);
+
+        $nextReplacement = $this->verifiedManifest();
+        try {
+            BackupRecoveryFailureLifecycle::recordReplacementCoverage(
+                $plan, $nextReplacement, $this->replacementEvidence($plan, $nextReplacement),
+            );
+            self::fail('A verified replacement plan was overwritten.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Replacement backup recovery coverage is not verified.', $exception->getMessage());
+        }
+    }
+
+    public function test_unqualified_unbound_or_unresolved_replacement_coverage_is_rejected(): void
+    {
+        $prior = $this->verifiedManifest();
+        $failedAttempt = CanonicalIdentifier::generate();
+        $failurePlan = BackupRecoveryFailureLifecycle::plan(
+            $failedAttempt, $prior, $this->evidence($failedAttempt, $prior),
+        );
+        $replacement = $this->verifiedManifest();
+
+        foreach ([
+            $this->replacementEvidence($failurePlan, $replacement, ['replacementCoverageVerified' => null]),
+            $this->replacementEvidence($failurePlan, $replacement, ['retainedDependencyChainRecoverable' => null]),
+            $this->replacementEvidence($failurePlan, $replacement, ['holdsAndLegalRequirementsChecked' => null]),
+            $this->replacementEvidence($failurePlan, $replacement, ['replacementAuditAvailable' => null]),
+            $this->replacementEvidence($failurePlan, $replacement, [], 'evidence:other-failure'),
+            $this->replacementEvidence($failurePlan, $replacement, [], null, ['replacementCoverageEvidenceReference' => "evidence:\nunsafe"]),
+        ] as $evidence) {
+            try {
+                BackupRecoveryFailureLifecycle::recordReplacementCoverage($failurePlan, $replacement, $evidence);
+                self::fail('Unresolved or unbound replacement coverage was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Replacement backup recovery coverage is not verified.', $exception->getMessage());
+            }
+        }
+
+        try {
+            BackupRecoveryFailureLifecycle::recordReplacementCoverage(
+                $failurePlan, $this->verifiedManifest('scope:other'), $this->replacementEvidence($failurePlan, $replacement),
+            );
+            self::fail('Replacement backup for another scope was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Replacement backup recovery coverage is not verified.', $exception->getMessage());
+        }
+
+        $unqualifiedReplacement = new BackupRecoveryManifest(
+            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
+            new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true),
+        );
+        try {
+            BackupRecoveryFailureLifecycle::recordReplacementCoverage(
+                $failurePlan, $unqualifiedReplacement, $this->replacementEvidence($failurePlan, $unqualifiedReplacement),
+            );
+            self::fail('Unqualified replacement backup was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Replacement backup recovery coverage is not verified.', $exception->getMessage());
+        }
     }
 
     public function test_uncertain_attempt_or_unresolved_continuity_fact_cannot_be_closed_as_failure(): void
@@ -124,10 +211,39 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         );
     }
 
-    private function verifiedManifest(): BackupRecoveryManifest
+    /**
+     * @param array<string, ?bool> $gateOverrides
+     * @param array<string, string> $referenceOverrides
+     */
+    private function replacementEvidence(
+        BackupRecoveryFailurePlan $failurePlan,
+        BackupRecoveryManifest $replacement,
+        array $gateOverrides = [],
+        ?string $failedAttemptEvidenceReference = null,
+        array $referenceOverrides = [],
+    ): BackupRecoveryCoverageReplacementEvidence {
+        $gates = array_replace([
+            'replacementCoverageVerified' => true,
+            'retainedDependencyChainRecoverable' => true,
+            'holdsAndLegalRequirementsChecked' => true,
+            'replacementAuditAvailable' => true,
+        ], $gateOverrides);
+
+        return new BackupRecoveryCoverageReplacementEvidence(
+            $failedAttemptEvidenceReference ?? $failurePlan->failureOutcomeEvidenceReference,
+            $failurePlan->priorManifestFingerprint,
+            $replacement->fingerprint(),
+            $referenceOverrides['replacementCoverageEvidenceReference'] ?? 'evidence:replacement-coverage',
+            $referenceOverrides['dependencyChainEvidenceReference'] ?? 'evidence:dependency-chain',
+            $referenceOverrides['holdAndLegalReviewEvidenceReference'] ?? 'evidence:hold-review',
+            ...array_values($gates),
+        );
+    }
+
+    private function verifiedManifest(string $scopeReference = 'scope:application'): BackupRecoveryManifest
     {
         $manifest = new BackupRecoveryManifest(
-            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            CanonicalIdentifier::generate(), $scopeReference, new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
             new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
             new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true),
