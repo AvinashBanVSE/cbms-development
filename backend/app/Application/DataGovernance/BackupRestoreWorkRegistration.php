@@ -34,6 +34,7 @@ final class BackupRestoreWorkRegistration
             $plan->operationId->value,
             $plan->backupId->value,
             $plan->manifestFingerprint,
+            $plan->reconciliationEvidenceReference,
             $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
             $plan->sourceScopeReference,
             $sourceScope->key(),
@@ -52,6 +53,7 @@ final class BackupRestoreWorkRegistration
             [
                 'backup:'.$plan->backupId->value,
                 'manifest:'.$plan->manifestFingerprint,
+                $plan->reconciliationEvidenceReference,
                 'target_version:'.$plan->expectedTargetVersion,
             ],
             $plan->sourceCutoff,

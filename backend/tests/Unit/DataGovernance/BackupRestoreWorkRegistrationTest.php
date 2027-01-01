@@ -41,9 +41,11 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         self::assertSame($sourceScope, $work->sourceScope);
         self::assertSame($targetScope, $work->targetScope);
         self::assertSame($plan->sourceCutoff, $work->sourceCutoff);
+        self::assertContains($plan->reconciliationEvidenceReference, $work->versionReferences);
         self::assertSame([
             'backup:'.$plan->backupId->value,
             'manifest:'.$plan->manifestFingerprint,
+            $plan->reconciliationEvidenceReference,
             'target_version:4',
         ], $work->versionReferences);
     }
@@ -118,7 +120,7 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
     ): BackupRestoreSafetyEvidence {
         return new BackupRestoreSafetyEvidence(
             $operation, $source->backupId, $source->fingerprint(), $context, $version,
-            true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, true, 'reconciliation:restore-safety-1',
         );
     }
 }

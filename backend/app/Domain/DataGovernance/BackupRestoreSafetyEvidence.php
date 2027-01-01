@@ -24,6 +24,7 @@ final readonly class BackupRestoreSafetyEvidence
         public ?bool $sideEffectsInhibited,
         public ?bool $targetConflictChecked,
         public ?bool $auditAvailable,
+        public string $reconciliationEvidenceReference,
     ) {}
 
     public function passesFor(
@@ -45,6 +46,12 @@ final readonly class BackupRestoreSafetyEvidence
             && $this->tenantIdentityAndOwnershipPreserved === true
             && $this->sideEffectsInhibited === true
             && $this->targetConflictChecked === true
-            && $this->auditAvailable === true;
+            && $this->auditAvailable === true
+            && self::isSafeRequiredReference($this->reconciliationEvidenceReference);
+    }
+
+    private static function isSafeRequiredReference(string $reference): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 }

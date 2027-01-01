@@ -27,6 +27,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         self::assertSame($operation, $plan->operationId);
         self::assertSame($source->backupId, $plan->backupId);
         self::assertSame($source->fingerprint(), $plan->manifestFingerprint);
+        self::assertSame('reconciliation:restore-safety-1', $plan->reconciliationEvidenceReference);
         self::assertSame($source->cutoff, $plan->sourceCutoff);
         self::assertSame($source->scopeReference, $plan->sourceScopeReference);
         self::assertSame('tenant:original', $plan->destinationContext);
@@ -115,6 +116,23 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         }
     }
 
+    public function test_missing_or_malformed_reconciliation_evidence_reference_fails_closed(): void
+    {
+        foreach (['', "reconciliation:\nunsafe", "reconciliation:\xFFunsafe"] as $reference) {
+            $operation = CanonicalIdentifier::generate();
+            $source = $this->verifiedManifest();
+            try {
+                BackupRestoreSafetyLifecycle::plan(
+                    $operation, $source, 'tenant:original', 1,
+                    $this->evidence($operation, $source, 'tenant:original', 1, [], $reference),
+                );
+                self::fail('Missing or malformed reconciliation evidence reference was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
+            }
+        }
+    }
+
     private function unverifiedManifest(): BackupRecoveryManifest
     {
         return new BackupRecoveryManifest(
@@ -144,6 +162,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         string $context,
         int $version,
         array $overrides = [],
+        string $evidenceReference = 'reconciliation:restore-safety-1',
     ): BackupRestoreSafetyEvidence {
         $fields = array_fill_keys([
             'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
@@ -154,7 +173,8 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         $fields = array_replace($fields, $overrides);
 
         return new BackupRestoreSafetyEvidence(
-            $operation, $source->backupId, $source->fingerprint(), $context, $version, ...array_values($fields),
+            $operation, $source->backupId, $source->fingerprint(), $context, $version,
+            ...array_merge(array_values($fields), [$evidenceReference]),
         );
     }
 }

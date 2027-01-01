@@ -13,6 +13,7 @@ final readonly class BackupRecoveryFailurePlan
         public CanonicalIdentifier $failedAttemptOperationId,
         public CanonicalIdentifier $priorBackupId,
         public string $priorManifestFingerprint,
+        public string $priorScopeReference,
         public string $failureOutcomeEvidenceReference,
         public string $coverageGapEvidenceReference,
         public string $operationsAlertEvidenceReference,
@@ -21,5 +22,11 @@ final readonly class BackupRecoveryFailurePlan
         public bool $alertAuthorizedOperations,
         public bool $replacementCoverageRequired,
         public bool $failedAttemptIsNotQualifiedBackup,
+        public ?CanonicalIdentifier $replacementBackupId = null,
+        public ?string $replacementManifestFingerprint = null,
+        public ?string $replacementCoverageEvidenceReference = null,
+        public ?string $replacementDependencyChainEvidenceReference = null,
+        public ?string $replacementHoldReviewEvidenceReference = null,
+        public bool $replacementCoverageVerified = false,
     ) {}
 }
