@@ -18,10 +18,16 @@ final readonly class CommercialSubscriptionActivationBinding
         public string $activationConditionReference,
         public string $evidenceReference,
         public ?CommercialSubscriptionReplacementCutoverBinding $replacementCutover = null,
+        public ?CommercialSubscriptionProviderMigrationCutoverBinding $providerMigrationCutover = null,
     ) {
         if ($expectedRevision < 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $activationConditionReference) !== 1
-            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $evidenceReference) !== 1) {
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $evidenceReference) !== 1
+            || ($replacementCutover !== null && $providerMigrationCutover !== null)
+            || ($providerMigrationCutover !== null
+                && ($providerMigrationCutover->targetSubscription->value !== $subscription->value
+                    || $providerMigrationCutover->targetRevision !== $expectedRevision
+                    || $providerMigrationCutover->actor->value !== $actor->value))) {
             throw new InvalidArgumentException('Commercial subscription activation evidence is unavailable.');
         }
     }
@@ -47,6 +53,9 @@ final readonly class CommercialSubscriptionActivationBinding
         ];
         if ($this->replacementCutover !== null) {
             $binding['replacement_cutover'] = $this->replacementCutover->toArray();
+        }
+        if ($this->providerMigrationCutover !== null) {
+            $binding['provider_migration_cutover'] = $this->providerMigrationCutover->toArray();
         }
 
         return $binding;
