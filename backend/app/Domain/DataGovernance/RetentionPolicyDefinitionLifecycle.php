@@ -46,7 +46,19 @@ final class RetentionPolicyDefinitionLifecycle
             throw new InvalidArgumentException('Retention policy definition transition is not eligible.');
         }
 
-        return new RetentionPolicyDefinitionTransitionPlan($definitionId, $expectedVersion, $from, $to);
+        return new RetentionPolicyDefinitionTransitionPlan(
+            $definitionId,
+            $expectedVersion,
+            $from,
+            $to,
+            $evidence->contextReference,
+            $evidence->actorReference,
+            $evidence->transitionedAt,
+            $evidence->reasonReference,
+            $evidence->correlationId,
+            $evidence->authorizationEvidenceReference,
+            $evidence->mandatoryAuditEvidenceReference,
+        );
     }
 
     private static function allowed(RetentionPolicyDefinitionState $from, RetentionPolicyDefinitionState $to): bool
