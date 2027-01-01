@@ -17,10 +17,12 @@ final class AccountStateWriter
 {
     public function write(CanonicalIdentifier $account, AccountState $before, AccountState $after, int $version, string $actor, string $reason): int
     {
+        if (preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
+            throw new InvalidArgumentException('Account transition unavailable.');
+        }
         $reason = trim($reason);
         if (DB::transactionLevel() < 1 || ! $before->mayTransitionTo($after)
             || $reason === '' || mb_strlen($reason) > 500 || preg_match('//u', $reason) !== 1
-            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
             || trim($actor) === '' || mb_strlen($actor) > 150 || preg_match('//u', $actor) !== 1
             || preg_match('/[\x00-\x1F\x7F]/', $actor) === 1) {
             throw new InvalidArgumentException('Account transition unavailable.');

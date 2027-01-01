@@ -28,7 +28,8 @@ final class AccountStateWriterValidationTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        foreach (["invalid-\xff-utf8", "line\nbreak", "line\rbreak", "nul\0byte", "tab\tbyte", "delete\x7fbyte"] as $reason) {
+        foreach (["invalid-\xff-utf8", "line\nbreak", "line\rbreak", "nul\0byte", "tab\tbyte", "delete\x7fbyte",
+            "\nleading line break", "\tleading tab", "trailing line break\n"] as $reason) {
             try {
                 DB::transaction(fn () => (new AccountStateWriter)->write(
                     $account,
