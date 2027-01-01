@@ -26,6 +26,8 @@ use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceBinding;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverBinding;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
@@ -1483,6 +1485,85 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             DB::table('commercial_subscriptions')->where('id', $migration->value)->value('state'));
         self::assertSame($source->value, DB::table('commercial_subscriptions')->where('id', $migration->value)
             ->value('replaces_subscription_id'));
+    }
+
+    public function test_provider_migration_cutover_expires_source_and_activates_target_atomically(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $source = $store->createPending($this->definition(), $actor, 'create cutover migration source');
+        CommercialSubscriptionTestSupport::activate($store, $source, 1, $actor, 'activate cutover migration source');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:provider-target', 'main.portal',
+        ), $actor, 'register cutover migration target account');
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:customer-1',
+            'commercial-account:provider-target', 'customer.base', 1, $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $acceptanceVerifier = new class implements CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier
+        {
+            public function verify(CommercialSubscriptionProviderMigrationAcceptanceBinding $binding): void {}
+        };
+        $migrationStore = new CommercialSubscriptionStore($this, providerMigrationVerifier: $acceptanceVerifier);
+        $target = $migrationStore->scheduleProviderMigration(new CommercialSubscriptionProviderMigrationDefinition(
+            $source, 2, $replacement, $selection, 'migration.acceptance.cutover',
+        ), $actor, 'schedule accepted provider migration terms');
+
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $sourceRow = DB::table('commercial_subscriptions')->where('id', $source->value)->first();
+        $targetRow = DB::table('commercial_subscriptions')->where('id', $target->value)->first();
+        self::assertNotNull($sourceRow);
+        self::assertNotNull($targetRow);
+        $cutoverVerifier = new class implements CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier
+        {
+            public ?CommercialSubscriptionProviderMigrationCutoverBinding $binding = null;
+
+            public function verify(CommercialSubscriptionProviderMigrationCutoverBinding $binding): void
+            {
+                $this->binding = $binding;
+            }
+        };
+        $activation = new CommercialSubscriptionActivationBinding(
+            $target, 1, $replacement, $actor, 'migration.activation.condition', 'migration.activation.evidence',
+            providerMigrationCutover: new CommercialSubscriptionProviderMigrationCutoverBinding(
+                $source, 2, 'commercial-account:customer-1', $sourceRow->accepted_terms_fingerprint,
+                $target, 1, 'commercial-account:provider-target', $targetRow->accepted_terms_fingerprint,
+                CanonicalIdentifier::generate(), 'migration:continuity-proof', 'migration:outcome-proof',
+                'migration.acceptance.cutover', new DateTimeImmutable('2029-01-01T00:00:00Z'), $actor,
+            ),
+        );
+        try {
+            (new CommercialSubscriptionStore($this,
+                activationVerifier: new AcceptingCommercialSubscriptionActivationEvidenceVerifier))
+                ->transition($target, 1, CommercialSubscriptionState::Active, $actor,
+                    'reject cutover without verified migration outcome', activationEvidence: $activation);
+            self::fail('Commercial provider cutover without migration outcome evidence succeeded.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial provider migration cutover verification is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(CommercialSubscriptionState::Active->value,
+            DB::table('commercial_subscriptions')->where('id', $source->value)->value('state'));
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            DB::table('commercial_subscriptions')->where('id', $target->value)->value('state'));
+        $cutoverStore = new CommercialSubscriptionStore(
+            $this, activationVerifier: new AcceptingCommercialSubscriptionActivationEvidenceVerifier,
+            providerMigrationCutoverVerifier: $cutoverVerifier,
+        );
+        $cutoverStore->transition($target, 1, CommercialSubscriptionState::Active, $actor,
+            'apply authorized provider migration cutover', activationEvidence: $activation);
+
+        self::assertNotNull($cutoverVerifier->binding);
+        self::assertSame(CommercialSubscriptionState::Expired->value,
+            DB::table('commercial_subscriptions')->where('id', $source->value)->value('state'));
+        self::assertSame(CommercialSubscriptionState::Active->value,
+            DB::table('commercial_subscriptions')->where('id', $target->value)->value('state'));
+        self::assertDatabaseHas('commercial_subscription_history', [
+            'subscription_id' => $source->value,
+            'to_state' => CommercialSubscriptionState::Expired->value,
+        ]);
     }
 
     public function test_provider_migration_rejects_overlapping_target_terms_without_creating_a_successor(): void

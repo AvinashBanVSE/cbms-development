@@ -31,7 +31,9 @@ use App\Application\Communication\ZohoCpaasEmailEvidenceAdapter;
 use App\Application\Communication\ZohoCpaasEmailProviderAdapter;
 use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Configuration\ConfigurationInitialization;
 use App\Application\Configuration\DatabaseConfigurationSafeguards;
 use App\Application\Configuration\MainPortalConfigurationGateway;
@@ -216,6 +218,8 @@ class AppServiceProvider extends ServiceProvider
         // Acceptance remains unavailable until its authoritative persisted-evidence adapter is qualified.
         $this->app->bind(CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class,
             FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class);
+        $this->app->bind(CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class,
+            FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class);
         $this->app->singleton(DataElementRegistry::class, static fn (): DataElementRegistry => FoundationDataElements::registry());
         $this->app->singleton(DatabaseClearanceResolver::class,
             static fn (Application $app): DatabaseClearanceResolver => new DatabaseClearanceResolver(

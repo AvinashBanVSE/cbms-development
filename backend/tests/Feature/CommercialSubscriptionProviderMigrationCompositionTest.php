@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use Tests\TestCase;
 
 final class CommercialSubscriptionProviderMigrationCompositionTest extends TestCase
@@ -15,6 +17,14 @@ final class CommercialSubscriptionProviderMigrationCompositionTest extends TestC
         self::assertInstanceOf(
             FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class,
             app(CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class),
+        );
+    }
+
+    public function test_application_composition_keeps_provider_migration_cutover_fail_closed(): void
+    {
+        self::assertInstanceOf(
+            FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class,
+            app(CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class),
         );
     }
 }
