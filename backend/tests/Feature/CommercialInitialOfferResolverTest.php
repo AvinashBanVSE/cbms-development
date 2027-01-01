@@ -243,6 +243,16 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $provisioning = new CommercialInitialProvisioning(
             $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
         );
+        try {
+            DB::transaction(fn () => $provisioning->establishConfiguredTrial(
+                $trusted, $plan, $attempt, "reject malformed reason \xC3\x28",
+            ));
+            self::fail('Malformed UTF-8 was accepted as an initial commercial provisioning reason.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Initial commercial provisioning reason is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
         $capacity = DB::transaction(function () use ($provisioning, $trusted, $plan, $attempt): CreationCapacity {
             $capacity = $provisioning->establishConfiguredTrial(
                 $trusted, $plan, $attempt, 'establish configured onboarding Trial',
