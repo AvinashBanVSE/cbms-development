@@ -203,6 +203,28 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
     }
 
+    public function test_initial_offer_publication_uses_the_product_pinned_capacity_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $nextCapacity = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::Capacity,
+            'capacity.initial.users',
+            ['kind' => 'client', 'measurement_reference' => 'measurement.initial.users',
+                'reservation_reference' => 'users.next-version', 'restriction_references' => []],
+            $actor,
+            'register next initial user Capacity version',
+        );
+        $catalogue->transitionVersion($nextCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish next initial user Capacity version');
+
+        $offer = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.product-capacity-pin',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'));
+
+        self::assertSame(CommercialCatalogueVersionState::Published->value,
+            DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+    }
+
     public function test_configured_trial_is_established_before_the_first_user_reservation(): void
     {
         $actor = CanonicalIdentifier::generate();
