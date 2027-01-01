@@ -75,6 +75,21 @@ final class BusinessLifecycleRestorationWriter
                 }
                 $transitions[$id] = $transition;
             }
+            foreach ($entries as $id => $entry) {
+                $row = $children[$id];
+                if ($this->string($row, 'kind') !== $entry->kind->value ||
+                    $this->string($row, 'parent_organization_id') !== $entry->parentOrganizationId->value) {
+                    throw new InvalidArgumentException('Restoration child identity differs from its exact snapshot.');
+                }
+                if ($entry->changedByOperation && ! isset($transitions[$id]) &&
+                    $entry->appliedVersion !== null && $entry->appliedOperationId !== null &&
+                    $this->string($row, 'state') === $entry->appliedState->value &&
+                    $this->integer($row, 'version') === $entry->appliedVersion &&
+                    $this->string($row, 'lifecycle_operation_id') === $entry->appliedOperationId->value &&
+                    $this->string($row, 'parent_causation_operation_id') === $snapshot->operationId->value) {
+                    throw new InvalidArgumentException('Restoration omits a child that still matches its cascade transition.');
+                }
+            }
             $childIds = array_keys($children);
             $mappingRows = DB::table('business_mappings')->where(function (Builder $query) use ($childIds): void {
                 $query->whereIn('distributor_id', $childIds)->orWhereIn('shop_id', $childIds);
