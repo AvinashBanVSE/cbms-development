@@ -314,11 +314,13 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         );
         $store = new CommercialSettlementObligationStore($this);
 
-        try {
-            $store->register($definition, $actor, ' invalid reason');
-            self::fail('An invalid settlement reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
+        foreach ([' invalid reason', "line\nbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->register($definition, $actor, $reason);
+                self::fail('An invalid settlement reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
+            }
         }
 
         $this->expectExceptionMessage('Commercial settlement obligation is unavailable.');
