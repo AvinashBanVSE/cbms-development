@@ -22,6 +22,7 @@ final readonly class ServiceProviderMigrationFailureEvidence
         public ?bool $priorRelationshipPreserved,
         public ?bool $destinationRelationshipActivated,
         public string $failureEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function confirmsPriorStatePreserved(
@@ -42,6 +43,7 @@ final readonly class ServiceProviderMigrationFailureEvidence
             && $this->outcomeReconciled === true
             && $this->priorRelationshipPreserved === true
             && $this->destinationRelationshipActivated === false
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->failureEvidenceReference) === 1;
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->failureEvidenceReference) === 1
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
     }
 }

@@ -16,6 +16,7 @@ final readonly class ServiceProviderMigrationFailureRecoveryPlan
         public CanonicalIdentifier $destinationProviderId,
         public int $expectedRelationshipVersion,
         public string $failureEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
         public bool $preservesPriorRelationship,
         public bool $keepsDestinationNonAuthoritative,
         public bool $requiresFreshAuthorityAndContinuityBeforeRetry,
