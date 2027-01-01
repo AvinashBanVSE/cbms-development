@@ -32,12 +32,19 @@ final readonly class CommercialNegativeBalanceRecoveryStore
             if ($journal === null
                 || $this->stringValue($this->rowValue($journal, 'context_reference'), 'Commercial journal context')
                     !== $definition->contextReference
+                || $this->stringValue($this->rowValue($journal, 'currency_code'), 'Commercial journal currency')
+                    !== $definition->currency
                 || $this->stringValue($this->rowValue($journal, 'state'), 'Commercial journal state') !== 'posted') {
                 throw new InvalidArgumentException('Commercial recovery source journal is unavailable.');
             }
+            if (! DB::table('commercial_ledger_entries')->where('journal_id', $definition->sourceJournal->value)
+                ->where('account_reference', $definition->accountReference)->exists()) {
+                throw new InvalidArgumentException('Commercial recovery source account is unavailable.');
+            }
             if (! DB::table('commercial_ledger_accounts')
                 ->where('context_reference', $definition->contextReference)
-                ->where('stable_reference', $definition->accountReference)->exists()) {
+                ->where('stable_reference', $definition->accountReference)
+                ->where('currency_code', $definition->currency)->exists()) {
                 throw new InvalidArgumentException('Commercial recovery account is unavailable.');
             }
 
