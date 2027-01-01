@@ -10,11 +10,11 @@ use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupResidualEvidence;
 use App\Domain\DataGovernance\BackupResidualLifecycle;
-use App\Domain\DataGovernance\BackupResidualOutcome;
 use App\Domain\DataGovernance\BackupResidualPlan;
 use App\Domain\DataGovernance\BackupResidualVerifiedDisposalEvidence;
 use App\Domain\DataGovernance\ControlledGovernanceWork;
 use App\Domain\DataGovernance\ControlledGovernanceWorkState;
+use App\Domain\DataGovernance\DisposalOutcome;
 use App\Domain\DataGovernance\GovernanceWorkKind;
 use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -38,7 +38,7 @@ final class BackupResidualLifecycleTest extends TestCase
         self::assertSame($backup->backupId, $plan->backupId);
         self::assertSame($backup->fingerprint(), $plan->backupManifestFingerprint);
         self::assertSame($backup->scopeReference, $plan->backupScopeReference);
-        self::assertSame(BackupResidualOutcome::BACKUP_RESIDUAL_PENDING, $plan->outcome);
+        self::assertSame(DisposalOutcome::BACKUP_RESIDUAL_PENDING, $plan->outcome);
         self::assertTrue($plan->normalAccessSuppressed);
         self::assertTrue($plan->backupReusePrevented);
         self::assertTrue($plan->backupResidualPending);
@@ -120,7 +120,7 @@ final class BackupResidualLifecycleTest extends TestCase
 
     public function test_group_13_residual_and_disposal_outcomes_have_distinct_values(): void
     {
-        $values = array_map(static fn (BackupResidualOutcome $outcome): string => $outcome->value, BackupResidualOutcome::cases());
+        $values = array_map(static fn (DisposalOutcome $outcome): string => $outcome->value, DisposalOutcome::cases());
 
         self::assertCount(count(array_unique($values)), $values);
         self::assertContains('operationally_removed', $values);
@@ -188,7 +188,7 @@ final class BackupResidualLifecycleTest extends TestCase
             $pending->lawfulDeadlineEvidenceReference,
             $pending->authorizedSanitizationPathEvidenceReference,
             $pending->residualAuditEvidenceReference,
-            BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
+            DisposalOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
             true,
             true,
             false,
@@ -258,7 +258,7 @@ final class BackupResidualLifecycleTest extends TestCase
         $evidence = $this->verifiedDisposalEvidence($pending);
         $completed = BackupResidualVerifiedDisposalBinding::complete($work, $pending, $evidence);
 
-        self::assertSame(BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE, $completed->outcome);
+        self::assertSame(DisposalOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE, $completed->outcome);
         self::assertFalse($completed->backupResidualPending);
         self::assertFalse($completed->awaitingExternalVerification);
         self::assertTrue($completed->destructionPerformed);
@@ -269,7 +269,7 @@ final class BackupResidualLifecycleTest extends TestCase
         self::assertSame($evidence->copyOutcomeEvidenceReference, $completed->verifiedDisposalEvidenceReference);
         self::assertSame($evidence->copyOutcomeFingerprint, $completed->verifiedDisposalOutcomeFingerprint);
         self::assertSame($evidence->verifiedAt, $completed->verifiedDisposedAt);
-        self::assertSame(BackupResidualOutcome::BACKUP_RESIDUAL_PENDING, $pending->outcome);
+        self::assertSame(DisposalOutcome::BACKUP_RESIDUAL_PENDING, $pending->outcome);
         self::assertTrue($pending->backupResidualPending);
 
         foreach ([

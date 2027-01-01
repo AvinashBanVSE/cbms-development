@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 /** Group 13 13.10.R21 factual outcomes; values are not interchangeable. */
-enum BackupResidualOutcome: string
+enum DisposalOutcome: string
 {
     case OPERATIONALLY_REMOVED = 'operationally_removed';
     case ACCESS_SUPPRESSED = 'access_suppressed';
