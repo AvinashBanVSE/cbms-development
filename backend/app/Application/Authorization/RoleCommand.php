@@ -41,9 +41,11 @@ final readonly class RoleCommand
             || ! array_is_list($permissions)
             || ($create ? $record !== null || $version !== 0 : $record === null || $version < 1)
             || ($assignment !== ($subject !== null))
+            || (($definition || $operation === 'templates.from_role') && ! self::validName($name))
             || (($definition || $operation === 'templates.from_role') !== (trim($name) !== ''))
             || (! $definition && ($permissions !== [] || $description !== ''))
             || ($operation === 'roles.create_with_template' && $description !== '')
+            || ($operation === 'roles.create_with_template' && ! self::validName($templateName))
             || (($operation === 'roles.create_with_template') !== (trim($templateName) !== ''))
             || ($globalEligibility !== null && ($operation !== 'templates.create' || $owner->type !== 'main'))
             || ($operation === 'templates.prefer' && $source === null)
@@ -62,6 +64,12 @@ final readonly class RoleCommand
         }
         sort($permissions, SORT_STRING);
         $this->permissions = $permissions;
+    }
+
+    private static function validName(string $name): bool
+    {
+        return mb_check_encoding($name, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $name) !== 1
+            && trim($name) !== '';
     }
 
     /** @return list<string> Creation checks in the order of the owning writers. */

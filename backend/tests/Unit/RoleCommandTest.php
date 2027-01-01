@@ -26,6 +26,35 @@ final class RoleCommandTest extends TestCase
         }
     }
 
+    public function test_control_bearing_or_malformed_role_name_is_rejected(): void
+    {
+        $owner = new RoleOwner('organization', CanonicalIdentifier::generate());
+
+        foreach (["Role\tname", "Role\x01name", "Role\x7Fname", "Role\xFFname"] as $name) {
+            try {
+                new RoleCommand('roles.create', $owner, 'Create role', name: $name);
+                self::fail('Invalid role name was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid Role command.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_control_bearing_or_malformed_template_name_is_rejected(): void
+    {
+        $owner = new RoleOwner('organization', CanonicalIdentifier::generate());
+
+        foreach (["Template\tname", "Template\x01name", "Template\x7Fname", "Template\xFFname"] as $name) {
+            try {
+                new RoleCommand('roles.create_with_template', $owner, 'Create role',
+                    name: 'Dispatch', templateName: $name);
+                self::fail('Invalid template name was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid Role command.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_permission_selection_must_be_a_unique_list_of_canonical_ids(): void
     {
         $owner = new RoleOwner('organization', CanonicalIdentifier::generate());
