@@ -20,7 +20,10 @@ use InvalidArgumentException;
  */
 final readonly class DatabaseObjectStorageLogicalFileUsageReader implements ObjectStorageLogicalFileUsageReader
 {
-    public function __construct(private ObjectStorageUsageAccessAuthorizer $access) {}
+    public function __construct(
+        private ObjectStorageUsageAccessAuthorizer $access,
+        private ?ObjectStorageScannerQualificationReader $scannerQualifications = null,
+    ) {}
 
     public function forContext(
         string $contextKind,
@@ -58,6 +61,7 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
 
         /** @var array<string,int> $logicalBytes */
         $logicalBytes = [];
+        $qualification = null;
         foreach ($rows as $row) {
             $currentVersion = $this->unsignedInteger($row->current_version, 'Object storage version ledger unavailable.');
             if ($currentVersion === 0) {
@@ -76,6 +80,18 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
                 || $row->scan_evidence_reference === null
                 || $row->scanner_reference === null || $row->scanner_version === null) {
                 throw new InvalidArgumentException('Object storage logical file evidence unavailable.');
+            }
+
+            if ($this->scannerQualifications === null) {
+                throw new InvalidArgumentException('Object storage scanner qualification is unavailable.');
+            }
+            $qualification ??= $this->scannerQualifications->current();
+            if ($qualification === null) {
+                throw new InvalidArgumentException('Object storage scanner qualification is unavailable.');
+            }
+            if ($row->scanner_reference !== $qualification->reference
+                || $row->scanner_version !== $qualification->version) {
+                throw new InvalidArgumentException('Object storage scanner qualification is stale.');
             }
 
             $logicalReference = ObjectStorageLogicalReference::fromStrings(
@@ -101,6 +117,13 @@ final readonly class DatabaseObjectStorageLogicalFileUsageReader implements Obje
         // The query and aggregation can outlive a grant. Recheck current access
         // at the disclosure boundary before returning even an aggregate count.
         $this->access->authorize($contextKind, $context, $actor, $reason);
+        if ($qualification !== null) {
+            $current = $this->scannerQualifications?->current();
+            if ($current === null || $current->reference !== $qualification->reference
+                || $current->version !== $qualification->version) {
+                throw new InvalidArgumentException('Object storage scanner qualification changed during measurement.');
+            }
+        }
 
         return $total;
     }

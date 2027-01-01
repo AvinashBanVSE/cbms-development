@@ -86,6 +86,66 @@ final class MainPortalConfigurationControllerTest extends TestCase
         }
     }
 
+    public function test_business_presentation_controller_forwards_each_registered_customer_scope(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $requestKey = CanonicalIdentifier::generate();
+        $ingress = CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4);
+        $ingressProvider = $this->createMock(TrustedIngressProvider::class);
+        $ingressProvider->expects(self::exactly(3))->method('resolve')->willReturn($ingress);
+        $scopes = [];
+        $gateway = $this->createMock(MainPortalBusinessPresentationSettingsGateway::class);
+        $gateway->expects(self::exactly(3))->method('set')->willReturnCallback(
+            function (CanonicalIdentifier $actualTarget, CanonicalIngress $actualIngress,
+                CanonicalIdentifier $actualAccount, CanonicalIdentifier $actualSession, string $secret,
+                string $kind, CanonicalIdentifier $scope, string $key, mixed $value, int $revision,
+                CanonicalIdentifier $actualRequestKey, string $reason) use (
+                    $target, $account, $session, $ingress, $requestKey, &$scopes,
+                ): int {
+                self::assertSame($target, $actualTarget);
+                self::assertSame($ingress, $actualIngress);
+                self::assertSame($account, $actualAccount);
+                self::assertSame($session, $actualSession);
+                self::assertSame('synthetic-session-secret', $secret);
+                self::assertSame('platform.week_start_day', $key);
+                self::assertSame('Sunday', $value);
+                self::assertSame(0, $revision);
+                self::assertSame($requestKey, $actualRequestKey);
+                self::assertSame('update registered customer presentation', $reason);
+                $scopes[] = [$kind, $scope];
+
+                return 1;
+            },
+        );
+        $controller = new MainPortalConfigurationController(
+            $this->createMock(MainPortalConfigurationGatewayContract::class), $ingressProvider,
+        );
+
+        foreach (['organization', 'distributor', 'shop'] as $kind) {
+            $scope = CanonicalIdentifier::generate();
+            $request = Request::create('/configuration/business-presentation', 'POST', [
+                'account' => $account->value,
+                'session' => $session->value,
+                'secret' => 'synthetic-session-secret',
+                'scope_kind' => $kind,
+                'scope_id' => $scope->value,
+                'key' => 'platform.week_start_day',
+                'value' => 'Sunday',
+                'expected_revision' => 0,
+                'request_key' => $requestKey->value,
+                'reason' => 'update registered customer presentation',
+            ]);
+            $request->setContainer($this->app);
+            $request->setRedirector($this->app['redirect']);
+
+            self::assertSame(['revision' => 1, 'serving' => false],
+                $controller->businessPresentation($request, $target->value, $gateway)->getData(true));
+            self::assertSame([$kind, $scope], $scopes[array_key_last($scopes)]);
+        }
+    }
+
     public function test_configuration_route_rejects_missing_authenticated_change_fields_before_gateway(): void
     {
         $gateway = $this->createMock(MainPortalConfigurationGatewayContract::class);
