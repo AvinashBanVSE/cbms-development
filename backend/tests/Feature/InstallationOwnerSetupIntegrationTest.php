@@ -32,6 +32,25 @@ use Tests\TestCase;
 
 final class InstallationOwnerSetupIntegrationTest extends TestCase
 {
+    public function test_setup_begin_rejects_policy_lookup_that_crosses_installation_secret_expiry(): void
+    {
+        $channel = $this->channel();
+        $channel->policyDelayMicros = 1_100_000;
+        $plan = $this->plan(secretLifetimeSeconds: 1);
+        $setup = $this->ownerSetup($channel);
+
+        try {
+            $setup->begin($plan);
+            self::fail('Owner setup was created after its installation secret expired during policy lookup.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected installation unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $channel->policyCalls);
+        self::assertSame(0, DB::table('installation_owner_setups')->where('target_id', $plan->target->value)->count());
+        self::assertSame([], $channel->deliveries);
+    }
+
     public function test_resume_requires_a_persisted_owner_setup_for_the_exact_plan(): void
     {
         $channel = $this->channel();
@@ -943,7 +962,7 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         return $id;
     }
 
-    private function plan(string $mode = 'temporary_password'): InstallationStagingPlan
+    private function plan(string $mode = 'temporary_password', int $secretLifetimeSeconds = 600): InstallationStagingPlan
     {
         $target = CanonicalIdentifier::generate();
         $secret = CanonicalIdentifier::generate();
@@ -999,7 +1018,7 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
             'verifier_reference' => 'protected-reference',
             'state' => 'issued',
             'issued_at' => $now,
-            'expires_at' => $now->copy()->addMinutes(10),
+            'expires_at' => $now->copy()->addSeconds($secretLifetimeSeconds),
         ]);
         DB::table('execution_attempts')->insert([
             'id' => CanonicalIdentifier::generate()->value,
@@ -1045,10 +1064,19 @@ final class RecordingInstallationOwnerChannel implements InstallationOwnerChanne
 
     public ?string $failPurpose = null;
 
+    public int $policyDelayMicros = 0;
+
+    public int $policyCalls = 0;
+
     public function assertPrivateSession(InstallationStagingPlan $plan): void {}
 
     public function policy(InstallationStagingPlan $plan): array
     {
+        $this->policyCalls++;
+        if ($this->policyDelayMicros > 0) {
+            usleep($this->policyDelayMicros);
+        }
+
         return [
             'sessionMinutes' => 10,
             'temporaryPasswordMinutes' => 5,
