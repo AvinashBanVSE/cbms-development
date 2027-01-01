@@ -669,6 +669,31 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
         self::assertNotSame('', $allocation);
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+
+        // The contribution ends at the accepted cutoff even if the lifecycle
+        // worker has not yet moved the Add-on out of Active.
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $atEndAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $atEndAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $atEndAttempt->value,
+            'fingerprint' => hash('sha256', $atEndAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $atEndAttempt->value, 60,
+            );
+            self::fail('An Add-on contributed at its accepted effective end.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $atEndAttempt->value)->count());
     }
 
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
