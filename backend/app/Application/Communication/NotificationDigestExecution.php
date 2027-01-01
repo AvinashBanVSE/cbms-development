@@ -81,6 +81,17 @@ final class NotificationDigestExecution
                 && DatabaseRow::nullableInteger($existing, 'channel_contract_generation') === $channelBinding->generation
                 && DatabaseRow::nullableString($existing, 'valid_until') !== null
                 && DatabaseRow::sameTimestamp(DatabaseRow::string($existing, 'valid_until'), $validUntil)) {
+                $this->revalidateItems(
+                    $collection,
+                    $actor,
+                    $collectionRecipient,
+                    $recipientContextKind,
+                    $recipientContextReference,
+                    $intentPurpose,
+                    $reason,
+                    $recipientEligibilityEvidenceReference,
+                );
+
                 return;
             }
             throw new InvalidArgumentException('Completed notification digest intent has inconsistent delivery work.');
@@ -116,37 +127,17 @@ final class NotificationDigestExecution
         if ($recipientEligibilityEvidenceReference === null || $recipientContextKind === null || $recipientContextReference === null) {
             throw new InvalidArgumentException('Notification digest recipient eligibility binding is unavailable.');
         }
-        $items = DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)
-            ->orderBy('event_occurrence_id')->lockForUpdate()->get([
-                'event_occurrence_id', 'item_reference', 'classification_evidence_reference',
-                'recipient_eligibility_evidence_reference',
-            ]);
-        foreach ($items as $item) {
-            $currentEvidence = $this->itemEligibility->revalidate(new NotificationDigestItemEligibilityRequest(
-                $collection,
-                CanonicalIdentifier::fromString(DatabaseRow::string($item, 'event_occurrence_id')),
-                DatabaseRow::string($item, 'item_reference'),
-                $actor,
-                $collectionRecipient,
-                $recipientContextKind,
-                $recipientContextReference,
-                $intentPurpose,
-                $reason,
-            ));
-            if ($currentEvidence->collectionReference !== $collection->value
-                || $currentEvidence->eventOccurrenceReference !== DatabaseRow::string($item, 'event_occurrence_id')
-                || $currentEvidence->itemReference !== DatabaseRow::string($item, 'item_reference')
-                || $currentEvidence->recipientReference !== $collectionRecipient
-                || $currentEvidence->contextKind !== $recipientContextKind
-                || $currentEvidence->contextReference !== $recipientContextReference
-                || $currentEvidence->purpose !== $intentPurpose
-                || $currentEvidence->classificationEvidenceReference
-                    !== DatabaseRow::string($item, 'classification_evidence_reference')
-                || $currentEvidence->recipientEligibilityEvidenceReference
-                    !== DatabaseRow::string($item, 'recipient_eligibility_evidence_reference')) {
-                throw new InvalidArgumentException('Notification digest item disclosure evidence is stale.');
-            }
-        }
+        $this->revalidateItems(
+            $collection,
+            $actor,
+            $collectionRecipient,
+            $recipientContextKind,
+            $recipientContextReference,
+            $intentPurpose,
+            $reason,
+            $recipientEligibilityEvidenceReference,
+        );
+
         $this->deliveries->materializePending(
             $delivery,
             CanonicalIdentifier::fromString($collectionOccurrence),
@@ -172,6 +163,52 @@ final class NotificationDigestExecution
             CanonicalIdentifier::fromString(DatabaseRow::string($occurrenceRow, 'id')), DatabaseRow::integer($occurrenceRow, 'revision'),
             NotificationScheduleOccurrenceState::Completed, $actor, $reason,
         );
+    }
+
+    private function revalidateItems(
+        CanonicalIdentifier $collection,
+        CanonicalIdentifier $actor,
+        string $recipientReference,
+        ?string $contextKind,
+        ?string $contextReference,
+        string $purpose,
+        string $reason,
+        ?string $recipientEligibilityEvidenceReference,
+    ): void {
+        if ($recipientEligibilityEvidenceReference === null || $contextKind === null || $contextReference === null) {
+            throw new InvalidArgumentException('Notification digest recipient eligibility binding is unavailable.');
+        }
+        $items = DB::table('communication_notification_digest_items')->where('collection_id', $collection->value)
+            ->orderBy('event_occurrence_id')->lockForUpdate()->get([
+                'event_occurrence_id', 'item_reference', 'classification_evidence_reference',
+                'recipient_eligibility_evidence_reference',
+            ]);
+        foreach ($items as $item) {
+            $currentEvidence = $this->itemEligibility->revalidate(new NotificationDigestItemEligibilityRequest(
+                $collection,
+                CanonicalIdentifier::fromString(DatabaseRow::string($item, 'event_occurrence_id')),
+                DatabaseRow::string($item, 'item_reference'),
+                $actor,
+                $recipientReference,
+                $contextKind,
+                $contextReference,
+                $purpose,
+                $reason,
+            ));
+            if ($currentEvidence->collectionReference !== $collection->value
+                || $currentEvidence->eventOccurrenceReference !== DatabaseRow::string($item, 'event_occurrence_id')
+                || $currentEvidence->itemReference !== DatabaseRow::string($item, 'item_reference')
+                || $currentEvidence->recipientReference !== $recipientReference
+                || $currentEvidence->contextKind !== $contextKind
+                || $currentEvidence->contextReference !== $contextReference
+                || $currentEvidence->purpose !== $purpose
+                || $currentEvidence->classificationEvidenceReference
+                    !== DatabaseRow::string($item, 'classification_evidence_reference')
+                || $currentEvidence->recipientEligibilityEvidenceReference
+                    !== DatabaseRow::string($item, 'recipient_eligibility_evidence_reference')) {
+                throw new InvalidArgumentException('Notification digest item disclosure evidence is stale.');
+            }
+        }
     }
 
     private function requireTransaction(): void

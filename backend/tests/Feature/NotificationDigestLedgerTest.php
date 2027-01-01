@@ -582,8 +582,21 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 ->where('id', $occurrence->value)->value('state'));
             self::assertSame(2, $eligibility->admissionCalls,
                 'The composed ledger must admit each item through the configured guard.');
-            self::assertSame(2, $eligibility->revalidationCalls,
-                'The composed execution must revalidate current disclosure for every item before delivery.');
+            self::assertSame(4, $eligibility->revalidationCalls,
+                'Both initial materialization and completed replay must revalidate every item before returning.');
+
+            $eligibility->revalidatedRecipientEvidence = 'eligibility.revoked';
+            try {
+                $execution->materializeClosedCollection($collection, $delivery, 'email', $binding,
+                    $validUntil, $actor, 'reject replay after recipient eligibility changed');
+                self::fail('Completed digest replay bypassed current recipient disclosure validation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item disclosure evidence is stale.', $exception->getMessage());
+            }
+            self::assertSame(5, $eligibility->revalidationCalls,
+                'Replay must stop on the first item whose current disclosure evidence changed.');
+            self::assertSame('pending', DB::table('communication_notification_deliveries')
+                ->where('id', $delivery->value)->value('state'));
         });
     }
 
