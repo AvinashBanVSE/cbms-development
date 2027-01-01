@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Execution\CanonicalIngress;
+use App\Application\Authorization\CentralAuthorization;
+use App\Application\Configuration\ConfigurationInitialization;
+use App\Application\Configuration\MainPortalConfigurationOverviewGateway;
 use App\Application\Security\MainPortalInstallationAccess;
 use App\Application\Security\MainPortalSessionGateway;
 use App\Application\Security\MainPortalSessionOperations;
@@ -17,6 +20,46 @@ use Tests\TestCase;
 final class MainPortalSessionGatewayTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_authenticated_protected_owner_can_read_current_initialization_inventory(): void
+    {
+        $fixture = $this->installedMain();
+        $ingress = CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1);
+        $session = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('assertAuthenticated')->with(
+            self::callback(static fn ($actor): bool => $actor->kind === 'main'
+                && $actor->account->value === $fixture['account']->value
+                && $actor->context->value === DB::table('main_portal_identity')->value('id')),
+            $session,
+            'owner-session-secret',
+        );
+
+        $overview = (new MainPortalConfigurationOverviewGateway(
+            new MainPortalInstallationAccess, $authorization, app(ConfigurationInitialization::class),
+        ))->read($fixture['target'], $ingress, $fixture['account'], $session, 'owner-session-secret');
+
+        self::assertSame($fixture['account']->value, $overview['owner']);
+        self::assertNotEmpty($overview['settings']);
+        self::assertNotEmpty($overview['operations']);
+        self::assertContains('platform.date_display_format', array_column($overview['settings'], 'key'));
+    }
+
+    public function test_non_owner_main_binding_cannot_read_initialization_inventory(): void
+    {
+        $fixture = $this->installedMain();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::never())->method('assertAuthenticated');
+
+        $this->expectExceptionMessage('Main Portal account binding unavailable.');
+        (new MainPortalConfigurationOverviewGateway(
+            new MainPortalInstallationAccess, $authorization, app(ConfigurationInitialization::class),
+        ))->read(
+            $fixture['target'],
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'unbound-account-secret',
+        );
+    }
 
     /** @return array{target: CanonicalIdentifier, account: CanonicalIdentifier, identity: CanonicalIdentifier, code: string, email: string} */
     private function installedMain(): array
