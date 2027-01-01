@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class BusinessLifecycleCascadeTest extends TestCase
 {
@@ -132,15 +133,15 @@ final class BusinessLifecycleCascadeTest extends TestCase
             BusinessLifecycleCascade::closeUnit($parent, [], $this->id(), 'actor:authorized-user', 'Close', null,
                 new DateTimeImmutable('2026-12-31T12:00:00Z'));
             self::fail('An Organization used the independent unit-closure operation.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
         try {
             BusinessLifecycleCascade::closeUnit($child, [$unrelated], $this->id(), 'actor:authorized-user', 'Close', null,
                 new DateTimeImmutable('2026-12-31T12:00:00Z'));
             self::fail('An unrelated Mapping entered a closure plan.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 
@@ -179,8 +180,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
                     new DateTimeImmutable('2026-12-31T12:00:00Z'),
                 );
                 self::fail('Duplicate or open direct children passed Organization closure preconditions.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
     }
@@ -479,23 +480,23 @@ final class BusinessLifecycleCascadeTest extends TestCase
         try {
             BusinessLifecycleCascade::restrictChildren($parent, [$child, $child], ...array_slice($arguments, 2));
             self::fail('Duplicate child identity was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         try {
             BusinessLifecycleCascade::restrictChildren($parent, [$this->child($this->id(), BusinessState::Active)], ...array_slice($arguments, 2));
             self::fail('A child from another Organization was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         $arguments[4] = '  ';
         try {
             BusinessLifecycleCascade::restrictChildren(...$arguments);
             self::fail('Missing actor evidence was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 }
