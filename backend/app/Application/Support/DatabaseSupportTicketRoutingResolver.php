@@ -85,6 +85,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
 
         return new SupportTicketRoutingEvidence(
             $requester->value,
+            $eligibleRequester->eligibilityEvidenceReference,
             $accountContext->value,
             $scope->value,
             $affected->value,

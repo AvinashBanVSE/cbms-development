@@ -70,13 +70,19 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame('p3', DB::table('support_tickets')->where('id', $ticket->value)->value('priority'));
         self::assertSame(4, (int) DB::table('support_tickets')->where('id', $ticket->value)
             ->value('provider_relationship_version'));
+        self::assertSame('support-requester-eligibility.fixture', DB::table('support_tickets')
+            ->where('id', $ticket->value)->value('requester_eligibility_evidence_reference'));
         $submitted = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
             ->where('revision', 1)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame(4, $submitted['provider_relationship_version']);
+        self::assertSame('support-requester-eligibility.fixture', $submitted['requester_eligibility_evidence_reference']);
         self::assertSame('low', DB::table('support_tickets')->where('id', $ticket->value)->value('urgency'));
         self::assertSame(2, $operations->assessTriage(
             $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
         ));
+        $triageHistory = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 2)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('support-requester-eligibility.fixture', $triageHistory['requester_eligibility_evidence_reference']);
         self::assertSame(2, $operations->assessTriage(
             $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
         ));
@@ -612,7 +618,8 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
         $provider = $this->providerOverride ?? 'provider-'.($matches[1] ?? 'fixture');
 
         return new SupportTicketRoutingEvidence(
-            $requesterReference, $accountContextReference, $scopeReference, $affectedEntityReference, $provider, 4,
+            $requesterReference, 'support-requester-eligibility.fixture', $accountContextReference,
+            $scopeReference, $affectedEntityReference, $provider, 4,
         );
     }
 }
