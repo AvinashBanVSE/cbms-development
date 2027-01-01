@@ -49,6 +49,9 @@ final readonly class CommercialEntitlementEligibility
         if ($definition === null || $values === []) {
             return CommercialEntitlementLimit::Missing;
         }
+        if ($controlledStrings !== [] && $controlledStrings !== $definition->controlledValues) {
+            throw new InvalidArgumentException('Commercial entitlement controlled values are unavailable.');
+        }
         $rule = $definition->composition;
         foreach ($values as $source => $value) {
             $valid = match ($definition->valueType) {
@@ -56,7 +59,8 @@ final readonly class CommercialEntitlementEligibility
                 'integer' => (is_int($value) && $value >= 0) || $value === CommercialEntitlementLimit::Unlimited,
                 'decimal' => $value === CommercialEntitlementLimit::Unlimited
                     || (is_string($value) && preg_match('/^(0|[1-9][0-9]*)(?:\.[0-9]+)?$/D', $value) === 1),
-                'string' => is_string($value) && $value !== '' && in_array($value, $controlledStrings, true),
+                'string' => is_string($value) && $value !== ''
+                    && in_array($value, $definition->controlledValues, true),
                 default => false,
             };
             if (! is_string($source) || $source === '' || trim($source) !== $source || ! $valid) {

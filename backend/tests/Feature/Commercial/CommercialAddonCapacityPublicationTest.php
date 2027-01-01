@@ -43,7 +43,7 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
             CommercialCatalogueRecordType::Product, 'customer.seat-plan', 1,
             ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
                 'capacity_references' => ['capacity.seats'], 'compatibility_references' => [],
-                'allowed_addon_types' => ['capacity'], 'restriction_references' => [], 'override_references' => []],
+                'allowed_addon_types' => ['capacity', 'service'], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register compatible product');
         $catalogue->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish compatible product');
@@ -61,6 +61,32 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
         }
         self::assertSame('draft', DB::table('commercial_catalogue_versions')
             ->where('id', $missing->value)->value('state'));
+
+        $serviceWithoutContribution = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.service.seats.missing-contribution', 1,
+            $this->addonDefinition([], 'service'),
+        ), $actor, 'register service Add-on with incomplete capacity binding');
+        try {
+            $catalogue->transitionVersion($serviceWithoutContribution, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject Add-on capacity binding without contribution');
+            self::fail('A published Add-on with a Capacity binding but no contribution was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('capacity contribution', strtolower($exception->getMessage()));
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')
+            ->where('id', $serviceWithoutContribution->value)->value('state'));
+
+        $serviceWithContribution = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.service.seats.valid', 1,
+            $this->addonDefinition([[
+                'capacity_reference' => 'capacity.seats', 'capacity_version' => 1,
+                'measurement_unit' => 'seat', 'composition' => 'additive', 'per_unit_contribution' => 1,
+            ]], 'service'),
+        ), $actor, 'register service Add-on with exact capacity contribution');
+        $catalogue->transitionVersion($serviceWithContribution, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish service Add-on with exact capacity contribution');
+        self::assertSame('published', DB::table('commercial_catalogue_versions')
+            ->where('id', $serviceWithContribution->value)->value('state'));
 
         $wrongUnit = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::AddonType, 'addon.seats.wrong-unit', 1,
@@ -90,17 +116,48 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
             'publish exact versioned capacity Add-on');
         self::assertSame('published', DB::table('commercial_catalogue_versions')
             ->where('id', $valid->value)->value('state'));
+
+        $productWithoutCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.basic-plan', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => ['capacity'], 'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register Product without the bound Capacity');
+        $catalogue->transitionVersion($productWithoutCapacity, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Product without the bound Capacity');
+
+        $incompatible = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.seats.incompatible-product', 1,
+            $this->addonDefinition([[
+                'capacity_reference' => 'capacity.seats', 'capacity_version' => 1,
+                'measurement_unit' => 'seat', 'composition' => 'additive', 'per_unit_contribution' => 2,
+            ]], productReference: 'customer.basic-plan'),
+        ), $actor, 'register Add-on against Product without Capacity');
+        try {
+            $catalogue->transitionVersion($incompatible, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject Add-on Capacity not bound by Product');
+            self::fail('An Add-on published a Capacity contribution absent from its compatible Product version.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('capacity is unavailable for its compatible product version',
+                strtolower($exception->getMessage()));
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')
+            ->where('id', $incompatible->value)->value('state'));
     }
 
     /** @param list<array{capacity_reference:string,capacity_version:int,measurement_unit:string,composition:string,per_unit_contribution:int}> $contributions
      * @return array<string,mixed>
      */
-    private function addonDefinition(array $contributions): array
+    private function addonDefinition(
+        array $contributions,
+        string $type = 'capacity',
+        string $productReference = 'customer.seat-plan',
+    ): array
     {
         return [
-            'addon_type' => 'capacity',
+            'addon_type' => $type,
             'eligible_families' => ['customer'],
-            'compatible_products' => [['product_reference' => 'customer.seat-plan', 'product_version' => 1]],
+            'compatible_products' => [['product_reference' => $productReference, 'product_version' => 1]],
             'entitlement_bindings' => [],
             'capacity_bindings' => [['capacity_reference' => 'capacity.seats', 'capacity_version' => 1]],
             'capacity_contributions' => $contributions,

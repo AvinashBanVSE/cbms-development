@@ -26,7 +26,9 @@ use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
@@ -106,6 +108,40 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         self::assertSame($attempt->value, $paymentRecord['payment_attempt_id']);
         self::assertSame('successful', $paymentRecord['state']);
         self::assertSame([], $report['exceptions']);
+    }
+
+    public function test_reconciliation_reads_payment_allocations_and_reversal_states_in_one_database_snapshot(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $statements = [];
+        DB::listen(static function (QueryExecuted $query) use (&$statements): void {
+            if (str_contains($query->sql, 'WITH target_allocations AS MATERIALIZED')) {
+                $statements[] = $query->sql;
+            }
+        });
+
+        (new CommercialPaymentReconciliationStore($this))->reconcileInvoice(
+            new CommercialPaymentReconciliationDefinition(
+                'main-portal:direct', $invoice, 'reconciliation:single-source-snapshot',
+            ),
+            $actor,
+            'reconcile using one source snapshot',
+        );
+
+        self::assertCount(1, $statements);
+        self::assertSame(2, substr_count(
+            $statements[0],
+            'payment_attempt_id IN (SELECT id FROM payment_snapshot)',
+        ));
+        foreach ([
+            'commercial_payment_allocations',
+            'commercial_payment_attempts',
+            'commercial_payments',
+            'commercial_refund_executions',
+            'commercial_chargeback_executions',
+        ] as $table) {
+            self::assertStringContainsString($table, $statements[0]);
+        }
     }
 
     public function test_full_refund_preserves_gross_payment_and_reports_reversed_and_net_amounts(): void

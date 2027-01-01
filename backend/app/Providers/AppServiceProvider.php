@@ -6,6 +6,17 @@ namespace App\Providers;
 
 use App\Application\Authorization\CentralAuthorization;
 use App\Application\Authorization\FoundationAuthorization;
+use App\Application\Commercial\CommercialEventContracts;
+use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Communication\DatabaseRecoveryNoticeDispatchAdmission;
 use App\Application\Communication\FailClosedNotificationProviderEmailEvidenceAccess;
 use App\Application\Communication\FailClosedRecoveryNoticeProviderAccess;
@@ -29,7 +40,6 @@ use App\Application\Communication\SmtpEmailProviderAdapter;
 use App\Application\Communication\SymfonySmtpEmailTransportFactory;
 use App\Application\Communication\ZohoCpaasEmailEvidenceAdapter;
 use App\Application\Communication\ZohoCpaasEmailProviderAdapter;
-use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Configuration\ConfigurationInitialization;
 use App\Application\Configuration\DatabaseConfigurationSafeguards;
 use App\Application\Configuration\MainPortalConfigurationGateway;
@@ -158,6 +168,10 @@ class AppServiceProvider extends ServiceProvider
             return $registry;
         });
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
+        $this->app->bind(CommercialLedgerPostingContractVerifier::class,
+            FailClosedCommercialLedgerPostingContractVerifier::class);
+        $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
+            DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class);
         $this->app->bind(RecoveryNoticeProviderAccess::class, FailClosedRecoveryNoticeProviderAccess::class);
         $this->app->singleton(RecoveryNoticeAttemptLedger::class, static fn (Application $app): RecoveryNoticeAttemptLedger => new RecoveryNoticeAttemptLedger(
             $app->make(RecoveryNoticeDispatchAdmission::class),
@@ -211,6 +225,13 @@ class AppServiceProvider extends ServiceProvider
 
             return $events;
         });
+        $this->app->bind(CommercialTrialConversionAcceptanceEvidenceVerifier::class,
+            DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier::class);
+        // Provider migration acceptance and cutover remain unavailable until their evidence adapters are qualified.
+        $this->app->bind(CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class,
+            FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class);
+        $this->app->bind(CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class,
+            FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier::class);
         $this->app->singleton(DataElementRegistry::class, static fn (): DataElementRegistry => FoundationDataElements::registry());
         $this->app->singleton(DatabaseClearanceResolver::class,
             static fn (Application $app): DatabaseClearanceResolver => new DatabaseClearanceResolver(

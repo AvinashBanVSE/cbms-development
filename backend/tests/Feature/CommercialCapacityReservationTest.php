@@ -63,6 +63,26 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueValue);
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active, $actor,
             'activate capacity contract');
+        $storageVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Capacity,
+            'capacity.storage',
+            1,
+            [
+                'kind' => 'storage.unified',
+                'measurement_reference' => 'storage.logical.aggregate',
+                'reservation_reference' => 'storage.capacity.reservation',
+                'restriction_references' => [],
+                'measurement_unit' => 'byte',
+            ],
+        ), $actor, 'register unified storage capacity contract');
+        $catalogue->transitionVersion($storageVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish unified storage capacity contract');
+        $storageCatalogueValue = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'capacity.storage')->value('id');
+        self::assertIsString($storageCatalogueValue);
+        $storageCatalogue = CanonicalIdentifier::fromString($storageCatalogueValue);
+        $catalogue->transitionCatalogue($storageCatalogue, CommercialCatalogueRecordState::Active, $actor,
+            'activate unified storage capacity contract');
 
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product,
@@ -70,7 +90,7 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             1,
             [
                 'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => ['capacity.users'], 'compatibility_references' => [],
+                'capacity_references' => ['capacity.users', 'capacity.storage'], 'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
             ],
         ), $actor, 'register capacity product');
@@ -121,6 +141,25 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         );
         $catalogue->transitionVersion($nextCapacityVersion, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish next capacity version');
+        $nextProductVersion = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::Product,
+            'customer.capacity-plan',
+            [
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => ['capacity.users', 'capacity.storage'], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+            $actor,
+            'register Product version bound to next Capacity version',
+        );
+        $catalogue->transitionVersion($nextProductVersion, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Product version bound to next Capacity version');
+        self::assertEquals(1, DB::table('commercial_product_capacity_bindings')
+            ->where('product_version_id', $productVersion->value)->where('capacity_reference', 'capacity.users')
+            ->value('capacity_version'));
+        self::assertEquals(2, DB::table('commercial_product_capacity_bindings')
+            ->where('product_version_id', $nextProductVersion->value)->where('capacity_reference', 'capacity.users')
+            ->value('capacity_version'));
         self::assertEquals(1, DB::table('commercial_subscription_capacity_bindings')
             ->where('subscription_id', $subscription->value)->where('capacity_reference', 'capacity.users')
             ->value('capacity_version'));
@@ -162,31 +201,31 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'organization:capacity-2',
             'commercial-account:capacity-2',
             'customer.capacity-plan',
-            1,
+            2,
             ['terms_reference' => 'approved.terms.v2'],
             new DateTimeImmutable('2020-01-01T00:00:00+00:00'),
             new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
         ), $secondActor, 'create capacity subscription after Capacity version advances');
         CommercialSubscriptionTestSupport::activate($subscriptions, $secondSubscription, 1, $secondActor,
             'activate second capacity subscription');
-        $latestCapacityRenewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+        $nextProductCapacityRenewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
             $secondSubscription,
             new CommercialSubscriptionDefinition(
                 CommercialSubscriptionFamily::Customer,
                 'organization:capacity-2',
                 'commercial-account:capacity-2',
                 'customer.capacity-plan',
-                1,
+                2,
                 ['terms_reference' => 'approved.terms.latest'],
                 new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
                 new DateTimeImmutable('2040-01-01T00:00:00+00:00'),
             ),
         ), $secondActor, 'schedule latest Capacity-bound renewal');
         self::assertEquals(2, DB::table('commercial_subscription_capacity_bindings')
-            ->where('subscription_id', $latestCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
+            ->where('subscription_id', $nextProductCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
             ->value('capacity_version'));
         self::assertSame('test-user-pool-v2', DB::table('commercial_subscription_capacity_bindings')
-            ->where('subscription_id', $latestCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
+            ->where('subscription_id', $nextProductCapacityRenewal->value)->where('capacity_reference', 'capacity.users')
             ->value('reservation_reference'));
         $catalogue->transitionCatalogue($productCatalogue, CommercialCatalogueRecordState::Inactive, $actor,
             'preserve current contract capacity after sale closure');
@@ -232,8 +271,24 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             self::assertStringContainsString('attempt binding', $error->getMessage());
         }
         self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $other->value)->exists());
+        $reservationOrder = [];
+        DB::listen(static function (QueryExecuted $query) use (&$reservationOrder): void {
+            if (str_contains($query->sql, 'pg_advisory_xact_lock')
+                && in_array('commercial-purchased-addon-entitlements:organization:capacity-1' . "\0"
+                    . 'commercial-account:capacity-1', $query->bindings, true)) {
+                $reservationOrder[] = 'scope-lock';
+            } elseif (str_contains($query->sql, 'commercial_catalogue_versions')) {
+                $reservationOrder[] = 'catalogue-read';
+            }
+        });
         $allocation = $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1',
             $attempt->value, 60);
+        $scopeLockIndex = array_search('scope-lock', $reservationOrder, true);
+        $catalogueReadIndex = array_search('catalogue-read', $reservationOrder, true);
+        self::assertIsInt($scopeLockIndex);
+        self::assertIsInt($catalogueReadIndex);
+        self::assertLessThan($catalogueReadIndex, $scopeLockIndex,
+            'Capacity eligibility must be read after entitlement scope serialization.');
 
         self::assertNotSame('', $allocation);
         self::assertSame($allocation, $reservation->reserve($subscription, 'capacity.users',
@@ -255,6 +310,22 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             $scopeLocks,
         );
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+
+        $storageAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $storageAttempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:capacity-1', 'request_key' => $storageAttempt->value,
+            'fingerprint' => hash('sha256', $storageAttempt->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservation->reserve($subscription, 'capacity.storage', 'organization:capacity-1',
+                $storageAttempt->value, 60);
+            self::fail('Byte-based unified storage was admitted through the count-based allocation ledger.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Unified storage requires usage-based capacity admission.', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $storageAttempt->value)->exists());
 
         try {
             $reservation->reserve($subscription, '', 'organization:capacity-1', $attempt->value, 60);

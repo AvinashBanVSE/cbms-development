@@ -67,10 +67,13 @@ final readonly class CommercialInitialProvisioning
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
-            [$product, $capacityBindings] = $this->assertPublishedCapacityBindings($definition, $offer->capacity,
-                $provider);
+            [$product, $capacityBindings, $productVersionId] = $this->assertPublishedCapacityBindings(
+                $definition, $offer->capacity, $provider,
+            );
             if ($target === CommercialSubscriptionState::Trial) {
-                (new CommercialTrialEntitlementValidator)->assertEligible($definition->acceptedTerms, $product);
+                (new CommercialTrialEntitlementValidator)->assertEligible(
+                    $definition->acceptedTerms, $product, $productVersionId,
+                );
             } else {
                 (new CommercialInitialOfferResolver)->assertSelectedRegular($offer);
             }
@@ -347,7 +350,7 @@ final readonly class CommercialInitialProvisioning
         return $capacity;
     }
 
-    /** @return array{CommercialProductDefinition,list<CommercialCapacityVersionBinding>} */
+    /** @return array{CommercialProductDefinition,list<CommercialCapacityVersionBinding>,string} */
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,
@@ -360,7 +363,7 @@ final readonly class CommercialInitialProvisioning
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $subscription->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->sharedLock()->first(['versions.definition']);
+            ->sharedLock()->first(['versions.id', 'versions.definition']);
         if ($product === null || ! is_string($product->definition)) {
             throw new InvalidArgumentException('Initial commercial product is unavailable.');
         }
@@ -376,20 +379,27 @@ final readonly class CommercialInitialProvisioning
         if ($definition->family !== $subscription->family) {
             throw new InvalidArgumentException('Initial commercial product family is unavailable.');
         }
+        $productVersionId = $this->stringValue($product->id, 'Initial commercial product version identity');
 
         $matches = 0;
         $capacityBindings = [];
         foreach ($definition->capacityReferences as $reference) {
+            $capacityVersion = DB::table('commercial_product_capacity_bindings')
+                ->where('product_version_id', $productVersionId)
+                ->where('capacity_reference', $reference)->sharedLock()->value('capacity_version');
+            if ($capacityVersion === null) {
+                throw new InvalidArgumentException('Initial commercial Product Capacity binding is unavailable.');
+            }
             $row = DB::table('commercial_catalogue_versions as versions')
                 ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
                 ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
                 ->where('catalogues.stable_reference', $reference)
                 ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                ->where('versions.version', $this->versionNumber($capacityVersion))
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                ->orderByDesc('versions.version')
                 ->sharedLock()->first(['versions.version', 'versions.definition']);
             if ($row === null || ! is_string($row->definition)) {
-                continue;
+                throw new InvalidArgumentException('Initial commercial Capacity binding is unavailable.');
             }
             try {
                 $capacityDefinition = CommercialCapacityDefinition::fromArray(
@@ -431,7 +441,7 @@ final readonly class CommercialInitialProvisioning
             CommercialCapacityVersionBinding $right): int => [$left->productReference, $left->capacityReference]
                 <=> [$right->productReference, $right->capacityReference]);
 
-        return [$definition, $capacityBindings];
+        return [$definition, $capacityBindings, $productVersionId];
     }
 
     private function versionNumber(mixed $value): int

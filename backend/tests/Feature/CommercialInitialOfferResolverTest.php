@@ -20,6 +20,7 @@ use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
 use App\Application\Commercial\CommercialOfferResolver;
 use App\Application\Commercial\CommercialPolicyModel;
+use App\Application\Commercial\CommercialProductDefinition;
 use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
@@ -201,6 +202,71 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
 
         self::assertSame(CommercialCatalogueVersionState::Published->value,
             DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+    }
+
+    public function test_initial_offer_publication_uses_the_product_pinned_capacity_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor);
+        $nextCapacity = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::Capacity,
+            'capacity.initial.users',
+            ['kind' => 'client', 'measurement_reference' => 'measurement.initial.users',
+                'reservation_reference' => 'users.next-version', 'restriction_references' => []],
+            $actor,
+            'register next initial user Capacity version',
+        );
+        $catalogue->transitionVersion($nextCapacity, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish next initial user Capacity version');
+
+        $offer = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.product-capacity-pin',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'));
+
+        self::assertSame(CommercialCatalogueVersionState::Published->value,
+            DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+    }
+
+    public function test_trial_offer_validation_uses_the_product_pinned_entitlement_version(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor, withEntitlement: true);
+        $nextEntitlement = $catalogue->registerNextDraftVersion(
+            CommercialCatalogueRecordType::Entitlement,
+            'entitlement.initial.trial',
+            ['value_type' => 'integer', 'unit' => 'unit.users', 'context' => 'context.customer',
+                'composition' => 'additive', 'configured_value' => ['state' => 'finite', 'value' => 10]],
+            $actor,
+            'register next Trial Entitlement version',
+        );
+        $catalogue->transitionVersion($nextEntitlement, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish next Trial Entitlement version');
+
+        $offer = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.entitlement-pin',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'), entitlementReferences: ['entitlement.initial.trial']);
+
+        $productVersionId = DB::table('commercial_catalogues as catalogues')
+            ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+            ->where('catalogues.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('catalogues.stable_reference', 'product.initial.customer')
+            ->where('versions.version', 1)->value('versions.id');
+        self::assertIsString($productVersionId);
+        self::assertSame(1, (int) DB::table('commercial_product_entitlement_bindings')
+            ->where('product_version_id', $productVersionId)
+            ->where('entitlement_reference', 'entitlement.initial.trial')->value('entitlement_version'));
+        self::assertSame(CommercialCatalogueVersionState::Published->value,
+            DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+
+        try {
+            (new \App\Application\Commercial\CommercialTrialEntitlementValidator)->assertEligible(
+                ['trial_entitlement_references' => ['entitlement.initial.trial']],
+                new CommercialProductDefinition(CommercialSubscriptionFamily::Customer, [],
+                    ['entitlement.initial.trial'], [], [], [], [], []),
+                CanonicalIdentifier::generate()->value,
+            );
+            self::fail('Trial entitlement validation accepted a Product version without its immutable binding.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial Entitlement binding is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_configured_trial_is_established_before_the_first_user_reservation(): void
@@ -930,6 +996,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
     private function storeWithActiveProduct(
         CanonicalIdentifier $actor,
         bool $withModule = false,
+        bool $withEntitlement = false,
     ): CommercialCatalogueDefinitionStore {
         $catalogue = new CommercialCatalogueDefinitionStore($this);
         $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
@@ -946,6 +1013,17 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
             $actor, 'activate initial user capacity');
         $moduleReferences = [];
+        $entitlementReferences = [];
+        if ($withEntitlement) {
+            $entitlement = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                CommercialCatalogueRecordType::Entitlement, 'entitlement.initial.trial', 1,
+                ['value_type' => 'integer', 'unit' => 'unit.users', 'context' => 'context.customer',
+                    'composition' => 'additive', 'configured_value' => ['state' => 'finite', 'value' => 1]],
+            ), $actor, 'register initial Trial Entitlement');
+            $catalogue->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published,
+                $actor, 'publish initial Trial Entitlement');
+            $entitlementReferences = ['entitlement.initial.trial'];
+        }
         if ($withModule) {
             $module = $catalogue->registerDraft(new CommercialCatalogueDefinition(
                 CommercialCatalogueRecordType::Module, 'module.initial.customer', 1, [
@@ -960,7 +1038,8 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         }
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'product.initial.customer', 1,
-            ['family' => 'customer', 'module_references' => $moduleReferences, 'entitlement_references' => [],
+            ['family' => 'customer', 'module_references' => $moduleReferences,
+                'entitlement_references' => $entitlementReferences,
                 'capacity_references' => ['capacity.initial.users'], 'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register initial customer product');
@@ -999,11 +1078,13 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         string $reference,
         DateTimeImmutable $from,
         ?DateTimeImmutable $until = null,
+        array $entitlementReferences = [],
     ): CanonicalIdentifier {
+        $acceptedTerms = ['terms_reference' => 'approved.initial.trial.v1', 'trial_entitlement_references' => $entitlementReferences];
         $offer = new CommercialInitialOfferDefinition(
             CommercialSubscriptionFamily::Customer, null, 'commercial-account:initial-customer', 'main-portal:direct',
             'product.initial.customer', 1,
-            ['terms_reference' => 'approved.initial.trial.v1', 'trial_entitlement_references' => []],
+            $acceptedTerms,
             2592000, 'users.fixture', null, 60, $from, $until,
         );
         $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(

@@ -8,10 +8,10 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
+use stdClass;
 
 /** Records an immutable internal reconciliation without changing financial state. */
 final readonly class CommercialPaymentReconciliationStore
@@ -35,34 +35,25 @@ final readonly class CommercialPaymentReconciliationStore
                 throw new InvalidArgumentException('Commercial reconciliation invoice is unavailable.');
             }
 
-            $allocations = DB::table('commercial_payment_allocations')
-                ->where('invoice_id', $definition->invoice->value)->orderBy('id')->get();
-            $paymentIds = $allocations->pluck('payment_attempt_id')->unique()->values()->all();
-            // Payment state and every allocation total share one MVCC snapshot.
-            // Target-invoice allocations remain stable because this transaction
-            // holds the invoice row lock and allocation writers lock it too.
-            $payments = DB::table('commercial_payment_attempts as attempts')
-                ->leftJoin('commercial_payments as recorded_payments',
-                    'recorded_payments.payment_attempt_id', '=', 'attempts.id')
-                ->join('commercial_invoices as payment_invoices', 'payment_invoices.id', '=', 'attempts.invoice_id')
-                ->where('attempts.context_reference', $definition->contextReference)
-                ->where('payment_invoices.context_reference', $definition->contextReference)
-                ->where('payment_invoices.commercial_account_reference', $invoice->commercial_account_reference)
-                ->where(function (Builder $query) use ($definition, $paymentIds): void {
-                    $query->where('attempts.invoice_id', $definition->invoice->value);
-                    if ($paymentIds !== []) {
-                        $query->orWhereIn('attempts.id', $paymentIds);
-                    }
-                })
-                ->select(['attempts.id', 'attempts.context_reference', 'attempts.invoice_id',
-                    'attempts.state', 'attempts.amount_minor', 'attempts.revision',
-                    'recorded_payments.id as commercial_payment_id',
-                    'recorded_payments.state as commercial_payment_state',
-                    'recorded_payments.amount_minor as commercial_payment_amount_minor'])
-                ->selectSub(DB::table('commercial_payment_allocations as all_allocations')
-                    ->selectRaw('COALESCE(SUM(all_allocations.amount_minor), 0)')
-                    ->whereColumn('all_allocations.payment_id', 'recorded_payments.id'), 'total_allocated')
-                ->orderBy('attempts.id')->get();
+            // One PostgreSQL statement snapshot covers attempts, Payment rows,
+            // every allocation total, and reversal states. The invoice lock
+            // above excludes target allocation and payment-initiation changes;
+            // the statement prevents a confirmed refund/chargeback commit from
+            // being mixed with an older Payment state read.
+            $source = $this->sourceSnapshot(
+                $definition->contextReference,
+                $definition->invoice->value,
+                $this->stringValue($this->rowValue($invoice, 'commercial_account_reference'),
+                    'Commercial invoice account'),
+            );
+            $allocations = collect($this->snapshotRows($this->rowValue($source, 'allocations'),
+                'Commercial reconciliation allocations'));
+            $payments = collect($this->snapshotRows($this->rowValue($source, 'payments'),
+                'Commercial reconciliation payments'));
+            $refundExecutions = $this->snapshotRows($this->rowValue($source, 'refunds'),
+                'Commercial reconciliation refunds');
+            $chargebackExecutions = $this->snapshotRows($this->rowValue($source, 'chargebacks'),
+                'Commercial reconciliation chargebacks');
             $totals = [];
             $paymentById = [];
             foreach ($payments as $payment) {
@@ -70,15 +61,6 @@ final readonly class CommercialPaymentReconciliationStore
                 $paymentById[$paymentId] = $payment;
                 $totals[$paymentId] = $this->rowValue($payment, 'total_allocated');
             }
-            $relatedPaymentIds = array_keys($paymentById);
-            $refundExecutions = $relatedPaymentIds === [] ? [] : DB::table('commercial_refund_executions')
-                ->where('context_reference', $definition->contextReference)
-                ->whereIn('payment_attempt_id', $relatedPaymentIds)->orderBy('id')
-                ->get(['id', 'payment_attempt_id', 'amount_minor', 'state', 'revision'])->all();
-            $chargebackExecutions = $relatedPaymentIds === [] ? [] : DB::table('commercial_chargeback_executions')
-                ->where('context_reference', $definition->contextReference)
-                ->whereIn('payment_attempt_id', $relatedPaymentIds)->orderBy('id')
-                ->get(['id', 'payment_attempt_id', 'amount_minor', 'state', 'revision'])->all();
             $confirmedReversalsByAttempt = [];
 
             $allocatedTotal = 0;
@@ -317,6 +299,99 @@ final readonly class CommercialPaymentReconciliationStore
         }
 
         return $this->associativeReport($decoded);
+    }
+
+    private function sourceSnapshot(string $contextReference, string $invoiceId, string $accountReference): object
+    {
+        $rows = DB::select(<<<'SQL'
+WITH target_allocations AS MATERIALIZED (
+    SELECT id, payment_id, payment_attempt_id, invoice_id, amount_minor
+    FROM commercial_payment_allocations
+    WHERE invoice_id = ?
+),
+related_attempt_ids AS MATERIALIZED (
+    SELECT id
+    FROM commercial_payment_attempts
+    WHERE context_reference = ? AND invoice_id = ?
+    UNION
+    SELECT payment_attempt_id FROM target_allocations
+),
+payment_snapshot AS MATERIALIZED (
+    SELECT attempts.id, attempts.context_reference, attempts.invoice_id,
+           attempts.state, attempts.amount_minor, attempts.revision,
+           recorded_payments.id AS commercial_payment_id,
+           recorded_payments.state AS commercial_payment_state,
+           recorded_payments.amount_minor AS commercial_payment_amount_minor,
+           COALESCE((
+               SELECT SUM(all_allocations.amount_minor)
+               FROM commercial_payment_allocations AS all_allocations
+               WHERE all_allocations.payment_id = recorded_payments.id
+           ), 0) AS total_allocated
+    FROM commercial_payment_attempts AS attempts
+    LEFT JOIN commercial_payments AS recorded_payments
+      ON recorded_payments.payment_attempt_id = attempts.id
+    JOIN commercial_invoices AS payment_invoices ON payment_invoices.id = attempts.invoice_id
+    WHERE attempts.id IN (SELECT id FROM related_attempt_ids)
+      AND attempts.context_reference = ?
+      AND payment_invoices.context_reference = ?
+      AND payment_invoices.commercial_account_reference = ?
+),
+refund_snapshot AS MATERIALIZED (
+    SELECT id, payment_attempt_id, amount_minor, state, revision
+    FROM commercial_refund_executions
+    WHERE context_reference = ?
+      AND payment_attempt_id IN (SELECT id FROM payment_snapshot)
+),
+chargeback_snapshot AS MATERIALIZED (
+    SELECT id, payment_attempt_id, amount_minor, state, revision
+    FROM commercial_chargeback_executions
+    WHERE context_reference = ?
+      AND payment_attempt_id IN (SELECT id FROM payment_snapshot)
+)
+SELECT
+    COALESCE((SELECT jsonb_agg(to_jsonb(snapshot) ORDER BY snapshot.id) FROM target_allocations AS snapshot), '[]'::jsonb) AS allocations,
+    COALESCE((SELECT jsonb_agg(to_jsonb(snapshot) ORDER BY snapshot.id) FROM payment_snapshot AS snapshot), '[]'::jsonb) AS payments,
+    COALESCE((SELECT jsonb_agg(to_jsonb(snapshot) ORDER BY snapshot.id) FROM refund_snapshot AS snapshot), '[]'::jsonb) AS refunds,
+    COALESCE((SELECT jsonb_agg(to_jsonb(snapshot) ORDER BY snapshot.id) FROM chargeback_snapshot AS snapshot), '[]'::jsonb) AS chargebacks
+SQL, [
+            $invoiceId,
+            $contextReference,
+            $invoiceId,
+            $contextReference,
+            $contextReference,
+            $accountReference,
+            $contextReference,
+            $contextReference,
+        ]);
+
+        if (! isset($rows[0]) || ! is_object($rows[0])) {
+            throw new InvalidArgumentException('Commercial reconciliation source snapshot is unavailable.');
+        }
+
+        return $rows[0];
+    }
+
+    /** @return list<stdClass> */
+    private function snapshotRows(mixed $value, string $label): array
+    {
+        if (! is_string($value)) {
+            throw new InvalidArgumentException($label.' are unavailable.');
+        }
+        try {
+            $decoded = json_decode($value, false, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException($label.' are unavailable.', previous: $exception);
+        }
+        if (! is_array($decoded) || ! array_is_list($decoded)) {
+            throw new InvalidArgumentException($label.' are unavailable.');
+        }
+        foreach ($decoded as $row) {
+            if (! $row instanceof stdClass) {
+                throw new InvalidArgumentException($label.' are unavailable.');
+            }
+        }
+
+        return $decoded;
     }
 
     /** @return array<string,mixed> */

@@ -28,6 +28,8 @@ final readonly class CommercialSubscriptionStore
         private CommercialSubscriptionActivationEvidenceVerifier $activationVerifier = new FailClosedCommercialSubscriptionActivationEvidenceVerifier,
         private CommercialSubscriptionRestorationEligibilityEvidenceVerifier $restorationVerifier = new FailClosedCommercialSubscriptionRestorationEligibilityEvidenceVerifier,
         private CommercialTrialConversionCapacityEvidenceVerifier $trialConversionCapacityVerifier = new FailClosedCommercialTrialConversionCapacityEvidenceVerifier,
+        private CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier $providerMigrationVerifier = new FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier,
+        private CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier $providerMigrationCutoverVerifier = new FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier,
     ) {}
 
     /** @param list<CommercialCapacityVersionBinding>|null $capacityBindings */
@@ -106,6 +108,25 @@ final readonly class CommercialSubscriptionStore
         ): int {
             $this->requireReason($reason);
             SecurityChangeFence::acquire();
+            $providerMigrationCutover = $activationEvidence?->providerMigrationCutover;
+            if ($providerMigrationCutover !== null) {
+                $sourceAccount = DB::table('commercial_subscriptions')
+                    ->where('id', $providerMigrationCutover->sourceSubscription->value)
+                    ->value('commercial_account_reference');
+                if (! is_string($sourceAccount)
+                    || $sourceAccount !== $providerMigrationCutover->sourceCommercialAccountReference) {
+                    throw new InvalidArgumentException('Commercial provider migration source account is unavailable.');
+                }
+                $this->lockSubject($activationEvidence->acceptedSubscription);
+                $accounts = [$sourceAccount, $providerMigrationCutover->targetCommercialAccountReference];
+                sort($accounts, SORT_STRING);
+                foreach ($accounts as $account) {
+                    CommercialEntitlementScopeLock::acquire(
+                        $activationEvidence->acceptedSubscription->subjectReference,
+                        $account,
+                    );
+                }
+            }
             $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->lockForUpdate()->first();
             if ($row === null || $this->integerValue($this->rowValue($row, 'revision')) !== $expectedRevision) {
                 throw new InvalidArgumentException('Commercial subscription is unavailable for transition.');
@@ -216,8 +237,8 @@ final readonly class CommercialSubscriptionStore
                 $this->restorationVerifier->verify($restorationBinding);
             }
             if ($target === CommercialSubscriptionState::Trial) {
-                $product = $this->publishedProduct($row);
-                (new CommercialTrialEntitlementValidator)->assertEligible($acceptedTerms, $product);
+                [$product, $productVersionId] = $this->publishedProduct($row);
+                (new CommercialTrialEntitlementValidator)->assertEligible($acceptedTerms, $product, $productVersionId);
                 // 11.07–08: restoration resumes the same finite Trial, never a new award.
                 if ($from === CommercialSubscriptionState::Suspended) {
                     if ($suspendedFrom !== CommercialSubscriptionState::Trial) {
@@ -244,7 +265,7 @@ final readonly class CommercialSubscriptionStore
                 }
                 if ($from === CommercialSubscriptionState::PendingActivation) {
                     $this->expireReplacedSubscriptionAtCutover($row, $actor, $reason,
-                        $activationEvidence?->replacementCutover);
+                        $activationEvidence?->replacementCutover, $activationEvidence?->providerMigrationCutover);
                 }
             }
             if ($from === CommercialSubscriptionState::Suspended && $target === CommercialSubscriptionState::Active) {
@@ -283,7 +304,7 @@ final readonly class CommercialSubscriptionStore
             if ($from === CommercialSubscriptionState::PendingActivation
                 && $target === CommercialSubscriptionState::Active) {
                 $this->expireReplacedSubscriptionAtCutover($row, $actor, $reason,
-                    $activationEvidence?->replacementCutover);
+                    $activationEvidence?->replacementCutover, $activationEvidence?->providerMigrationCutover);
             }
             $next = $expectedRevision + 1;
             $after = $this->rowSnapshot($row, $target, $next);
@@ -316,6 +337,7 @@ final readonly class CommercialSubscriptionStore
         CanonicalIdentifier $actor,
         string $reason,
         ?CommercialSubscriptionReplacementCutoverBinding $cutoverBinding = null,
+        ?CommercialSubscriptionProviderMigrationCutoverBinding $migrationCutoverBinding = null,
     ): void {
         $replacementId = $this->stringValue($this->rowValue($replacement, 'id'), 'Commercial replacement identity');
         $sourceIdValue = $this->rowValue($replacement, 'replaces_subscription_id');
@@ -328,10 +350,18 @@ final readonly class CommercialSubscriptionStore
             || $this->stringValue($this->rowValue($source, 'family'), 'Commercial subscription family')
                 !== $this->stringValue($this->rowValue($replacement, 'family'), 'Commercial replacement family')
             || $this->stringValue($this->rowValue($source, 'subject_reference'), 'Commercial subscription subject')
-                !== $this->stringValue($this->rowValue($replacement, 'subject_reference'), 'Commercial replacement subject')
-            || $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial account')
-                !== $this->stringValue($this->rowValue($replacement, 'commercial_account_reference'), 'Commercial replacement account')) {
+                !== $this->stringValue($this->rowValue($replacement, 'subject_reference'), 'Commercial replacement subject')) {
             throw new InvalidArgumentException('Commercial subscription replacement source is unavailable.');
+        }
+        $sourceAccount = $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial account');
+        $targetAccount = $this->stringValue($this->rowValue($replacement, 'commercial_account_reference'),
+            'Commercial replacement account');
+        if ($sourceAccount !== $targetAccount && $migrationCutoverBinding === null) {
+            throw new InvalidArgumentException('Commercial subscription replacement source is unavailable.');
+        }
+        if ($migrationCutoverBinding !== null) {
+            $this->assertProviderMigrationCutover($source, $replacement, $actor, $migrationCutoverBinding);
+            $this->providerMigrationCutoverVerifier->verify($migrationCutoverBinding);
         }
         $this->assertAcceptedTermsIntegrity($source);
         $sourceState = CommercialSubscriptionState::from($this->stringValue(
@@ -350,19 +380,23 @@ final readonly class CommercialSubscriptionStore
         if ($cutoverBinding !== null && ! $boundCutover) {
             throw new InvalidArgumentException('Commercial subscription replacement cutover binding is unavailable.');
         }
+        $boundMigration = $migrationCutoverBinding !== null;
         $earlyUpgrade = $boundCutover
             && $cutoverBinding->changeType === CommercialSubscriptionChangeType::Upgrade
             && $now->gte($replacementEffectiveFrom);
+        $authorizedMigrationCutover = $boundMigration && $now->gte($replacementEffectiveFrom);
         if ($sourceState === CommercialSubscriptionState::Expired) {
-            if ((! is_string($effectiveUntil) && ! $earlyUpgrade)
-                || (is_string($effectiveUntil) && $now->lt(CarbonImmutable::parse($effectiveUntil)) && ! $earlyUpgrade)) {
+            if ((! is_string($effectiveUntil) && ! $earlyUpgrade && ! $authorizedMigrationCutover)
+                || (is_string($effectiveUntil) && $now->lt(CarbonImmutable::parse($effectiveUntil))
+                    && ! $earlyUpgrade && ! $authorizedMigrationCutover)) {
                 throw new InvalidArgumentException('Commercial subscription replacement source has not reached cutover.');
             }
 
             return;
         }
         if (! $sourceState->allowsTransitionTo(CommercialSubscriptionState::Expired)
-            || ((! is_string($effectiveUntil) || $now->lt(CarbonImmutable::parse($effectiveUntil))) && ! $earlyUpgrade)) {
+            || ((! is_string($effectiveUntil) || $now->lt(CarbonImmutable::parse($effectiveUntil)))
+                && ! $earlyUpgrade && ! $authorizedMigrationCutover)) {
             throw new InvalidArgumentException('Commercial subscription replacement source has not reached cutover.');
         }
 
@@ -370,7 +404,8 @@ final readonly class CommercialSubscriptionStore
         $nextRevision = $sourceRevision + 1;
         $before = $this->rowSnapshot($source, $sourceState, $sourceRevision);
         $after = $this->rowSnapshot($source, CommercialSubscriptionState::Expired, $nextRevision) + [
-            'event' => $earlyUpgrade ? 'immediate_upgrade_cutover' : 'scheduled_replacement_cutover',
+            'event' => $authorizedMigrationCutover ? 'provider_migration_cutover'
+                : ($earlyUpgrade ? 'immediate_upgrade_cutover' : 'scheduled_replacement_cutover'),
             'replacement_subscription_id' => $replacementId,
             'replacement_terms_fingerprint' => $this->stringValue(
                 $this->rowValue($replacement, 'accepted_terms_fingerprint'), 'Commercial replacement terms fingerprint',
@@ -383,6 +418,9 @@ final readonly class CommercialSubscriptionStore
             $after['change_order_terms_fingerprint'] = $cutoverBinding->orderTermsFingerprint;
             $after['change_type'] = $cutoverBinding->changeType->value;
         }
+        if ($migrationCutoverBinding !== null) {
+            $after['provider_migration_cutover'] = $migrationCutoverBinding->toArray();
+        }
         $this->authority->verify('commercial_subscriptions.transition', $actor, $before, $after, $reason);
         DB::table('commercial_subscriptions')->where('id', $sourceId)->update([
             'state' => CommercialSubscriptionState::Expired->value,
@@ -393,6 +431,52 @@ final readonly class CommercialSubscriptionStore
         ]);
         $this->history($sourceId, $nextRevision, $sourceState, CommercialSubscriptionState::Expired,
             $actor, $reason, $after);
+    }
+
+    private function assertProviderMigrationCutover(
+        object $source,
+        object $target,
+        CanonicalIdentifier $actor,
+        CommercialSubscriptionProviderMigrationCutoverBinding $binding,
+    ): void {
+        $sourceId = $this->stringValue($this->rowValue($source, 'id'), 'Commercial migration source identity');
+        $targetId = $this->stringValue($this->rowValue($target, 'id'), 'Commercial migration target identity');
+        $sourceAccount = $this->stringValue($this->rowValue($source, 'commercial_account_reference'), 'Commercial source account');
+        $targetAccount = $this->stringValue($this->rowValue($target, 'commercial_account_reference'), 'Commercial target account');
+        $sourceFingerprint = $this->stringValue($this->rowValue($source, 'accepted_terms_fingerprint'),
+            'Commercial source terms fingerprint');
+        $targetFingerprint = $this->stringValue($this->rowValue($target, 'accepted_terms_fingerprint'),
+            'Commercial target terms fingerprint');
+        $history = DB::table('commercial_subscription_history')->where('subscription_id', $targetId)
+            ->where('revision', 1)->where('to_state', CommercialSubscriptionState::PendingActivation->value)
+            ->sharedLock()->first();
+        if ($history === null) {
+            throw new InvalidArgumentException('Commercial provider migration acceptance history is unavailable.');
+        }
+        $snapshot = $this->decodeTerms($this->stringValue($this->rowValue($history, 'snapshot'),
+            'Commercial provider migration acceptance history'));
+        $acceptance = $snapshot['provider_migration_acceptance'] ?? null;
+        if (! is_array($acceptance)
+            || $binding->sourceSubscription->value !== $sourceId
+            || $binding->sourceRevision !== $this->integerValue($this->rowValue($source, 'revision'))
+            || $binding->sourceCommercialAccountReference !== $sourceAccount
+            || ! hash_equals($binding->sourceTermsFingerprint, $sourceFingerprint)
+            || $binding->targetSubscription->value !== $targetId
+            || $binding->targetRevision !== $this->integerValue($this->rowValue($target, 'revision'))
+            || $binding->targetCommercialAccountReference !== $targetAccount
+            || ! hash_equals($binding->targetTermsFingerprint, $targetFingerprint)
+            || $binding->actor->value !== $actor->value
+            || ! $this->sameInstant($this->rowValue($target, 'effective_from'), $binding->effectiveAt)
+            || ($acceptance['source_subscription_id'] ?? null) !== $sourceId
+            || ($acceptance['source_revision'] ?? null) !== $binding->sourceRevision
+            || ($acceptance['source_commercial_account_reference'] ?? null) !== $sourceAccount
+            || ($acceptance['source_terms_fingerprint'] ?? null) !== $sourceFingerprint
+            || ($acceptance['target_commercial_account_reference'] ?? null) !== $targetAccount
+            || ($acceptance['actor_reference'] ?? null) !== $binding->actor->value
+            || ($acceptance['target_terms_fingerprint'] ?? null) !== $targetFingerprint
+            || ($acceptance['acceptance_reference'] ?? null) !== $binding->acceptanceReference) {
+            throw new InvalidArgumentException('Commercial provider migration cutover binding is unavailable.');
+        }
     }
 
     /** @return array<string,mixed> */
@@ -853,6 +937,170 @@ final readonly class CommercialSubscriptionStore
                 $id, $replacement, $definition->capacityBindings,
             );
             $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation, $actor, $reason, $snapshot);
+
+            return $id;
+        }, 3);
+    }
+
+    /** Schedule accepted target-account terms after a finite source term; structural cutover remains separately governed. */
+    public function scheduleProviderMigration(
+        CommercialSubscriptionProviderMigrationDefinition $definition,
+        CanonicalIdentifier $actor,
+        string $reason,
+    ): CanonicalIdentifier {
+        return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
+            $this->requireReason($reason);
+            SecurityChangeFence::acquire();
+            $replacement = $definition->replacement;
+            $this->lockSubject($replacement);
+            $sourceAccount = DB::table('commercial_subscriptions')
+                ->where('id', $definition->sourceSubscription->value)->value('commercial_account_reference');
+            if (! is_string($sourceAccount) || $sourceAccount === '') {
+                throw new InvalidArgumentException('Commercial provider migration source is unavailable.');
+            }
+            if ($sourceAccount === $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial provider migration requires a distinct target account.');
+            }
+            $accounts = [$replacement->commercialAccountReference, $sourceAccount];
+            sort($accounts, SORT_STRING);
+            foreach ($accounts as $account) {
+                CommercialEntitlementScopeLock::acquire($replacement->subjectReference, $account);
+            }
+            $current = DB::table('commercial_subscriptions')->where('id', $definition->sourceSubscription->value)
+                ->lockForUpdate()->first();
+            if ($current === null
+                || $this->integerValue($this->rowValue($current, 'revision')) !== $definition->expectedRevision
+                || $this->stringValue($this->rowValue($current, 'family'), 'Commercial subscription family')
+                    !== $replacement->family->value
+                || $this->stringValue($this->rowValue($current, 'subject_reference'), 'Commercial subscription subject')
+                    !== $replacement->subjectReference) {
+                throw new InvalidArgumentException('Commercial provider migration source is unavailable.');
+            }
+            if ($this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
+                !== $sourceAccount) {
+                throw new InvalidArgumentException('Commercial provider migration source account changed.');
+            }
+            $acceptedTerms = $this->assertAcceptedTermsIntegrity($current);
+            $sourceState = CommercialSubscriptionState::from($this->stringValue(
+                $this->rowValue($current, 'state'), 'Commercial subscription state',
+            ));
+            if (! in_array($sourceState, [CommercialSubscriptionState::Active, CommercialSubscriptionState::GracePeriod,
+                CommercialSubscriptionState::Suspended], true)) {
+                throw new InvalidArgumentException('Commercial provider migration source is not eligible.');
+            }
+            $sourceEnd = $this->rowValue($current, 'effective_until');
+            if (! is_string($sourceEnd)) {
+                throw new InvalidArgumentException('Commercial provider migration requires a finite source term.');
+            }
+            $minimumStart = CarbonImmutable::parse($sourceEnd);
+            $fromGrace = $sourceState === CommercialSubscriptionState::GracePeriod;
+            if ($sourceState === CommercialSubscriptionState::Suspended) {
+                $fromGrace = DB::table('commercial_subscription_history')
+                    ->where('subscription_id', $definition->sourceSubscription->value)
+                    ->where('revision', $definition->expectedRevision)
+                    ->where('from_state', CommercialSubscriptionState::GracePeriod->value)
+                    ->where('to_state', CommercialSubscriptionState::Suspended->value)->exists();
+            }
+            if ($fromGrace) {
+                $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms, $minimumStart);
+                if ($grace === null) {
+                    throw new InvalidArgumentException('Accepted Grace terms are unavailable for provider migration.');
+                }
+                if ($grace->effectiveUntil > $minimumStart) {
+                    $minimumStart = $grace->effectiveUntil;
+                }
+            }
+            if ($replacement->effectiveFrom < $minimumStart->toDateTimeImmutable()) {
+                throw new InvalidArgumentException('Commercial provider migration would overlap accepted source terms.');
+            }
+            $this->assertCommercialAccount($replacement->commercialAccountReference);
+            $targetContext = DB::table('commercial_accounts')->where('stable_reference',
+                $replacement->commercialAccountReference)->value('provider_context_reference');
+            if ($targetContext !== $definition->selection->price->commercialContextReference
+                || $replacement->acceptedTerms !== $definition->selection->snapshot()) {
+                throw new InvalidArgumentException('Commercial provider migration target account and offer do not match.');
+            }
+            $this->assertActivePublishedProduct($replacement);
+            $currentOffer = (new CommercialOfferResolver)->resolve(
+                $definition->selection->agreement->definition->providerReference,
+                $definition->selection->price->productReference,
+                $definition->selection->price->productVersion,
+                $definition->selection->price->commercialContextReference,
+                $definition->selection->price->eligibilityReference,
+                $definition->selection->termReference,
+                $replacement->effectiveFrom,
+            );
+            if ($currentOffer->snapshot() !== $definition->selection->snapshot()) {
+                throw new InvalidArgumentException('Accepted provider migration terms have changed.');
+            }
+            $openAddons = DB::table('commercial_purchased_addons')
+                ->where('base_subscription_id', $definition->sourceSubscription->value)
+                ->whereIn('state', [CommercialAddonState::PendingActivation->value, CommercialAddonState::Active->value,
+                    CommercialAddonState::Suspended->value])->exists();
+            if ($openAddons) {
+                throw new InvalidArgumentException('Commercial provider migration requires explicit Add-on continuity handling.');
+            }
+            $acceptance = new CommercialSubscriptionProviderMigrationAcceptanceBinding(
+                $definition->sourceSubscription,
+                $definition->expectedRevision,
+                $sourceAccount,
+                $this->stringValue($this->rowValue($current, 'accepted_terms_fingerprint'),
+                    'Commercial subscription terms fingerprint'),
+                $replacement,
+                $definition->selection,
+                $actor,
+                $definition->acceptanceReference,
+            );
+            $this->providerMigrationVerifier->verify($acceptance);
+            $this->authority->verify('commercial_subscriptions.provider_migrate', $actor, [
+                'source_subscription_id' => $definition->sourceSubscription->value,
+                'source_revision' => $definition->expectedRevision,
+                'source_terms_fingerprint' => $acceptance->sourceTermsFingerprint,
+            ], $acceptance->toArray(), $reason);
+
+            $existing = DB::table('commercial_subscriptions')->where('replaces_subscription_id',
+                $definition->sourceSubscription->value)->lockForUpdate()->first();
+            if ($existing !== null) {
+                $existingId = $this->stringValue($this->rowValue($existing, 'id'),
+                    'Commercial migration subscription identity');
+                $history = DB::table('commercial_subscription_history')->where('subscription_id', $existingId)
+                    ->where('revision', 1)->where('to_state', CommercialSubscriptionState::PendingActivation->value)
+                    ->first();
+                $historySnapshot = $history === null ? [] : $this->decodeTerms($this->stringValue(
+                    $this->rowValue($history, 'snapshot'), 'Commercial migration history',
+                ));
+                $existingAcceptance = $historySnapshot['provider_migration_acceptance'] ?? null;
+                if (! $this->renewalMatches($existing, $replacement) || ! is_array($existingAcceptance)
+                    || ($existingAcceptance['source_revision'] ?? null) !== $definition->expectedRevision
+                    || ($existingAcceptance['source_terms_fingerprint'] ?? null) !== $acceptance->sourceTermsFingerprint
+                    || ($existingAcceptance['acceptance_reference'] ?? null) !== $definition->acceptanceReference) {
+                    throw new InvalidArgumentException('Commercial provider migration idempotency key conflicts.');
+                }
+
+                return CanonicalIdentifier::fromString($existingId);
+            }
+
+            $id = CanonicalIdentifier::generate();
+            $snapshot = $this->definitionSnapshot($id->value, $replacement,
+                CommercialSubscriptionState::PendingActivation, 1, $definition->sourceSubscription->value);
+            $snapshot['provider_migration_acceptance'] = $acceptance->toArray();
+            DB::table('commercial_subscriptions')->insert([
+                'id' => $id->value, 'family' => $replacement->family->value,
+                'subject_reference' => $replacement->subjectReference,
+                'commercial_account_reference' => $replacement->commercialAccountReference,
+                'product_reference' => $replacement->productReference, 'product_version' => $replacement->productVersion,
+                'accepted_terms' => $replacement->canonicalTerms(),
+                'accepted_terms_fingerprint' => $replacement->termsFingerprint(),
+                'effective_from' => $replacement->effectiveFrom, 'effective_until' => $replacement->effectiveUntil,
+                'replaces_subscription_id' => $definition->sourceSubscription->value,
+                'state' => CommercialSubscriptionState::PendingActivation->value, 'revision' => 1,
+                'actor_reference' => $actor->value, 'reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            (new CommercialSubscriptionCapacityBindingStore)->persistForSubscription(
+                $id, $replacement, $definition->capacityBindings,
+            );
+            $this->history($id->value, 1, null, CommercialSubscriptionState::PendingActivation,
+                $actor, $reason, $snapshot);
 
             return $id;
         }, 3);
@@ -1450,7 +1698,8 @@ final readonly class CommercialSubscriptionStore
         return $result;
     }
 
-    private function publishedProduct(object $subscription): CommercialProductDefinition
+    /** @return array{CommercialProductDefinition,string} */
+    private function publishedProduct(object $subscription): array
     {
         $row = DB::table('commercial_catalogue_versions as versions')
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
@@ -1460,7 +1709,7 @@ final readonly class CommercialSubscriptionStore
             ))
             ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->select(['versions.definition'])
+            ->select(['versions.id', 'versions.definition'])
             ->first();
         if ($row === null || ! is_string($row->definition)) {
             throw new InvalidArgumentException('Commercial subscription product is unavailable.');
@@ -1480,7 +1729,7 @@ final readonly class CommercialSubscriptionStore
             throw new InvalidArgumentException('Commercial subscription product family is unavailable.');
         }
 
-        return $product;
+        return [$product, $this->stringValue($row->id, 'Commercial Product version identity')];
     }
 
     private function assertCommercialAccount(string $reference): void
@@ -1599,8 +1848,8 @@ final readonly class CommercialSubscriptionStore
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+        if ($reason === '' || trim($reason) !== $reason || preg_match('//u', $reason) !== 1
+            || mb_strlen($reason) > 500 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Commercial subscription reason is unavailable.');
         }
     }

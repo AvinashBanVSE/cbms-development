@@ -151,14 +151,22 @@ final readonly class CommercialCapacityReservation
             $seconds,
         ): string {
             SecurityChangeFence::acquire();
-            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
-            $subscriptionRow = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
-            if ($subscriptionRow === null) {
+            $scope = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 throw new InvalidArgumentException('Commercial capacity subscription is unavailable.');
             }
-            $account = $this->stringValue($this->rowValue($subscriptionRow, 'commercial_account_reference'),
+            $account = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
                 'Commercial account reference');
             CommercialEntitlementScopeLock::acquire($subjectReference, $account);
+            $subscriptionRow = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->lockForUpdate()->first();
+            if ($subscriptionRow === null
+                || $this->stringValue($this->rowValue($subscriptionRow, 'commercial_account_reference'),
+                    'Commercial account reference') !== $account) {
+                throw new InvalidArgumentException('Commercial capacity subscription is unavailable.');
+            }
+            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
             $effectiveLimit = $this->effectiveCapacityLimit(
                 $subscription, $subscriptionRow, $capacityReference, $capacity, $subjectReference,
             );
@@ -196,13 +204,22 @@ final readonly class CommercialCapacityReservation
             $attempt,
         ): void {
             SecurityChangeFence::acquire();
-            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
-            $account = DB::table('commercial_subscriptions')->where('id', $subscription->value)
-                ->where('subject_reference', $subjectReference)->value('commercial_account_reference');
-            if (! is_string($account) || $account === '') {
+            $scope = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 throw new InvalidArgumentException('Commercial capacity account binding is unavailable.');
             }
+            $account = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
+                'Commercial capacity account');
             CommercialEntitlementScopeLock::acquire($subjectReference, $account);
+            $current = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->lockForUpdate()->first();
+            if ($current === null
+                || $this->stringValue($this->rowValue($current, 'commercial_account_reference'),
+                    'Commercial capacity account') !== $account) {
+                throw new InvalidArgumentException('Commercial capacity account binding is unavailable.');
+            }
+            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
             $this->lockAttempt($attempt, $subjectReference);
             $this->reservations->convert($capacity->reservationReference, $allocation, $attempt);
             // The shared converter now holds the allocation lock. Roll the outer
@@ -252,7 +269,7 @@ final readonly class CommercialCapacityReservation
             ->where('subject_reference', $subjectReference)
             ->where('commercial_account_reference', $this->stringValue(
                 $this->rowValue($subscriptionRow, 'commercial_account_reference'), 'Commercial account reference'))
-            ->where('base_subscription_id', $subscription->value)
+            ->whereIn('base_subscription_id', $this->subscriptionLineage($subscription, $subscriptionRow))
             ->where('addon_type', CommercialAddonType::Capacity->value)
             ->where('state', CommercialAddonState::Active->value)
             ->where('effective_from', '<=', $now)
@@ -312,6 +329,46 @@ final readonly class CommercialCapacityReservation
         return CommercialCapacityComposition::effectiveLimit($baseLimit, $contributions);
     }
 
+    /** @return list<string> */
+    private function subscriptionLineage(CanonicalIdentifier $subscription, object $current): array
+    {
+        $subject = $this->stringValue($this->rowValue($current, 'subject_reference'), 'Subscription subject');
+        $account = $this->stringValue($this->rowValue($current, 'commercial_account_reference'),
+            'Commercial account reference');
+        $ids = [];
+        $seen = [];
+        $cursor = $current;
+        do {
+            $id = $this->stringValue($this->rowValue($cursor, 'id'), 'Commercial subscription identity');
+            if (isset($seen[$id])) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $seen[$id] = true;
+            $ids[] = $id;
+            $parentId = $this->rowValue($cursor, 'replaces_subscription_id');
+            if ($parentId === null) {
+                break;
+            }
+            if (! is_string($parentId) || $parentId === '' || isset($seen[$parentId])) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $parent = DB::table('commercial_subscriptions')->where('id', $parentId)->sharedLock()->first();
+            if ($parent === null
+                || $this->stringValue($this->rowValue($parent, 'subject_reference'), 'Subscription subject') !== $subject
+                || $this->stringValue($this->rowValue($parent, 'commercial_account_reference'),
+                    'Commercial account reference') !== $account) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $cursor = $parent;
+        } while (true);
+
+        if (($ids[0] ?? null) !== $subscription->value) {
+            throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+        }
+
+        return $ids;
+    }
+
     private function publishedAddonDefinition(object $row): CommercialAddonDefinition
     {
         $encoded = DB::table('commercial_catalogue_versions as versions')
@@ -355,6 +412,9 @@ final readonly class CommercialCapacityReservation
             $this->integerValue($this->rowValue($row, 'product_version')),
             $capacityReference,
         );
+        if ($capacity->kind === CommercialCapacityKind::UnifiedStorage) {
+            throw new InvalidArgumentException('Unified storage requires usage-based capacity admission.');
+        }
         if ($capacity->reservationReference === '') {
             throw new InvalidArgumentException('Commercial capacity definition is unavailable.');
         }
