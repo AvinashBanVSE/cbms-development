@@ -17,6 +17,7 @@ final readonly class BackupRestoreSafetyEvidence
         public int $expectedTargetVersion,
         public ?bool $recoveryAuthorityCurrent,
         public ?bool $independentRevocationAndDisposalFencesReconciled,
+        public ?bool $disposalMarkersAndBackupResidualsReconciled,
         public ?bool $affectedCredentialsAndSetupProofsReconciled,
         public ?bool $currentRestrictionsAndHoldsApplied,
         public ?bool $pendingExternalOperationsReplaySuppressed,
@@ -41,6 +42,7 @@ final readonly class BackupRestoreSafetyEvidence
             && $this->expectedTargetVersion === $expectedTargetVersion
             && $this->recoveryAuthorityCurrent === true
             && $this->independentRevocationAndDisposalFencesReconciled === true
+            && $this->disposalMarkersAndBackupResidualsReconciled === true
             && $this->affectedCredentialsAndSetupProofsReconciled === true
             && $this->currentRestrictionsAndHoldsApplied === true
             && $this->pendingExternalOperationsReplaySuppressed === true

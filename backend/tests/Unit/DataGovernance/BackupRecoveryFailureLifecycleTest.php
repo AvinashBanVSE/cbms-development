@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\DataGovernance;
 
+use App\Application\DataGovernance\BackupRecoveryFailureWorkRegistration;
 use App\Domain\DataGovernance\BackupRecoveryCoverageReplacementEvidence;
 use App\Domain\DataGovernance\BackupRecoveryFailureEvidence;
 use App\Domain\DataGovernance\BackupRecoveryFailureLifecycle;
@@ -11,6 +12,9 @@ use App\Domain\DataGovernance\BackupRecoveryFailurePlan;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
+use App\Domain\DataGovernance\ControlledGovernanceWorkState;
+use App\Domain\DataGovernance\GovernanceWorkKind;
+use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -28,6 +32,7 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
 
         self::assertSame($prior->backupId, $plan->priorBackupId);
         self::assertSame($prior->fingerprint(), $plan->priorManifestFingerprint);
+        self::assertSame($prior->cutoff, $plan->priorBackupCutoff);
         self::assertSame('evidence:failure-outcome', $plan->failureOutcomeEvidenceReference);
         self::assertSame('evidence:coverage-gap', $plan->coverageGapEvidenceReference);
         self::assertSame('evidence:operations-alert', $plan->operationsAlertEvidenceReference);
@@ -37,6 +42,53 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         self::assertTrue($plan->replacementCoverageRequired);
         self::assertTrue($plan->failedAttemptIsNotQualifiedBackup);
         self::assertFalse($plan->replacementCoverageVerified);
+    }
+
+    public function test_definitive_failure_registers_common_pending_recovery_work_without_releasing_prior_coverage(): void
+    {
+        $prior = $this->verifiedManifest();
+        $failedAttempt = CanonicalIdentifier::generate();
+        $plan = BackupRecoveryFailureLifecycle::plan(
+            $failedAttempt, $prior, $this->evidence($failedAttempt, $prior),
+        );
+        $scope = new GovernanceWorkScope('scope', 'application');
+        $work = BackupRecoveryFailureWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, $scope, 'authority:recovery-review-1',
+        );
+
+        self::assertSame(GovernanceWorkKind::BackupOrDisasterRecovery, $work->kind);
+        self::assertSame(ControlledGovernanceWorkState::Pending, $work->initialState());
+        self::assertSame($failedAttempt, $work->logicalOperationId);
+        self::assertSame($scope, $work->sourceScope);
+        self::assertNull($work->targetScope);
+        self::assertSame($prior->cutoff, $work->sourceCutoff);
+        self::assertContains('prior_backup:'.$prior->backupId->value, $work->versionReferences);
+        self::assertContains('prior_manifest:'.$prior->fingerprint(), $work->versionReferences);
+        self::assertContains('failure_outcome:evidence:failure-outcome', $work->versionReferences);
+        self::assertContains('coverage_gap:evidence:coverage-gap', $work->versionReferences);
+        self::assertContains('operations_alert:evidence:operations-alert', $work->versionReferences);
+        self::assertContains('failure_audit:evidence:failure-audit', $work->versionReferences);
+        self::assertTrue($plan->retainPriorCoverage);
+        self::assertFalse($plan->replacementCoverageVerified);
+    }
+
+    public function test_failure_work_registration_rejects_another_scope(): void
+    {
+        $prior = $this->verifiedManifest();
+        $failedAttempt = CanonicalIdentifier::generate();
+        $plan = BackupRecoveryFailureLifecycle::plan(
+            $failedAttempt, $prior, $this->evidence($failedAttempt, $prior),
+        );
+
+        try {
+            BackupRecoveryFailureWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $plan, new GovernanceWorkScope('scope', 'other'),
+                'authority:recovery-review-1',
+            );
+            self::fail('Backup failure work was registered for a different logical scope.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery failure work registration is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_verified_replacement_coverage_is_bound_without_releasing_prior_backup(): void
@@ -62,6 +114,16 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         self::assertSame('evidence:replacement-coverage', $plan->replacementCoverageEvidenceReference);
         self::assertSame('evidence:dependency-chain', $plan->replacementDependencyChainEvidenceReference);
         self::assertSame('evidence:hold-review', $plan->replacementHoldReviewEvidenceReference);
+
+        try {
+            BackupRecoveryFailureWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $plan, new GovernanceWorkScope('scope', 'application'),
+                'authority:recovery-review-1',
+            );
+            self::fail('A replacement-covered failure was registered again as initial pending recovery work.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery failure work registration is unavailable.', $exception->getMessage());
+        }
 
         $nextReplacement = $this->verifiedManifest();
         try {
