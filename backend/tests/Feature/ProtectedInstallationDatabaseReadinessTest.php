@@ -10,8 +10,8 @@ use App\Application\Installation\InstallationStagingReconciliation;
 use App\Application\Installation\ProtectedInstallationDatabaseReadiness;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
-use InvalidArgumentException;
 use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 final class ProtectedInstallationDatabaseReadinessTest extends TestCase
