@@ -35,7 +35,9 @@ final readonly class ProtectionCommand
         public bool $remove = false,
     ) {
         if (! in_array($operation, FoundationAuthorization::PROTECTION_OPERATIONS, true)
-            || $version < 0 || trim($reason) === '' || trim($reason) !== $reason
+            || $version < 0 || ! mb_check_encoding($reason, 'UTF-8')
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || trim($reason) === '' || trim($reason) !== $reason
             || (($operation === 'clearances.grant') !== ($grant !== null))
             || ($grant !== null && ($grant->id !== $record->value || $version !== 0))
             || ($grant === null && ($elements !== [] || $selector !== ClearanceSelector::Selected))
