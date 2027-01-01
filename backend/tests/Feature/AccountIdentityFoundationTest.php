@@ -271,6 +271,29 @@ final class AccountIdentityFoundationTest extends TestCase
         ]);
     }
 
+    public function test_account_lifecycle_rejects_control_bearing_reason_before_authorized_write(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $lifecycle = new AccountLifecycle(app(CentralAuthorization::class), $guard);
+
+        foreach (["unsafe\nreason", "unsafe\x7Freason", "unsafe\xFFreason"] as $reason) {
+            try {
+                $lifecycle->lockForSecurity(CanonicalIdentifier::generate(), 1, $reason);
+                $this->fail('Account lifecycle accepted an invalid audit reason.');
+            } catch (InvalidArgumentException) {
+                self::assertSame(0, $guard->calls);
+            }
+        }
+    }
+
     public function test_required_designation_blocks_termination_before_replacement(): void
     {
         $provider = $this->entity('provider');

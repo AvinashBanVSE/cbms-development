@@ -48,7 +48,8 @@ final class ProtectedInstallationFinalizationWriter
         string $requestKey,
     ): ProtectedInstallationCommitResult {
         $this->assertAdmission($plan, $reconciliation, $admission);
-        if (trim($requestKey) === '' || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
+        if (! mb_check_encoding($requestKey, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1
+            || trim($requestKey) === '' || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
             throw new InvalidArgumentException('Installation finalization request unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);

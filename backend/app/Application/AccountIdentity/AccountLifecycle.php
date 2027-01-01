@@ -87,6 +87,9 @@ final readonly class AccountLifecycle
         int $version,
         string $reason,
     ): int {
+        if (preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
+            throw new InvalidArgumentException('Account transition unavailable.');
+        }
         $reason = trim($reason);
         $next = $this->writer->write($account, $before, $after, $version, $actor === null ? 'account-security' : $actor->value, $reason);
         $binding = SecurityAccounts::binding($account->value);

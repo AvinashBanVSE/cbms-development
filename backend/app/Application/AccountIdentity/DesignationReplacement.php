@@ -28,6 +28,9 @@ final readonly class DesignationReplacement
         int $version,
         string $reason,
     ): int {
+        if (preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
+            throw new InvalidArgumentException('Designation replacement unavailable.');
+        }
         $reason = trim($reason);
         if ($reason === '' || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Designation replacement unavailable.');

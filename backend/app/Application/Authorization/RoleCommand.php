@@ -35,7 +35,9 @@ final readonly class RoleCommand
         $create = in_array($operation, ['roles.create', 'templates.create', 'roles.create_with_template'], true);
         $definition = $create || in_array($operation, ['roles.revise', 'templates.revise'], true);
         $assignment = in_array($operation, ['assignments.grant', 'assignments.revoke'], true);
-        if (! in_array($operation, FoundationAuthorization::ROLE_OPERATIONS, true) || trim($reason) === ''
+        if (! in_array($operation, FoundationAuthorization::ROLE_OPERATIONS, true)
+            || preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || trim($reason) === ''
             || ! array_is_list($permissions)
             || ($create ? $record !== null || $version !== 0 : $record === null || $version < 1)
             || ($assignment !== ($subject !== null))

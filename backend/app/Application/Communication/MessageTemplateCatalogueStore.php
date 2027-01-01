@@ -300,8 +300,8 @@ final class MessageTemplateCatalogueStore
 
     private function requireReason(string $reason): void
     {
-        if ($reason === '' || trim($reason) !== $reason || strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+        if (! mb_check_encoding($reason, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || $reason === '' || trim($reason) !== $reason || strlen($reason) > 500) {
             throw new InvalidArgumentException('Message template operation reason is invalid.');
         }
     }

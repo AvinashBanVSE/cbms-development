@@ -12,6 +12,20 @@ use PHPUnit\Framework\TestCase;
 
 final class RoleCommandTest extends TestCase
 {
+    public function test_control_bearing_or_malformed_audit_reason_is_rejected(): void
+    {
+        $owner = new RoleOwner('organization', CanonicalIdentifier::generate());
+
+        foreach (["Create\nrole", "Create\x7Frole", "Create\xFFrole"] as $reason) {
+            try {
+                new RoleCommand('roles.create', $owner, $reason, name: 'Dispatch');
+                self::fail('Invalid role audit reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid Role command.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_permission_selection_must_be_a_unique_list_of_canonical_ids(): void
     {
         $owner = new RoleOwner('organization', CanonicalIdentifier::generate());
