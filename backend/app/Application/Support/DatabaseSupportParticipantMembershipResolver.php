@@ -40,7 +40,8 @@ final readonly class DatabaseSupportParticipantMembershipResolver implements Sup
         SecurityChangeFence::acquire();
         $ticketRow = DB::table('support_tickets')->where('id', $ticket->value)
             ->lockForUpdate()->first([
-                'current_provider_reference', 'scope_reference', 'revision',
+                'current_provider_reference', 'account_context_reference', 'scope_reference',
+                'affected_entity_reference', 'revision',
             ]);
         if ($ticketRow === null) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
@@ -91,8 +92,11 @@ final readonly class DatabaseSupportParticipantMembershipResolver implements Sup
         if (DatabaseRow::string($ticketRow, 'scope_reference') !== $scope->value) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }
+        if (DatabaseRow::string($ticketRow, 'affected_entity_reference') !== $scope->value) {
+            throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+        }
         $entity = DB::table('business_entities')->where('id', $scope->value)
-            ->where('state', 'Active')->sharedLock()->first(['kind']);
+            ->where('state', 'Active')->sharedLock()->first(['kind', 'parent_organization_id']);
         if ($entity === null) {
             throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
         }
@@ -102,6 +106,13 @@ final readonly class DatabaseSupportParticipantMembershipResolver implements Sup
             'distributor', 'shop' => 'unit',
             default => throw new InvalidArgumentException('Support participant membership evidence is unavailable.'),
         };
+        $accountContext = $context === 'organization'
+            ? $scope->value
+            : DatabaseRow::nullableString($entity, 'parent_organization_id');
+        if (! is_string($accountContext)
+            || DatabaseRow::string($ticketRow, 'account_context_reference') !== $accountContext) {
+            throw new InvalidArgumentException('Support participant membership evidence is unavailable.');
+        }
         $accountEvidence = $this->accounts->eligibleCandidate(
             $account->value, $context, $scope->value, $purpose, 'current_authorized', null,
         );

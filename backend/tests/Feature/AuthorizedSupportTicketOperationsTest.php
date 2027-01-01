@@ -600,11 +600,18 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
 {
     public function __construct(private readonly ?string $providerOverride = null) {}
 
-    public function resolve(string $scopeReference, string $affectedEntityReference): SupportTicketRoutingEvidence
+    public function resolve(
+        string $requesterReference,
+        string $accountContextReference,
+        string $scopeReference,
+        string $affectedEntityReference,
+    ): SupportTicketRoutingEvidence
     {
         preg_match('/([0-9]+)$/D', $affectedEntityReference, $matches);
         $provider = $this->providerOverride ?? 'provider-'.($matches[1] ?? 'fixture');
 
-        return new SupportTicketRoutingEvidence($scopeReference, $affectedEntityReference, $provider, 4);
+        return new SupportTicketRoutingEvidence(
+            $requesterReference, $accountContextReference, $scopeReference, $affectedEntityReference, $provider, 4,
+        );
     }
 }

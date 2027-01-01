@@ -68,6 +68,18 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         ));
     }
 
+    public function test_customer_membership_rejects_ticket_with_mismatched_organization_account_context(): void
+    {
+        [$ticket, $account, $unit] = $this->customerTicket(true);
+        DB::table('support_tickets')->where('id', $ticket->value)
+            ->update(['account_context_reference' => CanonicalIdentifier::generate()->value]);
+
+        $this->expectExceptionMessage('Support participant membership evidence is unavailable.');
+        (new DatabaseSupportParticipantMembershipResolver)->resolve(
+            $ticket, $account->value, 'customer', $unit->value, 'support.ticket',
+        );
+    }
+
     public function test_suspended_customer_unit_cannot_establish_current_support_membership(): void
     {
         [$ticket, $account, $unit] = $this->customerTicket(true);

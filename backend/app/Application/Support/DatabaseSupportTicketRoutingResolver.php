@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Support;
 
+use App\Application\Communication\DatabaseNotificationSpecificUserEligibilityReader;
+use App\Application\Communication\NotificationSpecificUserEligibilityReader;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -13,13 +15,27 @@ use InvalidArgumentException;
 /** Resolves customer ticket routing from current canonical business and provider records. */
 final readonly class DatabaseSupportTicketRoutingResolver implements SupportTicketRoutingResolver
 {
-    public function resolve(string $scopeReference, string $affectedEntityReference): SupportTicketRoutingEvidence
+    private NotificationSpecificUserEligibilityReader $requesters;
+
+    public function __construct(?NotificationSpecificUserEligibilityReader $requesters = null)
+    {
+        $this->requesters = $requesters ?? new DatabaseNotificationSpecificUserEligibilityReader;
+    }
+
+    public function resolve(
+        string $requesterReference,
+        string $accountContextReference,
+        string $scopeReference,
+        string $affectedEntityReference,
+    ): SupportTicketRoutingEvidence
     {
         if (DB::transactionLevel() < 1) {
             throw new InvalidArgumentException('Support ticket routing requires its owning transaction.');
         }
         try {
+            $requester = CanonicalIdentifier::fromString($requesterReference);
             $scope = CanonicalIdentifier::fromString($scopeReference);
+            $accountContext = CanonicalIdentifier::fromString($accountContextReference);
             $affected = CanonicalIdentifier::fromString($affectedEntityReference);
         } catch (InvalidArgumentException $exception) {
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.', previous: $exception);
@@ -36,7 +52,8 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
             'distributor', 'shop' => DatabaseRow::nullableString($entity, 'parent_organization_id'),
             default => null,
         };
-        if ($organization === null || $scope->value !== $organization
+        if ($organization === null || $scope->value !== $affected->value
+            || $accountContext->value !== $organization
             || ! DB::table('business_entities')->where('id', $organization)->where('kind', 'organization')
                 ->where('state', 'Active')->sharedLock()->exists()) {
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
@@ -55,8 +72,20 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
         if ($provider === null) {
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
         }
+        $requesterContext = $kind === 'organization' ? 'organization' : 'unit';
+        $eligibleRequester = $this->requesters->eligibleCandidate(
+            $requester->value, $requesterContext, $affected->value,
+            'support.ticket', 'current_authorized', null,
+        );
+        if ($eligibleRequester === null || $eligibleRequester->reference !== $requester->value
+            || $eligibleRequester->context !== $requesterContext
+            || $eligibleRequester->contextReference !== $affected->value) {
+            throw new InvalidArgumentException('Support ticket requester eligibility is unavailable.');
+        }
 
         return new SupportTicketRoutingEvidence(
+            $requester->value,
+            $accountContext->value,
             $scope->value,
             $affected->value,
             $provider,

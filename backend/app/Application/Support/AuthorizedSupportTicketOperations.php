@@ -74,8 +74,12 @@ final readonly class AuthorizedSupportTicketOperations
                 $reportedImpact, $reportedUrgency,
             ): ExecutionOutcome {
                 SecurityChangeFence::acquire();
-                $routing = $this->routing->resolve($scopeReference, $affectedEntityReference);
-                if ($routing->scopeReference !== $scopeReference
+                $routing = $this->routing->resolve(
+                    $requesterReference, $accountContextReference, $scopeReference, $affectedEntityReference,
+                );
+                if ($routing->requesterReference !== $requesterReference
+                    || $routing->accountContextReference !== $accountContextReference
+                    || $routing->scopeReference !== $scopeReference
                     || $routing->affectedEntityReference !== $affectedEntityReference
                     || $routing->providerReference !== $originalProviderReference
                     || $routing->providerReference !== $currentProviderReference) {
