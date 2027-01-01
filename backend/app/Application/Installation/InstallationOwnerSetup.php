@@ -218,6 +218,7 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
             if ($reference === null) {
                 throw new InvalidArgumentException('Protected owner delivery reconciliation unavailable.');
             }
+
             return ['setup' => DatabaseRow::string($row, 'id'), 'reference' => $reference];
         });
 
