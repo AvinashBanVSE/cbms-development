@@ -340,13 +340,13 @@ refund_snapshot AS MATERIALIZED (
     SELECT id, payment_attempt_id, amount_minor, state, revision
     FROM commercial_refund_executions
     WHERE context_reference = ?
-      AND payment_attempt_id IN (SELECT id FROM related_attempt_ids)
+      AND payment_attempt_id IN (SELECT id FROM payment_snapshot)
 ),
 chargeback_snapshot AS MATERIALIZED (
     SELECT id, payment_attempt_id, amount_minor, state, revision
     FROM commercial_chargeback_executions
     WHERE context_reference = ?
-      AND payment_attempt_id IN (SELECT id FROM related_attempt_ids)
+      AND payment_attempt_id IN (SELECT id FROM payment_snapshot)
 )
 SELECT
     COALESCE((SELECT jsonb_agg(to_jsonb(snapshot) ORDER BY snapshot.id) FROM target_allocations AS snapshot), '[]'::jsonb) AS allocations,

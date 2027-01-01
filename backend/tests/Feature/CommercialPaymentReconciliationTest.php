@@ -129,6 +129,10 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         );
 
         self::assertCount(1, $statements);
+        self::assertSame(2, substr_count(
+            $statements[0],
+            'payment_attempt_id IN (SELECT id FROM payment_snapshot)',
+        ));
         foreach ([
             'commercial_payment_allocations',
             'commercial_payment_attempts',
