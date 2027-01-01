@@ -22,6 +22,7 @@ use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -238,7 +239,21 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         self::assertSame($allocation, $reservation->reserve($subscription, 'capacity.users',
             'organization:capacity-1', $attempt->value, 60));
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+        $scopeLocks = [];
+        DB::listen(static function (QueryExecuted $query) use (&$scopeLocks): void {
+            if (str_contains($query->sql, 'pg_advisory_xact_lock')) {
+                foreach ($query->bindings as $binding) {
+                    if (is_string($binding) && str_starts_with($binding, 'commercial-purchased-addon-entitlements:')) {
+                        $scopeLocks[] = $binding;
+                    }
+                }
+            }
+        });
         $reservation->convert($subscription, 'capacity.users', 'organization:capacity-1', $allocation, $attempt->value);
+        self::assertContains(
+            "commercial-purchased-addon-entitlements:organization:capacity-1\0commercial-account:capacity-1",
+            $scopeLocks,
+        );
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
 
         try {
