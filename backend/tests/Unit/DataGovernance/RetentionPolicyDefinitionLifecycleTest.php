@@ -23,7 +23,8 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
             3,
             RetentionPolicyDefinitionState::Draft,
             RetentionPolicyDefinitionState::Active,
-            $this->evidence(effectivePublishedVersionEligible: true, activationValidated: true),
+            $this->evidence($definitionId, 3, RetentionPolicyDefinitionState::Draft,
+                RetentionPolicyDefinitionState::Active, effectivePublishedVersionEligible: true, activationValidated: true),
         );
 
         self::assertSame($definitionId->value, $plan->definitionId->value);
@@ -34,12 +35,14 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
     #[Test]
     public function active_policy_inactivation_requires_impact_review_and_governed_dependents(): void
     {
+        $definitionId = CanonicalIdentifier::generate();
         $plan = RetentionPolicyDefinitionLifecycle::planTransition(
-            CanonicalIdentifier::generate(),
+            $definitionId,
             4,
             RetentionPolicyDefinitionState::Active,
             RetentionPolicyDefinitionState::Inactive,
-            $this->evidence(impactReviewed: true, dependentTypesGoverned: true),
+            $this->evidence($definitionId, 4, RetentionPolicyDefinitionState::Active,
+                RetentionPolicyDefinitionState::Inactive, impactReviewed: true, dependentTypesGoverned: true),
         );
 
         self::assertSame(RetentionPolicyDefinitionState::Inactive, $plan->to);
@@ -48,12 +51,14 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
     #[Test]
     public function policy_archival_requires_authorized_retirement_and_existing_protection(): void
     {
+        $definitionId = CanonicalIdentifier::generate();
         $plan = RetentionPolicyDefinitionLifecycle::planTransition(
-            CanonicalIdentifier::generate(),
+            $definitionId,
             2,
             RetentionPolicyDefinitionState::Active,
             RetentionPolicyDefinitionState::Archived,
-            $this->evidence(retirementAuthorized: true),
+            $this->evidence($definitionId, 2, RetentionPolicyDefinitionState::Active,
+                RetentionPolicyDefinitionState::Archived, retirementAuthorized: true),
         );
 
         self::assertSame(RetentionPolicyDefinitionState::Archived, $plan->to);
@@ -63,22 +68,23 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
     public function missing_prerequisites_and_terminal_or_unsupported_transitions_fail_closed(): void
     {
         $cases = [
-            [RetentionPolicyDefinitionState::Draft, RetentionPolicyDefinitionState::Active, $this->evidence()],
-            [RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Inactive, $this->evidence()],
-            [RetentionPolicyDefinitionState::Inactive, RetentionPolicyDefinitionState::Active, $this->evidence()],
-            [RetentionPolicyDefinitionState::Draft, RetentionPolicyDefinitionState::Archived, $this->evidence()],
-            [RetentionPolicyDefinitionState::Archived, RetentionPolicyDefinitionState::Active, $this->evidence()],
-            [RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Active, $this->evidence()],
+            [RetentionPolicyDefinitionState::Draft, RetentionPolicyDefinitionState::Active],
+            [RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Inactive],
+            [RetentionPolicyDefinitionState::Inactive, RetentionPolicyDefinitionState::Active],
+            [RetentionPolicyDefinitionState::Draft, RetentionPolicyDefinitionState::Archived],
+            [RetentionPolicyDefinitionState::Archived, RetentionPolicyDefinitionState::Active],
+            [RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Active],
         ];
 
-        foreach ($cases as [$from, $to, $evidence]) {
+        foreach ($cases as [$from, $to]) {
+            $definitionId = CanonicalIdentifier::generate();
             try {
                 RetentionPolicyDefinitionLifecycle::planTransition(
-                    CanonicalIdentifier::generate(),
+                    $definitionId,
                     1,
                     $from,
                     $to,
-                    $evidence,
+                    $this->evidence($definitionId, 1, $from, $to),
                 );
                 self::fail('Unsupported or incomplete policy transition must be rejected.');
             } catch (InvalidArgumentException) {
@@ -87,7 +93,35 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
         }
     }
 
+    #[Test]
+    public function transition_evidence_cannot_be_reused_for_another_definition_or_version(): void
+    {
+        $definitionId = CanonicalIdentifier::generate();
+        $from = RetentionPolicyDefinitionState::Draft;
+        $to = RetentionPolicyDefinitionState::Active;
+        $evidence = $this->evidence(
+            $definitionId, 2, $from, $to,
+            effectivePublishedVersionEligible: true,
+            activationValidated: true,
+        );
+
+        foreach ([[CanonicalIdentifier::generate(), 2], [$definitionId, 3]] as [$attemptDefinitionId, $version]) {
+            try {
+                RetentionPolicyDefinitionLifecycle::planTransition(
+                    $attemptDefinitionId, $version, $from, $to, $evidence,
+                );
+                self::fail('Retention definition evidence for another definition or version was reused.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
     private function evidence(
+        CanonicalIdentifier $definitionId,
+        int $version,
+        RetentionPolicyDefinitionState $from,
+        RetentionPolicyDefinitionState $to,
         ?bool $existingProtectionMaintained = true,
         ?bool $effectivePublishedVersionEligible = null,
         ?bool $activationValidated = null,
@@ -96,6 +130,10 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
         ?bool $retirementAuthorized = null,
     ): RetentionPolicyDefinitionEvidence {
         return new RetentionPolicyDefinitionEvidence(
+            $definitionId,
+            $version,
+            $from,
+            $to,
             $existingProtectionMaintained,
             $effectivePublishedVersionEligible,
             $activationValidated,
