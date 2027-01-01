@@ -78,6 +78,72 @@ final class BusinessLifecycleCascadeTest extends TestCase
     }
 
     #[Test]
+    public function unit_closure_deactivates_only_active_mappings_and_leaves_pending_requests_independent(): void
+    {
+        $parent = $this->parent();
+        $distributor = $this->child($parent->id, BusinessState::Active, 4, null, BusinessKind::Distributor);
+        $shop = $this->child($parent->id, BusinessState::Active, 5, null, BusinessKind::Shop);
+        $pair = BusinessMappingPair::from($distributor->id, BusinessKind::Distributor, $shop->id, BusinessKind::Shop);
+        $expiry = new DateTimeImmutable('2027-01-07T12:00:00Z');
+        $active = new BusinessMappingRecord($this->id(), $pair, $distributor->id, $shop->id,
+            BusinessMappingState::Active, $expiry, 7);
+        $pending = new BusinessMappingRecord($this->id(), $pair, $shop->id, $distributor->id,
+            BusinessMappingState::Pending, $expiry, 3);
+        $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+
+        $plan = BusinessLifecycleCascade::closeUnit(
+            $distributor,
+            [$active, $pending],
+            $this->id(),
+            'actor:authorized-user',
+            'Authorized unit closure',
+            'approval:configured-policy',
+            $at,
+        );
+
+        self::assertSame(BusinessState::Closed, $plan->transition->to);
+        self::assertSame($distributor->version, $plan->transition->expectedVersion);
+        self::assertCount(1, $plan->mappingTransitions);
+        self::assertSame($active->id->value, $plan->mappingTransitions[0]->mappingId->value);
+        self::assertSame(BusinessMappingState::Deactivated, $plan->mappingTransitions[0]->to);
+        self::assertNull($plan->mappingTransitions[0]->parentCausationOperationId);
+        self::assertSame($at, $plan->mappingTransitions[0]->effectiveAt);
+    }
+
+    #[Test]
+    public function unit_closure_rejects_parent_scope_and_unrelated_mapping_rows(): void
+    {
+        $parent = $this->parent();
+        $child = $this->child($parent->id, BusinessState::Active);
+        $otherChild = $this->child($parent->id, BusinessState::Active, 1, null, BusinessKind::Distributor);
+        $otherShopId = $this->id();
+        $unrelated = new BusinessMappingRecord(
+            $this->id(),
+            BusinessMappingPair::from($otherChild->id, BusinessKind::Distributor, $otherShopId, BusinessKind::Shop),
+            $otherChild->id,
+            $otherShopId,
+            BusinessMappingState::Pending,
+            new DateTimeImmutable('2027-01-07T12:00:00Z'),
+            1,
+        );
+
+        try {
+            BusinessLifecycleCascade::closeUnit($parent, [], $this->id(), 'actor:authorized-user', 'Close', null,
+                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            self::fail('An Organization used the independent unit-closure operation.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+        try {
+            BusinessLifecycleCascade::closeUnit($child, [$unrelated], $this->id(), 'actor:authorized-user', 'Close', null,
+                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            self::fail('An unrelated Mapping entered a closure plan.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+    }
+
+    #[Test]
     public function parent_deactivation_captures_active_and_suspended_prior_states_exactly(): void
     {
         $parent = $this->parent();
