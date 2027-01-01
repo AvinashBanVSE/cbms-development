@@ -36,6 +36,12 @@ final class ProviderConfigurationUnicodeKeyGuardTest extends TestCase
         ProviderConfigurationDraft::validateSafeDetails(['nested' => [['tоkenValue' => 'must not be accepted']]]); // Cyrillic small o
     }
 
+    public function test_application_guard_rejects_malformed_utf8_in_metadata_values(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        ProviderConfigurationDraft::validateSafeDetails(['display_label' => "invalid\xC3\x28text"]);
+    }
+
     public function test_application_guard_preserves_ascii_typed_credential_references(): void
     {
         ProviderConfigurationDraft::validateSafeDetails([

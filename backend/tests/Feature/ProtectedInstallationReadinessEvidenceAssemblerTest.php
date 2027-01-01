@@ -75,6 +75,29 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         );
     }
 
+    public function test_component_rejects_malformed_utf8_in_evidence_references_and_secret_identity(): void
+    {
+        foreach ([
+            ['reference' => "database\xC3\x28reference"],
+            ['secretId' => "secret\xC3\x28id"],
+        ] as $override) {
+            try {
+                new ProtectedInstallationReadinessEvidenceComponent(
+                    InstallationReadinessEvidenceState::Verified,
+                    $override['reference'] ?? 'database.reference',
+                    CanonicalIdentifier::generate(),
+                    $override['secretId'] ?? 'secret-one',
+                    1,
+                    str_repeat('a', 64),
+                    CarbonImmutable::now()->addHour(),
+                );
+                self::fail('Malformed UTF-8 in installation readiness identity was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness component is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_readiness_evidence_rejects_control_characters_in_identity_mode_and_source_references(): void
     {
         foreach ([
@@ -85,6 +108,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             ['providerRouteReference' => "route\rreference"],
             ['senderReference' => "sender\x7freference"],
             ['configurationReference' => "configuration\nreference"],
+            ['providerRouteReference' => "route\xC3\x28reference"],
         ] as $override) {
             try {
                 $this->readinessEvidence($override);

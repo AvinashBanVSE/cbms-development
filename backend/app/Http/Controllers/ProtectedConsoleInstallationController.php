@@ -63,7 +63,7 @@ final class ProtectedConsoleInstallationController extends Controller
             'generation' => $issued->generation,
             'secret' => $issued->secret,
             'expires_at' => $issued->expiresAt->toIso8601String(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function verify(Request $request, string $target): JsonResponse

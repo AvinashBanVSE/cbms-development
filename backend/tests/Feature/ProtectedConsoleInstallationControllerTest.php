@@ -58,7 +58,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             ->assertJsonPath('secret_id', $issued->secretId)
             ->assertJsonPath('generation', 2)
             ->assertJsonPath('secret', 'one-time-installation-secret')
-            ->assertJsonMissingPath('verifier_key');
+            ->assertJsonMissingPath('verifier_key')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_begin_route_fails_closed_without_trusted_ingress_before_issuing_a_secret(): void
