@@ -19,7 +19,8 @@ final class AccountStateWriter
     {
         $reason = trim($reason);
         if (DB::transactionLevel() < 1 || ! $before->mayTransitionTo($after)
-            || $reason === '' || mb_strlen($reason) > 500 || $actor === '' || mb_strlen($actor) > 150) {
+            || $reason === '' || mb_strlen($reason) > 500 || preg_match('//u', $reason) !== 1
+            || preg_match('/[\r\n\x00]/', $reason) === 1 || $actor === '' || mb_strlen($actor) > 150) {
             throw new InvalidArgumentException('Account transition unavailable.');
         }
         if ($after === AccountState::Terminated) {
