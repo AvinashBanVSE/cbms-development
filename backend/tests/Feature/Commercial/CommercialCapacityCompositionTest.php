@@ -29,6 +29,21 @@ final class CommercialCapacityCompositionTest extends TestCase
         ]));
     }
 
+    public function test_maximum_composes_quantity_adjusted_addons_without_summing_them(): void
+    {
+        self::assertSame(12, CommercialCapacityComposition::effectiveLimit(10, [
+            ['composition' => Composition::Maximum, 'per_unit' => 6, 'quantity' => 2],
+            ['composition' => Composition::Maximum, 'per_unit' => 8, 'quantity' => 1],
+        ]));
+    }
+
+    public function test_one_exclusive_addon_composes_with_base_capacity(): void
+    {
+        self::assertSame(12, CommercialCapacityComposition::effectiveLimit(10, [
+            ['composition' => Composition::Exclusive, 'per_unit' => 6, 'quantity' => 2],
+        ]));
+    }
+
     public function test_exclusive_conflict_mixed_rules_and_overflow_fail_closed(): void
     {
         foreach ([
