@@ -16,6 +16,29 @@ use InvalidArgumentException;
  */
 final class PreservationHoldLifecycle
 {
+    /** Group 13 13.05.R12, R23: an overdue or unresolved review escalates; it never releases a hold. */
+    public static function planReview(
+        CanonicalIdentifier $reviewId,
+        CanonicalIdentifier $holdId,
+        int $expectedHoldVersion,
+        DateTimeImmutable $reviewedAt,
+        PreservationHoldReviewEvidence $evidence,
+    ): PreservationHoldReviewPlan {
+        if ($reviewId->value === $holdId->value || $expectedHoldVersion < 1 || $evidence->reviewIsDue === false) {
+            throw new InvalidArgumentException('Preservation hold review is not eligible.');
+        }
+
+        return new PreservationHoldReviewPlan(
+            $reviewId,
+            $holdId,
+            $expectedHoldVersion,
+            $reviewedAt,
+            $evidence->isComplete()
+                ? PreservationHoldReviewOutcome::ConfirmedActive
+                : PreservationHoldReviewOutcome::EscalationRequired,
+        );
+    }
+
     /** Group 13 13.05.R13, R23: linked append-only scope amendment with current review. */
     public static function planScopeAmendment(
         CanonicalIdentifier $amendmentId,
