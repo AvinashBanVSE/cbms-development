@@ -449,11 +449,45 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $nextAllocation = $reservations->reserve(
             $subscription, 'capacity.addon-test', 'organization:addon-test', $nextAttempt->value, 60,
         );
+        $reservations->convert(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $nextAllocation, $nextAttempt->value,
+        );
 
         self::assertNotSame('', $nextAllocation);
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
         self::assertSame(CommercialAddonState::Active->value, $addons->snapshot($addon)['state']);
+
+        $orders->submit($order, 1, $actor, 'submit capacity Add-on cancellation');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $evidence = new CommercialOrderExecutionEvidence('purchased_addon.cancellation', $fingerprint,
+            'result:capacity-addon-cancellation');
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor,
+            'apply capacity Add-on cancellation at accepted term end'));
+        self::assertSame(CommercialAddonState::Cancelled->value, $addons->snapshot($addon)['state']);
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+
+        $afterCutoffAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $afterCutoffAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $afterCutoffAttempt->value,
+            'fingerprint' => hash('sha256', $afterCutoffAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $afterCutoffAttempt->value, 60,
+            );
+            self::fail('A new reservation used capacity from a cancelled Add-on after its accepted cutoff.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
     }
 
     public function test_suspended_capacity_addon_stops_contributing_without_removing_existing_reservation(): void
