@@ -62,6 +62,8 @@ final class OperationalCopyRemovalEligibility
             $targetKind,
             $expectedTargetVersion,
             $archive->archiveId,
+            $archive->fingerprint(),
+            $archive->sourceCutoff,
             $closureRelated,
         );
     }

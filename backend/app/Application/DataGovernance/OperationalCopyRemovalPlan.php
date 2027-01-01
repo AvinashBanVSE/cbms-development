@@ -8,6 +8,7 @@ use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 
 /** Read-only preparation for removing one operational copy; no delete is performed. */
 final readonly class OperationalCopyRemovalPlan
@@ -19,6 +20,8 @@ final readonly class OperationalCopyRemovalPlan
         public ObjectStorageObjectKind $targetKind,
         public int $expectedTargetVersion,
         public CanonicalIdentifier $verifiedArchiveId,
+        public string $verifiedArchiveFingerprint,
+        public DateTimeImmutable $sourceCutoff,
         public bool $closureRelated,
     ) {}
 }
