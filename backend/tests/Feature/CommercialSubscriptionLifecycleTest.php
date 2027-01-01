@@ -24,8 +24,12 @@ use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceBinding;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialSubscriptionProviderMigrationDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionDefinition;
@@ -1408,6 +1412,77 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             'provider.main', 'customer.base', 1, 'main.portal', 'customer.standard', 'terms.provider.v1',
             $effectiveAt ?? new DateTimeImmutable('2029-01-01T00:00:00Z'),
         );
+    }
+
+    public function test_provider_migration_acceptance_is_exact_and_unavailable_without_authoritative_evidence_adapter(): void
+    {
+        $selection = $this->paidOfferSelection(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:provider-target',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $binding = new CommercialSubscriptionProviderMigrationAcceptanceBinding(
+            CanonicalIdentifier::generate(),
+            4,
+            'commercial-account:source',
+            hash('sha256', 'source-terms'),
+            $replacement,
+            $selection,
+            CanonicalIdentifier::generate(),
+            'migration.acceptance.v1',
+        );
+
+        self::assertSame('commercial-account:provider-target', $binding->toArray()['target_commercial_account_reference']);
+        self::assertSame($replacement->termsFingerprint(), $binding->toArray()['target_terms_fingerprint']);
+        self::assertSame('migration.acceptance.v1', $binding->toArray()['acceptance_reference']);
+        $this->expectException(\InvalidArgumentException::class);
+        (new FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier)->verify($binding);
+    }
+
+    public function test_provider_migration_schedules_separately_accepted_target_account_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $source = $store->createPending($this->definition(), $actor, 'create migration source subscription');
+        CommercialSubscriptionTestSupport::activate($store, $source, 1, $actor, 'activate migration source subscription');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:provider-target', 'main.portal',
+        ), $actor, 'register migration target commercial account');
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:customer-1',
+            'commercial-account:provider-target', 'customer.base', 1, $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'), new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $verifier = new class implements CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier
+        {
+            public ?CommercialSubscriptionProviderMigrationAcceptanceBinding $binding = null;
+
+            public function verify(CommercialSubscriptionProviderMigrationAcceptanceBinding $binding): void
+            {
+                $this->binding = $binding;
+            }
+        };
+        $migrationStore = new CommercialSubscriptionStore($this, providerMigrationVerifier: $verifier);
+        $migration = $migrationStore->scheduleProviderMigration(new CommercialSubscriptionProviderMigrationDefinition(
+            $source, 2, $replacement, $selection, 'migration.acceptance.v1',
+        ), $actor, 'schedule accepted provider migration terms');
+
+        self::assertNotNull($verifier->binding);
+        self::assertSame($source->value, $verifier->binding->sourceSubscription->value);
+        self::assertSame('commercial-account:provider-target', DB::table('commercial_subscriptions')
+            ->where('id', $migration->value)->value('commercial_account_reference'));
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            DB::table('commercial_subscriptions')->where('id', $migration->value)->value('state'));
+        self::assertSame($source->value, DB::table('commercial_subscriptions')->where('id', $migration->value)
+            ->value('replaces_subscription_id'));
     }
 
     private function publishPaidOfferDefinitions(CanonicalIdentifier $actor): void
