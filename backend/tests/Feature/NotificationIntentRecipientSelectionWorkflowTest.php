@@ -125,6 +125,41 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
         });
     }
 
+    public function test_digest_policy_cannot_fall_through_to_individual_delivery_planning(): void
+    {
+        $worker = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $version = CanonicalIdentifier::generate();
+        $recipient = CanonicalIdentifier::generate();
+        $timing = new NotificationTimingLedger;
+        $timing->materializeOccurrence($occurrence, $version, 'digest-policy-occurrence',
+            CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), $worker,
+            'materialize digest-policy occurrence');
+        $timing->materializeIntent($intent, $occurrence, $version, 'account.security', 'digest-policy-intent',
+            $worker, 'materialize digest-policy intent');
+        $timing->claimOccurrence($occurrence, $worker, CarbonImmutable::now()->addMinute(), 'claim digest occurrence');
+        $timing->claimIntent($intent, $worker, CarbonImmutable::now()->addMinute(), 'claim digest intent');
+        $selection = new NotificationIntentRecipientSelectionWorkflow(
+            $this->selectionService($occurrence, $version, $recipient, timing: 'digest'),
+            $this->channelBindingResolver(),
+        );
+        $execution = new NotificationIntentDeliveryPlanExecution($selection, new NotificationDeliveryLedger, $timing);
+
+        try {
+            DB::transaction(fn () => $execution->execute($intent, $worker, 'reject individual digest delivery'));
+            self::fail('A digest policy was materialized as an ordinary individual delivery.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Digest notification requires collection execution.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('communication_notification_deliveries')->where('source_intent_id', $intent->value)->count());
+        self::assertSame(NotificationIntentState::Processing->value,
+            DB::table('communication_notification_intents')->where('id', $intent->value)->value('state'));
+        self::assertSame(NotificationScheduleOccurrenceState::Processing->value,
+            DB::table('communication_notification_schedule_occurrences')->where('id', $occurrence->value)->value('state'));
+    }
+
     public function test_due_worker_claims_recipient_work_and_materializes_deliveries_atomically(): void
     {
         $worker = CanonicalIdentifier::generate();
@@ -350,6 +385,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
         CanonicalIdentifier $versionId,
         CanonicalIdentifier|array|null $recipient,
         ?CanonicalIdentifier $catalogue = null,
+        string $timing = 'immediate',
     ): NotificationRecipientSelectionService {
         $capability = new NotificationRecipientCapabilityContract(
             'account.security.recipient', 'specific_user', 'main', 'account.security',
@@ -382,7 +418,7 @@ final class NotificationIntentRecipientSelectionWorkflowTest extends TestCase im
         $runtime = new NotificationPolicyRuntimeSelection(CanonicalIdentifier::generate(), $versionId,
             new NotificationPolicyConfiguration($definitionId, 1, 'account.security', ['mode' => 'self'],
                 'independent', $capability->code, ['mode' => 'unconditional'],
-                $catalogue ?? CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'immediate'),
+                $catalogue ?? CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $timing),
             $definition, 1, 1, 1);
         $policies = new class($runtime) implements NotificationPolicyEffectiveVersionReader
         {

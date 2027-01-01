@@ -17,9 +17,13 @@ final readonly class NotificationIntentRecipientSelection
         public CanonicalIdentifier $occurrence,
         public CanonicalIdentifier $policyVersion,
         public string $purpose,
+        public string $timing,
         public NotificationRecipientSelection $recipients,
         public NotificationPolicyChannelBinding $channel,
     ) {
+        if (! in_array($timing, ['immediate', 'scheduled', 'reminder', 'digest'], true)) {
+            throw new InvalidArgumentException('Notification intent selection timing is unavailable.');
+        }
         if ($recipients->consumerReference === null) {
             throw new InvalidArgumentException('Notification intent selection consumer is unavailable.');
         }
