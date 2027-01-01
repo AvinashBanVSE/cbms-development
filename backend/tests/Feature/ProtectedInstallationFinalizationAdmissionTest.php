@@ -124,6 +124,36 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         }
     }
 
+    public function test_finalization_admission_rejects_unsafe_confirmation_and_request_key_before_readiness(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = new class implements ProtectedInstallationFinalizationReadiness
+        {
+            public function assertReady(InstallationStagingPlan $plan, InstallationStagingReconciliation $reconciliation): void
+            {
+                throw new \LogicException('Readiness must not run for an unsafe finalization reference.');
+            }
+        };
+
+        foreach ([
+            ['confirmation', "\nconfirm"],
+            ['confirmation', "confirm\x7f"],
+            ['confirmation', "confirm\xFF"],
+            ['request', "request\tkey"],
+            ['request', "request\0key"],
+            ['request', "request\xFFkey"],
+        ] as [$field, $value]) {
+            $confirmation = $field === 'confirmation' ? $value : 'Confirm exact protected installation target';
+            $requestKey = $field === 'request' ? $value : 'finalization-request-1';
+            try {
+                $this->admission($readiness)->admit($plan, $reconciliation, $confirmation, $requestKey);
+                self::fail('An unsafe finalization confirmation or request key was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Installation confirmation unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     /** @return array{0: InstallationStagingPlan, 1: InstallationStagingReconciliation} */
     private function stagedPlan(): array
     {

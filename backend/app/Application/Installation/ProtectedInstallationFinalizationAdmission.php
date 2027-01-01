@@ -39,6 +39,10 @@ final class ProtectedInstallationFinalizationAdmission implements ProtectedInsta
         string $requestKey,
     ): InstallationFinalizationAdmission {
         $this->assertBinding($plan, $reconciliation);
+        if (! mb_check_encoding($confirmation, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $confirmation) === 1
+            || ! mb_check_encoding($requestKey, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1) {
+            throw new InvalidArgumentException('Installation confirmation unavailable.');
+        }
         $confirmation = trim($confirmation);
         if ($confirmation === '' || strlen($confirmation) > 255 || trim($requestKey) === ''
             || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
