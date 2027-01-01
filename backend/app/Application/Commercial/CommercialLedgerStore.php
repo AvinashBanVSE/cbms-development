@@ -245,7 +245,7 @@ final readonly class CommercialLedgerStore
             $this->postingContracts->verifyOriginal($definition);
             $this->assertLedgerContext($definition, true);
             $sourceEvent = DB::table('commercial_ledger_journals')->where('context_reference', $definition->contextReference)
-                ->where('source_event_reference', $definition->sourceEventReference);
+                ->where('source_event_reference', $definition->sourceEventReference)->whereNull('linked_journal_id');
             if ($journal !== null) {
                 $sourceEvent->where('id', '<>', $journal->value);
             }
@@ -327,7 +327,8 @@ final readonly class CommercialLedgerStore
             $this->postingContracts->verifyOriginal($definition);
             $this->assertLedgerContext($definition, false);
             if (DB::table('commercial_ledger_journals')->where('context_reference', $definition->contextReference)
-                ->where('source_event_reference', $definition->sourceEventReference)->exists()) {
+                ->where('source_event_reference', $definition->sourceEventReference)
+                ->whereNull('linked_journal_id')->exists()) {
                 throw new InvalidArgumentException('Commercial ledger source event already has a journal.');
             }
             $journal = CanonicalIdentifier::generate();
@@ -485,7 +486,8 @@ final readonly class CommercialLedgerStore
                 $this->assertReversal($definition);
             }
             $sourceEvent = DB::table('commercial_ledger_journals')->where('context_reference', $posting->contextReference)
-                ->where('source_event_reference', $posting->sourceEventReference);
+                ->where('source_event_reference', $posting->sourceEventReference)
+                ->where('linked_journal_id', $definition->originalJournal->value);
             if ($journal !== null) {
                 $sourceEvent->where('id', '<>', $journal->value);
             }
