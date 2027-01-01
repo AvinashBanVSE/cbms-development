@@ -35,12 +35,12 @@ final readonly class VerifiedCustomerExportFileRetrieval
                 break;
             }
         }
-        if ($file === null || $access->reference->key() !== $file->objectReference->key()) {
+        if ($file === null || $access->reference->key() !== $file->objectReferenceForAuthorizedRetrieval()->key()) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
 
         $content = $this->content->read($access, 'customer export file download');
-        if ($content->reference->key() !== $file->objectReference->key()
+        if ($content->reference->key() !== $file->objectReferenceForAuthorizedRetrieval()->key()
             || $content->version !== $file->objectVersion
             || $content->contentLength !== $file->contentLength
             || ! hash_equals($file->sha256, $content->sha256)) {

@@ -24,16 +24,17 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     {
         $manifest = $this->manifest([]);
         $file = $manifest->files[0];
-        $reader = new FakeCustomerExportContentReader($file->objectReference, $file->objectVersion,
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
         $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
             $manifest,
             $file->fileId,
-            $this->access($file->objectReference),
+            $this->access($reference),
             $this->evidence(),
         );
 
-        self::assertSame($file->objectReference, $content->reference);
+        self::assertSame($reference, $content->reference);
         self::assertSame($file->objectVersion, $content->version);
         self::assertTrue($reader->wasRead);
         fclose($content->stream);
@@ -42,12 +43,13 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_incomplete_manifest_unresolved_authority_or_wrong_object_is_never_read(): void
     {
         $file = $this->manifest([])->files[0];
-        $reader = new FakeCustomerExportContentReader($file->objectReference, $file->objectVersion,
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
         $retrieval = new VerifiedCustomerExportFileRetrieval($reader);
 
-        foreach ([[$this->manifest(['record:failed']), $this->evidence(), $file->objectReference],
-            [$this->manifest([]), new CustomerExportDownloadEvidence(null, true, true, true, true), $file->objectReference],
+        foreach ([[$this->manifest(['record:failed']), $this->evidence(), $reference],
+            [$this->manifest([]), new CustomerExportDownloadEvidence(null, true, true, true, true), $reference],
             [$this->manifest([]), $this->evidence(), ObjectStorageReference::fromStrings('exports', 'other-object')]] as [$manifest, $evidence, $reference]) {
             try {
                 $retrieval->retrieve($manifest, $file->fileId, $this->access($reference), $evidence);
@@ -64,12 +66,13 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     {
         $manifest = $this->manifest([]);
         $file = $manifest->files[0];
-        $reader = new FakeCustomerExportContentReader($file->objectReference, $file->objectVersion + 1,
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion + 1,
             $file->contentLength, $file->sha256);
 
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
-                $manifest, $file->fileId, $this->access($file->objectReference), $this->evidence(),
+                $manifest, $file->fileId, $this->access($reference), $this->evidence(),
             );
             self::fail('Mismatched export object version was returned.');
         } catch (InvalidArgumentException $exception) {

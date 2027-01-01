@@ -31,6 +31,7 @@ final class CustomerExportManifestTest extends TestCase
         self::assertSame(['record:unavailable-7'], $verified->missingOrFailedReferences);
         self::assertFalse($verified->isCompleteForAuthorizedScope());
         self::assertSame('file:export-1', $verified->files[0]->fileId);
+        self::assertStringNotContainsString('internal-object', json_encode($verified, JSON_THROW_ON_ERROR));
     }
 
     public function test_manifest_rejects_ambiguous_scope_and_content_coverage(): void

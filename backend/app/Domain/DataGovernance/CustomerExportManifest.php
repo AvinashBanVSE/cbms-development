@@ -81,7 +81,7 @@ final readonly class CustomerExportManifest
             }
             $files[] = [
                 $file->fileId,
-                $file->objectReference->key(),
+                $file->objectReferenceForAuthorizedRetrieval()->key(),
                 $file->objectVersion,
                 $file->contentLength,
                 $file->sha256,

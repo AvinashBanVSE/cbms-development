@@ -12,7 +12,7 @@ final readonly class CustomerExportFile
 {
     public function __construct(
         public string $fileId,
-        public ObjectStorageReference $objectReference,
+        private ObjectStorageReference $objectReference,
         public int $objectVersion,
         public int $contentLength,
         public string $sha256,
@@ -25,5 +25,10 @@ final readonly class CustomerExportFile
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $provenanceReference) !== 1) {
             throw new InvalidArgumentException('Customer export file evidence is unavailable.');
         }
+    }
+
+    public function objectReferenceForAuthorizedRetrieval(): ObjectStorageReference
+    {
+        return $this->objectReference;
     }
 }
