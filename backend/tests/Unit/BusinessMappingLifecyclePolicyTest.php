@@ -18,6 +18,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class BusinessMappingLifecyclePolicyTest extends TestCase
 {
@@ -144,8 +145,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
                     'Independent request',
                 );
                 self::fail('Existing live pair was accepted for another request.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
 
@@ -166,8 +167,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
                     'Independent request',
                 );
                 self::fail('Inactive or ineligible endpoint was accepted.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
 
@@ -184,9 +185,56 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
                 'Independent request',
             );
             self::fail('Request expiry was not after creation.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
+    }
+
+    public function test_mapping_actor_and_reason_evidence_respects_persisted_character_bounds(): void
+    {
+        [, $distributor, $shop] = $this->endpoints();
+        $now = new DateTimeImmutable('2026-12-31T11:00:00Z');
+        $expiresAt = new DateTimeImmutable('2027-01-07T11:00:00Z');
+
+        foreach ([
+            ['actor:'.str_repeat('a', 147), 'Valid reason'],
+            ['actor:valid', str_repeat('r', 501)],
+        ] as [$actorReference, $reason]) {
+            try {
+                BusinessMappingLifecyclePolicy::initiate(
+                    $distributor,
+                    $shop,
+                    [],
+                    $now,
+                    $expiresAt,
+                    $this->id(),
+                    $this->id(),
+                    $actorReference,
+                    $reason,
+                );
+                self::fail('Oversized mapping evidence was accepted.');
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
+            }
+        }
+
+        $mapping = $this->mapping(BusinessMappingPair::from(
+            $distributor->id,
+            BusinessKind::Distributor,
+            $shop->id,
+            BusinessKind::Shop,
+        ));
+        $this->expectException(InvalidArgumentException::class);
+        BusinessMappingLifecyclePolicy::decide(
+            $mapping,
+            BusinessMappingAction::Withdraw,
+            BusinessMappingActor::business($mapping->initiatorId, 'actor:initiator'),
+            $distributor,
+            $shop,
+            $now,
+            $this->id(),
+            str_repeat('r', 501),
+        );
     }
 
     public function test_pair_identity_is_direction_independent_and_rejects_wrong_endpoint_types(): void
@@ -231,8 +279,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
                 '2026-12-31T12:00:00Z',
             );
             self::fail('Acceptance at the expiry instant was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         [$pair, $distributor, $shop] = $this->endpoints(BusinessState::Active, BusinessState::Active, true, false);
@@ -241,8 +289,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
             $this->decide($mapping, BusinessMappingAction::Accept,
                 BusinessMappingActor::business($mapping->recipientId, 'actor:recipient'), $distributor, $shop);
             self::fail('Ineligible endpoint was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         [$pair, $distributor, $shop] = $this->endpoints(BusinessState::Active, BusinessState::Suspended);
@@ -251,8 +299,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
             $this->decide($mapping, BusinessMappingAction::Accept,
                 BusinessMappingActor::business($mapping->recipientId, 'actor:recipient'), $distributor, $shop);
             self::fail('Inactive endpoint was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 
@@ -337,8 +385,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
             $this->decide($pending, BusinessMappingAction::Accept,
                 BusinessMappingActor::business($pending->initiatorId, 'actor:initiator'), $distributor, $shop);
             self::fail('Initiator accepted its own request.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         $terminated = $this->mapping($pair, BusinessMappingState::Terminated);
@@ -346,8 +394,8 @@ final class BusinessMappingLifecyclePolicyTest extends TestCase
             $this->decide($terminated, BusinessMappingAction::Reactivate,
                 BusinessMappingActor::system('system:endpoint-lifecycle'), $distributor, $shop);
             self::fail('Terminated mapping was reactivated.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 }

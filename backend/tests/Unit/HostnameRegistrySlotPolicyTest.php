@@ -106,6 +106,13 @@ final class HostnameRegistrySlotPolicyTest extends TestCase
         $owner = $this->owner();
 
         try {
+            $this->registration($owner, 'untracked-active.example', HostnameMappingSlot::Primary, HostnameMappingState::Active, false);
+            self::fail('An Active mapping was allowed to lack activation history.');
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
+        }
+
+        try {
             $this->registration(
                 $owner,
                 'candidate.example',
