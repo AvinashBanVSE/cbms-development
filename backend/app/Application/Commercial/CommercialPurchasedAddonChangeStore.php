@@ -26,14 +26,24 @@ final readonly class CommercialPurchasedAddonChangeStore
     ): CanonicalIdentifier {
         return DB::transaction(function () use ($definition, $actor, $reason): CanonicalIdentifier {
             SecurityChangeFence::acquire();
-            $addon = DB::table('commercial_purchased_addons')->where('id', $definition->currentAddon->value)
-                ->lockForUpdate()->first();
-            if ($addon === null) {
+            $scope = DB::table('commercial_purchased_addons')->where('id', $definition->currentAddon->value)
+                ->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 throw new InvalidArgumentException('Purchased add-on cancellation source is unavailable.');
             }
-            $subject = $this->stringValue($this->rowValue($addon, 'subject_reference'), 'Purchased add-on subject');
-            $accountReference = $this->stringValue($this->rowValue($addon, 'commercial_account_reference'),
+            $subject = $this->stringValue($this->rowValue($scope, 'subject_reference'), 'Purchased add-on subject');
+            $accountReference = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
                 'Purchased add-on account');
+            CommercialEntitlementScopeLock::acquire($subject, $accountReference);
+            $addon = DB::table('commercial_purchased_addons')->where('id', $definition->currentAddon->value)
+                ->lockForUpdate()->first();
+            if ($addon === null
+                || $this->stringValue($this->rowValue($addon, 'subject_reference'), 'Purchased add-on subject')
+                    !== $subject
+                || $this->stringValue($this->rowValue($addon, 'commercial_account_reference'), 'Purchased add-on account')
+                    !== $accountReference) {
+                throw new InvalidArgumentException('Purchased add-on cancellation source is unavailable.');
+            }
             $account = DB::table('commercial_accounts')->where('stable_reference', $accountReference)->first();
             if ($account === null) {
                 throw new InvalidArgumentException('Purchased add-on cancellation account is unavailable.');
@@ -129,10 +139,24 @@ final readonly class CommercialPurchasedAddonChangeStore
     ): int {
         return DB::transaction(function () use ($order, $expectedRevision, $actor, $reason): int {
             SecurityChangeFence::acquire();
+            $scope = DB::table('commercial_orders')->where('id', $order->value)
+                ->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
+                throw new InvalidArgumentException('Scheduled Purchased Add-on change is unavailable for withdrawal.');
+            }
+            $subject = $this->stringValue($this->rowValue($scope, 'subject_reference'), 'Commercial order subject');
+            $accountReference = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
+                'Commercial order account');
             $row = DB::table('commercial_orders')->where('id', $order->value)->lockForUpdate()->first();
             if ($row === null) {
                 throw new InvalidArgumentException('Scheduled Purchased Add-on change is unavailable for withdrawal.');
             }
+            if ($this->stringValue($this->rowValue($row, 'subject_reference'), 'Commercial order subject') !== $subject
+                || $this->stringValue($this->rowValue($row, 'commercial_account_reference'), 'Commercial order account')
+                    !== $accountReference) {
+                throw new InvalidArgumentException('Scheduled Purchased Add-on change is unavailable for withdrawal.');
+            }
+            CommercialEntitlementScopeLock::acquire($subject, $accountReference);
             $orderSnapshot = $this->orders->snapshot($order);
             $operation = $this->stringValue($orderSnapshot['operation_reference'] ?? null,
                 'Commercial order operation');

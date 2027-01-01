@@ -917,6 +917,37 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame('active', $addons->snapshot($addon)['state']);
     }
 
+    public function test_scheduled_addon_withdrawal_rejects_order_bound_to_another_entitlement_scope(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures();
+        $addon = $addons->createPending($this->definition($subscription), $actor,
+            'create Add-on for withdrawal scope binding');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Add-on for withdrawal scope binding');
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
+        $order = $changes->createCancellationDraft(new CommercialPurchasedAddonCancellationDefinition(
+            $addon, 2, 'addon:cancellation:withdraw-scope-binding'), $actor,
+            'schedule Add-on cancellation for scope binding');
+        $orders->submit($order, 1, $actor, 'submit Add-on cancellation for scope binding');
+        DB::table('commercial_orders')->where('id', $order->value)
+            ->update(['subject_reference' => 'organization:different-scope']);
+
+        try {
+            $changes->withdrawBeforeEffectiveTime($order, 2, $actor,
+                'reject Add-on cancellation withdrawal across scopes');
+            self::fail('A cancellation order bound to another entitlement scope was withdrawn.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Scheduled Purchased Add-on source is unavailable for withdrawal.',
+                $exception->getMessage());
+        }
+
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+        self::assertSame(2, DB::table('commercial_purchased_addon_history')->where('addon_id', $addon->value)->count());
+    }
+
     public function test_addon_creation_rejects_changed_terms_under_the_same_idempotency_key(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures();
