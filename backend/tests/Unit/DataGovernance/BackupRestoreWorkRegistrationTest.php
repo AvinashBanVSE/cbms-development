@@ -120,7 +120,8 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
     ): BackupRestoreSafetyEvidence {
         return new BackupRestoreSafetyEvidence(
             $operation, $source->backupId, $source->fingerprint(), $context, $version,
-            true, true, true, true, true, true, true, true, true, true, 'reconciliation:restore-safety-1',
+            true, true, true, true, true, true, true, true, true, true, true,
+            'reconciliation:restore-safety-1',
         );
     }
 }

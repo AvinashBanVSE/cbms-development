@@ -38,6 +38,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         self::assertTrue($plan->publicationAuthorityRequiredSeparately);
         self::assertTrue($plan->requiresCurrentRestrictionAndHoldRevalidation);
         self::assertTrue($plan->requiresIndependentRevocationAndDisposalFenceReconciliation);
+        self::assertTrue($plan->requiresDisposalMarkersAndBackupResidualReconciliation);
         self::assertTrue($plan->requiresCredentialAndSetupProofReconciliation);
     }
 
@@ -45,6 +46,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
     {
         $fields = [
             'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
+            'disposalMarkersAndBackupResidualsReconciled',
             'affectedCredentialsAndSetupProofsReconciled', 'currentRestrictionsAndHoldsApplied',
             'pendingExternalOperationsReplaySuppressed',
             'historyAuditAndLedgerReconciled', 'tenantIdentityAndOwnershipPreserved', 'sideEffectsInhibited',
@@ -168,6 +170,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
     ): BackupRestoreSafetyEvidence {
         $fields = array_fill_keys([
             'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
+            'disposalMarkersAndBackupResidualsReconciled',
             'affectedCredentialsAndSetupProofsReconciled', 'currentRestrictionsAndHoldsApplied',
             'pendingExternalOperationsReplaySuppressed',
             'historyAuditAndLedgerReconciled', 'tenantIdentityAndOwnershipPreserved', 'sideEffectsInhibited',
