@@ -265,12 +265,12 @@ final class SupportNotificationEventOccurrenceProjectorTest extends TestCase imp
             );
             $responsibilities->assign(
                 CanonicalIdentifier::generate(), $ticket, 1, 'ASSIGN-EVENT-004', 'desk-event-4',
-                'queue-event-4', 'agent-event-4', 'support-event-assignment-4', $actor,
+                'queue-event-4', 'agent-event-4', 'assignment-eligibility.fixture', 'support-event-assignment-4', $actor,
                 'assign support event ticket',
             );
             $responsibilities->assign(
                 $replacement, $ticket, 1, 'ASSIGN-EVENT-004B', 'desk-event-4b',
-                'queue-event-4b', 'agent-event-4b', 'support-event-assignment-4b', $actor,
+                'queue-event-4b', 'agent-event-4b', 'assignment-eligibility.fixture', 'support-event-assignment-4b', $actor,
                 'replace support event ticket assignment',
             );
         });

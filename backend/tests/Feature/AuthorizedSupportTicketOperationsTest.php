@@ -547,6 +547,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         DB::transaction(fn () => (new SupportResponsibilityLedger)->assign(
             CanonicalIdentifier::generate(), $ticket, $revision,
             'assignment-'.$ticket->value, 'desk-eligible', 'queue-eligible', $actor->value,
+            'assignment-eligibility.fixture',
             'test-assignment-'.$ticket->value, $actor, 'synthetic eligible Support assignment',
         ));
     }

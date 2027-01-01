@@ -6,7 +6,7 @@ namespace App\Application\Support;
 
 use InvalidArgumentException;
 
-/** Until a registered desk/queue and current agent authority source is integrated, assignment is denied. */
+/** Explicit deny fallback when current desk, queue or agent authority is not available. */
 final class FailClosedSupportResponsibilityAssignmentEligibilityResolver implements SupportResponsibilityAssignmentEligibilityResolver
 {
     public function resolve(

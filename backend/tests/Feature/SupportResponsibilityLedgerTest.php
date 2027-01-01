@@ -35,7 +35,7 @@ final class SupportResponsibilityLedgerTest extends TestCase
             foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $index => $reason) {
                 try {
                     $responsibilities->assign(CanonicalIdentifier::generate(), $ticket, 1,
-                        'ASN-UNSAFE-'.$index, 'desk-50', 'queue-50', null,
+                        'ASN-UNSAFE-'.$index, 'desk-50', 'queue-50', null, 'assignment-eligibility.fixture',
                         'support-assignment-unsafe-'.$index, $actor, $reason);
                     self::fail('A control character was accepted in a support assignment reason.');
                 } catch (InvalidArgumentException $exception) {
@@ -45,21 +45,38 @@ final class SupportResponsibilityLedgerTest extends TestCase
             self::assertSame(0, DB::table('support_ticket_responsibilities')->where('ticket_id', $ticket->value)->count());
             $responsibilities->assign(
                 $first, $ticket, 1, 'ASN-000001', 'desk-50', 'queue-50', null,
-                'support-assignment-key-50', $actor, 'assign first desk and queue',
+                'assignment-eligibility.fixture', 'support-assignment-key-50', $actor, 'assign first desk and queue',
             );
             $responsibilities->assign(
                 $first, $ticket, 1, 'ASN-000001', 'desk-50', 'queue-50', null,
-                'support-assignment-key-50', $actor, 'replay first assignment',
+                'assignment-eligibility.fixture', 'support-assignment-key-50', $actor, 'replay first assignment',
             );
+            try {
+                $responsibilities->assign(
+                    $first, $ticket, 1, 'ASN-000001', 'desk-50', 'queue-50', null,
+                    'assignment-eligibility.changed', 'support-assignment-key-50', $actor,
+                    'reject changed eligibility replay',
+                );
+                self::fail('A changed assignment eligibility proof was accepted on replay.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support assignment idempotency binding conflicts.', $exception->getMessage());
+            }
             $responsibilities->assign(
                 $second, $ticket, 1, 'ASN-000002', 'desk-50', 'queue-51', 'agent-50',
-                'support-assignment-key-51', $actor, 'reassign queue and agent',
+                'assignment-eligibility.fixture', 'support-assignment-key-51', $actor, 'reassign queue and agent',
             );
 
             self::assertSame(2, DB::table('support_ticket_responsibilities')->where('ticket_id', $ticket->value)->count());
             self::assertSame(1, DB::table('support_ticket_responsibilities')->where('ticket_id', $ticket->value)
                 ->whereNull('ended_at')->count());
-            self::assertSame('queue-51', DB::table('support_ticket_responsibilities')->where('id', $second->value)->value('queue_reference'));
+            $current = DB::table('support_ticket_responsibilities')->where('id', $second->value)->first();
+            self::assertNotNull($current);
+            self::assertSame('queue-51', $current->queue_reference);
+            self::assertSame('assignment-eligibility.fixture', $current->assignment_eligibility_evidence_reference);
+            $history = json_decode((string) DB::table('support_ticket_responsibility_history')
+                ->where('responsibility_id', $second->value)->where('action', 'assigned')->value('snapshot'), true,
+                flags: JSON_THROW_ON_ERROR);
+            self::assertSame('assignment-eligibility.fixture', $history['assignment_eligibility_evidence_reference'] ?? null);
             self::assertSame(3, DB::table('support_ticket_responsibility_history')->count());
         });
     }
@@ -82,7 +99,7 @@ final class SupportResponsibilityLedgerTest extends TestCase
             $tickets->transition($ticket, 2, SupportTicketState::Resolved, $actor, 'resolve ticket');
             $responsibilities->assign(
                 CanonicalIdentifier::generate(), $ticket, 2, 'ASN-000003', 'desk-51', 'queue-51', null,
-                'support-assignment-key-52', $actor, 'reject stale assignment',
+                'assignment-eligibility.fixture', 'support-assignment-key-52', $actor, 'reject stale assignment',
             );
         });
     }

@@ -305,6 +305,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
             (new SupportResponsibilityLedger)->assign(
                 $assignment, $ticket, 1, 'support-assignment-'.strtolower(substr($assignment->value, 0, 32)),
                 'provider-desk-fixture', 'provider-queue-fixture', $account->value,
+                'assignment-eligibility.fixture',
                 'support-assignment-key-'.strtolower(substr($assignment->value, 0, 32)), $actor,
                 'assign synthetic provider agent',
             );

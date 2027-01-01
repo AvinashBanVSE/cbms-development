@@ -100,7 +100,7 @@ final class DatabaseNotificationAssignmentRecipientEligibilityReaderTest extends
         DB::transaction(function () use ($ticket, $agent, $actor): void {
             (new SupportResponsibilityLedger)->assign(
                 CanonicalIdentifier::generate(), $ticket, 1, 'ASN-000083', 'fixture-desk',
-                'replacement-queue', $agent->value, 'notification-assignment-key-83',
+                'replacement-queue', $agent->value, 'assignment-eligibility.fixture', 'notification-assignment-key-83',
                 $actor, 'reassign isolated responsibility fixture',
             );
         });
@@ -164,6 +164,7 @@ final class DatabaseNotificationAssignmentRecipientEligibilityReaderTest extends
             (new SupportResponsibilityLedger)->assign(
                 $assignment, $ticket, 1, $withAgent ? 'ASN-000081' : 'ASN-000082',
                 'fixture-desk', 'fixture-queue', $withAgent ? $agent->value : null,
+                'assignment-eligibility.fixture',
                 $withAgent ? 'notification-assignment-key-81' : 'notification-assignment-key-82',
                 $actor, 'create isolated responsibility fixture',
             );

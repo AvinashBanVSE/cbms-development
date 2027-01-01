@@ -22,6 +22,7 @@ final readonly class SupportResponsibilityLedger
         string $deskReference,
         string $queueReference,
         ?string $agentReference,
+        string $eligibilityEvidenceReference,
         string $idempotencyKey,
         CanonicalIdentifier $actor,
         string $reason,
@@ -33,6 +34,8 @@ final readonly class SupportResponsibilityLedger
         if ($agentReference !== null) {
             $this->requireReference($agentReference, 150, 'Support agent reference is unavailable.');
         }
+        $this->requireReference($eligibilityEvidenceReference, 255,
+            'Support assignment eligibility evidence is unavailable.');
         if ($ticketRevision < 1) {
             throw new InvalidArgumentException('Support assignment ticket revision is unavailable.');
         }
@@ -55,7 +58,8 @@ final readonly class SupportResponsibilityLedger
                 || DatabaseRow::string($existing, 'assignment_reference') !== $assignmentReference
                 || DatabaseRow::string($existing, 'desk_reference') !== $deskReference
                 || DatabaseRow::string($existing, 'queue_reference') !== $queueReference
-                || DatabaseRow::nullableString($existing, 'agent_reference') !== $agentReference) {
+                || DatabaseRow::nullableString($existing, 'agent_reference') !== $agentReference
+                || DatabaseRow::nullableString($existing, 'assignment_eligibility_evidence_reference') !== $eligibilityEvidenceReference) {
                 throw new InvalidArgumentException('Support assignment idempotency binding conflicts.');
             }
 
@@ -75,13 +79,15 @@ final readonly class SupportResponsibilityLedger
         $now = now();
         if ($current !== null) {
             $currentId = DatabaseRow::string($current, 'id');
-            $this->history($currentId, 2, 'ended', $actor, $reason, $this->snapshotRow($current, $now));
+            $this->history($currentId, 2, 'ended', $actor, $reason,
+                $this->snapshotRow($current, $now));
             DB::table('support_ticket_responsibilities')->where('id', $currentId)->update(['ended_at' => $now]);
         }
         DB::table('support_ticket_responsibilities')->insert([
             'id' => $responsibility->value, 'ticket_id' => $ticket->value, 'ticket_revision' => $ticketRevision,
             'assignment_reference' => $assignmentReference, 'desk_reference' => $deskReference,
             'queue_reference' => $queueReference, 'agent_reference' => $agentReference,
+            'assignment_eligibility_evidence_reference' => $eligibilityEvidenceReference,
             'started_at' => $now, 'ended_at' => null, 'idempotency_key' => $idempotencyKey,
             'actor_reference' => $actor->value, 'reason' => $reason,
         ]);
@@ -89,6 +95,7 @@ final readonly class SupportResponsibilityLedger
             'id' => $responsibility->value, 'ticket_id' => $ticket->value, 'ticket_revision' => $ticketRevision,
             'assignment_reference' => $assignmentReference, 'desk_reference' => $deskReference,
             'queue_reference' => $queueReference, 'agent_reference' => $agentReference,
+            'assignment_eligibility_evidence_reference' => $eligibilityEvidenceReference,
             'started_at' => $now->toISOString(), 'ended_at' => null,
         ]);
 
@@ -119,6 +126,9 @@ final readonly class SupportResponsibilityLedger
             'desk_reference' => DatabaseRow::string($row, 'desk_reference'),
             'queue_reference' => DatabaseRow::string($row, 'queue_reference'),
             'agent_reference' => DatabaseRow::nullableString($row, 'agent_reference'),
+            'assignment_eligibility_evidence_reference' => DatabaseRow::nullableString(
+                $row, 'assignment_eligibility_evidence_reference',
+            ),
         ];
     }
 
@@ -132,6 +142,9 @@ final readonly class SupportResponsibilityLedger
             'desk_reference' => DatabaseRow::string($row, 'desk_reference'),
             'queue_reference' => DatabaseRow::string($row, 'queue_reference'),
             'agent_reference' => DatabaseRow::nullableString($row, 'agent_reference'),
+            'assignment_eligibility_evidence_reference' => DatabaseRow::nullableString(
+                $row, 'assignment_eligibility_evidence_reference',
+            ),
             'started_at' => DatabaseRow::string($row, 'started_at'),
             'ended_at' => $endedAt instanceof DateTimeInterface ? $endedAt->format(DATE_ATOM) : $endedAt,
         ];
