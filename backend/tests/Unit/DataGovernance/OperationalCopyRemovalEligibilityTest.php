@@ -108,9 +108,10 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
     public function test_copy_removal_requires_exact_logical_archive_coverage_and_registered_context(): void
     {
         foreach ([
-            [ObjectStorageLogicalReference::fromStrings('business', 'other-record'), $this->purpose()],
-            [$this->logicalTarget(), $this->purposeWithContexts(['unit'])],
-        ] as [$logicalTarget, $purpose]) {
+            [$this->logicalTarget(), $this->purpose(), $this->verifiedArchive('unit')],
+            [ObjectStorageLogicalReference::fromStrings('business', 'other-record'), $this->purpose(), $this->verifiedArchive()],
+            [$this->logicalTarget(), $this->purposeWithContexts(['unit']), $this->verifiedArchive()],
+        ] as [$logicalTarget, $purpose, $archive]) {
             try {
                 OperationalCopyRemovalEligibility::plan(
                     CanonicalIdentifier::generate(),
@@ -119,7 +120,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
                     ObjectStorageObjectKind::Original,
                     1,
                     $purpose,
-                    $this->verifiedArchive(),
+                    $archive,
                     false,
                     null,
                     $this->disposalEvidence(),
@@ -131,10 +132,10 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         }
     }
 
-    private function archive(): ArchiveManifest
+    private function archive(string $scope = 'business'): ArchiveManifest
     {
         return new ArchiveManifest(
-            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $scope, 'organization',
             new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
             'json_v1', 'adapter_v1', 'key:archive:v1',
             [new ArchiveManifestSegment(
@@ -145,9 +146,9 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         );
     }
 
-    private function verifiedArchive(): ArchiveManifest
+    private function verifiedArchive(string $scope = 'business'): ArchiveManifest
     {
-        $archive = $this->archive();
+        $archive = $this->archive($scope);
 
         return $archive->withVerification(new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $archive->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'),

@@ -39,6 +39,7 @@ final class OperationalCopyRemovalEligibility
             || $expectedTargetVersion < 1
             || ! $purpose->archiveEligible
             || ! in_array($archive->sourceContext, $purpose->contexts, true)
+            || $archive->scope !== $targetLogicalReference->scope
             || ! $archive->isVerified()
             || ! $archive->containsLogicalReference($targetLogicalReference)
             || ($closureRelated && $offboardingWindow !== OffboardingWindowOutcome::CompletedForFurtherEvaluation)
