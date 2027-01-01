@@ -22,11 +22,13 @@ final class CustomerExportManifestWorkBinding
             'schema:'.$request->schemaVersion,
             'scope:'.hash('sha256', $request->scopeReference),
             'selection:'.$request->selectionFingerprint,
+            'request_authority:'.$request->authorityEvidenceReference,
             'request_audit:'.$request->auditEvidenceReference,
         ];
 
         if ($work->kind !== GovernanceWorkKind::ScopedExport
             || $work->logicalOperationId->value !== $request->operationId->value
+            || $work->authorityEvidenceReference !== $request->authorityEvidenceReference
             || $work->sourceScope->key() !== $request->scopeReference
             || $work->targetScope !== null
             || $work->sourceCutoff != $request->sourceCutoff

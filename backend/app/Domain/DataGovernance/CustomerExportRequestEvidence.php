@@ -24,6 +24,7 @@ final readonly class CustomerExportRequestEvidence
         public ?bool $consistentCutoffAvailable,
         public ?bool $sizeAndProcessingReviewComplete,
         public ?bool $auditAvailable,
+        public ?string $authorityEvidenceReference,
         public ?string $auditEvidenceReference,
     ) {}
 
@@ -48,6 +49,8 @@ final readonly class CustomerExportRequestEvidence
             && $this->consistentCutoffAvailable === true
             && $this->sizeAndProcessingReviewComplete === true
             && $this->auditAvailable === true
+            && $this->authorityEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $this->authorityEvidenceReference) === 1
             && $this->auditEvidenceReference !== null
             && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->auditEvidenceReference) === 1;
     }

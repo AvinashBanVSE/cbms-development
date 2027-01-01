@@ -27,6 +27,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
 
         CustomerExportManifestWorkBinding::assertCompletes($work, $request, $this->manifest($request));
         self::assertContains('selection:'.$request->selectionFingerprint, $work->versionReferences);
+        self::assertContains('request_authority:'.$request->authorityEvidenceReference, $work->versionReferences);
         self::assertContains('request_audit:'.$request->auditEvidenceReference, $work->versionReferences);
     }
 
@@ -42,6 +43,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
                 $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
                 ['business.other'], $request->sourceCutoff,
             ),
+            $request->authorityEvidenceReference,
             $request->auditEvidenceReference,
         );
 
@@ -93,6 +95,54 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
         }
     }
 
+    public function test_manifest_cannot_complete_work_without_the_request_authority_reference(): void
+    {
+        [$request, $work] = $this->registeredWork();
+        $referencesWithoutAuthority = array_values(array_filter(
+            $work->versionReferences,
+            static fn (string $reference): bool => $reference !== 'request_authority:'.$request->authorityEvidenceReference,
+        ));
+        $workWithoutAuthority = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            $work->selectionFingerprint, $work->authorityEvidenceReference, $referencesWithoutAuthority,
+            $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+
+        try {
+            CustomerExportManifestWorkBinding::assertCompletes($workWithoutAuthority, $request, $this->manifest($request));
+            self::fail('Export manifest completed work without its request authority reference.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Customer export manifest cannot complete unrelated or incomplete work.',
+                $exception->getMessage(),
+            );
+        }
+    }
+
+    public function test_manifest_cannot_complete_work_with_another_request_authority_reference(): void
+    {
+        [$request, $work] = $this->registeredWork();
+        $workWithOtherAuthority = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            $work->selectionFingerprint, 'export_authority:another-request',
+            $work->versionReferences, $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+
+        try {
+            CustomerExportManifestWorkBinding::assertCompletes(
+                $workWithOtherAuthority,
+                $request,
+                $this->manifest($request),
+            );
+            self::fail('Manifest completed work with authority evidence from another request.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Customer export manifest cannot complete unrelated or incomplete work.',
+                $exception->getMessage(),
+            );
+        }
+    }
+
     /** @return array{CustomerExportRequestPlan, ControlledGovernanceWork} */
     private function registeredWork(): array
     {
@@ -104,6 +154,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
             CustomerExportRequestLifecycle::selectionFingerprint(
                 'organization', 'organization:customer-1', 'json_v1', $types, $cutoff,
             ),
+            'export_authority:proof-1',
             'audit:export-request-1',
         );
         $work = CustomerExportWorkRegistration::preparePending(

@@ -78,6 +78,18 @@ final class CustomerExportRequestLifecycleTest extends TestCase
             }
         }
 
+        foreach ([null, 'https://storage.example/request?token=secret'] as $authorityReference) {
+            try {
+                CustomerExportRequestLifecycle::plan(
+                    $operation, 'organization', $scope->key(), 'json_v1', $types, $cutoff,
+                    $this->evidence($operation, $scope, $cutoff, authorityEvidenceReference: $authorityReference),
+                );
+                self::fail('Export request without a safe authority evidence reference was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Customer export request is not eligible.', $exception->getMessage());
+            }
+        }
+
         $wrongOperation = CanonicalIdentifier::generate();
         try {
             CustomerExportRequestLifecycle::plan(
@@ -85,6 +97,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
                 new CustomerExportRequestEvidence(
                     $wrongOperation, 'organization', $scope->key(), 'json_v1', $fingerprint,
                     true, true, true, true, true, true, true, true, true,
+                    'export_authority:proof-1',
                     'audit:export-request-1',
                 ),
             );
@@ -102,6 +115,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
                 new CustomerExportRequestEvidence(
                     $operation, 'organization', $scope->key(), 'json_v1', $wrongSelectionFingerprint,
                     true, true, true, true, true, true, true, true, true,
+                    'export_authority:proof-1',
                     'audit:export-request-1',
                 ),
             );
@@ -138,6 +152,15 @@ final class CustomerExportRequestLifecycleTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Customer export work registration is unavailable.', $exception->getMessage());
         }
+
+        try {
+            CustomerExportWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $plan, $scope, 'export_authority:another-request',
+            );
+            self::fail('Export work was registered with authority evidence from another request.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export work registration is unavailable.', $exception->getMessage());
+        }
     }
 
     private function plan(
@@ -157,6 +180,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
         GovernanceWorkScope $scope,
         DateTimeImmutable $cutoff,
         ?array $values = null,
+        ?string $authorityEvidenceReference = 'export_authority:proof-1',
         ?string $auditEvidenceReference = 'audit:export-request-1',
     ): CustomerExportRequestEvidence {
         $fingerprint = CustomerExportRequestLifecycle::selectionFingerprint(
@@ -170,6 +194,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
             $gate('classificationAndDisclosureReviewed'), $gate('selectedTypesRegistered'),
             $gate('dependencyInventoryComplete'), $gate('retentionAndLegalRestrictionsChecked'),
             $gate('consistentCutoffAvailable'), $gate('sizeAndProcessingReviewComplete'), $gate('auditAvailable'),
+            $authorityEvidenceReference,
             $auditEvidenceReference,
         );
     }

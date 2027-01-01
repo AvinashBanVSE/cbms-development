@@ -20,7 +20,8 @@ final class CustomerExportWorkRegistration
         GovernanceWorkScope $sourceScope,
         string $authorityEvidenceReference,
     ): ControlledGovernanceWork {
-        if ($sourceScope->key() !== $plan->scopeReference) {
+        if ($sourceScope->key() !== $plan->scopeReference
+            || $authorityEvidenceReference !== $plan->authorityEvidenceReference) {
             throw new InvalidArgumentException('Customer export work registration is unavailable.');
         }
 
@@ -36,6 +37,7 @@ final class CustomerExportWorkRegistration
                 'schema:'.$plan->schemaVersion,
                 'scope:'.hash('sha256', $plan->scopeReference),
                 'selection:'.$plan->selectionFingerprint,
+                'request_authority:'.$plan->authorityEvidenceReference,
                 'request_audit:'.$plan->auditEvidenceReference,
             ],
             $plan->sourceCutoff,
