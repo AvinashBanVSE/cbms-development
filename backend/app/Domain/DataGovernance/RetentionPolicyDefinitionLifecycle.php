@@ -22,7 +22,7 @@ final class RetentionPolicyDefinitionLifecycle
         RetentionPolicyDefinitionState $to,
         RetentionPolicyDefinitionEvidence $evidence,
     ): RetentionPolicyDefinitionTransitionPlan {
-        if ($expectedVersion < 1 || ! self::allowed($from, $to)
+        if ($expectedVersion < 1 || $expectedVersion === PHP_INT_MAX || ! self::allowed($from, $to)
             || ! $evidence->appliesTo($definitionId, $expectedVersion, $from, $to)
             || $evidence->existingProtectionMaintained !== true) {
             throw new InvalidArgumentException('Retention policy definition transition is not eligible.');

@@ -147,6 +147,34 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
         }
     }
 
+    #[Test]
+    public function transition_rejects_a_definition_version_that_cannot_advance(): void
+    {
+        $definitionId = CanonicalIdentifier::generate();
+        $from = RetentionPolicyDefinitionState::Draft;
+        $to = RetentionPolicyDefinitionState::Active;
+
+        try {
+            RetentionPolicyDefinitionLifecycle::planTransition(
+                $definitionId,
+                PHP_INT_MAX,
+                $from,
+                $to,
+                $this->evidence(
+                    $definitionId,
+                    PHP_INT_MAX,
+                    $from,
+                    $to,
+                    effectivePublishedVersionEligible: true,
+                    activationValidated: true,
+                ),
+            );
+            self::fail('Retention definition transition accepted a version that cannot advance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Retention policy definition transition is not eligible.', $exception->getMessage());
+        }
+    }
+
     private function evidence(
         CanonicalIdentifier $definitionId,
         int $version,
