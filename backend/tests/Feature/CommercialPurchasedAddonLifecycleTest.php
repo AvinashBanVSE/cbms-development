@@ -1415,6 +1415,75 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             DB::table('commercial_purchased_addons')->where('id', $currentAddon->value)->value('state'));
     }
 
+    public function test_compatible_active_capacity_addon_remains_effective_across_base_renewal_lineage(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $currentAddon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.capacity.users',
+            1,
+            'addon:base-renewal:capacity-lineage',
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.capacity.terms.lineage', 'quantity' => 1],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+        ), $actor, 'create capacity Add-on spanning compatible base terms');
+        $addons->transition($currentAddon, 1, CommercialAddonState::Active, $actor,
+            'activate capacity Add-on spanning compatible base terms');
+        $acceptedFingerprint = DB::table('commercial_purchased_addons')->where('id', $currentAddon->value)
+            ->value('accepted_terms_fingerprint');
+
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $renewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $subscription, new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+                'customer.base.addon-test', 1,
+                ['price_reference' => 'approved.price.addon.renewal', 'policy_reference' => 'approved.policy.addon'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'renew base with compatible Capacity Add-on');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::activate($subscriptions, $renewal, 1, $actor,
+            'activate replacement base subscription with compatible Add-on');
+
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+        $existingAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $existingAttempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'existing-capacity', 'request_key' => $existingAttempt->value,
+            'fingerprint' => hash('sha256', $existingAttempt->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        $ledger = new CapacityReservation;
+        $existingAllocation = $ledger->reserve('users.addon-test.pool', 'existing-capacity',
+            $existingAttempt->value, 60);
+        $ledger->convert('users.addon-test.pool', $existingAllocation, $existingAttempt->value);
+
+        $attempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test', 'request_key' => $attempt->value,
+            'fingerprint' => hash('sha256', $attempt->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        $allocation = (new CommercialCapacityReservation($ledger))->reserve(
+            $renewal, 'capacity.addon-test', 'organization:addon-test', $attempt->value, 60,
+        );
+
+        self::assertNotSame('', $allocation);
+        self::assertSame($acceptedFingerprint, DB::table('commercial_purchased_addons')
+            ->where('id', $currentAddon->value)->value('accepted_terms_fingerprint'));
+        self::assertSame($subscription->value, DB::table('commercial_purchased_addons')
+            ->where('id', $currentAddon->value)->value('base_subscription_id'));
+    }
+
     public function test_base_renewal_rejects_an_overlapping_addon_incompatible_with_the_replacement_product(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
