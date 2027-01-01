@@ -37,6 +37,7 @@ final class ServiceProviderMigrationOutcomeLifecycle
             $expectedRelationshipVersion,
             $evidence->actualRelationshipVersion,
             $evidence->outcomeEvidenceReference,
+            $evidence->mandatoryAuditEvidenceReference,
             true,
             true,
             true,

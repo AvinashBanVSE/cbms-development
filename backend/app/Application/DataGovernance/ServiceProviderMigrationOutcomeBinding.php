@@ -27,6 +27,7 @@ final class ServiceProviderMigrationOutcomeBinding
             || $migration->expectedRelationshipVersion !== $outcome->expectedRelationshipVersion
             || $outcome->actualRelationshipVersion !== $evidence->actualRelationshipVersion
             || ! hash_equals($outcome->outcomeEvidenceReference, $evidence->outcomeEvidenceReference)
+            || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $evidence->mandatoryAuditEvidenceReference)
             || ! $outcome->destinationIsCurrentProvider
             || ! $outcome->formerProviderAccessIsFenced
             || ! $outcome->continuityEvidenceIsComplete

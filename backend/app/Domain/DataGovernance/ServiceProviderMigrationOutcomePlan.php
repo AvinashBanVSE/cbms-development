@@ -17,6 +17,7 @@ final readonly class ServiceProviderMigrationOutcomePlan
         public int $expectedRelationshipVersion,
         public int $actualRelationshipVersion,
         public string $outcomeEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
         public bool $destinationIsCurrentProvider,
         public bool $formerProviderAccessIsFenced,
         public bool $continuityEvidenceIsComplete,
