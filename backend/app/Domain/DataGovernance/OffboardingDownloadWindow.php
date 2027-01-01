@@ -7,6 +7,7 @@ namespace App\Domain\DataGovernance;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Throwable;
 
 /**
  * Records the default offboarding access interval after verified readiness and
@@ -20,6 +21,7 @@ final readonly class OffboardingDownloadWindow
         public DateTimeImmutable $packageReadyAt,
         public DateTimeImmutable $availableAt,
         public DateTimeImmutable $closesAt,
+        public ?CanonicalIdentifier $configurationId,
     ) {}
 
     public static function open(
@@ -29,17 +31,31 @@ final readonly class OffboardingDownloadWindow
         bool $packageVerified,
         bool $recipientAuthorityCurrent,
         bool $authorizedAccessAvailable,
+        ?OffboardingDownloadWindowConfiguration $configuration = null,
     ): self {
         if (! $packageVerified || ! $recipientAuthorityCurrent || ! $authorizedAccessAvailable
             || $actuallyAvailableAt < $packageReadyAt) {
             throw new InvalidArgumentException('Offboarding download window is not eligible to open.');
         }
 
+        try {
+            $closesAt = $actuallyAvailableAt->modify(sprintf(
+                '+%d days',
+                $configuration?->durationCalendarDays ?? 30,
+            ));
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException('Offboarding download deadline is not representable.', previous: $exception);
+        }
+        if ($closesAt === false) {
+            throw new InvalidArgumentException('Offboarding download deadline is not representable.');
+        }
+
         return new self(
             $packageId,
             $packageReadyAt,
             $actuallyAvailableAt,
-            $actuallyAvailableAt->modify('+30 days'),
+            $closesAt,
+            $configuration?->configurationId,
         );
     }
 
@@ -70,6 +86,7 @@ final readonly class OffboardingDownloadWindow
             $this->packageReadyAt->format('Y-m-d\\TH:i:s.uP'),
             $this->availableAt->format('Y-m-d\\TH:i:s.uP'),
             $this->closesAt->format('Y-m-d\\TH:i:s.uP'),
+            $this->configurationId?->value,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

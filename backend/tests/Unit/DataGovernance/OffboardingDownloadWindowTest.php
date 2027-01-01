@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\DataGovernance;
 
 use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Domain\DataGovernance\OffboardingDownloadWindowConfiguration;
 use App\Domain\DataGovernance\OffboardingWindowCompletionEvidence;
 use App\Domain\DataGovernance\OffboardingWindowOutcome;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -25,6 +26,42 @@ final class OffboardingDownloadWindowTest extends TestCase
         self::assertSame($readyAt, $window->packageReadyAt);
         self::assertSame($availableAt, $window->availableAt);
         self::assertSame('2026-03-05T14:15:00+05:30', $window->closesAt->format('Y-m-d\TH:i:sP'));
+    }
+
+    public function test_window_uses_an_explicit_contract_and_law_supported_duration(): void
+    {
+        $availableAt = new DateTimeImmutable('2026-02-03T14:15:00+05:30');
+        $configuration = new OffboardingDownloadWindowConfiguration(
+            45,
+            CanonicalIdentifier::generate(),
+            CanonicalIdentifier::generate(),
+            CanonicalIdentifier::generate(),
+            true,
+        );
+        $window = OffboardingDownloadWindow::open(
+            CanonicalIdentifier::generate(), $availableAt->modify('-2 days'), $availableAt,
+            true, true, true, $configuration,
+        );
+
+        self::assertSame('2026-03-20T14:15:00+05:30', $window->closesAt->format('Y-m-d\\TH:i:sP'));
+    }
+
+    public function test_unapproved_or_nonpositive_configured_duration_is_rejected(): void
+    {
+        foreach ([[0, true], [-1, true], [45, false]] as [$duration, $approved]) {
+            try {
+                new OffboardingDownloadWindowConfiguration(
+                    $duration,
+                    CanonicalIdentifier::generate(),
+                    CanonicalIdentifier::generate(),
+                    CanonicalIdentifier::generate(),
+                    $approved,
+                );
+                self::fail('An invalid offboarding window configuration was accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
     }
 
     public function test_window_cannot_open_before_verified_package_readiness_or_authorized_availability(): void
@@ -93,6 +130,37 @@ final class OffboardingDownloadWindowTest extends TestCase
         );
     }
 
+    public function test_completion_evidence_must_reference_the_same_duration_configuration(): void
+    {
+        $availableAt = new DateTimeImmutable('2026-02-03T14:15:00+05:30');
+        $window = OffboardingDownloadWindow::open(
+            CanonicalIdentifier::generate(), $availableAt->modify('-2 days'), $availableAt,
+            true, true, true,
+            new OffboardingDownloadWindowConfiguration(
+                45,
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                true,
+            ),
+        );
+
+        self::assertSame(
+            OffboardingWindowOutcome::AccessUnavailable,
+            $window->evaluate(
+                $window->closesAt,
+                new OffboardingWindowCompletionEvidence(
+                    $window->packageId,
+                    $window->packageReadyAt,
+                    $window->availableAt,
+                    $window->closesAt,
+                    true,
+                    true,
+                ),
+            ),
+        );
+    }
+
     private function window(): OffboardingDownloadWindow
     {
         $readyAt = new DateTimeImmutable('2026-02-01T00:00:00Z');
@@ -109,7 +177,7 @@ final class OffboardingDownloadWindowTest extends TestCase
     ): OffboardingWindowCompletionEvidence {
         return new OffboardingWindowCompletionEvidence(
             $window->packageId, $window->packageReadyAt, $window->availableAt, $window->closesAt,
-            $packageVerified, $availabilityMaintained,
+            $packageVerified, $availabilityMaintained, $window->configurationId,
         );
     }
 }
