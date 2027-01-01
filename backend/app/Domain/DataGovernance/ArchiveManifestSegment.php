@@ -1,0 +1,41 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use App\Application\Storage\ObjectStorageLogicalReference;
+use InvalidArgumentException;
+
+/** Immutable, non-secret inventory for one independently addressable archive segment. */
+final readonly class ArchiveManifestSegment
+{
+    /** @param list<mixed> $dependencyReferences */
+    public function __construct(
+        public string $segmentId,
+        public string $recordSet,
+        public string $schemaVersion,
+        public int $recordCount,
+        public int $contentLength,
+        public string $sha256,
+        public ObjectStorageLogicalReference $logicalReference,
+        public array $dependencyReferences = [],
+    ) {
+        if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $segmentId) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $recordSet) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $schemaVersion) !== 1
+            || $recordCount < 0 || $contentLength < 0
+            || preg_match('/^[a-f0-9]{64}$/D', $sha256) !== 1) {
+            throw new InvalidArgumentException('Archive manifest segment unavailable.');
+        }
+
+        foreach ($dependencyReferences as $reference) {
+            if (! is_string($reference) || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
+                throw new InvalidArgumentException('Archive manifest dependency unavailable.');
+            }
+        }
+        if (count(array_unique($dependencyReferences)) !== count($dependencyReferences)) {
+            throw new InvalidArgumentException('Archive manifest dependency unavailable.');
+        }
+    }
+}
