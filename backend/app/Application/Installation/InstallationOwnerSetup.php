@@ -223,6 +223,9 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
 
         $result = ($this->deliveryReconciler ?? new FailClosedInstallationOwnerDeliveryReconciler)
             ->reconcile($plan, $pending['setup'], $purpose, $pending['reference']);
+        if (! $result->matches($plan, $pending['setup'], $purpose, $pending['reference'])) {
+            throw new InvalidArgumentException('Owner delivery reconciliation binding unavailable.');
+        }
         DB::transaction(function () use ($plan, $purpose, $pending, $result, $deliveredColumn, $claimColumn, $stateColumn, $referenceColumn): void {
             $this->lockPlan($plan);
             $row = DB::table('installation_owner_setups')->where('id', $pending['setup'])->lockForUpdate()->first();

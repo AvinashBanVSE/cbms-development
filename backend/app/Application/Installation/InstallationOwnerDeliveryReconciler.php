@@ -6,7 +6,7 @@ namespace App\Application\Installation;
 
 interface InstallationOwnerDeliveryReconciler
 {
-    /** Must use authoritative provider evidence; unknown outcomes remain unknown. */
+    /** Must bind provider evidence to target, generation, input fingerprint, setup, purpose and delivery reference. */
     public function reconcile(
         InstallationStagingPlan $plan,
         string $setup,
