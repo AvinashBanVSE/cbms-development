@@ -137,6 +137,99 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         self::assertSame($ledgerGuard, $executionGuard);
     }
 
+    public function test_database_composed_execution_rechecks_current_recipient_selection_before_materializing_delivery(): void
+    {
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $definition = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+        $admission = new AllowNotificationDigestItemEligibilityGuard;
+        $ledger = new NotificationDigestLedger($admission);
+        $eventContract = new \App\Application\Communication\NotificationEventDefinitionContract(
+            'digest.test', 'digest.test', ['main'], [], [], [], [], [], ['account.security'], 'normal',
+        );
+        $eventFacts = new \App\Application\Communication\NotificationEventOccurrence(
+            $event, $definition, 1, 'digest.current-selection', 'digest.test', 'digest.test',
+            'account.security', $eventContract, ['reference' => 'portal.fixture'], [],
+            CarbonImmutable::now()->subMinute(), 'success', null, $actor->value,
+        );
+        $consumers = new class implements NotificationRecipientSelectionConsumerResolver
+        {
+            /** @var list<string> */
+            public array $calls = [];
+
+            public function forConsumer(string $consumerReference): \App\Application\Communication\NotificationRecipientSelectionService
+            {
+                $this->calls[] = $consumerReference;
+                throw new InvalidArgumentException('Current recipient selection is unavailable.');
+            }
+        };
+        $composition = NotificationDigestApplicationComposition::database(
+            $this,
+            new class($eventFacts) implements NotificationEventOccurrenceReader
+            {
+                public function __construct(private readonly \App\Application\Communication\NotificationEventOccurrence $event) {}
+
+                public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): \App\Application\Communication\NotificationEventOccurrence
+                {
+                    \PHPUnit\Framework\Assert::assertSame($this->event->id->value, $occurrence->value);
+                    \PHPUnit\Framework\Assert::assertSame('notification.worker', $consumerReference);
+
+                    return $this->event;
+                }
+            },
+            $consumers,
+            'notification.worker',
+        );
+        DB::transaction(function () use (
+            $ledger, $composition, $collection, $occurrence, $intent, $policy, $event, $definition,
+            $delivery, $actor, $consumers,
+        ): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-current-selection-schedule',
+                'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(), 'valid_until' => CarbonImmutable::now()->addHour(),
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest current selection occurrence', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'purpose' => 'account.security', 'idempotency_key' => 'digest-current-selection-intent',
+                'state' => 'processing', 'revision' => 2, 'actor_reference' => $actor->value,
+                'reason' => 'digest current selection intent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $ledger->openCollection($collection, $occurrence, $intent, $policy, 'recipient-reference',
+                $start, CarbonImmutable::now()->addHour(), 'digest-current-selection-collection', $actor,
+                'open digest for current selection check', 'eligibility.fixture', 'main', 'portal.fixture');
+            $this->insertEventOccurrence($event, $definition, $start, $actor, 'digest.current-selection');
+            $ledger->addItem($collection, $event, $event->value, 'digest-current-selection-membership', $actor,
+                'admit digest item before selection changes');
+            $ledger->closeCollection($collection, 1, $actor, 'close digest for current selection check');
+
+            try {
+                $composition->execution->materializeClosedCollection(
+                    $collection, $delivery, 'email', new NotificationPolicyChannelBinding(
+                        CanonicalIdentifier::generate(), 'email', CanonicalIdentifier::generate(), 1, 1,
+                    ), CarbonImmutable::now()->addHour(), $actor, 'reject unavailable current selection',
+                );
+                self::fail('Digest execution materialized delivery without current recipient selection evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Current recipient selection is unavailable.', $exception->getMessage());
+            }
+
+            self::assertSame(['notification.worker'], $consumers->calls);
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
+            self::assertSame('processing', DB::table('communication_notification_intents')
+                ->where('id', $intent->value)->value('state'));
+        });
+    }
+
     public function test_digest_item_is_not_persisted_without_current_admission_evidence(): void
     {
         $ledger = new NotificationDigestLedger;
