@@ -178,6 +178,7 @@ final readonly class CommercialCapacityReservation
                 $attempt,
                 $seconds,
                 $effectiveLimit,
+                true,
             );
             // A replay must not return a stale hold while cleanup is delayed.
             if (! DB::table('capacity_allocations')->where('id', $id)

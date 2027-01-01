@@ -12,13 +12,19 @@ use InvalidArgumentException;
 /** AR-04 allocation ledger; each operation runs under the exact pool row lock. */
 final class CapacityReservation
 {
-    public function reserve(string $pool, string $subject, string $attempt, int $seconds, ?int $effectiveLimit = null): string
-    {
+    public function reserve(
+        string $pool,
+        string $subject,
+        string $attempt,
+        int $seconds,
+        ?int $effectiveLimit = null,
+        bool $subjectScoped = false,
+    ): string {
         if ($pool === '' || $subject === '' || $seconds < 1) {
             throw new InvalidArgumentException('Invalid allocation request.');
         }
 
-        return DB::transaction(function () use ($pool, $subject, $attempt, $seconds, $effectiveLimit): string {
+        return DB::transaction(function () use ($pool, $subject, $attempt, $seconds, $effectiveLimit, $subjectScoped): string {
             $this->lockPending($attempt);
             $record = DB::table('capacity_pools')->where('pool_key', $pool)->lockForUpdate()->first();
             if ($record === null) {
@@ -33,17 +39,28 @@ final class CapacityReservation
                     ->whereColumn('execution_attempts.id', 'capacity_allocations.attempt_id')
                     ->where('execution_attempts.status', 'aborted'))
                 ->update(['state' => 'released']);
-            $existing = DB::table('capacity_allocations')->where('pool_key', $pool)->where('subject_key', $subject)
-                ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->first();
+            $existingAllocations = DB::table('capacity_allocations')->where('pool_key', $pool)
+                ->where('subject_key', $subject)->whereIn('state', ['reserved', 'consumed', 'uncertain']);
+            if ($subjectScoped) {
+                $existingAllocations->where('attempt_id', $attempt);
+            }
+            $existing = $existingAllocations->first();
             if ($existing !== null) {
                 if ($existing->attempt_id === $attempt && $existing->state === 'reserved' && is_string($existing->id)) {
                     return $existing->id;
                 }
                 throw new InvalidArgumentException('Allocation conflict.');
             }
-            $used = DB::table('capacity_allocations')->where('pool_key', $pool)
-                ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count();
-            $limit = $effectiveLimit ?? $record->limit_value;
+            $allocations = DB::table('capacity_allocations')->where('pool_key', $pool)
+                ->whereIn('state', ['reserved', 'consumed', 'uncertain']);
+            // A commercial effective limit is scoped to its exact subject, and
+            // each attempt reserves one unit. Callers without a commercial
+            // limit retain pool-wide, single-allocation-per-subject behavior.
+            if ($subjectScoped) {
+                $allocations->where('subject_key', $subject);
+            }
+            $used = $allocations->count();
+            $limit = $subjectScoped ? $effectiveLimit : $record->limit_value;
             if ($limit !== null && $used >= $limit) {
                 throw new InvalidArgumentException('Capacity unavailable.');
             }

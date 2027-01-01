@@ -33,6 +33,36 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
 {
     use DatabaseTransactions;
 
+    public function test_commercial_capacity_limit_is_scoped_to_the_exact_subject(): void
+    {
+        DB::table('capacity_pools')->insert(['pool_key' => 'commercial-subject-capacity', 'limit_value' => 1, 'version' => 1]);
+        $capacity = new CapacityReservation;
+
+        foreach (['organization:one', 'organization:two'] as $subject) {
+            $firstAttempt = $this->capacityAttempt($subject);
+            $firstAllocation = $capacity->reserve('commercial-subject-capacity', $subject, $firstAttempt, 60, 2, true);
+            self::assertSame($firstAllocation,
+                $capacity->reserve('commercial-subject-capacity', $subject, $firstAttempt, 60, 2, true));
+            $secondAttempt = $this->capacityAttempt($subject);
+            self::assertNotSame('', $capacity->reserve('commercial-subject-capacity', $subject, $secondAttempt, 60, 2, true));
+
+            $thirdAttempt = $this->capacityAttempt($subject);
+            try {
+                $capacity->reserve('commercial-subject-capacity', $subject, $thirdAttempt, 60, 2, true);
+                self::fail('Commercial subject exceeded its effective capacity.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Capacity unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'commercial-subject-capacity')
+            ->where('subject_key', 'organization:one')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'commercial-subject-capacity')
+            ->where('subject_key', 'organization:two')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
@@ -274,8 +304,8 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
         $reservationOrder = [];
         DB::listen(static function (QueryExecuted $query) use (&$reservationOrder): void {
             if (str_contains($query->sql, 'pg_advisory_xact_lock')
-                && in_array('commercial-purchased-addon-entitlements:organization:capacity-1' . "\0"
-                    . 'commercial-account:capacity-1', $query->bindings, true)) {
+                && in_array('commercial-purchased-addon-entitlements:organization:capacity-1'."\0"
+                    .'commercial-account:capacity-1', $query->bindings, true)) {
                 $reservationOrder[] = 'scope-lock';
             } elseif (str_contains($query->sql, 'commercial_catalogue_versions')) {
                 $reservationOrder[] = 'catalogue-read';
@@ -451,5 +481,18 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             'effective_until' => $effectiveUntil,
             'accepted_terms_fingerprint' => $definition->termsFingerprint(),
         ]);
+    }
+
+    private function capacityAttempt(string $subject): string
+    {
+        $attempt = CanonicalIdentifier::generate()->value;
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => $subject, 'request_key' => $attempt,
+            'fingerprint' => hash('sha256', $attempt), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+
+        return $attempt;
     }
 }
