@@ -800,6 +800,33 @@ final class BusinessMappingPersistenceTest extends TestCase
             self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
         }
 
+        $staleChildProvenance = new BusinessLifecycleOrganizationClosurePlan(
+            $plan->transition,
+            [
+                $children[0],
+                new BusinessLifecycleEntityVersion(
+                    CanonicalIdentifier::fromString($shopId),
+                    BusinessKind::Shop,
+                    BusinessState::Closed,
+                    2,
+                    CanonicalIdentifier::fromString($parentId),
+                    CanonicalIdentifier::generate(),
+                ),
+            ],
+            $plan->readinessEvidence,
+            $plan->actorReference,
+            $plan->reason,
+            $plan->approvalReference,
+            $plan->effectiveAt,
+        );
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($staleChildProvenance));
+            self::fail('An Organization closure with mismatched child lifecycle provenance was accepted.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
+        }
+
         try {
             DB::transaction(function () use ($plan): void {
                 (new BusinessLifecycleOrganizationClosureWriter)->apply($plan);
