@@ -286,7 +286,12 @@ final readonly class CommercialCapacityReservation
                 continue;
             }
             $acceptedList = $terms['capacity_contributions'] ?? null;
+            $publishedSnapshot = array_map(
+                static fn (CommercialAddonCapacityContribution $contribution): array => $contribution->toArray(),
+                $definition->capacityContributions,
+            );
             if (! is_array($acceptedList) || ! array_is_list($acceptedList)
+                || $acceptedList !== $publishedSnapshot
                 || ! in_array($expected->toArray(), $acceptedList, true)
                 || $expected->measurementUnit !== $capacity->measurementUnit) {
                 throw new InvalidArgumentException('Purchased Add-on capacity terms do not match their published version.');
