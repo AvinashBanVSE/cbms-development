@@ -20,5 +20,10 @@ final readonly class ServiceProviderMigrationPlan
         public bool $requiresFormerProviderAccessFence,
         public bool $requiresPriorStatePreservationOnFailedCutover,
         public bool $requiresOutcomeReconciliationBeforeRetry,
+        public bool $preservesSupportTicketIdentityConversationAndSlaHistory,
+        public bool $requiresEligibleSupportTicketHandover,
+        public bool $requiresSupportRelationshipGenerationFencing,
+        public bool $requiresPendingSupportWorkRevalidation,
+        public bool $excludesRestrictedSupportDataFromHandover,
     ) {}
 }

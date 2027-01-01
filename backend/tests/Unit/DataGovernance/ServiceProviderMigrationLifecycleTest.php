@@ -34,6 +34,11 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         self::assertTrue($plan->requiresFormerProviderAccessFence);
         self::assertTrue($plan->requiresPriorStatePreservationOnFailedCutover);
         self::assertTrue($plan->requiresOutcomeReconciliationBeforeRetry);
+        self::assertTrue($plan->preservesSupportTicketIdentityConversationAndSlaHistory);
+        self::assertTrue($plan->requiresEligibleSupportTicketHandover);
+        self::assertTrue($plan->requiresSupportRelationshipGenerationFencing);
+        self::assertTrue($plan->requiresPendingSupportWorkRevalidation);
+        self::assertTrue($plan->excludesRestrictedSupportDataFromHandover);
     }
 
     public function test_any_unresolved_or_failed_continuity_gate_blocks_planning(): void
