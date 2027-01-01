@@ -58,7 +58,8 @@ final readonly class ArchiveManifest
         if (count(array_unique($preservationReferences)) !== count($preservationReferences)) {
             throw new InvalidArgumentException('Archive manifest preservation reference unavailable.');
         }
-        if ($verification !== null && ! $verification->passedFor($this->fingerprint())) {
+        if ($verification !== null && ($verification->verifiedAt < $this->generatedAt
+            || ! $verification->passedFor($this->fingerprint()))) {
             throw new InvalidArgumentException('Archive manifest verification is not bound to a passing inventory.');
         }
     }

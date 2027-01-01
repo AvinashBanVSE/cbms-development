@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\DataGovernance;
+
+use App\Domain\DataGovernance\ArchiveManifest;
+use App\Domain\DataGovernance\ArchiveManifestSegment;
+use App\Domain\DataGovernance\ArchiveManifestVerification;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+
+/**
+ * Verifies source evidence and reads every exact segment through current storage authority.
+ * Group 13: 13.07.R11-R15, R26 and 13.08.R07.
+ */
+final readonly class ArchiveManifestVerifier
+{
+    public function __construct(private ArchiveSegmentContentReader $content) {}
+
+    /** @param list<mixed> $requests */
+    public function verify(
+        ArchiveManifest $manifest,
+        array $requests,
+        ArchiveManifestVerificationEvidence $evidence,
+        CanonicalIdentifier $verificationId,
+        DateTimeImmutable $verifiedAt,
+    ): ArchiveManifest {
+        if (! $evidence->passes() || count($requests) !== count($manifest->segments)) {
+            throw new InvalidArgumentException('Archive manifest verification is incomplete.');
+        }
+
+        $requestBySegment = [];
+        foreach ($requests as $request) {
+            if (! $request instanceof ArchiveSegmentVerificationRequest
+                || isset($requestBySegment[$request->segmentId])) {
+                throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
+            }
+            $requestBySegment[$request->segmentId] = $request;
+        }
+
+        foreach ($manifest->segments as $segment) {
+            if (! $segment instanceof ArchiveManifestSegment
+                || ! isset($requestBySegment[$segment->segmentId])) {
+                throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
+            }
+            $request = $requestBySegment[$segment->segmentId];
+            if ($request->access->reference->key() !== $segment->storageObjectReference->key()) {
+                throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
+            }
+
+            $content = $this->content->read($request->access, 'archive manifest verification');
+            $matches = $content->reference->key() === $segment->storageObjectReference->key()
+                && $content->version === $segment->storageObjectVersion
+                && $content->contentLength === $segment->contentLength
+                && hash_equals($segment->sha256, $content->sha256);
+            if (is_resource($content->stream)) {
+                fclose($content->stream);
+            }
+            if (! $matches) {
+                throw new InvalidArgumentException('Archive manifest object verification failed.');
+            }
+        }
+
+        return $manifest->withVerification(new ArchiveManifestVerification(
+            $verificationId,
+            $manifest->fingerprint(),
+            $verifiedAt,
+            $evidence->sourceInventoryComplete === true,
+            true,
+            $evidence->encryptionAndKeyRecoverable === true,
+            $evidence->schemaCompatible === true,
+            $evidence->dependenciesResolved === true,
+            true,
+        ));
+    }
+}
