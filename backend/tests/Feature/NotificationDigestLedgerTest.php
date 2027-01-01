@@ -12,6 +12,7 @@ use App\Application\Communication\ChannelQualificationRequest;
 use App\Application\Communication\ChannelQualificationResult;
 use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\DatabaseNotificationDigestItemEligibilityGuard;
+use App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard;
 use App\Application\Communication\NotificationEventOccurrenceReader;
 use App\Application\Communication\NotificationRecipientSelectionConsumerResolver;
 use App\Application\Communication\NotificationDigestItemEligibilityRequest;
@@ -154,7 +155,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 
     public function test_digest_execution_rejects_control_character_reasons_before_creating_delivery_work(): void
     {
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger,
+            new FailClosedNotificationDigestItemEligibilityGuard);
         $delivery = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         $binding = new NotificationPolicyChannelBinding(
@@ -522,7 +524,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     {
         $admission = new AllowNotificationDigestItemEligibilityGuard;
         $digest = new NotificationDigestLedger($admission);
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger,
+            new FailClosedNotificationDigestItemEligibilityGuard);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -579,7 +582,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     public function test_empty_closed_digest_is_skipped_without_creating_delivery_work(): void
     {
         $digest = new NotificationDigestLedger;
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger,
+            new FailClosedNotificationDigestItemEligibilityGuard);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();
@@ -626,7 +630,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     public function test_completed_digest_replay_rejects_changed_delivery_binding(): void
     {
         $digest = new NotificationDigestLedger;
-        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger,
+            new FailClosedNotificationDigestItemEligibilityGuard);
         $collection = CanonicalIdentifier::generate();
         $occurrence = CanonicalIdentifier::generate();
         $intent = CanonicalIdentifier::generate();

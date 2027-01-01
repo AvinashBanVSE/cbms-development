@@ -16,7 +16,7 @@ final class NotificationDigestExecution
     public function __construct(
         private readonly NotificationTimingLedger $timing,
         private readonly NotificationDeliveryLedger $deliveries,
-        private readonly NotificationDigestItemEligibilityGuard $itemEligibility = new FailClosedNotificationDigestItemEligibilityGuard,
+        private readonly NotificationDigestItemEligibilityGuard $itemEligibility,
     ) {}
 
     public function materializeClosedCollection(
