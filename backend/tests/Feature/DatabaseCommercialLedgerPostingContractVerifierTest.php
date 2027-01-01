@@ -155,6 +155,32 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
             ->value('journal_kind'));
     }
 
+    public function test_one_full_refund_event_posts_exact_reversals_for_every_split_allocation_journal(): void
+    {
+        [$actor, $allocations] = $this->splitAllocatedPayment();
+        $this->registerMapping($actor);
+        $originals = array_map(fn (CanonicalIdentifier $allocation): CanonicalIdentifier => $this->postOriginalJournal($actor, $allocation->value), $allocations);
+        $refund = $this->refund($actor, $allocations[0]->value, 1500, 'refund:ledger-split-full');
+        $service = new CommercialPaymentReversalLedgerPostingService(
+            new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+        );
+
+        $reversals = [];
+        foreach ($originals as $original) {
+            $reversal = $service->postReversal($original, $refund, $actor,
+                'post split allocation refund reversal');
+            self::assertSame($original->value, DB::table('commercial_ledger_journals')
+                ->where('id', $reversal->value)->value('linked_journal_id'));
+            self::assertSame($reversal->value, $service->postReversal($original, $refund, $actor,
+                'replay split allocation refund reversal')->value);
+            $reversals[] = $reversal->value;
+        }
+
+        self::assertCount(2, $reversals);
+        self::assertSame(2, DB::table('commercial_ledger_journals')->where('source_event_reference', $refund->value)
+            ->where('journal_kind', 'reversal')->count());
+    }
+
     public function test_rejects_reversal_without_full_payment_reversal_event(): void
     {
         [$actor, $allocation] = $this->allocatedPayment();
@@ -189,6 +215,28 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function allocatedPayment(): array
     {
+        [$actor, $invoice, $attempt] = $this->successfulPaymentFixture();
+        $allocation = (new CommercialPaymentAllocationStore($this))->allocate(
+            $attempt, $invoice, 1500, $actor, 'allocate ledger verifier payment',
+        );
+
+        return [$actor, $allocation];
+    }
+
+    /** @return array{CanonicalIdentifier,list<CanonicalIdentifier>} */
+    private function splitAllocatedPayment(): array
+    {
+        [$actor, $invoice, $attempt] = $this->successfulPaymentFixture();
+        $allocations = new CommercialPaymentAllocationStore($this);
+        $first = $allocations->allocate($attempt, $invoice, 500, $actor, 'allocate first ledger verifier split');
+        $second = $allocations->allocate($attempt, $invoice, 1000, $actor, 'allocate second ledger verifier split');
+
+        return [$actor, [$first, $second]];
+    }
+
+    /** @return array{CanonicalIdentifier,CanonicalIdentifier,CanonicalIdentifier} */
+    private function successfulPaymentFixture(): array
+    {
         $actor = CanonicalIdentifier::generate();
         (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
             'commercial-account:ledger-verifier', 'main-portal:direct',
@@ -211,11 +259,8 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
             CommercialPaymentAttemptState::Successful, 'provider:ledger-verifier', 1500, 'INR',
             'evidence:ledger-verifier',
         ), $actor, 'record ledger verifier outcome');
-        $allocation = (new CommercialPaymentAllocationStore($this))->allocate(
-            $attempt, $invoice, 1500, $actor, 'allocate ledger verifier payment',
-        );
 
-        return [$actor, $allocation];
+        return [$actor, $invoice, $attempt];
     }
 
     private function registerMapping(CanonicalIdentifier $actor): void
@@ -308,7 +353,7 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         $eventAt = CarbonImmutable::parse($event->created_at);
 
         return new CommercialLedgerPostingDefinition(
-            $context, 'period:ledger-verifier', 'INR', $allocation, 'posting:ledger-verifier',
+            $context, 'period:ledger-verifier', 'INR', $allocation, 'posting:ledger-verifier:'.$allocation,
             $eventAt, $eventAt, [
                 ['line_reference' => 'payment-allocation.debit', 'account_reference' => 'ledger:cash:verifier',
                     'side' => 'debit', 'amount_minor' => $amount],
