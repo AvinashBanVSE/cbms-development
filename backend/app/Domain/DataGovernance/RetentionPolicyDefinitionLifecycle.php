@@ -36,7 +36,8 @@ final class RetentionPolicyDefinitionLifecycle
             throw new InvalidArgumentException('Retention policy definition transition is not eligible.');
         }
 
-        if ($from === RetentionPolicyDefinitionState::Active && $to === RetentionPolicyDefinitionState::Inactive
+        if ($from === RetentionPolicyDefinitionState::Active
+            && in_array($to, [RetentionPolicyDefinitionState::Inactive, RetentionPolicyDefinitionState::Archived], true)
             && ($evidence->impactReviewed !== true || $evidence->dependentTypesGoverned !== true)) {
             throw new InvalidArgumentException('Retention policy definition transition is not eligible.');
         }
