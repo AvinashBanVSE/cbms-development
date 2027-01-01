@@ -14,6 +14,7 @@ use App\Application\Installation\ProtectedConsolePurpose;
 use App\Application\Installation\ProtectedInstallationAttempt;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -59,6 +60,32 @@ final class ProtectedInstallationAttemptTest extends TestCase
             'expires_at' => $attempt->expiresAt,
             'created_at' => now(),
         ]);
+    }
+
+    private function expiringAttempt(bool $alreadyExpired): array
+    {
+        $target = CanonicalIdentifier::generate();
+        $secretId = CanonicalIdentifier::generate();
+        $key = random_bytes(32);
+        $now = CarbonImmutable::now();
+        $issuedAt = $alreadyExpired ? $now->subSeconds(2) : $now;
+        $expiresAt = $alreadyExpired ? $now->subSecond() : $now->addSecond();
+        $secret = bin2hex(random_bytes(32));
+        DB::table('installation_controls')->insert([
+            'target_id' => $target->value, 'state' => 'preparing', 'generation' => 2,
+            'operator_reference' => 'operator-1', 'created_at' => $issuedAt, 'updated_at' => $issuedAt,
+        ]);
+        DB::table('deployment_secrets')->insert([
+            'id' => $secretId->value, 'target_id' => $target->value, 'generation' => 2,
+            'operator_reference' => 'operator-1',
+            'verifier_reference' => (new HmacDeploymentSecretVerifier)->issueVerifier($secret, $key),
+            'state' => 'issued', 'issued_at' => $issuedAt, 'expires_at' => $expiresAt,
+        ]);
+        $attempt = new InstallationAttempt($target, $secretId->value, 2, $secret, $expiresAt);
+        $setupAttempt = new InstallationAttempt($target, $secretId->value, 2, $secret, $now->addMinutes(5));
+        $this->openOwnerSetup($target, $setupAttempt);
+
+        return [$attempt, $key];
     }
 
     public function test_begin_issues_one_non_reversible_secret_and_records_non_secret_audit(): void
@@ -190,19 +217,13 @@ final class ProtectedInstallationAttemptTest extends TestCase
 
     public function test_expiry_is_terminal_and_cleans_preparing_state(): void
     {
-        $target = CanonicalIdentifier::generate();
-        $key = random_bytes(32);
-        $attempt = $this->attempt()->begin($target, 'operator-1', 'authorized isolated test', 'request-1', $key, 1);
-        $this->openOwnerSetup($target, $attempt);
-
-        CarbonImmutable::setTestNow($attempt->expiresAt->addSecond());
+        [$attempt, $key] = $this->expiringAttempt(true);
+        $target = $attempt->target;
         try {
             $this->attempt()->verify($target, 'operator-1', $attempt->secret, $key);
             self::fail('An expired installation secret must be rejected.');
         } catch (InvalidArgumentException) {
             $this->addToAssertionCount(1);
-        } finally {
-            CarbonImmutable::setTestNow();
         }
 
         $this->assertSame('expired', DB::table('deployment_secrets')->where('id', $attempt->secretId)->value('state'));
@@ -286,15 +307,11 @@ final class ProtectedInstallationAttemptTest extends TestCase
 
     public function test_expired_attempt_reconciliation_cleans_stale_preparing_state_without_installing(): void
     {
-        $target = CanonicalIdentifier::generate();
-        $key = random_bytes(32);
-        $attempt = $this->attempt()->begin($target, 'operator-1', 'authorized isolated test', 'request-1', $key, 1);
-        $this->openOwnerSetup($target, $attempt);
-        CarbonImmutable::setTestNow($attempt->expiresAt->addSecond());
+        [$attempt, $key] = $this->expiringAttempt(true);
+        $target = $attempt->target;
 
         $this->attempt()->reconcileExpired($target, 'operator-1', 'expired test cleanup', 'reconcile-request-1');
 
-        CarbonImmutable::setTestNow();
         $this->assertSame('expired', DB::table('deployment_secrets')->where('id', $attempt->secretId)->value('state'));
         $this->assertNull(DB::table('deployment_secrets')->where('id', $attempt->secretId)->value('verifier_reference'));
         $this->assertSame('uninitialized', DB::table('installation_controls')->where('target_id', $target->value)->value('state'));
@@ -306,6 +323,37 @@ final class ProtectedInstallationAttemptTest extends TestCase
         $audit = DB::table('mandatory_audit')->where('context_key', $target->value)
             ->where('event', 'installation.reconcile-expired')->first();
         $this->assertNotNull($audit);
+    }
+
+    public function test_verification_rejects_secret_expiry_while_waiting_for_secret_lock(): void
+    {
+        [$attempt, $key] = $this->expiringAttempt(false);
+        $target = $attempt->target;
+        $this->waitPastDeploymentSecretExpiryAfterLock($target);
+
+        try {
+            $this->attempt()->verify($target, 'operator-1', $attempt->secret, $key, 'verify after expiry', 'verify-after-expiry');
+            self::fail('An installation secret was verified after expiring during row-lock wait.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Installation secret verification failed.', $exception->getMessage());
+        }
+
+        self::assertSame('expired', DB::table('deployment_secrets')->where('id', $attempt->secretId)->value('state'));
+        self::assertSame('uninitialized', DB::table('installation_controls')->where('target_id', $target->value)->value('state'));
+        self::assertNotNull(DB::table('installation_owner_setups')->where('secret_id', $attempt->secretId)->value('closed_at'));
+    }
+
+    public function test_expiry_reconciliation_succeeds_when_secret_expires_during_row_lock_wait(): void
+    {
+        [$attempt, $key] = $this->expiringAttempt(false);
+        $target = $attempt->target;
+        $this->waitPastDeploymentSecretExpiryAfterLock($target);
+
+        $this->attempt()->reconcileExpired($target, 'operator-1', 'expiry during reconciliation', 'reconcile-after-expiry');
+
+        self::assertSame('expired', DB::table('deployment_secrets')->where('id', $attempt->secretId)->value('state'));
+        self::assertSame('uninitialized', DB::table('installation_controls')->where('target_id', $target->value)->value('state'));
+        self::assertNotNull(DB::table('installation_owner_setups')->where('secret_id', $attempt->secretId)->value('closed_at'));
     }
 
     public function test_unexpired_attempt_cannot_be_reconciled_as_expired(): void
@@ -332,6 +380,19 @@ final class ProtectedInstallationAttemptTest extends TestCase
         $this->assertSame('issued', $facts['secret_state'] ?? null);
         $this->assertArrayNotHasKey('secret', $facts);
         $this->assertArrayNotHasKey('protected_key', $facts);
+    }
+
+    private function waitPastDeploymentSecretExpiryAfterLock(CanonicalIdentifier $target): void
+    {
+        $waited = false;
+        DB::listen(function (QueryExecuted $query) use (&$waited, $target): void {
+            $sql = strtolower(ltrim($query->sql));
+            if (! $waited && str_starts_with($sql, 'select') && str_contains($sql, 'deployment_secrets')
+                && in_array($target->value, $query->bindings, true)) {
+                $waited = true;
+                usleep(1_100_000);
+            }
+        });
     }
 
     public function test_abort_rejection_records_secret_free_audit_without_changing_the_attempt(): void
