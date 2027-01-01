@@ -454,6 +454,79 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(1, DB::table('commercial_purchased_addons')->count());
     }
 
+    public function test_stacked_capacity_addon_purchases_compose_into_effective_reservation_limit(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $purchases = [];
+        foreach ([1, 2] as $index => $quantity) {
+            $purchase = $addons->createPending(new CommercialPurchasedAddonDefinition(
+                CommercialAddonType::Capacity,
+                'organization:addon-test',
+                'commercial-account:addon-test',
+                'addon.capacity.users',
+                1,
+                'addon:capacity:stacked-reservation:'.$index,
+                $subscription,
+                null,
+                ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => $quantity],
+                new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            ), $actor, 'accept separately purchased Capacity Add-on quantity');
+            $addons->transition($purchase, 1, CommercialAddonState::Active, $actor,
+                'activate separately purchased Capacity Add-on quantity');
+            $purchases[] = $purchase;
+        }
+
+        self::assertCount(2, $purchases);
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+        $reservations = new CommercialCapacityReservation(new CapacityReservation);
+        foreach (range(1, 10) as $index) {
+            $attempt = CanonicalIdentifier::generate();
+            DB::table('execution_attempts')->insert([
+                'id' => $attempt->value,
+                'owner' => 'Commercial',
+                'operation' => 'commercial.capacity.reserve',
+                'context_key' => 'organization:addon-test',
+                'request_key' => $attempt->value,
+                'fingerprint' => hash('sha256', $attempt->value),
+                'request_binding' => null,
+                'status' => 'pending',
+                'created_at' => now(),
+            ]);
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $attempt->value, 60,
+            );
+        }
+
+        $rejectedAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $rejectedAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $rejectedAttempt->value,
+            'fingerprint' => hash('sha256', $rejectedAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $rejectedAttempt->value, 60,
+            );
+            self::fail('Reservation exceeded the base limit plus both accepted stacked Add-on contributions.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(10, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->where('subject_key', 'organization:addon-test')->whereIn('state', ['reserved', 'consumed', 'uncertain'])
+            ->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $rejectedAttempt->value)->count());
+    }
+
     public function test_capacity_addon_cancellation_preserves_capacity_until_accepted_term_end(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
