@@ -7,9 +7,10 @@ namespace App\Domain\DataGovernance;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use JsonSerializable;
 
 /** Customer-facing export inventory, distinct from the complete preservation archive. */
-final readonly class CustomerExportManifest
+final readonly class CustomerExportManifest implements JsonSerializable
 {
     /** @param list<mixed> $selectedTypeIds
      * @param  array<string, mixed>  $includedCounts
@@ -138,6 +139,16 @@ final readonly class CustomerExportManifest
     public function isCompleteForAuthorizedScope(): bool
     {
         return $this->missingOrFailedReferences === [];
+    }
+
+    /** Default serialization is status-only; scoped metadata requires an explicit authorized response. */
+    /** @return array<string, bool> */
+    public function jsonSerialize(): array
+    {
+        return [
+            'verified' => $this->isVerified(),
+            'complete_for_authorized_scope' => $this->isCompleteForAuthorizedScope(),
+        ];
     }
 
     /** @param list<mixed> $references */
