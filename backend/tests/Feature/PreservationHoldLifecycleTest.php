@@ -15,7 +15,7 @@ use Tests\TestCase;
 final class PreservationHoldLifecycleTest extends TestCase
 {
     #[Test]
-    public function active_hold_release_requires_current_authority_approval_and_overlap_review(): void
+    public function active_hold_release_requires_authority_approval_and_both_impact_reviews(): void
     {
         $holdId = CanonicalIdentifier::generate();
         $plan = PreservationHoldLifecycle::planRelease(
@@ -40,6 +40,8 @@ final class PreservationHoldLifecycleTest extends TestCase
             $this->evidence(releaseAuthorityVerified: false),
             $this->evidence(approvalSatisfied: null),
             $this->evidence(approvalSatisfied: false),
+            $this->evidence(impactedRecordsReviewed: null),
+            $this->evidence(impactedRecordsReviewed: false),
             $this->evidence(overlappingHoldsReviewed: null),
             $this->evidence(overlappingHoldsReviewed: false),
             $this->evidence(reason: null),
@@ -77,12 +79,14 @@ final class PreservationHoldLifecycleTest extends TestCase
     private function evidence(
         ?bool $releaseAuthorityVerified = true,
         ?bool $approvalSatisfied = true,
+        ?bool $impactedRecordsReviewed = true,
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
             $releaseAuthorityVerified,
             $approvalSatisfied,
+            $impactedRecordsReviewed,
             $overlappingHoldsReviewed,
             $reason,
         );
