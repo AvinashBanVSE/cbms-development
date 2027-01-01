@@ -19,12 +19,14 @@ final readonly class ProtectedInstallationReadinessEvidenceComponent
         public int $generation,
         public string $inputFingerprint,
         public CarbonImmutable $validUntil,
+        public ?string $purpose = null,
     ) {
         if ($reference === '' || $reference !== trim($reference) || strlen($reference) > 255
             || preg_match('/[\r\n\x00]/', $reference) === 1
             || trim($secretId) === '' || strlen($secretId) > 150
             || preg_match('/[\x00-\x1F\x7F]/', $secretId) === 1
-            || $generation < 1 || preg_match('/^[a-f0-9]{64}$/D', $inputFingerprint) !== 1) {
+            || $generation < 1 || preg_match('/^[a-f0-9]{64}$/D', $inputFingerprint) !== 1
+            || ($purpose !== null && preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $purpose) !== 1)) {
             throw new InvalidArgumentException('Protected installation readiness component is unavailable.');
         }
     }
