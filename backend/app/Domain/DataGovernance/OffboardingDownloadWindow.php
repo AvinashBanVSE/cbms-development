@@ -62,4 +62,14 @@ final readonly class OffboardingDownloadWindow
 
         return OffboardingWindowOutcome::CompletedForFurtherEvaluation;
     }
+
+    public function fingerprint(): string
+    {
+        return hash('sha256', json_encode([
+            $this->packageId->value,
+            $this->packageReadyAt->format('Y-m-d\\TH:i:s.uP'),
+            $this->availableAt->format('Y-m-d\\TH:i:s.uP'),
+            $this->closesAt->format('Y-m-d\\TH:i:s.uP'),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
 }

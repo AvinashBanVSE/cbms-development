@@ -24,6 +24,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         [$plan, $work] = $this->registeredWork();
 
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
+        self::assertSame($plan->operationId, $work->logicalOperationId);
     }
 
     public function test_changed_selection_or_unconfirmed_removal_cannot_complete_work(): void
@@ -81,6 +82,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             str_repeat('c', 64),
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
             false,
+            null,
         );
 
         return [$plan, OperationalCopyRemovalWorkRegistration::preparePending(
