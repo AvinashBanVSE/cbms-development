@@ -316,11 +316,13 @@ final class CommercialOrderLifecycleTest extends TestCase implements AuthorityCh
         }
 
         [$actor, $definition] = $this->definition('order:invalid-reason');
-        try {
-            $orders->createDraft($definition, $actor, ' invalid reason');
-            self::fail('An invalid commercial order reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial order reason is unavailable.', $exception->getMessage());
+        foreach ([' invalid reason', "malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $reason) {
+            try {
+                $orders->createDraft($definition, $actor, $reason);
+                self::fail('An invalid commercial order reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial order reason is unavailable.', $exception->getMessage());
+            }
         }
 
         $this->expectExceptionMessage('Commercial order is unavailable.');

@@ -84,6 +84,23 @@ final class CommercialInvoiceLifecycleTest extends TestCase implements Authority
             new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture', 'billing:fixture', 'tax:fixture'));
     }
 
+    public function test_invoice_creation_rejects_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        [$actor, $store] = $this->fixtures();
+        $before = DB::table('commercial_invoices')->count();
+
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $reason) {
+            try {
+                $store->createDraft($this->definition(now()->addDay()->toDateTimeImmutable()), $actor, $reason);
+                self::fail('A malformed audit reason was accepted for invoice creation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial invoice reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame($before, DB::table('commercial_invoices')->count());
+    }
+
     public function test_invoice_canonical_snapshot_preserves_due_time_microseconds(): void
     {
         $snapshot = json_decode($this->definition(
