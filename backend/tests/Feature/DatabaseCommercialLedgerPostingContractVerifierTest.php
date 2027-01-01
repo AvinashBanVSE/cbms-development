@@ -1,0 +1,158 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Application\Authorization\AuthorityChangeGuard;
+use App\Application\Commercial\CommercialAccountDefinition;
+use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialEventContracts;
+use App\Application\Commercial\CommercialInvoiceDefinition;
+use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
+use App\Application\Commercial\CommercialInvoiceStore;
+use App\Application\Commercial\CommercialLedgerPostingDefinition;
+use App\Application\Commercial\CommercialLedgerPostingTemplateDefinition;
+use App\Application\Commercial\CommercialLedgerPostingTemplateStore;
+use App\Application\Commercial\CommercialLedgerStore;
+use App\Application\Commercial\CommercialPaymentAllocationStore;
+use App\Application\Commercial\CommercialPaymentAttemptDefinition;
+use App\Application\Commercial\CommercialPaymentAttemptState;
+use App\Application\Commercial\CommercialPaymentAttemptStore;
+use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
+use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
+use Carbon\CarbonImmutable;
+use DateTimeImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
+use Tests\TestCase;
+
+final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase implements AuthorityChangeGuard
+{
+    use DatabaseTransactions;
+
+    public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
+    {
+        SecurityChangeFence::assertHeld();
+        self::assertNotNull($actor);
+        self::assertNotSame('', trim($reason));
+    }
+
+    public function test_verifies_exact_durable_allocation_and_configured_two_line_mapping(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->registerMapping($actor);
+        $definition = $this->posting($allocation->value, 1500);
+
+        (new DatabaseCommercialLedgerPostingContractVerifier)->verifyOriginal($definition);
+
+        $event = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)
+            ->whereRaw("payload->>'allocation_id' = ?", [$allocation->value])->first();
+        self::assertNotNull($event);
+        self::assertSame(1, DB::table('commercial_ledger_posting_templates')
+            ->where('context_reference', 'commercial-account:ledger-verifier')->count());
+    }
+
+    public function test_rejects_missing_mapping_and_amount_mismatch(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $verifier = new DatabaseCommercialLedgerPostingContractVerifier;
+        try {
+            $verifier->verifyOriginal($this->posting($allocation->value, 1500));
+            self::fail('An allocation without a governed posting template was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
+        }
+
+        $this->registerMapping($actor);
+        try {
+            $verifier->verifyOriginal($this->posting(
+                $allocation->value, 1500, 'commercial-account:other-tenant',
+            ));
+            self::fail('An allocation from another commercial account context was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
+        }
+        try {
+            $verifier->verifyOriginal($this->posting($allocation->value, 1499));
+            self::fail('A posting amount that differs from the allocation was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger source-event posting contract is unavailable.', $exception->getMessage());
+        }
+    }
+
+    /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
+    private function allocatedPayment(): array
+    {
+        $actor = CanonicalIdentifier::generate();
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:ledger-verifier', 'main-portal:direct',
+        ), $actor, 'register ledger verifier account');
+        $invoice = (new CommercialInvoiceStore($this))->createDraft(new CommercialInvoiceDefinition(
+            'main-portal:direct', 'commercial-account:ledger-verifier', 'INR',
+            new DateTimeImmutable('2099-01-01T00:00:00Z'), [[
+                'line_reference' => 'line:ledger-verifier', 'source_reference' => 'order:ledger-verifier',
+                'product_reference' => 'customer.base', 'product_version' => 1,
+                'price_reference' => 'price:monthly', 'quantity' => 1, 'amount_minor' => 1500,
+            ]], new CommercialInvoiceResponsibilityContext('seller:fixture', 'issuer:fixture',
+                'billing:fixture', 'tax:fixture'),
+        ), $actor, 'draft ledger verifier invoice');
+        (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue ledger verifier invoice');
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $payments->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:ledger-verifier',
+        ), $actor, 'initiate ledger verifier payment');
+        $payments->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:ledger-verifier', 1500, 'INR',
+            'evidence:ledger-verifier',
+        ), $actor, 'record ledger verifier outcome');
+        $allocation = (new CommercialPaymentAllocationStore($this))->allocate(
+            $attempt, $invoice, 1500, $actor, 'allocate ledger verifier payment',
+        );
+
+        return [$actor, $allocation];
+    }
+
+    private function registerMapping(CanonicalIdentifier $actor): void
+    {
+        $ledger = new CommercialLedgerStore($this);
+        $ledger->registerAccount('commercial-account:ledger-verifier', 'ledger:cash:verifier', 'INR', $actor,
+            'register verifier debit account');
+        $ledger->registerAccount('commercial-account:ledger-verifier', 'ledger:receivable:verifier', 'INR', $actor,
+            'register verifier credit account');
+        (new CommercialLedgerPostingTemplateStore($this))->register(new CommercialLedgerPostingTemplateDefinition(
+            'commercial-account:ledger-verifier', 'template:payment-allocation:verifier', 1,
+            'payment-allocation.debit', 'ledger:cash:verifier',
+            'payment-allocation.credit', 'ledger:receivable:verifier',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'),
+        ), $actor, 'register verifier posting mapping');
+    }
+
+    private function posting(
+        string $allocation,
+        int $amount,
+        string $context = 'commercial-account:ledger-verifier',
+    ): CommercialLedgerPostingDefinition {
+        $event = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_ALLOCATED)
+            ->whereRaw("payload->>'allocation_id' = ?", [$allocation])->first(['created_at']);
+        self::assertNotNull($event);
+        self::assertIsString($event->created_at);
+        $eventAt = CarbonImmutable::parse($event->created_at);
+
+        return new CommercialLedgerPostingDefinition(
+            $context, 'period:ledger-verifier', 'INR', $allocation, 'posting:ledger-verifier',
+            $eventAt, $eventAt, [
+                ['line_reference' => 'payment-allocation.debit', 'account_reference' => 'ledger:cash:verifier',
+                    'side' => 'debit', 'amount_minor' => $amount],
+                ['line_reference' => 'payment-allocation.credit', 'account_reference' => 'ledger:receivable:verifier',
+                    'side' => 'credit', 'amount_minor' => $amount],
+            ],
+        );
+    }
+}
