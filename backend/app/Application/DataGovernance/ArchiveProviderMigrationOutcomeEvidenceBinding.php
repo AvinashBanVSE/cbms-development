@@ -26,12 +26,14 @@ final class ArchiveProviderMigrationOutcomeEvidenceBinding
             'destination_object:'.$plan->destinationObjectReference->key(),
             'archive_version:'.$plan->expectedArchiveVersion,
         ];
+        $expectedSelectionFingerprint = ArchiveProviderMigrationWorkRegistration::selectionFingerprint($plan);
 
         if ($work->kind !== GovernanceWorkKind::ArchiveProviderMigration
             || $work->logicalOperationId->value !== $plan->operationId->value
             || $work->sourceScope->key() !== $plan->currentObjectReference->scope.':'.$plan->currentObjectReference->stableId
             || $work->targetScope?->key() !== $plan->destinationObjectReference->scope.':'.$plan->destinationObjectReference->stableId
             || $work->sourceCutoff != $plan->sourceCutoff
+            || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $outcome->operationId->value !== $plan->operationId->value
             || $outcome->archiveId->value !== $plan->archiveId->value
             || ! hash_equals($outcome->sourceManifestFingerprint, $plan->sourceManifestFingerprint)

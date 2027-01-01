@@ -43,6 +43,26 @@ final class ArchiveProviderMigrationOutcomeEvidenceBindingTest extends TestCase
                 self::assertSame('Archive provider migration outcome evidence does not match registered work.', $exception->getMessage());
             }
         }
+
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            hash('sha256', 'different registered migration selection'),
+            $work->authorityEvidenceReference,
+            $work->versionReferences,
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+        try {
+            ArchiveProviderMigrationOutcomeEvidenceBinding::assertMatches($tamperedWork, $plan, $this->outcome($plan));
+            self::fail('Outcome for work with a changed registered selection fingerprint was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive provider migration outcome evidence does not match registered work.', $exception->getMessage());
+        }
     }
 
     public function test_outcome_before_source_cutoff_is_rejected(): void
