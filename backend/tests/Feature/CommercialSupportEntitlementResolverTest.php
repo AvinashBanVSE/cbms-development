@@ -20,6 +20,7 @@ use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSupportEntitlementResolver;
 use App\Application\Commercial\CommercialSupportPurpose;
+use App\Application\Commercial\CommercialSupportSlaCalendarEligibility;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
 use App\Application\Support\SupportSlaCycleType;
@@ -39,9 +40,35 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\CommercialSubscriptionTestSupport;
 use Tests\TestCase;
 
-final class CommercialSupportEntitlementResolverTest extends TestCase implements AuthorityChangeGuard
+final class CommercialSupportEntitlementResolverTest extends TestCase implements AuthorityChangeGuard, CommercialSupportSlaCalendarEligibility
 {
     use DatabaseTransactions;
+
+    public bool $calendarEligible = false;
+
+    /** @var list<array<string,mixed>> */
+    public array $calendarBindings = [];
+
+    public function isEligible(
+        string $providerContextReference,
+        string $productReference,
+        string $providerAgreementReference,
+        int $providerAgreementVersion,
+        string $policyReference,
+        string $policyVersion,
+        string $calendarReference,
+        string $calendarVersion,
+        string $timezone,
+        CarbonImmutable $at,
+    ): bool {
+        $this->calendarBindings[] = compact(
+            'providerContextReference', 'productReference', 'providerAgreementReference',
+            'providerAgreementVersion', 'policyReference', 'policyVersion', 'calendarReference',
+            'calendarVersion', 'timezone', 'at',
+        );
+
+        return $this->calendarEligible;
+    }
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
@@ -208,6 +235,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
 
     public function test_premium_sla_uses_the_exact_agreement_version_bound_to_accepted_subscription_terms(): void
     {
+        $this->calendarEligible = true;
         $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
         $this->travelTo($start);
         $cycle = SupportSlaCycleType::Resolution;
@@ -241,17 +269,40 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.pinned-policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted SLA fixture policy');
 
-        $sla = (new CommercialSupportEntitlementResolver)->premiumSla(
+        $sla = (new CommercialSupportEntitlementResolver(calendarEligibility: $this))->premiumSla(
             $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
         );
 
         self::assertNotNull($sla);
         self::assertSame('agreement.support-provider', $sla->providerAgreementReference);
         self::assertSame(1, $sla->providerAgreementVersion);
+        self::assertSame('provider.main', $this->calendarBindings[0]['providerContextReference']);
+        self::assertSame('customer.support-plan', $this->calendarBindings[0]['productReference']);
+        self::assertSame('test.pinned-calendar', $this->calendarBindings[0]['calendarReference']);
+        self::assertSame('v1', $this->calendarBindings[0]['calendarVersion']);
+    }
+
+    public function test_premium_sla_fails_closed_without_an_exact_registered_calendar_verifier(): void
+    {
+        $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.unverified-calendar-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.unregistered-calendar', 'calendar_version' => 'v1',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.unverified-calendar-policy', 'v1',
+            $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register isolated SLA policy');
+
+        self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        ));
     }
 
     public function test_premium_measurement_requires_matching_contract_cycle_subject_and_calendar(): void
     {
+        $this->calendarEligible = true;
         $start = CarbonImmutable::parse('2028-01-01T00:00:00Z');
         $this->travelTo($start);
         $cycle = SupportSlaCycleType::Resolution;
@@ -266,7 +317,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull($resolver->premiumSla($id, 'organization:other', 'commercial-account:support-1', $cycle));
         self::assertNull($resolver->premiumSla($id, 'organization:support-1', 'commercial-account:support-1',
             SupportSlaCycleType::Assignment));
-        $sla = (new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle);
+        $sla = (new CommercialSupportEntitlementResolver(calendarEligibility: $this))->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle);
         self::assertNotNull($sla);
         self::assertSame(600, $sla->policy->targetSeconds);
         self::assertSame(90, $sla->seconds('test.calendar', 'v2', 'Asia/Kolkata', $start, $start->addMinutes(3),
@@ -280,6 +331,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
 
     public function test_records_premium_measurement_against_accepted_terms_and_exact_ticket_subject(): void
     {
+        $this->calendarEligible = true;
         $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
         $this->travelTo($start);
         $cycle = SupportSlaCycleType::Resolution;
@@ -299,7 +351,9 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'submit ticket for accepted premium SLA',
         ));
         $operations = new AuthorizedSupportSlaMeasurementOperations(new SupportSlaMeasurementLedger, $tickets, $this);
-        $adapter = new CommercialSupportSlaMeasurementAdapter(new CommercialSupportEntitlementResolver, $operations);
+        $adapter = new CommercialSupportSlaMeasurementAdapter(
+            new CommercialSupportEntitlementResolver(calendarEligibility: $this), $operations,
+        );
         $measurement = CanonicalIdentifier::generate();
         self::assertSame($measurement->value, $adapter->recordPremium(
             $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1', 'cycle:premium-1',

@@ -18,7 +18,10 @@ use InvalidArgumentException;
 /** Applies the central entitlement resolver to the premium-support boundary. */
 final readonly class CommercialSupportEntitlementResolver
 {
-    public function __construct(private CommercialEntitlementEligibilityResolver $eligibility = new CommercialEntitlementEligibilityResolver) {}
+    public function __construct(
+        private CommercialEntitlementEligibilityResolver $eligibility = new CommercialEntitlementEligibilityResolver,
+        private CommercialSupportSlaCalendarEligibility $calendarEligibility = new FailClosedCommercialSupportSlaCalendarEligibility,
+    ) {}
 
     public function resolve(
         CanonicalIdentifier $subscription,
@@ -123,12 +126,22 @@ final readonly class CommercialSupportEntitlementResolver
             if ($policy === null) {
                 return null;
             }
+            $calendarReference = $this->reference($binding['calendar_reference'] ?? null, 150);
+            $calendarVersion = $this->reference($binding['calendar_version'] ?? null, 80);
+            if (! $this->calendarEligibility->isEligible(
+                $providerContext, DatabaseRow::string($row, 'product_reference'),
+                $agreement->agreementReference, $agreement->agreementVersion,
+                $reference, $version, $calendarReference, $calendarVersion,
+                'Asia/Kolkata', $now,
+            )) {
+                return null;
+            }
 
             return new CommercialSupportSla(
                 $termsReference, $agreement->agreementReference, $agreement->agreementVersion,
                 $reference, $version,
-                $this->reference($binding['calendar_reference'] ?? null, 150),
-                $this->reference($binding['calendar_version'] ?? null, 80),
+                $calendarReference,
+                $calendarVersion,
                 SupportSlaThresholdPolicy::fromStoredRow($policy),
             );
         }, 3);
