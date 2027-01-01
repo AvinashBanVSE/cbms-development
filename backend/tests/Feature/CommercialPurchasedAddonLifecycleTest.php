@@ -328,16 +328,19 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $existingAttempt = CanonicalIdentifier::generate();
         DB::table('execution_attempts')->insert([
             'id' => $existingAttempt->value, 'owner' => 'Commercial',
-            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:existing-addon-capacity',
             'request_key' => $existingAttempt->value, 'fingerprint' => hash('sha256', $existingAttempt->value),
             'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
         ]);
-        $existingAllocation = $reservations->reserve(
-            $subscription, 'capacity.addon-test', 'organization:addon-test', $existingAttempt->value, 60,
-        );
-        $reservations->convert(
-            $subscription, 'capacity.addon-test', 'organization:addon-test', $existingAllocation, $existingAttempt->value,
-        );
+        DB::table('capacity_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'pool_key' => 'users.addon-test.pool',
+            'subject_key' => 'organization:existing-addon-capacity',
+            'attempt_id' => $existingAttempt->value,
+            'state' => 'consumed',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+        ]);
 
         $orders = new CommercialOrderStore($this);
         $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
