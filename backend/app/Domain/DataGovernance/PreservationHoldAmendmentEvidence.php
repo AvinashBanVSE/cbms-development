@@ -28,6 +28,7 @@ final readonly class PreservationHoldAmendmentEvidence
         public ?bool $changeClassificationVerified,
         public ?bool $broadeningBoundedAndJustified,
         public ?bool $mandatoryAuditAvailable,
+        public ?string $applicableApprovalReference = null,
     ) {}
 
     public function appliesTo(
@@ -57,5 +58,18 @@ final readonly class PreservationHoldAmendmentEvidence
             && $left->stableReference === $right->stableReference
             && $left->coverageMode === $right->coverageMode
             && $left->dynamicCoverageContractReference === $right->dynamicCoverageContractReference;
+    }
+
+    public function hasValidApprovalEvidence(): bool
+    {
+        return $this->approvalRequired
+            ? ($this->applicableApprovalSatisfied === true && self::isSafeReference($this->applicableApprovalReference))
+            : ($this->applicableApprovalSatisfied !== true && $this->applicableApprovalReference === null);
+    }
+
+    private static function isSafeReference(?string $reference): bool
+    {
+        return $reference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 }

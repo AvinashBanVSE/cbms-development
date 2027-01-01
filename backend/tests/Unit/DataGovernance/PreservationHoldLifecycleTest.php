@@ -108,6 +108,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame(3, $plan->expectedHoldVersion);
         self::assertSame($previousScope, $plan->previousScope);
         self::assertSame($scope, $plan->newScope);
+        self::assertNull($plan->applicableApprovalReference);
     }
 
     public function test_broadening_requires_its_own_bounded_justification_and_all_changes_fail_closed(): void
@@ -180,6 +181,39 @@ final class PreservationHoldLifecycleTest extends TestCase
             self::fail('An amendment sharing the hold identity was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Preservation hold scope amendment is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_required_amendment_approval_is_bound_to_the_prepared_plan(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+        $amendmentId = CanonicalIdentifier::generate();
+        $previousScope = $this->scope(PreservationHoldScopeKind::Record, 'record-1');
+        $newScope = $this->scope(PreservationHoldScopeKind::RecordSet, 'records-1');
+        $change = PreservationHoldScopeChange::Narrowing;
+        $reason = 'reason:scope-review';
+        $effectiveAt = new \DateTimeImmutable('2026-02-01T00:00:00Z');
+        $plan = PreservationHoldLifecycle::planScopeAmendment(
+            $amendmentId, $holdId, 3, $previousScope, $newScope, $change, $reason, $effectiveAt,
+            $this->amendmentEvidence($amendmentId, $holdId, 3, $previousScope, $newScope, $change, $reason, $effectiveAt,
+                ['approvalRequired' => true, 'applicableApprovalSatisfied' => true,
+                    'applicableApprovalReference' => 'approval:hold-amendment-1']),
+        );
+
+        self::assertSame('approval:hold-amendment-1', $plan->applicableApprovalReference);
+
+        foreach ([null, 'unsafe reference'] as $invalidReference) {
+            try {
+                PreservationHoldLifecycle::planScopeAmendment(
+                    $amendmentId, $holdId, 3, $previousScope, $newScope, $change, $reason, $effectiveAt,
+                    $this->amendmentEvidence($amendmentId, $holdId, 3, $previousScope, $newScope, $change, $reason, $effectiveAt,
+                        ['approvalRequired' => true, 'applicableApprovalSatisfied' => true,
+                            'applicableApprovalReference' => $invalidReference]),
+                );
+                self::fail('Required amendment approval without a safe reference was accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
         }
     }
 
@@ -377,6 +411,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             'changeClassificationVerified' => true,
             'broadeningBoundedAndJustified' => null,
             'mandatoryAuditAvailable' => true,
+            'applicableApprovalReference' => null,
         ], $overrides);
 
         return new PreservationHoldAmendmentEvidence(
@@ -384,6 +419,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             $values['currentAuthorityVerified'], $values['activeHoldVerified'], $values['affectedRecordsReviewed'],
             $values['approvalRequired'], $values['applicableApprovalSatisfied'], $values['scopeContextAuthorized'],
             $values['changeClassificationVerified'], $values['broadeningBoundedAndJustified'], $values['mandatoryAuditAvailable'],
+            $values['applicableApprovalReference'],
         );
     }
 

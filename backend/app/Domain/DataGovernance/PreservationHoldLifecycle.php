@@ -61,7 +61,7 @@ final class PreservationHoldLifecycle
             )
             || $evidence->currentAuthorityVerified !== true || $evidence->activeHoldVerified !== true
             || $evidence->affectedRecordsReviewed !== true
-            || ($evidence->approvalRequired && $evidence->applicableApprovalSatisfied !== true)
+            || ! $evidence->hasValidApprovalEvidence()
             || $evidence->scopeContextAuthorized !== true
             || $evidence->changeClassificationVerified !== true
             || ($change === PreservationHoldScopeChange::Broadening && $evidence->broadeningBoundedAndJustified !== true)
@@ -78,6 +78,7 @@ final class PreservationHoldLifecycle
             $change,
             $reasonReference,
             $effectiveAt,
+            $evidence->applicableApprovalReference,
         );
     }
 

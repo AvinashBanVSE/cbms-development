@@ -19,5 +19,6 @@ final readonly class PreservationHoldAmendmentPlan
         public PreservationHoldScopeChange $change,
         public string $reasonReference,
         public DateTimeImmutable $effectiveAt,
+        public ?string $applicableApprovalReference = null,
     ) {}
 }
