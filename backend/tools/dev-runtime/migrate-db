@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+backend_dir=$(cd -- "$script_dir/../.." && pwd)
+repo_root=$(git -C "$backend_dir" rev-parse --show-toplevel 2>/dev/null) || {
+  echo 'Cannot locate the CBMS repository root.' >&2
+  exit 1
+}
+cd "$backend_dir"
+
+if [[ ! -f tools/prepublish.sh ]]; then
+  echo 'The CBMS database attestation helper is missing.' >&2
+  exit 1
+fi
+
+source tools/dev-runtime/testenv runtime
+P="$D/private"
+if [[ ! -f "$P/initialized" || ! -f "$P/migrated" || ! -f "$P/setup.lock" ]]; then
+  echo 'The managed isolated test database must be provisioned before migrations.' >&2
+  exit 2
+fi
+exec 8>"$P/setup.lock"
+flock -n 8 || { echo 'Another isolated database setup or migration is active.' >&2; exit 1; }
+pg_ctl -D "$P/db" status >/dev/null
+bash tools/prepublish.sh --verify-db
+source tools/dev-runtime/testenv fixture
+bash tools/prepublish.sh --verify-db
+source tools/dev-runtime/testenv migration
+
+restore_post_migration_privileges() {
+  local result=$?
+  local verification_failed=0
+  trap - EXIT
+  if ! psql -X -h "$P" -p "$DB_PORT" -U postgres -d cbms_test -v ON_ERROR_STOP=1 \
+    -c 'REASSIGN OWNED BY cbms_test_migrator TO cbms_test_fixture; ALTER SCHEMA public OWNER TO cbms_test_fixture; REVOKE CREATE ON SCHEMA public FROM cbms_test_migrator' >/dev/null; then
+    echo 'Migration privilege handoff failed; inspect the isolated test database before continuing.' >&2
+    exit 1
+  fi
+  if ! { source tools/dev-runtime/testenv fixture && bash tools/prepublish.sh --verify-db; }; then
+    verification_failed=1
+  fi
+  if ! { source tools/dev-runtime/testenv runtime && bash tools/prepublish.sh --verify-db; }; then
+    verification_failed=1
+  fi
+  if (( verification_failed != 0 )); then
+    echo 'Post-migration fixture/runtime attestation failed.' >&2
+    exit 1
+  fi
+  exit "$result"
+}
+
+trap restore_post_migration_privileges EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+psql -X -h "$P" -p "$DB_PORT" -U postgres -d cbms_test -v ON_ERROR_STOP=1 \
+  -c 'GRANT CREATE ON SCHEMA public TO cbms_test_migrator' >/dev/null
+bash tools/prepublish.sh --verify-db
+php artisan migrate --force

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null) || {
+  echo 'Cannot locate the CBMS repository root.' >&2
+  exit 1
+}
+workspace_root=$(dirname -- "$repo_root")
+tools_dir=${CBMS_DEV_TOOLS_DIR:-"$workspace_root/cbms-dev-tools-v2"}
+if [[ ! -r "$tools_dir/activate" ]]; then
+  echo 'Managed CBMS runtime activation is unavailable; configure CBMS_DEV_TOOLS_DIR or provision the managed runtime.' >&2
+  exit 1
+fi
+export CBMS_DEV_TOOLS_DIR="$tools_dir"
+# shellcheck source=/dev/null
+source "$tools_dir/activate"
+
+for command_name in pg_ctl; do
+  if ! command -v "$command_name" >/dev/null 2>&1; then
+    echo "Required managed runtime command is unavailable: $command_name" >&2
+    exit 1
+  fi
+done
+
+P="$D/private"
+if [[ ! -f "$P/initialized" || ! -f "$P/migrated" || ! -d "$P/db" ]]; then
+  echo 'The isolated database is not provisioned; use the managed environment provisioner before tests.' >&2
+  exit 2
+fi
+exec 8>"$P/setup.lock"
+flock -n 8 || { echo 'Another isolated database setup or migration is active.' >&2; exit 1; }
+if ! pg_ctl -D "$P/db" status >/dev/null 2>&1; then
+  pg_ctl -D "$P/db" -l "$P/log" -w start 8>&-
+fi
+
+cd "$repo_root/backend"
+source tools/dev-runtime/testenv fixture
+bash tools/prepublish.sh --verify-db
+source tools/dev-runtime/testenv runtime
+bash tools/prepublish.sh --verify-db

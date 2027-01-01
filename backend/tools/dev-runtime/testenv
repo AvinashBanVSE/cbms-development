@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+
+# Source this file from a Bash shell; credentials remain in the managed runtime.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  echo 'Source tools/dev-runtime/testenv with migration, fixture, or runtime.' >&2
+  exit 2
+fi
+
+_cbms_testenv() {
+  local mode="${1:-}"
+  local script_dir repo_root workspace_root tools_dir db_dir db_port role password marker app_key private_dir current_uid file
+  case "$mode" in
+    migration) role=migrator ;;
+    fixture) role=fixture ;;
+    runtime) role=runner ;;
+    *) echo 'Usage: source tools/dev-runtime/testenv migration|fixture|runtime' >&2; return 2 ;;
+  esac
+
+  script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || return 1
+  repo_root=$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null) || {
+    echo 'Cannot locate the CBMS repository root.' >&2
+    return 1
+  }
+  workspace_root=$(dirname -- "$repo_root")
+  tools_dir=${CBMS_DEV_TOOLS_DIR:-"$workspace_root/cbms-dev-tools-v2"}
+  if [[ ! -r "$tools_dir/activate" ]]; then
+    echo 'Managed CBMS runtime activation is unavailable; configure CBMS_DEV_TOOLS_DIR or provision the managed runtime.' >&2
+    return 1
+  fi
+  export CBMS_DEV_TOOLS_DIR="$tools_dir"
+  # shellcheck source=/dev/null
+  source "$tools_dir/activate" || return 1
+
+  for command_name in php composer pg_ctl pg_isready psql flock stat id; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      echo "Required managed runtime command is unavailable: $command_name" >&2
+      return 1
+    fi
+  done
+
+  db_dir="$D/private/db"
+  if ! pg_ctl -D "$db_dir" status >/dev/null 2>&1 || [[ ! -s "$db_dir/postmaster.pid" ]]; then
+    echo 'The isolated PostgreSQL database is not provisioned or running.' >&2
+    return 1
+  fi
+  db_port=$(sed -n '4p' "$db_dir/postmaster.pid")
+  if [[ ! "$db_port" =~ ^[0-9]+$ ]] || ! pg_isready -q -h 127.0.0.1 -p "$db_port"; then
+    echo 'The managed PostgreSQL endpoint is unavailable.' >&2
+    return 1
+  fi
+
+  for file in "$D/private/$role" "$D/private/marker" "$D/private/key"; do
+    if [[ ! -r "$file" || ! -s "$file" ]]; then
+      echo 'Managed test credentials or isolation marker are unavailable.' >&2
+      return 1
+    fi
+  done
+  private_dir="$D/private"
+  current_uid=$(id -u)
+  if [[ "$(stat -c '%u:%a' "$private_dir")" != "$current_uid:700" ]]; then
+    echo 'Managed test credential directory ownership or permissions are unsafe.' >&2
+    return 1
+  fi
+  for file in "$D/private/$role" "$D/private/marker" "$D/private/key"; do
+    if [[ "$(stat -c '%u:%a' "$file")" != "$current_uid:600" ]]; then
+      echo 'Managed test credential ownership or permissions are unsafe.' >&2
+      return 1
+    fi
+  done
+  IFS= read -r password < "$D/private/$role" || return 1
+  IFS= read -r marker < "$D/private/marker" || return 1
+  IFS= read -r app_key < "$D/private/key" || return 1
+  if [[ ! "$marker" =~ ^cbms-isolated-test-v1:[a-f0-9]{32}$ || -z "$password" || -z "$app_key" ]]; then
+    echo 'Managed test credentials or isolation marker are malformed.' >&2
+    return 1
+  fi
+
+  export APP_ENV=testing DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$db_port" DB_DATABASE=cbms_test
+  export DB_USERNAME="cbms_test_$role" DB_PASSWORD="$password"
+  export CBMS_TEST_DB_NAME=cbms_test CBMS_TEST_DB_ROLE="cbms_test_$role" CBMS_TEST_DB_MODE="$mode"
+  export CBMS_TEST_DB_PASSWORD="$password" CBMS_TEST_DB_MARKER="$marker" APP_KEY="$app_key"
+}
+
+if _cbms_testenv "$@"; then
+  _cbms_testenv_status=0
+else
+  _cbms_testenv_status=$?
+fi
+unset -f _cbms_testenv
+return "$_cbms_testenv_status"
