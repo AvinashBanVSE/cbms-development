@@ -27,8 +27,8 @@ final readonly class BusinessIdentityDetails
 
     public function assertEligibleFor(BusinessKind $kind): void
     {
-        if (! $kind->isUnit() && $this->legalName === null) {
-            throw new InvalidArgumentException('Provider and Organization Legal Identity details are required.');
+        if ($kind !== BusinessKind::Shop && $this->legalName === null) {
+            throw new InvalidArgumentException('Business Legal Identity details are required.');
         }
     }
 
