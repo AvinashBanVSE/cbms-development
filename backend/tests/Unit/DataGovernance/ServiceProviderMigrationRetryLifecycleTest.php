@@ -143,6 +143,7 @@ final class ServiceProviderMigrationRetryLifecycleTest extends TestCase
             $continuity,
             $continuity,
             'migration:retry-continuity-evidence-1',
+            'audit:migration-retry-1',
         );
     }
 }

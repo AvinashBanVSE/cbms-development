@@ -30,6 +30,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         self::assertSame($destination, $plan->destinationProviderId);
         self::assertSame(4, $plan->expectedRelationshipVersion);
         self::assertSame('migration:continuity-evidence-1', $plan->migrationContinuityEvidenceReference);
+        self::assertSame('audit:migration-request-1', $plan->mandatoryAuditEvidenceReference);
         self::assertTrue($plan->preservesBusinessIdentityOwnershipAndStructure);
         self::assertTrue($plan->requiresAtomicRelationshipCutover);
         self::assertTrue($plan->requiresFormerProviderAccessFence);
@@ -73,7 +74,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             $destination = CanonicalIdentifier::generate();
             $evidence = new ServiceProviderMigrationEvidence(
                 $operation, $organization, $source, $destination, 1,
-                ...array_merge(array_values($values), ['migration:continuity-evidence-1']),
+                ...array_merge(array_values($values), ['migration:continuity-evidence-1', 'audit:migration-request-1']),
             );
 
             try {
@@ -110,6 +111,13 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         try {
             $this->plan($this->evidence(), expectedRelationshipVersion: PHP_INT_MAX);
             self::fail('A relationship version without a representable successor was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
+        }
+
+        try {
+            $this->plan($this->evidence(mandatoryAuditEvidenceReference: 'unsafe audit reference'));
+            self::fail('Migration planning accepted unsafe mandatory audit evidence.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
         }
@@ -161,6 +169,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         ?CanonicalIdentifier $source = null,
         ?CanonicalIdentifier $destination = null,
         int $version = 1,
+        string $mandatoryAuditEvidenceReference = 'audit:migration-request-1',
     ): ServiceProviderMigrationEvidence {
         return new ServiceProviderMigrationEvidence(
             $operation ?? CanonicalIdentifier::generate(),
@@ -169,7 +178,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             $destination ?? CanonicalIdentifier::generate(),
             $version,
             true, true, true, true, true, true, true, true, true, true, true, true,
-            true, true, true, true, true, 'migration:continuity-evidence-1',
+            true, true, true, true, true, 'migration:continuity-evidence-1', $mandatoryAuditEvidenceReference,
         );
     }
 }

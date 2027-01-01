@@ -50,6 +50,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
             $migration->destinationProviderId,
             $migration->expectedRelationshipVersion,
             $migration->migrationContinuityEvidenceReference,
+            $migration->mandatoryAuditEvidenceReference,
             true,
             true,
             true,
@@ -93,7 +94,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
             'audit:migration-outcome-1',
         );
         $migration = new ServiceProviderMigrationPlan(
-            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1',
+            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1', 'audit:migration-request-1',
             true, true, true, true, true, true, true, true, true, true,
         );
 

@@ -33,6 +33,7 @@ final readonly class ServiceProviderMigrationEvidence
         public ?bool $supportPendingWorkRevalidated,
         public ?bool $restrictedSupportDataExcludedFromHandover,
         public string $migrationContinuityEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function isReadyFor(
@@ -48,6 +49,7 @@ final readonly class ServiceProviderMigrationEvidence
             && $this->destinationProviderId->value === $destinationProviderId->value
             && $this->expectedRelationshipVersion === $expectedRelationshipVersion
             && self::isSafeRequiredReference($this->migrationContinuityEvidenceReference)
+            && self::isSafeRequiredReference($this->mandatoryAuditEvidenceReference)
             && $this->passesContinuityGates();
     }
 
