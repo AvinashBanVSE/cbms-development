@@ -7,9 +7,22 @@ namespace App\Domain\BusinessIdentity;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 
-/** Immutable causation record for one Parent-Caused Lifecycle Operation. */
+/**
+ * Immutable causation record for one Parent-Caused Lifecycle Operation.
+ *
+ * @property-read list<BusinessLifecycleSnapshotEntry> $children
+ * @property-read list<BusinessLifecycleMappingSnapshotEntry> $mappings
+ */
 final readonly class BusinessLifecycleOperationSnapshot
 {
+    public CanonicalIdentifier $snapshotId;
+
+    /** @var list<BusinessLifecycleSnapshotEntry> */
+    public array $children;
+
+    /** @var list<BusinessLifecycleMappingSnapshotEntry> */
+    public array $mappings;
+
     /**
      * @param  list<BusinessLifecycleSnapshotEntry>  $children
      * @param  list<BusinessLifecycleMappingSnapshotEntry>  $mappings
@@ -25,7 +38,12 @@ final readonly class BusinessLifecycleOperationSnapshot
         public string $reason,
         public ?string $approvalReference,
         public DateTimeImmutable $effectiveAt,
-        public array $children,
-        public array $mappings = [],
-    ) {}
+        array $children,
+        array $mappings = [],
+        ?CanonicalIdentifier $snapshotId = null,
+    ) {
+        $this->children = $children;
+        $this->mappings = $mappings;
+        $this->snapshotId = $snapshotId ?? CanonicalIdentifier::generate();
+    }
 }

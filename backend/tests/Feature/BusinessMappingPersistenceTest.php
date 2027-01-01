@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
+use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingAction;
 use App\Domain\BusinessRelationships\BusinessMappingActor;
 use App\Domain\BusinessRelationships\BusinessMappingEndpoint;
 use App\Domain\BusinessRelationships\BusinessMappingLifecyclePolicy;
+use App\Domain\BusinessRelationships\BusinessMappingPair;
+use App\Domain\BusinessRelationships\BusinessMappingRecord;
+use App\Domain\BusinessRelationships\BusinessMappingState;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use Illuminate\Database\QueryException;
@@ -97,6 +103,19 @@ final class BusinessMappingPersistenceTest extends TestCase
         return $business;
     }
 
+    private function activateOrganization(string $organization): void
+    {
+        DB::table('business_entities')->where('id', $organization)->update([
+            'state' => 'Active',
+            'version' => 2,
+            'lifecycle_operation_id' => $this->id(),
+            'lifecycle_actor' => 'test:authorized-lifecycle-actor',
+            'lifecycle_reason' => 'Mapping fixture Organization activation',
+            'lifecycle_effective_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
     private function activateUnit(string $business): void
     {
         DB::table('business_entities')->where('id', $business)->update([
@@ -114,6 +133,7 @@ final class BusinessMappingPersistenceTest extends TestCase
     private function activePair(): array
     {
         $parent = $this->organization();
+        $this->activateOrganization($parent);
         $distributor = $this->unit('distributor', $parent);
         $shop = $this->unit('shop', $parent);
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
@@ -264,6 +284,126 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame(0, DB::table('business_mapping_history')->where('mapping_id', $mapping)->count());
     }
 
+    public function test_parent_cascade_persists_one_exact_snapshot_and_all_child_and_mapping_effects(): void
+    {
+        $parentId = $this->organization();
+        $this->activateOrganization($parentId);
+        $distributorId = $this->unit('distributor', $parentId);
+        $shopId = $this->unit('shop', $parentId);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+        $this->activateUnit($distributorId);
+        $this->activateUnit($shopId);
+        $mappingId = $this->insertMapping($distributorId, $shopId, $distributorId, $shopId);
+        $mappingOperationId = $this->id();
+        DB::table('business_mappings')->where('id', $mappingId)->update([
+            'state' => 'Active',
+            'version' => 2,
+            'lifecycle_operation_id' => $mappingOperationId,
+            'lifecycle_actor' => 'test:authorized-recipient',
+            'lifecycle_reason' => 'Recipient accepted',
+            'lifecycle_effective_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $parent = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($parentId),
+            BusinessKind::Organization,
+            BusinessState::Active,
+            2,
+        );
+        $children = [
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                BusinessState::Active, 2, CanonicalIdentifier::fromString($parentId)),
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($shopId), BusinessKind::Shop,
+                BusinessState::Active, 2, CanonicalIdentifier::fromString($parentId)),
+        ];
+        $mappingRow = DB::table('business_mappings')->where('id', $mappingId)->first();
+        self::assertNotNull($mappingRow);
+        $mapping = new BusinessMappingRecord(
+            CanonicalIdentifier::fromString($mappingId),
+            BusinessMappingPair::from(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                CanonicalIdentifier::fromString($shopId), BusinessKind::Shop),
+            CanonicalIdentifier::fromString($distributorId),
+            CanonicalIdentifier::fromString($shopId),
+            BusinessMappingState::Active,
+            new DateTimeImmutable($mappingRow->expires_at),
+            2,
+            CanonicalIdentifier::fromString($mappingOperationId),
+        );
+        $plan = BusinessLifecycleCascade::restrictChildren(
+            $parent,
+            $children,
+            BusinessState::Deactivated,
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Authorized parent deactivation',
+            'test:approved-operation',
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+            [$mapping],
+        );
+
+        DB::transaction(fn () => (new BusinessLifecycleCascadeWriter(new BusinessMappingWriter))->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Deactivated', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        self::assertSame(['Deactivated', 'Deactivated'], DB::table('business_entities')->whereIn('id', [$distributorId, $shopId])
+            ->orderBy('id')->pluck('state')->all());
+        self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertSame(1, DB::table('business_lifecycle_cascade_snapshots')->where('operation_id', $plan->snapshot->operationId->value)->count());
+        self::assertSame(2, DB::table('business_lifecycle_cascade_children')->where('operation_id', $plan->snapshot->operationId->value)->count());
+        self::assertSame(1, DB::table('business_lifecycle_cascade_mappings')->where('operation_id', $plan->snapshot->operationId->value)->count());
+        self::assertSame($plan->snapshot->snapshotId->value, DB::table('business_lifecycle_history')
+            ->where('operation_id', $plan->snapshot->operationId->value)->value('snapshot_id'));
+        self::assertSame($plan->snapshot->snapshotId->value, DB::table('business_lifecycle_history')
+            ->where('business_id', $distributorId)->where('parent_causation_operation_id', $plan->snapshot->operationId->value)
+            ->value('snapshot_id'));
+        self::assertSame($plan->snapshot->operationId->value, DB::table('business_mapping_history')->where('mapping_id', $mappingId)
+            ->orderByDesc('version')->value('parent_causation_operation_id'));
+
+        try {
+            DB::transaction(fn () => DB::table('business_lifecycle_cascade_snapshots')
+                ->where('operation_id', $plan->snapshot->operationId->value)->update(['reason' => 'Rewrite snapshot']));
+            self::fail('Lifecycle snapshot was mutable.');
+        } catch (QueryException) {
+            self::assertSame('Authorized parent deactivation', DB::table('business_lifecycle_cascade_snapshots')
+                ->where('operation_id', $plan->snapshot->operationId->value)->value('reason'));
+        }
+    }
+
+    public function test_parent_cascade_rejects_an_incomplete_locked_child_set_before_writing_snapshot_or_state(): void
+    {
+        [$distributorId, $shopId] = $this->activePair();
+        $parentId = DB::table('business_entities')->where('id', $distributorId)->value('parent_organization_id');
+        $parent = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($parentId), BusinessKind::Organization, BusinessState::Active, 2,
+        );
+        $distributor = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor, BusinessState::Active, 2,
+            CanonicalIdentifier::fromString($parentId),
+        );
+        $plan = BusinessLifecycleCascade::restrictChildren(
+            $parent,
+            [$distributor],
+            BusinessState::Deactivated,
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Authorized parent deactivation',
+            null,
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+        );
+
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleCascadeWriter(new BusinessMappingWriter))->apply($plan));
+            self::fail('An incomplete child snapshot was persisted.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame('Active', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+            self::assertSame('Active', DB::table('business_entities')->where('id', $shopId)->value('state'));
+            self::assertSame(0, DB::table('business_lifecycle_cascade_snapshots')
+                ->where('operation_id', $plan->snapshot->operationId->value)->count());
+        }
+    }
+
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
     {
         [$distributor, $shop] = $this->activePair();
@@ -329,8 +469,14 @@ final class BusinessMappingPersistenceTest extends TestCase
 
     public function test_mapping_tables_are_default_deny_for_non_owner_runtime_roles(): void
     {
-        $tables = ['business_mappings', 'business_mapping_history'];
-        self::assertSame(2, DB::table('pg_class')->whereIn('relname', $tables)->where('relrowsecurity', true)->count());
+        $tables = [
+            'business_mappings',
+            'business_mapping_history',
+            'business_lifecycle_cascade_snapshots',
+            'business_lifecycle_cascade_children',
+            'business_lifecycle_cascade_mappings',
+        ];
+        self::assertSame(5, DB::table('pg_class')->whereIn('relname', $tables)->where('relrowsecurity', true)->count());
         self::assertSame(0, DB::table('pg_policies')->whereIn('tablename', $tables)->count());
     }
 }
