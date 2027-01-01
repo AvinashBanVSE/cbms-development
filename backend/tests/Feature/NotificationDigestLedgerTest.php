@@ -10,23 +10,27 @@ use App\Application\Communication\ChannelQualificationObservation;
 use App\Application\Communication\ChannelQualificationProbe;
 use App\Application\Communication\ChannelQualificationRequest;
 use App\Application\Communication\ChannelQualificationResult;
-use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\DatabaseNotificationDigestItemEligibilityGuard;
+use App\Application\Communication\DatabaseNotificationPolicyChannelBindingResolver;
 use App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard;
-use App\Application\Communication\NotificationEventOccurrenceReader;
-use App\Application\Communication\NotificationRecipientSelectionConsumerResolver;
-use App\Application\Communication\NotificationDigestItemEligibilityRequest;
 use App\Application\Communication\NotificationDeliveryLedger;
-use App\Application\Communication\NotificationDigestCollectionState;
 use App\Application\Communication\NotificationDigestApplicationComposition;
+use App\Application\Communication\NotificationDigestCollectionState;
 use App\Application\Communication\NotificationDigestExecution;
+use App\Application\Communication\NotificationDigestItemEligibilityEvidence;
+use App\Application\Communication\NotificationDigestItemEligibilityGuard;
+use App\Application\Communication\NotificationDigestItemEligibilityRequest;
 use App\Application\Communication\NotificationDigestLedger;
+use App\Application\Communication\NotificationEventOccurrence;
+use App\Application\Communication\NotificationEventOccurrenceReader;
 use App\Application\Communication\NotificationPolicyChannelBinding;
+use App\Application\Communication\NotificationRecipientSelectionConsumerResolver;
+use App\Application\Communication\NotificationRecipientSelectionService;
+use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
 use App\Application\Communication\ProviderChannel;
-use App\Application\Communication\NotificationTimingLedger;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
@@ -71,8 +75,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
     public function test_default_digest_item_guard_fails_closed_without_authoritative_facts(): void
     {
         $this->expectExceptionMessage('Notification digest item eligibility authority is unavailable.');
-        (new \App\Application\Communication\FailClosedNotificationDigestItemEligibilityGuard)->admit(
-            new \App\Application\Communication\NotificationDigestItemEligibilityRequest(
+        (new FailClosedNotificationDigestItemEligibilityGuard)->admit(
+            new NotificationDigestItemEligibilityRequest(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'digest-item',
                 CanonicalIdentifier::generate(), 'recipient-reference',
                 'main', 'portal.fixture', 'account.security', 'test request',
@@ -86,14 +90,14 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
             $this,
             new class implements NotificationEventOccurrenceReader
             {
-                public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): \App\Application\Communication\NotificationEventOccurrence
+                public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
                 {
                     throw new InvalidArgumentException('Event lookup must not run without a transaction.');
                 }
             },
             new class implements NotificationRecipientSelectionConsumerResolver
             {
-                public function forConsumer(string $consumerReference): \App\Application\Communication\NotificationRecipientSelectionService
+                public function forConsumer(string $consumerReference): NotificationRecipientSelectionService
                 {
                     throw new InvalidArgumentException('Consumer lookup must not run without a transaction.');
                 }
@@ -739,7 +743,7 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
 }
 
 /** Synthetic admission facts confined to digest ledger tests. */
-final class AllowNotificationDigestItemEligibilityGuard implements \App\Application\Communication\NotificationDigestItemEligibilityGuard
+final class AllowNotificationDigestItemEligibilityGuard implements NotificationDigestItemEligibilityGuard
 {
     public ?CanonicalIdentifier $actorOverride = null;
 
@@ -750,17 +754,17 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
     public int $revalidationCalls = 0;
 
     public function admit(
-        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
-    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        NotificationDigestItemEligibilityRequest $request,
+    ): NotificationDigestItemEligibilityEvidence {
         $this->admissionCalls++;
 
         return $this->evidence($request);
     }
 
     private function evidence(
-        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
-    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
-        return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
+        NotificationDigestItemEligibilityRequest $request,
+    ): NotificationDigestItemEligibilityEvidence {
+        return new NotificationDigestItemEligibilityEvidence(
             $request->collection->value, $request->eventOccurrence->value, $request->itemReference,
             ($this->actorOverride ?? $request->actor)->value,
             $request->recipientReference, $request->contextKind, $request->contextReference, $request->purpose,
@@ -769,15 +773,15 @@ final class AllowNotificationDigestItemEligibilityGuard implements \App\Applicat
     }
 
     public function revalidate(
-        \App\Application\Communication\NotificationDigestItemEligibilityRequest $request,
-    ): \App\Application\Communication\NotificationDigestItemEligibilityEvidence {
+        NotificationDigestItemEligibilityRequest $request,
+    ): NotificationDigestItemEligibilityEvidence {
         $this->revalidationCalls++;
         $evidence = $this->evidence($request);
         if ($this->revalidatedRecipientEvidence === null) {
             return $evidence;
         }
 
-        return new \App\Application\Communication\NotificationDigestItemEligibilityEvidence(
+        return new NotificationDigestItemEligibilityEvidence(
             $evidence->collectionReference, $evidence->eventOccurrenceReference, $evidence->itemReference,
             $evidence->actorReference, $evidence->recipientReference, $evidence->contextKind,
             $evidence->contextReference, $evidence->purpose, $evidence->authorizationEvidenceReference,
