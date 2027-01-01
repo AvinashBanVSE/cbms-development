@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageReference;
 use App\Domain\DataGovernance\ArchiveManifest;
 use App\Domain\DataGovernance\ArchiveManifestSegment;
 use App\Domain\DataGovernance\ArchiveManifestVerification;
@@ -75,7 +76,8 @@ final class ArchiveManifestTest extends TestCase
 
         try {
             new ArchiveManifestSegment(
-                'segment:invalid', 'business_records', 'v1', 1, 4, 'not-a-digest',
+                'segment:invalid', ObjectStorageReference::fromStrings('archive', 'object-1'), 1,
+                'business_records', 'v1', 1, 4, 'not-a-digest',
                 ObjectStorageLogicalReference::fromStrings('archive', 'segment:invalid'),
             );
             self::fail('An invalid segment digest was accepted.');
@@ -145,6 +147,8 @@ final class ArchiveManifestTest extends TestCase
             'key:archive:v1',
             [new ArchiveManifestSegment(
                 'segment:records-1',
+                ObjectStorageReference::fromStrings('archive', 'object-1'),
+                1,
                 'business_records',
                 'schema_v1',
                 2,
@@ -160,7 +164,8 @@ final class ArchiveManifestTest extends TestCase
     private function segment(): ArchiveManifestSegment
     {
         return new ArchiveManifestSegment(
-            'segment:records-1', 'business_records', 'schema_v1', 2, 12,
+            'segment:records-1', ObjectStorageReference::fromStrings('archive', 'object-1'), 1,
+            'business_records', 'schema_v1', 2, 12,
             hash('sha256', 'archive-data'),
             ObjectStorageLogicalReference::fromStrings('business', 'records-1'),
         );
