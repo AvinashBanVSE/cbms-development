@@ -35,16 +35,6 @@ final class ArchiveProviderMigrationWorkRegistration
             $plan->destinationObjectReference->scope,
             $plan->destinationObjectReference->stableId,
         );
-        $selectionFingerprint = hash('sha256', json_encode([
-            $plan->operationId->value,
-            $plan->archiveId->value,
-            $plan->sourceManifestFingerprint,
-            $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
-            $plan->expectedArchiveVersion,
-            $plan->expectedObjectVersion,
-            $sourceScope->key(),
-            $targetScope->key(),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
         return new ControlledGovernanceWork(
             $workId,
@@ -52,7 +42,7 @@ final class ArchiveProviderMigrationWorkRegistration
             GovernanceWorkKind::ArchiveProviderMigration,
             $sourceScope,
             $targetScope,
-            $selectionFingerprint,
+            self::selectionFingerprint($plan),
             $authorityEvidenceReference,
             [
                 'archive:'.$plan->archiveId->value,
@@ -66,5 +56,28 @@ final class ArchiveProviderMigrationWorkRegistration
             null,
             null,
         );
+    }
+
+    public static function selectionFingerprint(ArchiveProviderMigrationPlan $plan): string
+    {
+        $sourceScope = new GovernanceWorkScope(
+            $plan->currentObjectReference->scope,
+            $plan->currentObjectReference->stableId,
+        );
+        $targetScope = new GovernanceWorkScope(
+            $plan->destinationObjectReference->scope,
+            $plan->destinationObjectReference->stableId,
+        );
+
+        return hash('sha256', json_encode([
+            $plan->operationId->value,
+            $plan->archiveId->value,
+            $plan->sourceManifestFingerprint,
+            $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
+            $plan->expectedArchiveVersion,
+            $plan->expectedObjectVersion,
+            $sourceScope->key(),
+            $targetScope->key(),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }
