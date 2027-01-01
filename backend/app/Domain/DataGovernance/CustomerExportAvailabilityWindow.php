@@ -14,6 +14,7 @@ final readonly class CustomerExportAvailabilityWindow
         public string $packageId,
         public DateTimeImmutable $availableAt,
         public DateTimeImmutable $expiresAt,
+        private string $manifestFingerprint,
     ) {}
 
     public static function routine(
@@ -30,6 +31,7 @@ final readonly class CustomerExportAvailabilityWindow
             $manifest->packageId->value,
             $actuallyAvailableAt,
             $actuallyAvailableAt->modify('+7 days'),
+            $manifest->fingerprint(),
         );
     }
 
@@ -44,13 +46,14 @@ final readonly class CustomerExportAvailabilityWindow
             throw new InvalidArgumentException('Customer export availability is not eligible.');
         }
 
-        return new self($manifest->packageId->value, $window->availableAt, $window->closesAt);
+        return new self($manifest->packageId->value, $window->availableAt, $window->closesAt, $manifest->fingerprint());
     }
 
     public function allows(CustomerExportManifest $manifest, DateTimeImmutable $at): bool
     {
         return $manifest->packageId->value === $this->packageId
             && $manifest->isVerified()
+            && hash_equals($this->manifestFingerprint, $manifest->fingerprint())
             && $at >= $this->availableAt
             && $at < $this->expiresAt;
     }

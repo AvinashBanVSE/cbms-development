@@ -61,6 +61,39 @@ final class CustomerExportAvailabilityWindowTest extends TestCase
         }
     }
 
+    public function test_window_cannot_be_reused_for_changed_manifest_contents_with_the_same_package_id(): void
+    {
+        $manifest = $this->verifiedManifest();
+        $window = CustomerExportAvailabilityWindow::routine(
+            $manifest,
+            new DateTimeImmutable('2026-02-04T00:00:00Z'),
+        );
+        $changedManifest = new CustomerExportManifest(
+            $manifest->packageId,
+            CanonicalIdentifier::generate(),
+            $manifest->requestSelectionFingerprint,
+            $manifest->authorizedContext,
+            $manifest->scopeReference,
+            $manifest->schemaVersion,
+            $manifest->selectedTypeIds,
+            ['business.records' => 1],
+            $manifest->intentionallyOmittedReferences,
+            $manifest->missingOrFailedReferences,
+            $manifest->sourceCutoff,
+            $manifest->generatedAt,
+            $manifest->files,
+            $manifest->provenanceReferences,
+        );
+        $verifiedChangedManifest = $changedManifest->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(),
+            $changedManifest->fingerprint(),
+            new DateTimeImmutable('2026-02-03T00:00:00Z'),
+            true,
+        ));
+
+        self::assertFalse($window->allows($verifiedChangedManifest, $window->availableAt));
+    }
+
     private function verifiedManifest(): CustomerExportManifest
     {
         $manifest = $this->unverifiedManifest();

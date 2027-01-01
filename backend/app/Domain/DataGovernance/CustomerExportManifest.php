@@ -77,8 +77,12 @@ final readonly class CustomerExportManifest implements JsonSerializable
                 throw new InvalidArgumentException('Customer export manifest count inventory is unavailable.');
             }
         }
-        if (array_filter($files, static fn (mixed $file): bool => ! $file instanceof CustomerExportFile) !== []) {
-            throw new InvalidArgumentException('Customer export manifest file inventory is unavailable.');
+        $fileIds = [];
+        foreach ($files as $file) {
+            if (! $file instanceof CustomerExportFile || isset($fileIds[$file->fileId])) {
+                throw new InvalidArgumentException('Customer export manifest file inventory is unavailable.');
+            }
+            $fileIds[$file->fileId] = true;
         }
         if ($verification !== null
             && ($verification->verifiedAt < $this->generatedAt || ! $verification->passedFor($this->fingerprint()))) {

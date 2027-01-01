@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\DataGovernance;
 
 use App\Application\Storage\ObjectStorageAccessRequest;
+use App\Application\Storage\ObjectStorageReference;
+use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Shared\Identity\CanonicalIdentifier;
 
@@ -16,6 +18,10 @@ final readonly class CustomerExportDownloadEvidence
         public CanonicalIdentifier $recipientId,
         public CanonicalIdentifier $contextId,
         public string $scopeReference,
+        public string $manifestFingerprint,
+        public string $fileId,
+        public ObjectStorageReference $objectReference,
+        public int $objectVersion,
         public ?bool $recipientAuthorityCurrent,
         public ?bool $scopeAndContextCurrent,
         public ?bool $classificationAndDisclosureAllowed,
@@ -23,12 +29,20 @@ final readonly class CustomerExportDownloadEvidence
         public ?bool $auditAvailable,
     ) {}
 
-    public function passesFor(CustomerExportManifest $manifest, ObjectStorageAccessRequest $access): bool
-    {
+    public function passesFor(
+        CustomerExportManifest $manifest,
+        CustomerExportFile $file,
+        ObjectStorageAccessRequest $access,
+    ): bool {
         return $this->packageId->value === $manifest->packageId->value
             && $this->recipientId->value === $access->actor->value
             && $this->contextId->value === $access->context->value
             && $this->scopeReference === $manifest->scopeReference
+            && hash_equals($this->manifestFingerprint, $manifest->fingerprint())
+            && $this->fileId === $file->fileId
+            && $this->objectReference->key() === $file->objectReferenceForAuthorizedRetrieval()->key()
+            && $this->objectVersion === $file->objectVersion
+            && $access->reference->key() === $file->objectReferenceForAuthorizedRetrieval()->key()
             && $this->recipientAuthorityCurrent === true
             && $this->scopeAndContextCurrent === true
             && $this->classificationAndDisclosureAllowed === true

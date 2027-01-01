@@ -27,7 +27,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_download_rechecks_authority_and_returns_only_exact_manifest_file_version(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -50,7 +50,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
 
     public function test_incomplete_manifest_unresolved_authority_or_wrong_object_is_never_read(): void
     {
-        $file = $this->manifest([])->files[0];
+        $file = $this->file($this->manifest([]));
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -84,7 +84,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_content_version_length_and_checksum_mismatch_closes_stream(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion + 1,
             $file->contentLength, $file->sha256);
@@ -107,7 +107,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_download_rejects_manifest_for_a_different_original_request_before_read(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -137,7 +137,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_download_rejects_storage_access_for_a_different_purpose_before_read(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -156,10 +156,70 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         self::assertFalse($reader->wasRead);
     }
 
+    public function test_download_evidence_cannot_be_reused_for_another_file_in_the_same_package(): void
+    {
+        $original = $this->manifest([]);
+        $firstFile = $this->file($original);
+        $secondFile = new CustomerExportFile(
+            'file:export-2',
+            ObjectStorageReference::fromStrings('exports', 'second-object'),
+            5,
+            1024,
+            hash('sha256', 'second-export-file'),
+            'source:another-business-record-collection',
+            true,
+            'key-reference:secret',
+        );
+        $manifest = new CustomerExportManifest(
+            $original->packageId,
+            $original->operationId,
+            $original->requestSelectionFingerprint,
+            $original->authorizedContext,
+            $original->scopeReference,
+            $original->schemaVersion,
+            $original->selectedTypeIds,
+            $original->includedCounts,
+            $original->intentionallyOmittedReferences,
+            $original->missingOrFailedReferences,
+            $original->sourceCutoff,
+            $original->generatedAt,
+            [$firstFile, $secondFile],
+            $original->provenanceReferences,
+        );
+        $manifest = $manifest->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-02-03T00:00:00Z'), true,
+        ));
+        $reader = new FakeCustomerExportContentReader(
+            $secondFile->objectReferenceForAuthorizedRetrieval(),
+            $secondFile->objectVersion,
+            $secondFile->contentLength,
+            $secondFile->sha256,
+        );
+        $access = $this->access($secondFile->objectReferenceForAuthorizedRetrieval());
+        $evidenceForFirstFile = $this->evidence($manifest, $access);
+
+        try {
+            (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+                $manifest,
+                $this->availability($manifest),
+                new DateTimeImmutable('2026-02-04T00:00:00Z'),
+                $this->request($manifest),
+                $secondFile->fileId,
+                $access,
+                $evidenceForFirstFile,
+            );
+            self::fail('Download evidence for another file was reused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export download is unavailable.', $exception->getMessage());
+        }
+
+        self::assertFalse($reader->wasRead);
+    }
+
     public function test_download_closes_at_the_package_bound_routine_expiry(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -182,7 +242,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     public function test_verified_offboarding_package_remains_available_within_its_thirty_day_window(): void
     {
         $manifest = $this->manifest([]);
-        $file = $manifest->files[0];
+        $file = $this->file($manifest);
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
@@ -234,10 +294,24 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         ObjectStorageAccessRequest $access,
         ?bool $authority = true,
     ): CustomerExportDownloadEvidence {
+        $file = $this->file($manifest);
+
         return new CustomerExportDownloadEvidence(
             $manifest->packageId, $access->actor, $access->context, $manifest->scopeReference,
+            $manifest->fingerprint(), $file->fileId,
+            $file->objectReferenceForAuthorizedRetrieval(), $file->objectVersion,
             $authority, true, true, true, true,
         );
+    }
+
+    private function file(CustomerExportManifest $manifest): CustomerExportFile
+    {
+        $file = $manifest->files[0] ?? null;
+        if (! $file instanceof CustomerExportFile) {
+            throw new InvalidArgumentException('Customer export file fixture is unavailable.');
+        }
+
+        return $file;
     }
 
     private function request(CustomerExportManifest $manifest): CustomerExportRequestPlan

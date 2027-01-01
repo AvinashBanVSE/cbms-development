@@ -50,7 +50,9 @@ final class CustomerExportManifestTest extends TestCase
             ),
         )));
         self::assertFalse($verified->isCompleteForAuthorizedScope());
-        self::assertSame('file:export-1', $verified->files[0]->fileId);
+        $file = $verified->files[0] ?? null;
+        self::assertInstanceOf(CustomerExportFile::class, $file);
+        self::assertSame('file:export-1', $file->fileId);
         self::assertSame(
             ['verified' => true, 'complete_for_authorized_scope' => false],
             json_decode(json_encode($verified, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR),
@@ -74,6 +76,45 @@ final class CustomerExportManifestTest extends TestCase
             self::fail('Overlapping omitted and failed content was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Customer export manifest is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_manifest_rejects_duplicate_file_identifiers(): void
+    {
+        $manifest = $this->manifest();
+        $firstFile = $manifest->files[0] ?? null;
+        self::assertInstanceOf(CustomerExportFile::class, $firstFile);
+        $duplicateId = new CustomerExportFile(
+            $firstFile->fileId,
+            ObjectStorageReference::fromStrings('exports', 'different-object'),
+            4,
+            4096,
+            hash('sha256', 'different-export-file'),
+            'source:different-record-collection',
+            true,
+            'key-reference:secret',
+        );
+
+        try {
+            new CustomerExportManifest(
+                $manifest->packageId,
+                $manifest->operationId,
+                $manifest->requestSelectionFingerprint,
+                $manifest->authorizedContext,
+                $manifest->scopeReference,
+                $manifest->schemaVersion,
+                $manifest->selectedTypeIds,
+                $manifest->includedCounts,
+                $manifest->intentionallyOmittedReferences,
+                $manifest->missingOrFailedReferences,
+                $manifest->sourceCutoff,
+                $manifest->generatedAt,
+                [$firstFile, $duplicateId],
+                $manifest->provenanceReferences,
+            );
+            self::fail('A duplicate customer export file identifier was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export manifest file inventory is unavailable.', $exception->getMessage());
         }
     }
 

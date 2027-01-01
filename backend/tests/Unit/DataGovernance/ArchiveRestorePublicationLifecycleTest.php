@@ -80,6 +80,53 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
         }
     }
 
+    public function test_publication_requires_exact_live_target_identity_state_and_version(): void
+    {
+        $request = $this->request();
+        $invalidTargets = [
+            $this->requestWithTarget($request, null, 'active', 7),
+            $this->requestWithTarget($request, 'record:exact', null, 7),
+            $this->requestWithTarget($request, 'record:exact', 'active', null),
+            $this->requestWithTarget($request, 'record:exact', 'active', -1),
+            $this->requestWithTarget($request, 'record:exact', "active\0", 7),
+        ];
+
+        foreach ($invalidTargets as $invalidRequest) {
+            try {
+                ArchiveRestorePublicationLifecycle::plan($invalidRequest, $this->evidence($invalidRequest));
+                self::fail('Publication without an exact live target binding was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive restore publication preflight is incomplete.', $exception->getMessage());
+            }
+        }
+    }
+
+    private function requestWithTarget(
+        ArchiveRestorePlan $request,
+        ?string $targetIdentity,
+        ?string $targetState,
+        ?int $targetVersion,
+    ): ArchiveRestorePlan {
+        return new ArchiveRestorePlan(
+            $request->operationId,
+            $request->archiveId,
+            $request->sourceArchiveVersion,
+            $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
+            $request->destinationContext,
+            $request->mode,
+            $request->purpose,
+            $targetIdentity,
+            $targetState,
+            $targetVersion,
+            true,
+            true,
+            true,
+        );
+    }
+
     public function test_evidence_cannot_be_reused_after_target_or_staging_boundary_changes(): void
     {
         $request = $this->request();

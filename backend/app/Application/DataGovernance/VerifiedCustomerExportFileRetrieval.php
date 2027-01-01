@@ -31,7 +31,7 @@ final readonly class VerifiedCustomerExportFileRetrieval
             || ! $availability->allows($manifest, $requestedAt)
             || ! $manifest->correspondsToRequest($request)
             || ! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope()
-            || ! $evidence->passesFor($manifest, $access)) {
+        ) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
 
@@ -45,7 +45,7 @@ final readonly class VerifiedCustomerExportFileRetrieval
                 break;
             }
         }
-        if ($file === null || $access->reference->key() !== $file->objectReferenceForAuthorizedRetrieval()->key()) {
+        if ($file === null || ! $evidence->passesFor($manifest, $file, $access)) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
 
