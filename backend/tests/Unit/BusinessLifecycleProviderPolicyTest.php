@@ -13,6 +13,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class BusinessLifecycleProviderPolicyTest extends TestCase
 {
@@ -64,8 +65,8 @@ final class BusinessLifecycleProviderPolicyTest extends TestCase
             try {
                 BusinessLifecycleProviderPolicy::transition($provider, $next, $this->id(), $actor, $reason, null, $at);
                 self::fail('An invalid Provider lifecycle transition was planned.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
         $operation = $this->id();
@@ -76,8 +77,8 @@ final class BusinessLifecycleProviderPolicyTest extends TestCase
             BusinessLifecycleProviderPolicy::transition($replayed, BusinessState::Suspended, $operation,
                 'actor:manager', 'Reason', null, $at);
             self::fail('A reused Provider lifecycle operation ID was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 }
