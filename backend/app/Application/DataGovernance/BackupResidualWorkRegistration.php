@@ -33,26 +33,13 @@ final class BackupResidualWorkRegistration
             throw new InvalidArgumentException('Backup residual work registration is unavailable.');
         }
 
-        $selectionFingerprint = hash('sha256', json_encode([
-            $plan->operationId->value,
-            $plan->backupId->value,
-            $plan->backupManifestFingerprint,
-            $plan->backupScopeReference,
-            $plan->backupCutoff->format('Y-m-d\\TH:i:s.uP'),
-            $plan->suppressionMarkerEvidenceReference,
-            $plan->lawfulDeadlineEvidenceReference,
-            $plan->authorizedSanitizationPathEvidenceReference,
-            $plan->residualAuditEvidenceReference,
-            $plan->outcome->value,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-
         return new ControlledGovernanceWork(
             $workId,
             $plan->operationId,
             GovernanceWorkKind::PermanentDisposal,
             $scope,
             null,
-            $selectionFingerprint,
+            self::selectionFingerprint($plan),
             $authorityEvidenceReference,
             [
                 'backup:'.$plan->backupId->value,
@@ -66,5 +53,24 @@ final class BackupResidualWorkRegistration
             null,
             null,
         );
+    }
+
+    public static function selectionFingerprint(BackupResidualPlan $plan): string
+    {
+        return hash('sha256', json_encode([
+            $plan->operationId->value,
+            $plan->backupId->value,
+            $plan->backupManifestFingerprint,
+            $plan->backupScopeReference,
+            $plan->backupCutoff->format('Y-m-d\\TH:i:s.uP'),
+            $plan->suppressionMarkerEvidenceReference,
+            $plan->lawfulDeadlineEvidenceReference,
+            $plan->authorizedSanitizationPathEvidenceReference,
+            $plan->residualAuditEvidenceReference,
+            $plan->outcome->value,
+            $plan->verifiedDisposalEvidenceReference,
+            $plan->verifiedDisposalOutcomeFingerprint,
+            $plan->verifiedDisposedAt?->format('Y-m-d\\TH:i:s.uP'),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

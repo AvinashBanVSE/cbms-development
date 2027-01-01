@@ -19,10 +19,19 @@ final readonly class PreservationHoldReleaseEvidence
         public ?bool $overlappingHoldsReviewed,
         public ?string $reason,
         public ?string $approvalReference = null,
+        public ?string $mandatoryAuditEvidenceReference = null,
     ) {}
 
     public function appliesTo(CanonicalIdentifier $holdId, int $expectedVersion): bool
     {
         return $this->holdId->value === $holdId->value && $this->expectedVersion === $expectedVersion;
+    }
+
+    public function safeMandatoryAuditEvidenceReference(): ?string
+    {
+        return $this->mandatoryAuditEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1
+                ? $this->mandatoryAuditEvidenceReference
+                : null;
     }
 }

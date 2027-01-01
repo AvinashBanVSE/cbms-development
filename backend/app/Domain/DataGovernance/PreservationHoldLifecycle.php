@@ -108,6 +108,7 @@ final class PreservationHoldLifecycle
                 || $evidence->approvalReference !== null))
             || $evidence->impactedRecordsReviewed !== true
             || $evidence->overlappingHoldsReviewed !== true
+            || $evidence->safeMandatoryAuditEvidenceReference() === null
             || ! is_string($evidence->reason)
             || trim($evidence->reason) === ''
             || preg_match('/[\x00-\x1F\x7F]/', $evidence->reason) === 1) {
@@ -121,6 +122,7 @@ final class PreservationHoldLifecycle
             PreservationHoldState::Released,
             trim($evidence->reason),
             $evidence->approvalReference,
+            $evidence->safeMandatoryAuditEvidenceReference(),
         );
     }
 }

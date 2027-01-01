@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\DataGovernance;
 
+use App\Application\DataGovernance\BackupResidualVerifiedDisposalBinding;
 use App\Application\DataGovernance\BackupResidualWorkRegistration;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
@@ -11,10 +12,13 @@ use App\Domain\DataGovernance\BackupResidualEvidence;
 use App\Domain\DataGovernance\BackupResidualLifecycle;
 use App\Domain\DataGovernance\BackupResidualOutcome;
 use App\Domain\DataGovernance\BackupResidualPlan;
+use App\Domain\DataGovernance\BackupResidualVerifiedDisposalEvidence;
+use App\Domain\DataGovernance\ControlledGovernanceWork;
 use App\Domain\DataGovernance\ControlledGovernanceWorkState;
 use App\Domain\DataGovernance\GovernanceWorkKind;
 use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -241,8 +245,68 @@ final class BackupResidualLifecycleTest extends TestCase
         }
     }
 
+    public function test_verified_disposal_completion_requires_exact_work_and_all_copy_outcomes(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $pending = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+        $work = BackupResidualWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $pending, new GovernanceWorkScope('scope', 'application'),
+            'authority:disposal-review-1',
+        );
+
+        $evidence = $this->verifiedDisposalEvidence($pending);
+        $completed = BackupResidualVerifiedDisposalBinding::complete($work, $pending, $evidence);
+
+        self::assertSame(BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE, $completed->outcome);
+        self::assertFalse($completed->backupResidualPending);
+        self::assertFalse($completed->awaitingExternalVerification);
+        self::assertTrue($completed->destructionPerformed);
+        self::assertTrue($completed->verifiedDisposedWithinDefinedScope);
+        self::assertTrue($completed->normalAccessSuppressed);
+        self::assertTrue($completed->backupReusePrevented);
+        self::assertTrue($completed->commonDisposalGovernanceRequired);
+        self::assertSame($evidence->copyOutcomeEvidenceReference, $completed->verifiedDisposalEvidenceReference);
+        self::assertSame($evidence->copyOutcomeFingerprint, $completed->verifiedDisposalOutcomeFingerprint);
+        self::assertSame($evidence->verifiedAt, $completed->verifiedDisposedAt);
+        self::assertSame(BackupResidualOutcome::BACKUP_RESIDUAL_PENDING, $pending->outcome);
+        self::assertTrue($pending->backupResidualPending);
+
+        foreach ([
+            ['unresolvedCopyCount' => 1],
+            ['verifiedCopyCount' => 1],
+            ['requiredCopyCount' => 0],
+            ['allRequiredCopiesVerified' => false],
+            ['withinDefinedScope' => null],
+            ['destructionPerformed' => false],
+        ] as $changes) {
+            try {
+                BackupResidualVerifiedDisposalBinding::complete(
+                    $work, $pending, $this->verifiedDisposalEvidence($pending, $changes),
+                );
+                self::fail('Unverified or unresolved backup residual disposal completed common work.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup residual disposal evidence does not complete registered work.', $exception->getMessage());
+            }
+        }
+
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            hash('sha256', 'different residual selection'), $work->authorityEvidenceReference,
+            $work->versionReferences, $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+        try {
+            BackupResidualVerifiedDisposalBinding::assertCompletes(
+                $tamperedWork, $pending, $this->verifiedDisposalEvidence($pending),
+            );
+            self::fail('Disposal outcome for a different registered residual selection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup residual disposal evidence does not complete registered work.', $exception->getMessage());
+        }
+    }
+
     /** @param array<string, bool|null> $gateOverrides
-     *  @param array<string, string> $referenceOverrides
+     * @param  array<string, string>  $referenceOverrides
      */
     private function evidence(
         CanonicalIdentifier $operation,
@@ -278,18 +342,47 @@ final class BackupResidualLifecycleTest extends TestCase
         );
     }
 
+    /** @param array<string, mixed> $changes */
+    private function verifiedDisposalEvidence(BackupResidualPlan $plan, array $changes = []): BackupResidualVerifiedDisposalEvidence
+    {
+        $values = array_replace([
+            'operationId' => $plan->operationId,
+            'backupId' => $plan->backupId,
+            'backupManifestFingerprint' => $plan->backupManifestFingerprint,
+            'scopeReference' => $plan->backupScopeReference,
+            'backupCutoff' => $plan->backupCutoff,
+            'suppressionMarkerEvidenceReference' => $plan->suppressionMarkerEvidenceReference,
+            'lawfulDeadlineEvidenceReference' => $plan->lawfulDeadlineEvidenceReference,
+            'authorizedSanitizationPathEvidenceReference' => $plan->authorizedSanitizationPathEvidenceReference,
+            'residualAuditEvidenceReference' => $plan->residualAuditEvidenceReference,
+            'copyOutcomeEvidenceReference' => 'evidence:copy-outcomes-1',
+            'copyOutcomeFingerprint' => hash('sha256', 'verified-copy-outcomes'),
+            'verifiedAt' => new DateTimeImmutable('2026-01-04T00:00:00Z'),
+            'requiredCopyCount' => 2,
+            'verifiedCopyCount' => 2,
+            'unresolvedCopyCount' => 0,
+            'normalAccessSuppressed' => true,
+            'backupReusePrevented' => true,
+            'destructionPerformed' => true,
+            'allRequiredCopiesVerified' => true,
+            'withinDefinedScope' => true,
+        ], $changes);
+
+        return new BackupResidualVerifiedDisposalEvidence(...array_values($values));
+    }
+
     private function backup(): BackupRecoveryManifest
     {
         return new BackupRecoveryManifest(
             CanonicalIdentifier::generate(),
             'scope:application',
-            new \DateTimeImmutable('2026-01-01T00:00:00Z'),
+            new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1'],
             'format:v2',
             'key:v2',
             'sha256:digest',
             'location:registered',
-            new \DateTimeImmutable('2026-01-02T00:00:00Z'),
+            new DateTimeImmutable('2026-01-02T00:00:00Z'),
             null,
             'hold-evidence:ref',
             new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true),

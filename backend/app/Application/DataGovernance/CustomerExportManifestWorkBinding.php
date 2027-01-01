@@ -29,6 +29,7 @@ final class CustomerExportManifestWorkBinding
             || $work->sourceScope->key() !== $request->scopeReference
             || $work->targetScope !== null
             || $work->sourceCutoff != $request->sourceCutoff
+            || ! hash_equals($work->selectionFingerprint, $request->selectionFingerprint)
             || ! $manifest->correspondsToRequest($request)
             || ! $manifest->isVerified()
             || ! $manifest->isCompleteForAuthorizedScope()
