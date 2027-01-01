@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessClosureReadinessEvidence;
+use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessState;
@@ -102,7 +102,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             'Authorized unit closure',
             'approval:configured-policy',
             $at,
-            $this->closureReadiness($distributor, $operation, $at),
+            $this->closureReadiness($distributor, $operation, $at, 'approval:configured-policy'),
         );
 
         self::assertSame(BusinessState::Closed, $plan->transition->to);
@@ -129,6 +129,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $at,
             true, true, true, false, true, true, true, true, true,
             'evidence:business-closure-readiness',
+            null,
         );
 
         try {
@@ -139,6 +140,18 @@ final class BusinessLifecycleCascadeTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Business closure readiness evidence is incomplete or mismatched.', $exception->getMessage());
         }
+
+        $evidence = $this->closureReadiness($unit, $operation, $at, 'approval:reviewed-request');
+        try {
+            BusinessLifecycleCascade::closeUnit(
+                $unit, [], $operation, 'actor:authorized-user', 'Authorized unit closure',
+                'approval:different-request', $at, $evidence,
+            );
+            self::fail('Closure evidence for a different approval reference was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business closure readiness evidence is incomplete or mismatched.', $exception->getMessage());
+        }
+
     }
 
     #[Test]
@@ -198,7 +211,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             'Organization closure after independent child closure',
             'approval:configured-policy',
             $at,
-            $this->closureReadiness($parent, $operation, $at),
+            $this->closureReadiness($parent, $operation, $at, 'approval:configured-policy'),
         );
 
         self::assertSame(BusinessKind::Organization, $plan->transition->kind);
@@ -593,6 +606,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
         BusinessLifecycleEntityVersion $entity,
         CanonicalIdentifier $operation,
         DateTimeImmutable $effectiveAt,
+        ?string $approvalReference = null,
     ): BusinessClosureReadinessEvidence {
         return new BusinessClosureReadinessEvidence(
             $entity->id,
@@ -601,6 +615,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $effectiveAt,
             true, true, true, true, true, true, true, true, true,
             'evidence:business-closure-readiness',
+            $approvalReference,
         );
     }
 }

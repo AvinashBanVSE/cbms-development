@@ -224,6 +224,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame(PreservationHoldState::Active, $plan->from);
         self::assertSame(PreservationHoldState::Released, $plan->to);
         self::assertSame('Verified release basis', $plan->reason);
+        self::assertSame('approval:hold-release-1', $plan->approvalReference);
     }
 
     #[Test]
@@ -234,7 +235,9 @@ final class PreservationHoldLifecycleTest extends TestCase
             $holdId,
             7,
             PreservationHoldState::Active,
-            $this->evidence($holdId, 7, approvalRequired: false, approvalSatisfied: null),
+            $this->evidence(
+                $holdId, 7, approvalRequired: false, approvalSatisfied: null, approvalReference: null,
+            ),
         );
 
         self::assertSame(PreservationHoldState::Released, $plan->to);
@@ -250,6 +253,9 @@ final class PreservationHoldLifecycleTest extends TestCase
             $this->evidence($holdId, $version, releaseAuthorityVerified: false),
             $this->evidence($holdId, $version, approvalSatisfied: null),
             $this->evidence($holdId, $version, approvalSatisfied: false),
+            $this->evidence($holdId, $version, approvalReference: null),
+            $this->evidence($holdId, $version, approvalRequired: false, approvalSatisfied: true),
+            $this->evidence($holdId, $version, approvalRequired: false, approvalSatisfied: null, approvalReference: 'approval:unexpected'),
             $this->evidence($holdId, $version, overlappingHoldsReviewed: null),
             $this->evidence($holdId, $version, overlappingHoldsReviewed: false),
             $this->evidence($holdId, $version, impactedRecordsReviewed: null),
@@ -316,6 +322,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         ?bool $impactedRecordsReviewed = true,
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
+        ?string $approvalReference = 'approval:hold-release-1',
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
             $holdId,
@@ -326,6 +333,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             $impactedRecordsReviewed,
             $overlappingHoldsReviewed,
             $reason,
+            $approvalReference,
         );
     }
 

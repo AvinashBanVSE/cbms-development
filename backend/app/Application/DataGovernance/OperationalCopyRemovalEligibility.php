@@ -8,10 +8,13 @@ use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageReference;
 use App\Domain\DataGovernance\ArchiveManifest;
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Domain\DataGovernance\OffboardingWindowCompletionEvidence;
 use App\Domain\DataGovernance\OffboardingWindowOutcome;
 use App\Shared\DataGovernance\DisposalEligibility;
 use App\Shared\DataGovernance\RecordPurpose;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /**
@@ -29,9 +32,20 @@ final class OperationalCopyRemovalEligibility
         RecordPurpose $purpose,
         ArchiveManifest $archive,
         bool $closureRelated,
-        ?OffboardingWindowOutcome $offboardingWindow,
+        ?OffboardingDownloadWindow $offboardingDownloadWindow,
+        ?DateTimeImmutable $offboardingEvaluatedAt,
+        ?OffboardingWindowCompletionEvidence $offboardingCompletionEvidence,
         OperationalCopyRemovalEvidence $evidence,
     ): OperationalCopyRemovalPlan {
+        $offboardingWindowOutcome = null;
+        if ($offboardingDownloadWindow !== null && $offboardingEvaluatedAt !== null
+            && $offboardingCompletionEvidence !== null) {
+            $offboardingWindowOutcome = $offboardingDownloadWindow->evaluate(
+                $offboardingEvaluatedAt,
+                $offboardingCompletionEvidence,
+            );
+        }
+
         if ($targetKind === ObjectStorageObjectKind::Archive
             || $expectedTargetVersion < 1
             || ! $purpose->archiveEligible
@@ -39,7 +53,13 @@ final class OperationalCopyRemovalEligibility
             || $archive->scope !== $targetLogicalReference->scope
             || ! $archive->isVerified()
             || ! $archive->containsLogicalReference($targetLogicalReference)
-            || ($closureRelated && $offboardingWindow !== OffboardingWindowOutcome::CompletedForFurtherEvaluation)
+            || ($closureRelated && ($offboardingDownloadWindow === null
+                || $offboardingEvaluatedAt === null
+                || $offboardingCompletionEvidence === null
+                || $offboardingWindowOutcome !== OffboardingWindowOutcome::CompletedForFurtherEvaluation))
+            || (! $closureRelated && ($offboardingDownloadWindow !== null
+                || $offboardingEvaluatedAt !== null
+                || $offboardingCompletionEvidence !== null))
             || ! $evidence->matches(
                 $operationId,
                 $targetReference,
@@ -48,7 +68,8 @@ final class OperationalCopyRemovalEligibility
                 $expectedTargetVersion,
                 $archive,
                 $closureRelated,
-                $offboardingWindow,
+                $offboardingWindowOutcome,
+                $offboardingDownloadWindow,
                 $purpose,
             )
             || ! DisposalEligibility::eligible($purpose, $evidence->disposalEvidence)) {
@@ -75,6 +96,7 @@ final class OperationalCopyRemovalEligibility
             $disposalEvidenceFingerprint,
             $archive->sourceCutoff,
             $closureRelated,
+            $offboardingDownloadWindow?->fingerprint(),
         );
     }
 }

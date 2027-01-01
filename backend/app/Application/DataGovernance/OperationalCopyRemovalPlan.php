@@ -26,5 +26,6 @@ final readonly class OperationalCopyRemovalPlan
         public string $disposalEvidenceFingerprint,
         public DateTimeImmutable $sourceCutoff,
         public bool $closureRelated,
+        public ?string $offboardingWindowFingerprint,
     ) {}
 }

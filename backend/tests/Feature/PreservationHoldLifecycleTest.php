@@ -22,7 +22,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             $holdId,
             7,
             PreservationHoldState::Active,
-            $this->evidence(),
+            $this->evidence($holdId, 7),
         );
 
         self::assertSame($holdId->value, $plan->holdId->value);
@@ -30,15 +30,19 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame(PreservationHoldState::Active, $plan->from);
         self::assertSame(PreservationHoldState::Released, $plan->to);
         self::assertSame('Verified release basis', $plan->reason);
+        self::assertSame('approval:hold-release-1', $plan->approvalReference);
     }
 
     #[Test]
     public function release_without_a_configured_approval_requirement_still_requires_other_safeguards(): void
     {
-        $evidence = $this->evidence(approvalRequired: false, approvalSatisfied: null);
+        $holdId = CanonicalIdentifier::generate();
+        $evidence = $this->evidence(
+            $holdId, 7, approvalRequired: false, approvalSatisfied: null, approvalReference: null,
+        );
 
         $plan = PreservationHoldLifecycle::planRelease(
-            CanonicalIdentifier::generate(),
+            $holdId,
             7,
             PreservationHoldState::Active,
             $evidence,
@@ -52,34 +56,36 @@ final class PreservationHoldLifecycleTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
+        $holdId = CanonicalIdentifier::generate();
         PreservationHoldLifecycle::planRelease(
-            CanonicalIdentifier::generate(),
+            $holdId,
             7,
             PreservationHoldState::Active,
-            $this->evidence(approvalRequired: true, approvalSatisfied: null),
+            $this->evidence($holdId, 7, approvalRequired: true, approvalSatisfied: null),
         );
     }
 
     #[Test]
     public function unresolved_or_missing_release_checks_fail_closed(): void
     {
+        $holdId = CanonicalIdentifier::generate();
         $incomplete = [
-            $this->evidence(releaseAuthorityVerified: null),
-            $this->evidence(releaseAuthorityVerified: false),
-            $this->evidence(approvalSatisfied: null),
-            $this->evidence(approvalSatisfied: false),
-            $this->evidence(impactedRecordsReviewed: null),
-            $this->evidence(impactedRecordsReviewed: false),
-            $this->evidence(overlappingHoldsReviewed: null),
-            $this->evidence(overlappingHoldsReviewed: false),
-            $this->evidence(reason: null),
-            $this->evidence(reason: '   '),
+            $this->evidence($holdId, 1, releaseAuthorityVerified: null),
+            $this->evidence($holdId, 1, releaseAuthorityVerified: false),
+            $this->evidence($holdId, 1, approvalSatisfied: null),
+            $this->evidence($holdId, 1, approvalSatisfied: false),
+            $this->evidence($holdId, 1, impactedRecordsReviewed: null),
+            $this->evidence($holdId, 1, impactedRecordsReviewed: false),
+            $this->evidence($holdId, 1, overlappingHoldsReviewed: null),
+            $this->evidence($holdId, 1, overlappingHoldsReviewed: false),
+            $this->evidence($holdId, 1, reason: null),
+            $this->evidence($holdId, 1, reason: '   '),
         ];
 
         foreach ($incomplete as $evidence) {
             try {
                 PreservationHoldLifecycle::planRelease(
-                    CanonicalIdentifier::generate(),
+                    $holdId,
                     1,
                     PreservationHoldState::Active,
                     $evidence,
@@ -97,28 +103,34 @@ final class PreservationHoldLifecycleTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         PreservationHoldLifecycle::planRelease(
-            CanonicalIdentifier::generate(),
+            $holdId = CanonicalIdentifier::generate(),
             1,
             PreservationHoldState::Released,
-            $this->evidence(),
+            $this->evidence($holdId, 1),
         );
     }
 
     private function evidence(
+        CanonicalIdentifier $holdId,
+        int $version,
         ?bool $releaseAuthorityVerified = true,
         bool $approvalRequired = true,
         ?bool $approvalSatisfied = true,
         ?bool $impactedRecordsReviewed = true,
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
+        ?string $approvalReference = 'approval:hold-release-1',
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
+            $holdId,
+            $version,
             $releaseAuthorityVerified,
             $approvalRequired,
             $approvalSatisfied,
             $impactedRecordsReviewed,
             $overlappingHoldsReviewed,
             $reason,
+            $approvalReference,
         );
     }
 }

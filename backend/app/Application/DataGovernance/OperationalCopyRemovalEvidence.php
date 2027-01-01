@@ -8,6 +8,7 @@ use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageReference;
 use App\Domain\DataGovernance\ArchiveManifest;
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
 use App\Domain\DataGovernance\OffboardingWindowOutcome;
 use App\Shared\DataGovernance\RecordPurpose;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -28,6 +29,7 @@ final readonly class OperationalCopyRemovalEvidence
         public string $archiveFingerprint,
         public bool $closureRelated,
         public ?OffboardingWindowOutcome $offboardingWindow,
+        public ?string $offboardingWindowFingerprint,
         public string $purposeCode,
         public ?string $policyCode,
         public array $disposalEvidence,
@@ -42,6 +44,7 @@ final readonly class OperationalCopyRemovalEvidence
         ArchiveManifest $archive,
         bool $closureRelated,
         ?OffboardingWindowOutcome $offboardingWindow,
+        ?OffboardingDownloadWindow $offboardingDownloadWindow,
         RecordPurpose $purpose,
     ): bool {
         return $this->operationId->value === $operationId->value
@@ -53,6 +56,7 @@ final readonly class OperationalCopyRemovalEvidence
             && hash_equals($this->archiveFingerprint, $archive->fingerprint())
             && $this->closureRelated === $closureRelated
             && $this->offboardingWindow === $offboardingWindow
+            && $this->offboardingWindowFingerprint === $offboardingDownloadWindow?->fingerprint()
             && $this->purposeCode === $purpose->code
             && $this->policyCode === $purpose->policyCode;
     }

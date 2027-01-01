@@ -50,6 +50,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         string $operationId,
         int $expectedVersion,
         DateTimeImmutable $effectiveAt,
+        ?string $approvalReference = null,
     ): BusinessClosureReadinessEvidence {
         return new BusinessClosureReadinessEvidence(
             CanonicalIdentifier::fromString($businessId),
@@ -58,6 +59,7 @@ final class BusinessMappingPersistenceTest extends TestCase
             $effectiveAt,
             true, true, true, true, true, true, true, true, true,
             'evidence:business-closure-readiness',
+            $approvalReference,
         );
     }
 
@@ -689,7 +691,9 @@ final class BusinessMappingPersistenceTest extends TestCase
         $plan = BusinessLifecycleCascade::closeUnit(
             $unit, [$mapping], $closureOperation, 'test:authorized-lifecycle-actor',
             'Authorized Distributor closure', 'test:approved-closure', $closureAt,
-            $this->closureReadinessEvidence($distributorId, $closureOperation->value, $unit->version, $closureAt),
+            $this->closureReadinessEvidence(
+                $distributorId, $closureOperation->value, $unit->version, $closureAt, 'test:approved-closure',
+            ),
         );
 
         try {
@@ -775,7 +779,9 @@ final class BusinessMappingPersistenceTest extends TestCase
             'Authorized Organization closure',
             'test:approved-closure',
             $closureAt,
-            $this->closureReadinessEvidence($parentId, $closureOperation->value, $parent->version, $closureAt),
+            $this->closureReadinessEvidence(
+                $parentId, $closureOperation->value, $parent->version, $closureAt, 'test:approved-closure',
+            ),
         );
 
         $incomplete = new BusinessLifecycleOrganizationClosurePlan(

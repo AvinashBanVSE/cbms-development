@@ -24,6 +24,60 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         [$plan, $work] = $this->registeredWork();
 
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
+        self::assertSame($plan->operationId, $work->logicalOperationId);
+    }
+
+    public function test_closure_removal_outcome_requires_the_exact_offboarding_window_reference(): void
+    {
+        [$basePlan] = $this->registeredWork();
+        $windowFingerprint = str_repeat('f', 64);
+        $plan = new OperationalCopyRemovalPlan(
+            $basePlan->operationId,
+            $basePlan->targetReference,
+            $basePlan->targetLogicalReference,
+            $basePlan->targetKind,
+            $basePlan->expectedTargetVersion,
+            $basePlan->verifiedArchiveId,
+            $basePlan->verifiedArchiveFingerprint,
+            $basePlan->recordPurposeCode,
+            $basePlan->retentionPolicyCode,
+            $basePlan->disposalEvidenceFingerprint,
+            $basePlan->sourceCutoff,
+            true,
+            $windowFingerprint,
+        );
+        $work = OperationalCopyRemovalWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, 'copy_removal_authority:proof-2',
+        );
+        $outcome = $this->outcome($plan);
+        $requiredWindowReference = 'offboarding_window:'.$windowFingerprint;
+
+        OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $outcome);
+        self::assertContains($requiredWindowReference, $work->versionReferences);
+
+        $workWithoutWindow = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            $work->selectionFingerprint,
+            $work->authorityEvidenceReference,
+            array_values(array_filter(
+                $work->versionReferences,
+                static fn (mixed $reference): bool => $reference !== $requiredWindowReference,
+            )),
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($workWithoutWindow, $plan, $outcome);
+            self::fail('Removal work without the exact offboarding window reference was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
     }
 
     public function test_changed_selection_or_unconfirmed_removal_cannot_complete_work(): void
@@ -81,6 +135,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             str_repeat('c', 64),
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
             false,
+            null,
         );
 
         return [$plan, OperationalCopyRemovalWorkRegistration::preparePending(

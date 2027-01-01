@@ -25,6 +25,7 @@ final readonly class BusinessClosureReadinessEvidence
         public ?bool $independentLifecyclesPreserved,
         public ?bool $mappingAndCounterpartyBoundariesPreserved,
         public string $evidenceReference,
+        public ?string $approvalReference = null,
     ) {}
 
     public function passesFor(
@@ -32,11 +33,15 @@ final readonly class BusinessClosureReadinessEvidence
         CanonicalIdentifier $operationId,
         int $expectedVersion,
         DateTimeImmutable $effectiveAt,
+        ?string $approvalReference,
     ): bool {
         return $this->businessId->value === $businessId->value
             && $this->operationId->value === $operationId->value
             && $this->expectedVersion === $expectedVersion
             && $this->effectiveAt == $effectiveAt
+            && $this->approvalReference === $approvalReference
+            && ($approvalReference === null
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $approvalReference) === 1)
             && $this->committedValidEntity === true
             && $this->currentAuthorityVerified === true
             && $this->applicableApprovalResolved === true

@@ -14,9 +14,11 @@ use App\Application\Storage\ObjectStorageReference;
 use App\Domain\DataGovernance\ArchiveManifest;
 use App\Domain\DataGovernance\ArchiveManifestSegment;
 use App\Domain\DataGovernance\ArchiveManifestVerification;
-use App\Domain\DataGovernance\OffboardingWindowOutcome;
 use App\Domain\DataGovernance\ControlledGovernanceWorkState;
 use App\Domain\DataGovernance\GovernanceWorkKind;
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Domain\DataGovernance\OffboardingWindowCompletionEvidence;
+use App\Domain\DataGovernance\OffboardingWindowOutcome;
 use App\Shared\DataGovernance\RecordPurpose;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
@@ -87,6 +89,11 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             OffboardingWindowOutcome::CompletedForFurtherEvaluation, $this->disposalEvidence(),
         );
         self::assertTrue($plan->closureRelated);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $plan->offboardingWindowFingerprint);
+        $work = OperationalCopyRemovalWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, 'copy_removal_authority:proof-2',
+        );
+        self::assertContains('offboarding_window:'.$plan->offboardingWindowFingerprint, $work->versionReferences);
     }
 
     public function test_unverified_or_archive_target_and_any_existing_disposal_gate_blocks_plan(): void
@@ -168,15 +175,45 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         $version = 2;
         $purpose = $this->purpose();
         $evidence = $this->evidence(
-            $operation, $target, $logicalTarget, $kind, $version, $archive, false, null, $purpose, $this->disposalEvidence(),
+            $operation, $target, $logicalTarget, $kind, $version, $archive, false, null, null,
+            $purpose, $this->disposalEvidence(),
         );
 
         try {
             OperationalCopyRemovalEligibility::plan(
                 CanonicalIdentifier::generate(), $target, $logicalTarget, $kind, $version, $purpose,
-                $archive, false, null, $evidence,
+                $archive, false, null, null, null, $evidence,
             );
             self::fail('Disposal evidence for another removal operation was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_completed_window_evidence_is_bound_to_the_exact_offboarding_window(): void
+    {
+        $archive = $this->verifiedArchive();
+        $target = ObjectStorageReference::fromStrings('business', 'copy-1');
+        $logicalTarget = $this->logicalTarget();
+        $window = $this->offboardingWindow();
+        $otherWindow = $this->offboardingWindow();
+        $operation = CanonicalIdentifier::generate();
+        $purpose = $this->purpose();
+        $completion = new OffboardingWindowCompletionEvidence(
+            $window->packageId, $window->packageReadyAt, $window->availableAt, $window->closesAt, true, true,
+        );
+        $evidence = $this->evidence(
+            $operation, $target, $logicalTarget, ObjectStorageObjectKind::Original, 2, $archive,
+            true, OffboardingWindowOutcome::CompletedForFurtherEvaluation, $otherWindow,
+            $purpose, $this->disposalEvidence(),
+        );
+
+        try {
+            OperationalCopyRemovalEligibility::plan(
+                $operation, $target, $logicalTarget, ObjectStorageObjectKind::Original, 2, $purpose,
+                $archive, true, $window, $window->closesAt, $completion, $evidence,
+            );
+            self::fail('Completion evidence for another offboarding package window was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
         }
@@ -194,12 +231,23 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         ?OffboardingWindowOutcome $offboardingWindow,
         array $disposalEvidence,
     ): OperationalCopyRemovalPlan {
+        $downloadWindow = $offboardingWindow === null ? null : $this->offboardingWindow();
+        $evaluatedAt = $downloadWindow?->closesAt;
+        $completionEvidence = $downloadWindow === null ? null : new OffboardingWindowCompletionEvidence(
+            $downloadWindow->packageId,
+            $downloadWindow->packageReadyAt,
+            $downloadWindow->availableAt,
+            $downloadWindow->closesAt,
+            $offboardingWindow !== OffboardingWindowOutcome::PackageUnverified,
+            $offboardingWindow !== OffboardingWindowOutcome::AccessUnavailable,
+        );
+
         return OperationalCopyRemovalEligibility::plan(
             $operation, $target, $logicalTarget, $kind, $version, $purpose, $archive,
-            $closureRelated, $offboardingWindow,
+            $closureRelated, $downloadWindow, $evaluatedAt, $completionEvidence,
             $this->evidence(
                 $operation, $target, $logicalTarget, $kind, $version, $archive,
-                $closureRelated, $offboardingWindow, $purpose, $disposalEvidence,
+                $closureRelated, $offboardingWindow, $downloadWindow, $purpose, $disposalEvidence,
             ),
         );
     }
@@ -214,12 +262,23 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         ArchiveManifest $archive,
         bool $closureRelated,
         ?OffboardingWindowOutcome $offboardingWindow,
+        ?OffboardingDownloadWindow $offboardingDownloadWindow,
         RecordPurpose $purpose,
         array $disposalEvidence,
     ): OperationalCopyRemovalEvidence {
         return new OperationalCopyRemovalEvidence(
             $operation, $target, $logicalTarget, $kind, $version, $archive->archiveId, $archive->fingerprint(),
-            $closureRelated, $offboardingWindow, $purpose->code, $purpose->policyCode, $disposalEvidence,
+            $closureRelated, $offboardingWindow, $offboardingDownloadWindow?->fingerprint(),
+            $purpose->code, $purpose->policyCode, $disposalEvidence,
+        );
+    }
+
+    private function offboardingWindow(): OffboardingDownloadWindow
+    {
+        $readyAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
+
+        return OffboardingDownloadWindow::open(
+            CanonicalIdentifier::generate(), $readyAt, $readyAt->modify('+1 day'), true, true, true,
         );
     }
 

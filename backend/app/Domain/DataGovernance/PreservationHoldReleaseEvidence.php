@@ -18,6 +18,7 @@ final readonly class PreservationHoldReleaseEvidence
         public ?bool $impactedRecordsReviewed,
         public ?bool $overlappingHoldsReviewed,
         public ?string $reason,
+        public ?string $approvalReference = null,
     ) {}
 
     public function appliesTo(CanonicalIdentifier $holdId, int $expectedVersion): bool
