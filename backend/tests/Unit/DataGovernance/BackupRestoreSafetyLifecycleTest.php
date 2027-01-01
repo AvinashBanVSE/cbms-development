@@ -35,6 +35,8 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         self::assertTrue($plan->externalEffectsInhibited);
         self::assertTrue($plan->replaySuppressionRequired);
         self::assertTrue($plan->publicationAuthorityRequiredSeparately);
+        self::assertTrue($plan->requiresCurrentRestrictionAndHoldRevalidation);
+        self::assertTrue($plan->requiresIndependentRevocationAndDisposalFenceReconciliation);
     }
 
     public function test_every_unresolved_recovery_safety_fact_fails_closed(): void
