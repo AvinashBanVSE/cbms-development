@@ -102,6 +102,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
         );
 
         self::assertSame(BusinessState::Closed, $plan->transition->to);
+        self::assertSame($parent->id->value, $plan->parentOrganizationId->value);
         self::assertSame($distributor->version, $plan->transition->expectedVersion);
         self::assertCount(1, $plan->mappingTransitions);
         self::assertSame($active->id->value, $plan->mappingTransitions[0]->mappingId->value);

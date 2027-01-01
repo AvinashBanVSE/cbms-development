@@ -11,6 +11,7 @@ use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
+use App\Domain\BusinessIdentity\BusinessLifecycleRestorationPlan;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingAction;
 use App\Domain\BusinessRelationships\BusinessMappingActor;
@@ -418,6 +419,27 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
         self::assertSame(0, DB::table('business_lifecycle_cascade_restorations')
             ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
+
+        $incompleteRestoration = new BusinessLifecycleRestorationPlan(
+            $restoration->snapshot,
+            $restoration->parentTransition,
+            [],
+            $restoration->snapshot->children,
+            [],
+            $restoration->snapshot->mappings,
+            $restoration->actorReference,
+            $restoration->reason,
+            $restoration->approvalReference,
+            $restoration->effectiveAt,
+        );
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($incompleteRestoration));
+            self::fail('Restoration omitted children that still matched the original cascade.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Deactivated', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame(0, DB::table('business_lifecycle_cascade_restorations')
+                ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
+        }
 
         DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');

@@ -6,6 +6,7 @@ namespace App\Application\BusinessIdentity;
 
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessLifecycleClosurePlan;
+use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingState;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -25,14 +26,17 @@ final class BusinessLifecycleClosureWriter
 
         DB::transaction(function () use ($plan): void {
             $transition = $plan->transition;
-            if ($transition->to->value !== 'Closed' || $plan->actorReference === '' || trim($plan->reason) === '') {
+            if (! $transition->kind->isUnit() || ! $transition->from->permits(BusinessState::Closed) ||
+                $transition->to !== BusinessState::Closed || trim($plan->actorReference) === '' ||
+                trim($plan->reason) === '') {
                 throw new InvalidArgumentException('Business closure evidence or target is invalid.');
             }
             $entity = DB::table('business_entities')->where('id', $transition->businessId->value)
                 ->lockForUpdate()->first();
             if (! $entity instanceof stdClass || $this->string($entity, 'kind') !== $transition->kind->value ||
                 $this->string($entity, 'state') !== $transition->from->value ||
-                $this->integer($entity, 'version') !== $transition->expectedVersion) {
+                $this->integer($entity, 'version') !== $transition->expectedVersion ||
+                $this->string($entity, 'parent_organization_id') !== $plan->parentOrganizationId->value) {
                 throw new InvalidArgumentException('Business lifecycle state or version changed before closure.');
             }
 

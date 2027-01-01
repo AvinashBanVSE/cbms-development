@@ -33,6 +33,9 @@ final class BusinessLifecycleCascade
         if (! $unit->kind->isUnit() || ! $unit->state->permits(BusinessState::Closed)) {
             throw new InvalidArgumentException('Business unit closure is not permitted.');
         }
+        $parentOrganizationId = $unit->parentOrganizationId ?? throw new InvalidArgumentException(
+            'Business unit closure requires its exact structural Parent.',
+        );
         self::requireOperationEvidence($actorReference, $reason, $operationId);
 
         $transition = new BusinessLifecycleTransition(
@@ -69,6 +72,7 @@ final class BusinessLifecycleCascade
 
         return new BusinessLifecycleClosurePlan(
             $transition,
+            $parentOrganizationId,
             $mappingTransitions,
             $actorReference,
             $reason,
