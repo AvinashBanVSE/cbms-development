@@ -28,7 +28,7 @@ final class SessionAdministrationCommandRequestKeyTest extends TestCase
         self::assertSame(150, strlen($ascii->requestKey));
         self::assertSame(150, strlen($multibyte->requestKey));
 
-        foreach ([str_repeat('k', 151), str_repeat('é', 76)] as $requestKey) {
+        foreach ([str_repeat('k', 151), str_repeat('é', 76), "invalid-\xff-utf8", "nul\0key"] as $requestKey) {
             try {
                 new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account,
                     [$target], 'Reason', $requestKey, $confirmation, $proof);
