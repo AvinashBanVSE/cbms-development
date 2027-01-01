@@ -37,6 +37,17 @@ final class RetentionPolicyVersionLifecycle
             throw new InvalidArgumentException('Retention policy version transition is not eligible.');
         }
 
-        return new RetentionPolicyVersionTransitionPlan($versionId, $from, $to);
+        return new RetentionPolicyVersionTransitionPlan(
+            $versionId,
+            $from,
+            $to,
+            $evidence->contextReference,
+            $evidence->actorReference,
+            $evidence->transitionedAt,
+            $evidence->reasonReference,
+            $evidence->correlationId,
+            $evidence->authorizationEvidenceReference,
+            $evidence->mandatoryAuditEvidenceReference,
+        );
     }
 }
