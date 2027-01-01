@@ -59,7 +59,8 @@ final readonly class BackupRecoveryExercise
         ?bool $actualOutcomeRecorded,
     ): self {
         if (! $source->isQualified() || $source->verification === null
-            || $performedAt < $source->verification->verifiedAt) {
+            || $performedAt < $source->verification->verifiedAt
+            || ($source->expiresAt !== null && $performedAt >= $source->expiresAt)) {
             throw new InvalidArgumentException('Backup recovery exercise source is not qualified.');
         }
         if (! $objectives->passesFor($source->scopeReference)) {
