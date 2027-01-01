@@ -32,7 +32,8 @@ final readonly class ArchiveManifest
         public array $preservationReferences = [],
         public ?ArchiveManifestVerification $verification = null,
     ) {
-        if (preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $scope) !== 1
+        if ($archiveId->value === $operationId->value
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $scope) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $sourceContext) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $formatVersion) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $adapterVersion) !== 1

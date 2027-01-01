@@ -6,6 +6,7 @@ namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
+use InvalidArgumentException;
 
 /** Independent verification evidence bound to the exact immutable manifest fingerprint. */
 final readonly class ArchiveManifestVerification
@@ -20,7 +21,11 @@ final readonly class ArchiveManifestVerification
         public bool $schemaCompatible,
         public bool $dependenciesResolved,
         public bool $retrievalChecked,
-    ) {}
+    ) {
+        if (preg_match('/^[a-f0-9]{64}$/D', $manifestFingerprint) !== 1) {
+            throw new InvalidArgumentException('Archive verification evidence unavailable.');
+        }
+    }
 
     public function passedFor(string $fingerprint): bool
     {

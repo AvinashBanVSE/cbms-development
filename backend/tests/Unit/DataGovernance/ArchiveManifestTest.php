@@ -83,6 +83,21 @@ final class ArchiveManifestTest extends TestCase
         }
     }
 
+    public function test_archive_and_job_identities_must_be_distinct(): void
+    {
+        $archiveId = CanonicalIdentifier::generate();
+        try {
+            new ArchiveManifest(
+                $archiveId, $archiveId, 'business', 'organization',
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'json_v1', 'adapter_v1', 'key:archive:v1',
+                [$this->segment()],
+            );
+            self::fail('Archive and job identity were conflated.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_preservation_references_are_validated_and_deduplicated(): void
     {
         try {
