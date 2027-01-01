@@ -43,6 +43,24 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         self::assertTrue($plan->requiresSeparatePublicationAuthority);
     }
 
+    public function test_isolated_inspection_can_use_restricted_staging_without_a_live_target_binding(): void
+    {
+        $source = $this->verifiedArchive();
+        $operation = CanonicalIdentifier::generate();
+        $plan = ArchiveRestoreRequestLifecycle::plan(
+            $operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
+            'integrity verification', null, null,
+            $this->evidence($operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
+                'integrity verification', null, null),
+        );
+
+        self::assertNull($plan->targetIdentity);
+        self::assertNull($plan->expectedTargetVersion);
+        self::assertTrue($plan->stageAccessRestricted);
+        self::assertTrue($plan->suppressExternalEffects);
+        self::assertTrue($plan->requiresSeparatePublicationAuthority);
+    }
+
     public function test_each_unresolved_authority_restriction_or_conflict_gate_fails_closed(): void
     {
         $fields = [
@@ -56,9 +74,9 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
             try {
                 ArchiveRestoreRequestLifecycle::plan(
                     $operation, $source, 1, 'organization:current', ArchiveRestoreMode::ApprovedContinuityReconstruction,
-                    'approved reconstruction', null, null,
+                    'approved reconstruction', 'record:exact', 0,
                     $this->evidence($operation, $source, 1, 'organization:current',
-                        ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', null, null,
+                        ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', 'record:exact', 0,
                         [$failed => null]),
                 );
                 self::fail("Unresolved restore gate {$failed} was accepted.");
@@ -84,8 +102,15 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
             self::assertSame('Archive restore request is not eligible.', $exception->getMessage());
         }
 
-        foreach ([['', 'purpose', null, null], ['organization:current', ' ', null, null],
-            ['organization:current', 'recovery', ' ', 1], ['organization:current', 'recovery', 'record:exact', -1]] as [$context, $purpose, $identity, $version]) {
+        foreach ([
+            ['', 'purpose', 'record:exact', 1],
+            ['organization:current', ' ', 'record:exact', 1],
+            ['organization:current', 'recovery', ' ', 1],
+            ['organization:current', 'recovery', 'record:exact', -1],
+            ['organization:current', 'recovery', null, 1],
+            ['organization:current', 'recovery', 'record:exact', null],
+            ['organization:current', 'recovery', null, null],
+        ] as [$context, $purpose, $identity, $version]) {
             $source = $this->verifiedArchive();
             $operation = CanonicalIdentifier::generate();
             try {

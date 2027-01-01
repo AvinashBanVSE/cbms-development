@@ -27,6 +27,7 @@ final class ArchiveRestoreRequestLifecycle
             || ! self::isSafeRequiredText($purpose)
             || ($targetIdentity !== null && ! self::isSafeRequiredText($targetIdentity))
             || ($expectedTargetVersion !== null && $expectedTargetVersion < 0)
+            || ! self::hasRequiredTargetBinding($mode, $targetIdentity, $expectedTargetVersion)
             || ! $evidence->passesFor(
                 $operationId,
                 $source,
@@ -59,5 +60,14 @@ final class ArchiveRestoreRequestLifecycle
     private static function isSafeRequiredText(string $value): bool
     {
         return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
+    }
+
+    private static function hasRequiredTargetBinding(
+        ArchiveRestoreMode $mode,
+        ?string $targetIdentity,
+        ?int $expectedTargetVersion,
+    ): bool {
+        return $mode === ArchiveRestoreMode::IsolatedInspection
+            || ($targetIdentity !== null && $expectedTargetVersion !== null);
     }
 }
