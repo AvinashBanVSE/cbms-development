@@ -61,6 +61,10 @@ final class HostnameRegistrySlotPolicy
         }
 
         $primary = $primaries[0];
+        if ($candidate->replacesMappingId?->value !== $primary->id->value) {
+            throw new InvalidArgumentException('Replacement candidate must name the exact existing primary mapping.');
+        }
+
         if ($primary->state === HostnameMappingState::Active) {
             return;
         }
