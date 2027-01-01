@@ -971,9 +971,61 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         $store->transitionVersion($nextModule, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish next pinned module version');
 
-        self::assertSame(1, (int) DB::table('commercial_product_module_bindings')
+        self::assertEquals(1, DB::table('commercial_product_module_bindings')
             ->where('product_version_id', $product->value)->where('module_reference', 'module.pinned')
             ->value('module_version'));
+    }
+
+    public function test_published_product_pins_exact_versions_for_transitive_module_dependencies(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $dependencyIdentity = CanonicalIdentifier::generate();
+        $dependency = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.closure.dependency', 1, [
+                'module_id' => $dependencyIdentity->value, 'supported_entity_types' => ['organization'],
+                'resources' => ['module.settings'], 'actions' => ['read'],
+                'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+            ],
+        ), $actor, 'register module dependency version one');
+        $store->transitionVersion($dependency, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish module dependency version one');
+        $root = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.closure.root', 1, [
+                'module_id' => CanonicalIdentifier::generate()->value, 'supported_entity_types' => ['organization'],
+                'resources' => ['module.settings'], 'actions' => ['read'],
+                'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+                'dependency_references' => ['module.closure.dependency'],
+            ],
+        ), $actor, 'register root module with versioned dependency');
+        $store->transitionVersion($root, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish root module with versioned dependency');
+        $product = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'product.module.closure', 1, [
+                'family' => 'customer', 'module_references' => ['module.closure.root'],
+                'entitlement_references' => [], 'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => [],
+            ],
+        ), $actor, 'register Product with transitive module dependency');
+        $store->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Product with transitive module dependency');
+
+        $nextDependency = $store->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Module, 'module.closure.dependency', 2, [
+                'module_id' => $dependencyIdentity->value, 'supported_entity_types' => ['organization'],
+                'resources' => ['module.settings', 'module.reports'], 'actions' => ['read'],
+                'bindings' => [['resource' => 'module.settings', 'action' => 'read'],
+                    ['resource' => 'module.reports', 'action' => 'read']],
+            ],
+        ), $actor, 'register next module dependency version');
+        $store->transitionVersion($nextDependency, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish next module dependency version');
+
+        self::assertEquals([
+            'module.closure.dependency' => 1,
+            'module.closure.root' => 1,
+        ], DB::table('commercial_product_module_closure_bindings')->where('product_version_id', $product->value)
+            ->orderBy('module_reference')->pluck('module_version', 'module_reference')->all());
     }
 
     public function test_customer_product_rejects_a_transitive_module_dependency_outside_its_family(): void
