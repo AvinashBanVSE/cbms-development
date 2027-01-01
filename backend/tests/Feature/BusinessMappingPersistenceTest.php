@@ -749,6 +749,42 @@ final class BusinessMappingPersistenceTest extends TestCase
             ->value('sub_portal_id'));
     }
 
+    public function test_provider_closure_preserves_customer_organization_and_provider_relationship(): void
+    {
+        $providerId = $this->provider();
+        $organizationId = $this->organization($providerId);
+        $this->activateOrganization($organizationId);
+        $providerRow = DB::table('business_entities')->where('id', $providerId)->first();
+        self::assertNotNull($providerRow);
+        $provider = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($providerId),
+            BusinessKind::Provider,
+            BusinessState::Active,
+            2,
+            null,
+            CanonicalIdentifier::fromString($providerRow->lifecycle_operation_id),
+        );
+        $plan = BusinessLifecycleProviderPolicy::transition(
+            $provider,
+            BusinessState::Closed,
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Authorized independent Provider closure',
+            'test:approved-provider-closure',
+            new DateTimeImmutable('2026-12-31T14:00:00Z'),
+        );
+
+        DB::transaction(fn () => (new BusinessLifecycleProviderWriter)->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $providerId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $organizationId)->value('state'));
+        self::assertSame('sub', DB::table('service_provider_relationships')->where('organization_id', $organizationId)
+            ->value('provider_kind'));
+        self::assertSame($providerId, DB::table('service_provider_relationships')->where('organization_id', $organizationId)
+            ->value('sub_portal_id'));
+    }
+
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
     {
         [$distributor, $shop] = $this->activePair();
