@@ -48,6 +48,7 @@ use App\Domain\BusinessIdentity\BusinessKind;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +97,18 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         );
         $acceptances = new CommercialTrialConversionAcceptanceStore($this);
 
+        $offerReadTransactionLevels = [];
+        DB::listen(function (QueryExecuted $query) use (&$offerReadTransactionLevels): void {
+            if (str_contains($query->sql, 'commercial_catalogues')) {
+                $offerReadTransactionLevels[] = DB::transactionLevel();
+            }
+        });
         $acceptance = $acceptances->record($binding, $actor, 'record accepted paid Trial conversion terms');
+        self::assertNotEmpty($offerReadTransactionLevels);
+        foreach ($offerReadTransactionLevels as $transactionLevel) {
+            self::assertGreaterThan(0, $transactionLevel,
+                'The accepted offer must be revalidated inside its transaction before persistence.');
+        }
         self::assertSame($acceptance->value,
             $acceptances->record($binding, $actor, 'replay accepted paid Trial conversion terms')->value);
         (new DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier)->verify($binding);
