@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Application\Configuration\ReferenceData\MainPortalReferenceDataAdministrationGatewayContract;
+use App\Application\Configuration\ReferenceData\ReferenceDataImportBatch;
 use App\Application\Execution\TrustedIngressProvider;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,11 @@ final class MainPortalReferenceDataController extends Controller
             'dataset' => ['required', 'string', 'regex:/^[a-z][a-z0-9_.-]{0,99}$/D'],
             'version' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'source_reference' => ['required', 'string', 'min:1', 'max:250'],
-            'contents' => ['required', 'string'],
+            'contents' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && strlen($value) > ReferenceDataImportBatch::MAX_SOURCE_BYTES) {
+                    $fail('The reference-data source exceeds the permitted byte limit.');
+                }
+            }],
         ]);
         $batch = $referenceData->stageCsv(
             CanonicalIdentifier::fromString($target),
