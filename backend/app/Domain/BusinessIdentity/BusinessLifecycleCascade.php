@@ -82,6 +82,53 @@ final class BusinessLifecycleCascade
     }
 
     /**
+     * Build the exact Organization closure precondition. Every current direct child must already be Closed
+     * by its own operation; this plan never cascades child closure or changes mappings.
+     *
+     * @param  list<mixed>  $children
+     */
+    public static function closeOrganization(
+        BusinessLifecycleEntityVersion $parent,
+        array $children,
+        CanonicalIdentifier $operationId,
+        string $actorReference,
+        string $reason,
+        ?string $approvalReference,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessLifecycleOrganizationClosurePlan {
+        if ($parent->kind !== BusinessKind::Organization || ! $parent->state->permits(BusinessState::Closed)) {
+            throw new InvalidArgumentException('Organization closure is not permitted.');
+        }
+        self::requireOperationEvidence($actorReference, $reason, $operationId);
+
+        $seen = [];
+        foreach ($children as $child) {
+            if (! $child instanceof BusinessLifecycleEntityVersion || ! $child->kind->isUnit() ||
+                $child->parentOrganizationId?->value !== $parent->id->value || $child->state !== BusinessState::Closed ||
+                isset($seen[$child->id->value])) {
+                throw new InvalidArgumentException('Organization closure requires unique individually Closed direct children.');
+            }
+            $seen[$child->id->value] = true;
+        }
+
+        return new BusinessLifecycleOrganizationClosurePlan(
+            new BusinessLifecycleTransition(
+                $parent->id,
+                BusinessKind::Organization,
+                $parent->state,
+                BusinessState::Closed,
+                $parent->version,
+                $operationId,
+            ),
+            $children,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
+    }
+
+    /**
      * @param  list<mixed>  $children
      * @param  list<mixed>  $mappings
      */

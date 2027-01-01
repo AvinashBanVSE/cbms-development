@@ -9,6 +9,7 @@ use App\Application\DataProtection\ClearanceDependencyLifecycle;
 use App\Domain\BusinessIdentity\BusinessLifecycleClosurePlan;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingState;
+use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -32,6 +33,7 @@ final class BusinessLifecycleClosureWriter
                 trim($plan->reason) === '') {
                 throw new InvalidArgumentException('Business closure evidence or target is invalid.');
             }
+            SecurityChangeFence::acquire();
             $entity = DB::table('business_entities')->where('id', $transition->businessId->value)
                 ->lockForUpdate()->first();
             if (! $entity instanceof stdClass || $this->string($entity, 'kind') !== $transition->kind->value ||
