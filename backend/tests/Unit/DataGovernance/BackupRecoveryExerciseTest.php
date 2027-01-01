@@ -55,6 +55,21 @@ final class BackupRecoveryExerciseTest extends TestCase
         }
     }
 
+    public function test_exercise_cannot_predate_source_manifest_verification(): void
+    {
+        $source = $this->verifiedManifest();
+        try {
+            BackupRecoveryExercise::record(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
+                new DateTimeImmutable('2026-01-02T00:00:00Z'), 0, 0, 0, 0,
+                true, true, true, true, true, true,
+            );
+            self::fail('Recovery exercise predating source verification was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery exercise source is not qualified.', $exception->getMessage());
+        }
+    }
+
     private function record(
         BackupRecoveryManifest $source,
         int $rpo,

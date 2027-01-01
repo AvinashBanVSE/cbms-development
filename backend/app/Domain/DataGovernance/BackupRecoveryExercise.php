@@ -11,7 +11,7 @@ use InvalidArgumentException;
 /** Actual isolated restore-exercise evidence compared with supplied service objectives. */
 final readonly class BackupRecoveryExercise
 {
-    public function __construct(
+    private function __construct(
         public CanonicalIdentifier $exerciseId,
         public CanonicalIdentifier $operationId,
         public CanonicalIdentifier $backupId,
@@ -53,7 +53,8 @@ final readonly class BackupRecoveryExercise
         ?bool $externalEffectsInhibited,
         ?bool $actualOutcomeRecorded,
     ): self {
-        if (! $source->isQualified()) {
+        if (! $source->isQualified() || $source->verification === null
+            || $performedAt < $source->verification->verifiedAt) {
             throw new InvalidArgumentException('Backup recovery exercise source is not qualified.');
         }
 
