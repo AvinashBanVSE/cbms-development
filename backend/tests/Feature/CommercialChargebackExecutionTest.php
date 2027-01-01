@@ -42,6 +42,23 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
 {
     use DatabaseTransactions;
 
+    public function test_chargeback_reasons_reject_control_characters_and_malformed_utf8(): void
+    {
+        $store = new CommercialChargebackExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $actor = CanonicalIdentifier::generate();
+        $definition = new CommercialChargebackExecutionDefinition(
+            'main-portal:reason', CanonicalIdentifier::generate(), 1, 'INR', 'chargeback:reason-validation',
+        );
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->initiate($definition, $actor, $reason);
+                self::fail('An invalid chargeback reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial chargeback reason is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     private ?string $deniedOperation = null;
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
