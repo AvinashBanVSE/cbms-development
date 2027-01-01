@@ -101,7 +101,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         }
     }
 
-    public function test_evidence_bound_to_another_operation_or_provider_pair_is_rejected(): void
+    public function test_evidence_cannot_be_reused_for_another_operation_scope_provider_pair_or_version(): void
     {
         $operation = CanonicalIdentifier::generate();
         $organization = CanonicalIdentifier::generate();
@@ -109,13 +109,23 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         $destination = CanonicalIdentifier::generate();
         $evidence = $this->evidence($operation, $organization, $source, $destination, 3);
 
-        try {
-            ServiceProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $organization, $source, $destination, 3, $evidence,
-            );
-            self::fail('Evidence for another migration operation was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
+        $cases = [
+            [CanonicalIdentifier::generate(), $organization, $source, $destination, 3],
+            [$operation, CanonicalIdentifier::generate(), $source, $destination, 3],
+            [$operation, $organization, CanonicalIdentifier::generate(), $destination, 3],
+            [$operation, $organization, $source, CanonicalIdentifier::generate(), 3],
+            [$operation, $organization, $source, $destination, 4],
+        ];
+
+        foreach ($cases as [$requestOperation, $requestOrganization, $requestSource, $requestDestination, $version]) {
+            try {
+                ServiceProviderMigrationLifecycle::plan(
+                    $requestOperation, $requestOrganization, $requestSource, $requestDestination, $version, $evidence,
+                );
+                self::fail('Migration evidence was reused for another operation, scope, provider pair or version.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
+            }
         }
     }
 
