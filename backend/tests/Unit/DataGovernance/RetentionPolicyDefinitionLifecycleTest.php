@@ -57,11 +57,34 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
             2,
             RetentionPolicyDefinitionState::Active,
             RetentionPolicyDefinitionState::Archived,
-            $this->evidence($definitionId, 2, RetentionPolicyDefinitionState::Active,
-                RetentionPolicyDefinitionState::Archived, retirementAuthorized: true),
+            $this->evidence(
+                $definitionId, 2, RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Archived,
+                impactReviewed: true, dependentTypesGoverned: true, retirementAuthorized: true,
+            ),
         );
 
         self::assertSame(RetentionPolicyDefinitionState::Archived, $plan->to);
+    }
+
+    #[Test]
+    public function active_policy_cannot_be_archived_without_impact_review_and_governed_dependents(): void
+    {
+        $definitionId = CanonicalIdentifier::generate();
+        try {
+            RetentionPolicyDefinitionLifecycle::planTransition(
+                $definitionId,
+                2,
+                RetentionPolicyDefinitionState::Active,
+                RetentionPolicyDefinitionState::Archived,
+                $this->evidence(
+                    $definitionId, 2, RetentionPolicyDefinitionState::Active, RetentionPolicyDefinitionState::Archived,
+                    retirementAuthorized: true,
+                ),
+            );
+            self::fail('An active policy was archived without impact review or governed dependents.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Retention policy definition transition is not eligible.', $exception->getMessage());
+        }
     }
 
     #[Test]
