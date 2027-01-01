@@ -15,7 +15,6 @@ use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
-use App\Application\Commercial\CommercialLedgerCorrectionDefinition;
 use App\Application\Commercial\CommercialLedgerPostingDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateStore;
@@ -26,6 +25,7 @@ use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialPaymentReversalLedgerPostingService;
 use App\Application\Commercial\CommercialRefundExecutionDefinition;
 use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
 use App\Application\Commercial\CommercialRefundExecutionState;
@@ -142,24 +142,12 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         $this->registerMapping($actor);
         $original = $this->postOriginalJournal($actor, $allocation->value);
         $refund = $this->refund($actor, $allocation->value, 1500, 'refund:ledger-reversal-full');
-        $event = DB::table('durable_outbox')->where('owner', 'commercial')
-            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
-            ->whereRaw("payload->>'execution_id' = ?", [$refund->value])->first(['created_at']);
-        self::assertNotNull($event);
-        self::assertIsString($event->created_at);
-        $eventAt = CarbonImmutable::parse($event->created_at);
-        $correction = new CommercialLedgerCorrectionDefinition($original, new CommercialLedgerPostingDefinition(
-            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $refund->value,
-            'posting:ledger-verifier:refund-reversal', $eventAt, $eventAt, [
-                ['line_reference' => 'payment-allocation.reversal-debit',
-                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
-                ['line_reference' => 'payment-allocation.reversal-credit',
-                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
-            ],
-        ), 'reversal');
-
-        $posted = (new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier))
-            ->postCorrection($correction, $actor, 'post evidenced full refund reversal');
+        $service = new CommercialPaymentReversalLedgerPostingService(
+            new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+        );
+        $posted = $service->postReversal($original, $refund, $actor, 'post evidenced full refund reversal');
+        self::assertSame($posted->value,
+            $service->postReversal($original, $refund, $actor, 'replay evidenced full refund reversal')->value);
 
         self::assertSame($original->value, DB::table('commercial_ledger_journals')->where('id', $posted->value)
             ->value('linked_journal_id'));
@@ -173,24 +161,14 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         $this->registerMapping($actor);
         $original = $this->postOriginalJournal($actor, $allocation->value);
         $refund = $this->refund($actor, $allocation->value, 500, 'refund:ledger-reversal-partial');
-        $posting = new CommercialLedgerPostingDefinition(
-            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $refund->value,
-            'posting:ledger-verifier:partial-reversal', new DateTimeImmutable('2028-01-02T00:00:00Z'),
-            new DateTimeImmutable('2028-01-02T00:00:00Z'), [
-                ['line_reference' => 'payment-allocation.reversal-debit',
-                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
-                ['line_reference' => 'payment-allocation.reversal-credit',
-                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
-            ],
-        );
 
         try {
-            (new DatabaseCommercialLedgerPostingContractVerifier)->verifyCorrection(
-                new CommercialLedgerCorrectionDefinition($original, $posting, 'reversal'),
-            );
-            self::fail('A partial refund without a full reversal event authorized a full journal reversal.');
+            (new CommercialPaymentReversalLedgerPostingService(
+                new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+            ))->postReversal($original, $refund, $actor, 'reject partial refund ledger reversal');
+            self::fail('A partial refund without a full reversal event posted a full journal reversal.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial ledger correction posting contract is unavailable.', $exception->getMessage());
+            self::assertSame('Commercial payment reversal ledger evidence is unavailable.', $exception->getMessage());
         }
     }
 
@@ -200,24 +178,9 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         $this->registerMapping($actor);
         $original = $this->postOriginalJournal($actor, $allocation->value);
         $chargeback = $this->chargeback($actor, $allocation->value, 1500, 'chargeback:ledger-reversal-full');
-        $event = DB::table('durable_outbox')->where('owner', 'commercial')
-            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
-            ->whereRaw("payload->>'execution_id' = ?", [$chargeback->value])->first(['created_at']);
-        self::assertNotNull($event);
-        self::assertIsString($event->created_at);
-        $eventAt = CarbonImmutable::parse($event->created_at);
-        $correction = new CommercialLedgerCorrectionDefinition($original, new CommercialLedgerPostingDefinition(
-            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $chargeback->value,
-            'posting:ledger-verifier:chargeback-reversal', $eventAt, $eventAt, [
-                ['line_reference' => 'payment-allocation.reversal-debit',
-                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
-                ['line_reference' => 'payment-allocation.reversal-credit',
-                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
-            ],
-        ), 'reversal');
-
-        $posted = (new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier))
-            ->postCorrection($correction, $actor, 'post evidenced full chargeback reversal');
+        $posted = (new CommercialPaymentReversalLedgerPostingService(
+            new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+        ))->postReversal($original, $chargeback, $actor, 'post evidenced full chargeback reversal');
 
         self::assertSame($original->value, DB::table('commercial_ledger_journals')->where('id', $posted->value)
             ->value('linked_journal_id'));
