@@ -25,11 +25,12 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         $archive = $this->verifiedArchive();
         $target = ObjectStorageReference::fromStrings('business', 'copy-1');
         $plan = OperationalCopyRemovalEligibility::plan(
-            CanonicalIdentifier::generate(), $target, ObjectStorageObjectKind::Original, 2,
+            CanonicalIdentifier::generate(), $target, $this->logicalTarget(), ObjectStorageObjectKind::Original, 2,
             $this->purpose(), $archive, false, null, $this->disposalEvidence(),
         );
 
         self::assertSame($target, $plan->targetReference);
+        self::assertSame('business:records-1', $plan->targetLogicalReference->key());
         self::assertSame(ObjectStorageObjectKind::Original, $plan->targetKind);
         self::assertSame(2, $plan->expectedTargetVersion);
         self::assertSame($archive->archiveId, $plan->verifiedArchiveId);
@@ -43,6 +44,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             try {
                 OperationalCopyRemovalEligibility::plan(
                     CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-1'),
+                    $this->logicalTarget(),
                     ObjectStorageObjectKind::Original, 1, $this->purpose(), $this->verifiedArchive(), true,
                     $outcome, $this->disposalEvidence(),
                 );
@@ -54,6 +56,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
 
         $plan = OperationalCopyRemovalEligibility::plan(
             CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-2'),
+            $this->logicalTarget(),
             ObjectStorageObjectKind::Migrated, 3, $this->purpose(), $this->verifiedArchive(), true,
             OffboardingWindowOutcome::CompletedForFurtherEvaluation, $this->disposalEvidence(),
         );
@@ -75,7 +78,8 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         foreach ($calls as [$archive, $kind, $evidence]) {
             try {
                 OperationalCopyRemovalEligibility::plan(
-                    CanonicalIdentifier::generate(), $target, $kind, 1, $this->purpose(), $archive, false, null, $evidence,
+                    CanonicalIdentifier::generate(), $target, $this->logicalTarget(), $kind, 1,
+                    $this->purpose(), $archive, false, null, $evidence,
                 );
                 self::fail('An ineligible copy removal plan was accepted.');
             } catch (InvalidArgumentException $exception) {
@@ -90,6 +94,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             try {
                 OperationalCopyRemovalEligibility::plan(
                     CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-1'),
+                    $this->logicalTarget(),
                     ObjectStorageObjectKind::Replica, $version, $this->purpose($archiveEligible), $this->verifiedArchive(),
                     false, null, $this->disposalEvidence(),
                 );
@@ -100,10 +105,37 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         }
     }
 
-    private function archive(): ArchiveManifest
+    public function test_copy_removal_requires_exact_logical_archive_coverage_and_registered_context(): void
+    {
+        foreach ([
+            [$this->logicalTarget(), $this->purpose(), $this->verifiedArchive('unit')],
+            [ObjectStorageLogicalReference::fromStrings('business', 'other-record'), $this->purpose(), $this->verifiedArchive()],
+            [$this->logicalTarget(), $this->purposeWithContexts(['unit']), $this->verifiedArchive()],
+        ] as [$logicalTarget, $purpose, $archive]) {
+            try {
+                OperationalCopyRemovalEligibility::plan(
+                    CanonicalIdentifier::generate(),
+                    ObjectStorageReference::fromStrings('business', 'copy-1'),
+                    $logicalTarget,
+                    ObjectStorageObjectKind::Original,
+                    1,
+                    $purpose,
+                    $archive,
+                    false,
+                    null,
+                    $this->disposalEvidence(),
+                );
+                self::fail('Operational copy removal accepted unrelated archive coverage.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
+            }
+        }
+    }
+
+    private function archive(string $scope = 'business'): ArchiveManifest
     {
         return new ArchiveManifest(
-            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $scope, 'organization',
             new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
             'json_v1', 'adapter_v1', 'key:archive:v1',
             [new ArchiveManifestSegment(
@@ -114,9 +146,9 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         );
     }
 
-    private function verifiedArchive(): ArchiveManifest
+    private function verifiedArchive(string $scope = 'business'): ArchiveManifest
     {
-        $archive = $this->archive();
+        $archive = $this->archive($scope);
 
         return $archive->withVerification(new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $archive->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
@@ -131,6 +163,21 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             'normal', false, ['organization'], 'created', 'retention.business', $archiveEligible, true, true,
             storage: 'registered store', access: 'existing owner contract', acceptance: 'GF-10A',
         );
+    }
+
+    /** @param list<string> $contexts */
+    private function purposeWithContexts(array $contexts): RecordPurpose
+    {
+        return new RecordPurpose(
+            'business.archive_source', 3, 'Business Records', 'Group 13 13.07', 'preserve in-scope records',
+            'normal', false, $contexts, 'created', 'retention.business', true, true, true,
+            storage: 'registered store', access: 'existing owner contract', acceptance: 'GF-10A',
+        );
+    }
+
+    private function logicalTarget(): ObjectStorageLogicalReference
+    {
+        return ObjectStorageLogicalReference::fromStrings('business', 'records-1');
     }
 
     /** @return array<string, bool|null> */

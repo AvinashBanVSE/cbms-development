@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
@@ -139,6 +140,17 @@ final readonly class ArchiveManifest
         foreach ($this->segments as $segment) {
             if ($segment instanceof ArchiveManifestSegment
                 && $segment->storageObjectReference->key() === $reference->key()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function containsLogicalReference(ObjectStorageLogicalReference $reference): bool
+    {
+        foreach ($this->segments as $segment) {
+            if ($segment instanceof ArchiveManifestSegment && $segment->logicalReference->key() === $reference->key()) {
                 return true;
             }
         }
