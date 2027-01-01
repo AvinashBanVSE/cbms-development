@@ -39,6 +39,7 @@ final class BackupRestoreSafetyLifecycle
             true,
             true,
             true,
+            true,
         );
     }
 

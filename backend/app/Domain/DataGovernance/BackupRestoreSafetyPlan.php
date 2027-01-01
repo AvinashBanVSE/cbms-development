@@ -25,5 +25,6 @@ final readonly class BackupRestoreSafetyPlan
         public bool $publicationAuthorityRequiredSeparately,
         public bool $requiresCurrentRestrictionAndHoldRevalidation,
         public bool $requiresIndependentRevocationAndDisposalFenceReconciliation,
+        public bool $requiresCredentialAndSetupProofReconciliation,
     ) {}
 }

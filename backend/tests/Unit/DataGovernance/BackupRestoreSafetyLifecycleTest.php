@@ -38,13 +38,15 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         self::assertTrue($plan->publicationAuthorityRequiredSeparately);
         self::assertTrue($plan->requiresCurrentRestrictionAndHoldRevalidation);
         self::assertTrue($plan->requiresIndependentRevocationAndDisposalFenceReconciliation);
+        self::assertTrue($plan->requiresCredentialAndSetupProofReconciliation);
     }
 
     public function test_every_unresolved_recovery_safety_fact_fails_closed(): void
     {
         $fields = [
             'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
-            'currentRestrictionsAndHoldsApplied', 'pendingExternalOperationsReplaySuppressed',
+            'affectedCredentialsAndSetupProofsReconciled', 'currentRestrictionsAndHoldsApplied',
+            'pendingExternalOperationsReplaySuppressed',
             'historyAuditAndLedgerReconciled', 'tenantIdentityAndOwnershipPreserved', 'sideEffectsInhibited',
             'targetConflictChecked', 'auditAvailable',
         ];
@@ -166,7 +168,8 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
     ): BackupRestoreSafetyEvidence {
         $fields = array_fill_keys([
             'recoveryAuthorityCurrent', 'independentRevocationAndDisposalFencesReconciled',
-            'currentRestrictionsAndHoldsApplied', 'pendingExternalOperationsReplaySuppressed',
+            'affectedCredentialsAndSetupProofsReconciled', 'currentRestrictionsAndHoldsApplied',
+            'pendingExternalOperationsReplaySuppressed',
             'historyAuditAndLedgerReconciled', 'tenantIdentityAndOwnershipPreserved', 'sideEffectsInhibited',
             'targetConflictChecked', 'auditAvailable',
         ], true);
