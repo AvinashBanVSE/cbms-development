@@ -19,7 +19,7 @@ final class CommercialSupportEntitlementDecisionTest extends TestCase
     {
         $decision = new CommercialSupportEntitlementDecision(true, $this->eligibility(
             'support.premium', CommercialEntitlementEligibilityState::Effective,
-            new CommercialEntitlementDefinition('boolean', 'enabled', 'support', CommercialEntitlementComposition::Boolean),
+            new CommercialEntitlementDefinition('boolean', 'enabled', 'support', CommercialEntitlementComposition::Boolean, true),
         ));
 
         self::assertTrue($decision->allowed);
@@ -34,6 +34,10 @@ final class CommercialSupportEntitlementDecisionTest extends TestCase
                 new CommercialEntitlementDefinition('boolean', 'enabled', 'support', CommercialEntitlementComposition::Boolean)),
             $this->eligibility('support.premium', CommercialEntitlementEligibilityState::Effective,
                 new CommercialEntitlementDefinition('integer', 'count', 'support', CommercialEntitlementComposition::Maximum)),
+            $this->eligibility('support.premium', CommercialEntitlementEligibilityState::Effective,
+                new CommercialEntitlementDefinition('boolean', 'enabled', 'support', CommercialEntitlementComposition::Boolean, false)),
+            $this->eligibility('support.premium', CommercialEntitlementEligibilityState::Effective,
+                new CommercialEntitlementDefinition('boolean', 'enabled', 'support', CommercialEntitlementComposition::Boolean)),
         ];
 
         foreach ($invalid as $eligibility) {
