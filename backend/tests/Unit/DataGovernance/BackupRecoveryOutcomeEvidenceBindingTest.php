@@ -6,10 +6,10 @@ namespace Tests\Unit\DataGovernance;
 
 use App\Application\DataGovernance\BackupRecoveryExerciseWorkRegistration;
 use App\Application\DataGovernance\BackupRecoveryOutcomeEvidenceBinding;
+use App\Domain\DataGovernance\BackupRecoveryExercise;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
-use App\Domain\DataGovernance\BackupRecoveryExercise;
 use App\Domain\DataGovernance\BackupRecoveryObjectives;
 use App\Domain\DataGovernance\BackupRecoveryOperationalPlanMetadata;
 use App\Domain\DataGovernance\BackupRecoveryOutcomeEvidence;
@@ -24,8 +24,8 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
 {
     public function test_recovery_outcome_binds_to_exact_registered_backup_work(): void
     {
-        [$source, $work] = $this->registeredWork();
-        $exercise = $this->exercise($source, $work->logicalOperationId);
+        [$source, $work, $objectives, $plan] = $this->registeredWork();
+        $exercise = $this->exercise($source, $work->logicalOperationId, $objectives, $plan);
 
         BackupRecoveryOutcomeEvidenceBinding::assertMatches($work, $exercise, $this->outcome($source, $work->logicalOperationId));
         self::assertContains('backup:'.$source->backupId->value, $work->versionReferences);
@@ -33,9 +33,9 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
 
     public function test_outcome_for_other_operation_or_recovery_source_is_rejected(): void
     {
-        [$source, $work] = $this->registeredWork();
+        [$source, $work, $objectives, $plan] = $this->registeredWork();
         $otherSource = $this->verifiedManifest();
-        $exercise = $this->exercise($source, $work->logicalOperationId);
+        $exercise = $this->exercise($source, $work->logicalOperationId, $objectives, $plan);
 
         foreach ([
             $this->outcome($source, CanonicalIdentifier::generate()),
@@ -52,8 +52,8 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
 
     public function test_recovery_cutoff_before_registered_source_cutoff_is_rejected(): void
     {
-        [$source, $work] = $this->registeredWork();
-        $exercise = $this->exercise($source, $work->logicalOperationId);
+        [$source, $work, $objectives, $plan] = $this->registeredWork();
+        $exercise = $this->exercise($source, $work->logicalOperationId, $objectives, $plan);
         $outcome = BackupRecoveryOutcomeEvidence::record(
             CanonicalIdentifier::generate(), $work->logicalOperationId, $source,
             new DateTimeImmutable('2025-12-31T23:59:59Z'), null, null, null,
@@ -68,26 +68,28 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
         }
     }
 
-    /** @return array{BackupRecoveryManifest, ControlledGovernanceWork} */
+    /** @return array{BackupRecoveryManifest, ControlledGovernanceWork, BackupRecoveryObjectives, BackupRecoveryOperationalPlanMetadata} */
     private function registeredWork(): array
     {
         $source = $this->verifiedManifest();
         $scope = new GovernanceWorkScope('scope', 'application');
         $operation = CanonicalIdentifier::generate();
+        $objectives = new BackupRecoveryObjectives('scope:application', 3600, 7200, 'approval:rpo-rto-1', true, true);
+        $plan = new BackupRecoveryOperationalPlanMetadata(
+            CanonicalIdentifier::generate(), 'scope:application', 'approval:rpo-rto-1',
+            'role:recovery-owner', 'incident:recovery-process', 'escalation:operations',
+            'priority:foundation-criticality', ['dependency:database'], ['sequence:restore'],
+            'runbook:recovery-v1', ['test:restore-exercise'],
+        );
         $work = BackupRecoveryExerciseWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $operation, $source,
-            new BackupRecoveryObjectives('scope:application', 3600, 7200, 'approval:rpo-rto-1', true, true),
-            new BackupRecoveryOperationalPlanMetadata(
-                CanonicalIdentifier::generate(), 'scope:application', 'approval:rpo-rto-1',
-                'role:recovery-owner', 'incident:recovery-process', 'escalation:operations',
-                'priority:foundation-criticality', ['dependency:database'], ['sequence:restore'],
-                'runbook:recovery-v1', ['test:restore-exercise'],
-            ),
+            $objectives,
+            $plan,
             $scope,
             'recovery_authority:proof-1',
         );
 
-        return [$source, $work];
+        return [$source, $work, $objectives, $plan];
     }
 
     private function verifiedManifest(): BackupRecoveryManifest
@@ -113,16 +115,12 @@ final class BackupRecoveryOutcomeEvidenceBindingTest extends TestCase
         );
     }
 
-    private function exercise(BackupRecoveryManifest $source, CanonicalIdentifier $operation): BackupRecoveryExercise
-    {
-        $objectives = new BackupRecoveryObjectives('scope:application', 3600, 7200, 'approval:rpo-rto-1', true, true);
-        $plan = new BackupRecoveryOperationalPlanMetadata(
-            CanonicalIdentifier::generate(), 'scope:application', 'approval:rpo-rto-1',
-            'role:recovery-owner', 'incident:recovery-process', 'escalation:operations',
-            'priority:foundation-criticality', ['dependency:database'], ['sequence:restore'],
-            'runbook:recovery-v1', ['test:restore-exercise'],
-        );
-
+    private function exercise(
+        BackupRecoveryManifest $source,
+        CanonicalIdentifier $operation,
+        BackupRecoveryObjectives $objectives,
+        BackupRecoveryOperationalPlanMetadata $plan,
+    ): BackupRecoveryExercise {
         return BackupRecoveryExercise::record(
             CanonicalIdentifier::generate(), $operation, $source, $objectives, $plan,
             new DateTimeImmutable('2026-01-04T00:00:00Z'), 1800, 3600, true, true, true, true, true, true,
