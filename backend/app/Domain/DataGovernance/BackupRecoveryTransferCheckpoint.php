@@ -29,6 +29,20 @@ final readonly class BackupRecoveryTransferCheckpoint
         }
     }
 
+    public function fingerprint(): string
+    {
+        return hash('sha256', json_encode([
+            $this->checkpointId->value,
+            $this->operationId->value,
+            $this->backupId->value,
+            $this->manifestFingerprint,
+            $this->providerCheckpointReference,
+            $this->transferredBytes,
+            $this->observedAt->format('Y-m-d\\TH:i:s.uP'),
+            $this->evidenceReference,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
     private static function isSafeRequiredReference(string $reference): bool
     {
         return trim($reference) !== '' && preg_match('/\p{Cc}/u', $reference) === 0;
