@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
+use App\Application\Support\DatabaseSupportTicketRoutingResolver;
 use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
 use App\Application\Support\SupportSlaMeasurementOutcome;
+use App\Application\Support\SupportTicketContext;
+use App\Application\Support\SupportTicketRoutingResolver;
 use App\Shared\Database\DatabaseRow;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -24,6 +27,7 @@ final readonly class CommercialSupportSlaMeasurementAdapter
         private CommercialSupportEntitlementResolver $commercial,
         private AuthorizedSupportSlaMeasurementOperations $measurements,
         private SupportSlaCalendarVersionLedger $calendars = new SupportSlaCalendarVersionLedger,
+        private SupportTicketRoutingResolver $routing = new DatabaseSupportTicketRoutingResolver,
     ) {}
 
     /**
@@ -58,6 +62,30 @@ final readonly class CommercialSupportSlaMeasurementAdapter
             if ($row === null || DatabaseRow::integer($row, 'revision') !== $ticketRevision
                 || DatabaseRow::string($row, 'affected_entity_reference') !== $subjectReference) {
                 throw new InvalidArgumentException('Premium SLA ticket binding is unavailable.');
+            }
+            $ticketContext = SupportTicketContext::tryFrom(DatabaseRow::string($row, 'support_context_kind'));
+            if ($ticketContext === null) {
+                throw new InvalidArgumentException('Premium SLA current provider route is unavailable.');
+            }
+            $route = $this->routing->resolve(
+                DatabaseRow::string($row, 'requester_reference'),
+                DatabaseRow::string($row, 'account_context_reference'),
+                DatabaseRow::string($row, 'scope_reference'),
+                DatabaseRow::string($row, 'affected_entity_reference'),
+            );
+            if ($route->requesterReference !== DatabaseRow::string($row, 'requester_reference')
+                || $route->requesterEligibilityEvidenceReference !== DatabaseRow::nullableString(
+                    $row, 'requester_eligibility_evidence_reference')
+                || $route->accountContextReference !== DatabaseRow::string($row, 'account_context_reference')
+                || $route->scopeReference !== DatabaseRow::string($row, 'scope_reference')
+                || $route->affectedEntityReference !== DatabaseRow::string($row, 'affected_entity_reference')
+                || $route->providerReference !== DatabaseRow::string($row, 'current_provider_reference')
+                || ($route->originalProviderReference ?? $route->providerReference)
+                    !== DatabaseRow::string($row, 'original_provider_reference')
+                || $route->providerRelationshipVersion !== DatabaseRow::nullableInteger(
+                    $row, 'provider_relationship_version')
+                || $route->ticketContext !== $ticketContext) {
+                throw new InvalidArgumentException('Premium SLA current provider route is unavailable.');
             }
             $providerContext = DB::table('commercial_accounts')
                 ->where('stable_reference', $commercialAccountReference)
