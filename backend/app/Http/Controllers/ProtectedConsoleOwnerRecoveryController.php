@@ -61,6 +61,6 @@ final class ProtectedConsoleOwnerRecoveryController extends Controller
         return response()->json(['version' => $this->recovery->restore(
             CanonicalIdentifier::fromString($target), CanonicalIdentifier::fromString($account),
             AccountState::from($before), $version, $reason,
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }
