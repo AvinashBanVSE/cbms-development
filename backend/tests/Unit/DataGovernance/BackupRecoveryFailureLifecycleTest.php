@@ -19,8 +19,9 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
     public function test_definitive_failure_keeps_prior_qualified_coverage_and_requires_replacement(): void
     {
         $prior = $this->verifiedManifest();
+        $failedAttempt = CanonicalIdentifier::generate();
         $plan = BackupRecoveryFailureLifecycle::plan(
-            CanonicalIdentifier::generate(), $prior, new BackupRecoveryFailureEvidence(true, true, true, true, true),
+            $failedAttempt, $prior, $this->evidence($failedAttempt, $prior),
         );
 
         self::assertSame($prior->backupId, $plan->priorBackupId);
@@ -38,18 +39,52 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
             'authorizedOperationsAlertAvailable', 'failureAuditAvailable',
         ];
         foreach ($fields as $failed) {
-            $values = array_fill_keys($fields, true);
-            $values[$failed] = null;
+            $failedAttempt = CanonicalIdentifier::generate();
+            $prior = $this->verifiedManifest();
             try {
                 BackupRecoveryFailureLifecycle::plan(
-                    CanonicalIdentifier::generate(), $this->verifiedManifest(),
-                    new BackupRecoveryFailureEvidence(...array_values($values)),
+                    $failedAttempt, $prior, $this->evidence($failedAttempt, $prior, [$failed => null]),
                 );
                 self::fail("Unresolved recovery failure fact {$failed} was accepted.");
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Backup recovery failure is not eligible for closure.', $exception->getMessage());
             }
         }
+    }
+
+    public function test_failure_evidence_cannot_be_reused_for_another_attempt_or_prior_manifest(): void
+    {
+        $attempt = CanonicalIdentifier::generate();
+        $prior = $this->verifiedManifest();
+        $evidence = $this->evidence($attempt, $prior);
+
+        foreach ([
+            [CanonicalIdentifier::generate(), $prior],
+            [$attempt, $this->verifiedManifest()],
+        ] as [$otherAttempt, $otherPrior]) {
+            try {
+                BackupRecoveryFailureLifecycle::plan($otherAttempt, $otherPrior, $evidence);
+                self::fail('Recovery failure evidence was reused for another attempt or prior manifest.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup recovery failure is not eligible for closure.', $exception->getMessage());
+            }
+        }
+    }
+
+    /** @param array<string, ?bool> $overrides */
+    private function evidence(
+        CanonicalIdentifier $attempt,
+        BackupRecoveryManifest $prior,
+        array $overrides = [],
+    ): BackupRecoveryFailureEvidence {
+        $fields = array_replace(array_fill_keys([
+            'attemptOutcomeDefinitivelyFailed', 'priorCoverageStillRecoverable', 'coverageGapRecorded',
+            'authorizedOperationsAlertAvailable', 'failureAuditAvailable',
+        ], true), $overrides);
+
+        return new BackupRecoveryFailureEvidence(
+            $attempt, $prior->backupId, $prior->fingerprint(), ...array_values($fields),
+        );
     }
 
     private function verifiedManifest(): BackupRecoveryManifest

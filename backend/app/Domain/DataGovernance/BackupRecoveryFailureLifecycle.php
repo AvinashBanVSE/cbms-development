@@ -17,7 +17,7 @@ final class BackupRecoveryFailureLifecycle
     ): BackupRecoveryFailurePlan {
         if ($failedAttemptOperationId->value === $priorQualifiedBackup->backupId->value
             || ! $priorQualifiedBackup->isQualified()
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor($failedAttemptOperationId, $priorQualifiedBackup)) {
             throw new InvalidArgumentException('Backup recovery failure is not eligible for closure.');
         }
 
