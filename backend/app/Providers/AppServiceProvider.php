@@ -30,8 +30,12 @@ use App\Application\Communication\SymfonySmtpEmailTransportFactory;
 use App\Application\Communication\ZohoCpaasEmailEvidenceAdapter;
 use App\Application\Communication\ZohoCpaasEmailProviderAdapter;
 use App\Application\Commercial\CommercialEventContracts;
+use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Configuration\ConfigurationInitialization;
@@ -162,6 +166,10 @@ class AppServiceProvider extends ServiceProvider
             return $registry;
         });
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
+        $this->app->bind(CommercialLedgerPostingContractVerifier::class,
+            FailClosedCommercialLedgerPostingContractVerifier::class);
+        $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
+            DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class);
         $this->app->bind(RecoveryNoticeProviderAccess::class, FailClosedRecoveryNoticeProviderAccess::class);
         $this->app->singleton(RecoveryNoticeAttemptLedger::class, static fn (Application $app): RecoveryNoticeAttemptLedger => new RecoveryNoticeAttemptLedger(
             $app->make(RecoveryNoticeDispatchAdmission::class),
