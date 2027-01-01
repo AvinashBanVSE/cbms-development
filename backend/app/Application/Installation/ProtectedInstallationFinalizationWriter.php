@@ -131,6 +131,7 @@ final class ProtectedInstallationFinalizationWriter
                     // reacquired for an idempotent replay.
                     $material = $this->credentials->material($plan, $admission);
                     $this->assertCredentialMaterial($material, $ownerSetup, $expiresAt, $plan);
+                    $this->readiness->assertReady($plan, $reconciliation);
                     if (! InstallationOwnerRecords::isUnexpired($ownerSetup)) {
                         throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
                     }
