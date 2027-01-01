@@ -46,4 +46,17 @@ final class PreservationHoldCoverageResolverTest extends TestCase
             PreservationHoldCoverageResolver::resolve(true, [PreservationHoldApplicability::Unresolved]),
         );
     }
+
+    #[Test]
+    public function malformed_or_sparse_match_evidence_is_indeterminate(): void
+    {
+        self::assertSame(
+            PreservationHoldCoverage::Indeterminate,
+            PreservationHoldCoverageResolver::resolve(true, ['not-a-coverage-result']),
+        );
+        self::assertSame(
+            PreservationHoldCoverage::Indeterminate,
+            PreservationHoldCoverageResolver::resolve(true, [1 => PreservationHoldApplicability::NotApplicable]),
+        );
+    }
 }

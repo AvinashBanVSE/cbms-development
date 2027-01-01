@@ -13,7 +13,7 @@ namespace App\Domain\DataGovernance;
 final class PreservationHoldCoverageResolver
 {
     /**
-     * @param  list<PreservationHoldApplicability>  $matches
+     * @param  array<array-key, mixed>  $matches
      */
     public static function resolve(?bool $coverageComplete, array $matches): PreservationHoldCoverage
     {
@@ -22,7 +22,9 @@ final class PreservationHoldCoverageResolver
         }
 
         if ($coverageComplete !== true
-            || in_array(PreservationHoldApplicability::Unresolved, $matches, true)) {
+            || ! array_is_list($matches)
+            || in_array(PreservationHoldApplicability::Unresolved, $matches, true)
+            || array_filter($matches, static fn (mixed $match): bool => ! ($match instanceof PreservationHoldApplicability)) !== []) {
             return PreservationHoldCoverage::Indeterminate;
         }
 
