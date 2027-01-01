@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Commercial;
 
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
+use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
 use App\Application\Support\SupportSlaMeasurementOutcome;
@@ -22,6 +23,7 @@ final readonly class CommercialSupportSlaMeasurementAdapter
     public function __construct(
         private CommercialSupportEntitlementResolver $commercial,
         private AuthorizedSupportSlaMeasurementOperations $measurements,
+        private SupportSlaCalendarVersionLedger $calendars = new SupportSlaCalendarVersionLedger,
     ) {}
 
     /**
@@ -69,14 +71,38 @@ final readonly class CommercialSupportSlaMeasurementAdapter
             if ($sla === null) {
                 throw new InvalidArgumentException('Premium SLA contract is unavailable.');
             }
+            $calendar = $this->calendars->exactVersion($sla->calendarReference, $sla->calendarVersion);
+            $calendarIntervals = $calendar->intervalsBetween($start, CarbonImmutable::instance($eventAt));
+            if (! $this->sameIntervals($calendarIntervals, $countableIntervals)) {
+                throw new InvalidArgumentException('Premium SLA calendar interval evidence is unavailable.');
+            }
 
-            return $this->measurements->recordFromIntervals(
+            return $this->measurements->recordFromCalendar(
                 $measurement, $ticket, $ticketRevision, $cycleReference, $sla->policy,
-                $sla->policyReference, $sla->policyVersion, $sla->calendarReference,
-                $sla->calendarVersion, 'Asia/Kolkata', $start, $eventAt,
-                $countableIntervals, $customerWaitIntervals, $outcome, $idempotencyKey, $actor, $reason,
+                $sla->policyReference, $sla->policyVersion, $calendar,
+                'Asia/Kolkata', $start, $eventAt, $customerWaitIntervals, $outcome, $idempotencyKey, $actor, $reason,
                 $sla->providerAgreementReference, $sla->providerAgreementVersion,
             );
         }, 3);
+    }
+
+    /** @param list<SupportSlaInterval> $expected
+     * @param  list<SupportSlaInterval>  $supplied
+     */
+    private function sameIntervals(array $expected, array $supplied): bool
+    {
+        if (! array_is_list($supplied) || count($expected) !== count($supplied)) {
+            return false;
+        }
+        foreach ($expected as $index => $interval) {
+            $candidate = $supplied[$index];
+            if (! $candidate instanceof SupportSlaInterval
+                || ! $candidate->start->equalTo($interval->start)
+                || ! $candidate->end->equalTo($interval->end)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

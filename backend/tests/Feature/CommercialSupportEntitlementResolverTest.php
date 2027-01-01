@@ -22,6 +22,8 @@ use App\Application\Commercial\CommercialSupportEntitlementResolver;
 use App\Application\Commercial\CommercialSupportPurpose;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
+use App\Application\Support\SupportSlaCalendarDefinition;
+use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
 use App\Application\Support\SupportSlaMeasurementLedger;
@@ -279,6 +281,14 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         ]]);
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.bound-policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted support contract policy');
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition('test.bound-calendar', 'v2', [
+                2 => [['start' => '05:00', 'end' => '06:00']],
+            ]), $start->subDay(), $start->addSeconds(30), $actor, 'register accepted support contract calendar');
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition('test.bound-calendar', 'v3', [
+                2 => [['start' => '06:00', 'end' => '07:00']],
+            ]), $start->addSeconds(30), $start->addDay(), $actor, 'activate later support calendar version');
         $tickets = new SupportTicketLedger;
         $ticket = CanonicalIdentifier::generate();
         DB::transaction(fn () => $tickets->materializeSubmitted(
@@ -303,6 +313,20 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'provider_agreement_reference' => 'agreement.support-provider', 'provider_agreement_version' => 1,
             'elapsed_seconds' => 60,
         ]);
+        $forgedMeasurement = CanonicalIdentifier::generate();
+        try {
+            $adapter->recordPremium(
+                $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1',
+                'cycle:premium-forged-interval', $cycle, $start, $start->addMinute(),
+                [new SupportSlaInterval($start->addMinutes(2), $start->addMinutes(3))], [],
+                SupportSlaMeasurementOutcome::Met, $forgedMeasurement, 'support-sla-key:premium-forged-interval',
+                $actor, 'reject intervals outside accepted calendar',
+            );
+            self::fail('Premium SLA measurement accepted caller intervals outside its accepted calendar.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Premium SLA calendar interval evidence is unavailable.', $exception->getMessage());
+        }
+        self::assertDatabaseMissing('support_ticket_sla_measurements', ['id' => $forgedMeasurement->value]);
         DB::table('support_tickets')->where('id', $ticket->value)->update([
             'current_provider_reference' => 'provider.other',
         ]);
