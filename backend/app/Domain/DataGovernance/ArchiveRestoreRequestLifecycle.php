@@ -27,7 +27,16 @@ final class ArchiveRestoreRequestLifecycle
             || trim($purpose) === ''
             || ($targetIdentity !== null && trim($targetIdentity) === '')
             || ($expectedTargetVersion !== null && $expectedTargetVersion < 0)
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor(
+                $operationId,
+                $source,
+                $sourceArchiveVersion,
+                $destinationContext,
+                $mode,
+                $purpose,
+                $targetIdentity,
+                $expectedTargetVersion,
+            )) {
             throw new InvalidArgumentException('Archive restore request is not eligible.');
         }
 
