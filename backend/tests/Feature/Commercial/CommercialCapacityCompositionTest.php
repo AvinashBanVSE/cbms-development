@@ -66,5 +66,13 @@ final class CommercialCapacityCompositionTest extends TestCase
                 self::assertSame('Commercial capacity composition is unavailable.', $exception->getMessage());
             }
         }
+        try {
+            CommercialCapacityComposition::effectiveLimit(1, [
+                'capacity.users' => ['composition' => Composition::Additive, 'per_unit' => 1, 'quantity' => 1],
+            ]);
+            self::fail('A sparse or associative contribution collection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial capacity composition is unavailable.', $exception->getMessage());
+        }
     }
 }
