@@ -105,7 +105,7 @@ final class RetentionEvaluatorTest extends TestCase
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
-            RetentionEvaluator::evaluateForRecord('malformed', 'audit.events', [], $this->evidence('malformed')),
+            RetentionEvaluator::evaluateForRecord('malformed', 'audit.events', [], $this->evidence('context:malformed')),
         );
     }
 
@@ -130,6 +130,33 @@ final class RetentionEvaluatorTest extends TestCase
                 'context:other', 'audit.events', [$this->definition()], $this->evidence(),
             ),
         );
+    }
+
+    #[Test]
+    public function evaluation_evidence_requires_canonical_context_and_record_type_identifiers(): void
+    {
+        foreach ([
+            ['malformed', 'audit.events'],
+            ['context:foundation', 'Audit Events'],
+        ] as [$contextReference, $recordTypeId]) {
+            try {
+                new RetentionEvaluationEvidence(
+                    $contextReference,
+                    $recordTypeId,
+                    true,
+                    false,
+                    PreservationHoldCoverage::Clear,
+                    true,
+                    false,
+                    true,
+                    true,
+                    true,
+                );
+                self::fail('Retention evidence with malformed scope was accepted.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('Retention evaluation evidence is unavailable.', $exception->getMessage());
+            }
+        }
     }
 
     private function evidence(
