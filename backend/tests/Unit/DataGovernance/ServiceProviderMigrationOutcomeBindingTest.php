@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\DataGovernance;
+
+use App\Application\DataGovernance\ServiceProviderMigrationOutcomeBinding;
+use App\Domain\DataGovernance\ServiceProviderMigrationOutcomeEvidence;
+use App\Domain\DataGovernance\ServiceProviderMigrationOutcomeLifecycle;
+use App\Domain\DataGovernance\ServiceProviderMigrationPlan;
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
+{
+    public function test_confirmed_cutover_is_bound_to_exact_eligible_migration_plan(): void
+    {
+        [$migration, $evidence] = $this->migrationAndEvidence();
+        $outcome = ServiceProviderMigrationOutcomeLifecycle::confirmCutover(
+            $migration->operationId,
+            $migration->organizationId,
+            $migration->sourceProviderId,
+            $migration->destinationProviderId,
+            $migration->expectedRelationshipVersion,
+            $evidence,
+        );
+
+        ServiceProviderMigrationOutcomeBinding::assertMatches($migration, $outcome, $evidence);
+        self::assertTrue($outcome->destinationIsCurrentProvider);
+        self::assertTrue($outcome->formerProviderAccessIsFenced);
+    }
+
+    public function test_outcome_for_another_plan_or_without_all_cutover_fences_is_rejected(): void
+    {
+        [$migration, $evidence] = $this->migrationAndEvidence();
+        $outcome = ServiceProviderMigrationOutcomeLifecycle::confirmCutover(
+            $migration->operationId,
+            $migration->organizationId,
+            $migration->sourceProviderId,
+            $migration->destinationProviderId,
+            $migration->expectedRelationshipVersion,
+            $evidence,
+        );
+        $otherPlan = new ServiceProviderMigrationPlan(
+            CanonicalIdentifier::generate(),
+            $migration->organizationId,
+            $migration->sourceProviderId,
+            $migration->destinationProviderId,
+            $migration->expectedRelationshipVersion,
+            $migration->migrationContinuityEvidenceReference,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+        );
+
+        foreach ([
+            [$otherPlan, $outcome, $evidence],
+            [$migration, new \App\Domain\DataGovernance\ServiceProviderMigrationOutcomePlan(
+                $outcome->operationId, $outcome->organizationId, $outcome->sourceProviderId, $outcome->destinationProviderId,
+                $outcome->expectedRelationshipVersion, $outcome->actualRelationshipVersion, $outcome->outcomeEvidenceReference,
+                false, $outcome->formerProviderAccessIsFenced, $outcome->continuityEvidenceIsComplete,
+            ), $evidence],
+        ] as [$plan, $actualOutcome, $actualEvidence]) {
+            try {
+                ServiceProviderMigrationOutcomeBinding::assertMatches($plan, $actualOutcome, $actualEvidence);
+                self::fail('Mismatched provider cutover outcome was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Service Provider migration outcome does not match its eligible plan.', $exception->getMessage());
+            }
+        }
+    }
+
+    /** @return array{ServiceProviderMigrationPlan, ServiceProviderMigrationOutcomeEvidence} */
+    private function migrationAndEvidence(): array
+    {
+        $operation = CanonicalIdentifier::generate();
+        $organization = CanonicalIdentifier::generate();
+        $source = CanonicalIdentifier::generate();
+        $destination = CanonicalIdentifier::generate();
+        $evidence = new ServiceProviderMigrationOutcomeEvidence(
+            $operation, $organization, $source, $destination, 4, 5, $destination,
+            true, true, true, true, true, true, true, true, 'evidence:migration-outcome-1',
+        );
+        $migration = new ServiceProviderMigrationPlan(
+            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1',
+            true, true, true, true, true, true, true, true, true, true,
+        );
+
+        return [$migration, $evidence];
+    }
+}

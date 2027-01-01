@@ -7,6 +7,7 @@ namespace Tests\Unit\DataGovernance;
 use App\Application\DataGovernance\OperationalCopyRemovalEligibility;
 use App\Application\DataGovernance\OperationalCopyRemovalEvidence;
 use App\Application\DataGovernance\OperationalCopyRemovalPlan;
+use App\Application\DataGovernance\OperationalCopyRemovalWorkRegistration;
 use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageReference;
@@ -14,6 +15,8 @@ use App\Domain\DataGovernance\ArchiveManifest;
 use App\Domain\DataGovernance\ArchiveManifestSegment;
 use App\Domain\DataGovernance\ArchiveManifestVerification;
 use App\Domain\DataGovernance\OffboardingWindowOutcome;
+use App\Domain\DataGovernance\ControlledGovernanceWorkState;
+use App\Domain\DataGovernance\GovernanceWorkKind;
 use App\Shared\DataGovernance\RecordPurpose;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
@@ -36,7 +39,28 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         self::assertSame(ObjectStorageObjectKind::Original, $plan->targetKind);
         self::assertSame(2, $plan->expectedTargetVersion);
         self::assertSame($archive->archiveId, $plan->verifiedArchiveId);
+        self::assertSame($archive->fingerprint(), $plan->verifiedArchiveFingerprint);
+        self::assertSame('business.archive_source', $plan->recordPurposeCode);
+        self::assertSame('retention.business', $plan->retentionPolicyCode);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $plan->disposalEvidenceFingerprint);
+        self::assertSame($archive->sourceCutoff, $plan->sourceCutoff);
         self::assertFalse($plan->closureRelated);
+
+        $work = OperationalCopyRemovalWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, 'copy_removal_authority:proof-1',
+        );
+        self::assertSame(GovernanceWorkKind::OperationalCopyRemoval, $work->kind);
+        self::assertSame(ControlledGovernanceWorkState::Pending, $work->initialState());
+        self::assertSame($plan->operationId, $work->logicalOperationId);
+        self::assertSame($plan->sourceCutoff, $work->sourceCutoff);
+        self::assertSame($plan->targetLogicalReference->key(), $work->sourceScope->key());
+        self::assertSame($plan->targetReference->key(), $work->targetScope?->key());
+        self::assertContains('archive:'.$plan->verifiedArchiveId->value, $work->versionReferences);
+        self::assertContains('archive_manifest:'.$plan->verifiedArchiveFingerprint, $work->versionReferences);
+        self::assertContains('record_purpose:'.$plan->recordPurposeCode, $work->versionReferences);
+        self::assertContains('retention_policy:'.$plan->retentionPolicyCode, $work->versionReferences);
+        self::assertContains('disposal_evidence:'.$plan->disposalEvidenceFingerprint, $work->versionReferences);
+        self::assertContains('storage_object_version:'.$plan->expectedTargetVersion, $work->versionReferences);
     }
 
     public function test_closure_removal_requires_completed_verified_availability_window(): void

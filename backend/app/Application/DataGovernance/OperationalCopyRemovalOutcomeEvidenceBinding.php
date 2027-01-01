@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\DataGovernance;
+
+use App\Domain\DataGovernance\ControlledGovernanceWork;
+use App\Domain\DataGovernance\GovernanceWorkKind;
+use InvalidArgumentException;
+
+/** Binds observed removal completion to the exact registered work and archive selection. */
+final class OperationalCopyRemovalOutcomeEvidenceBinding
+{
+    public static function assertMatches(
+        ControlledGovernanceWork $work,
+        OperationalCopyRemovalPlan $plan,
+        OperationalCopyRemovalOutcomeEvidence $outcome,
+    ): void {
+        $requiredReferences = [
+            'archive:'.$plan->verifiedArchiveId->value,
+            'archive_manifest:'.$plan->verifiedArchiveFingerprint,
+            'record_purpose:'.$plan->recordPurposeCode,
+            'disposal_evidence:'.$plan->disposalEvidenceFingerprint,
+            'logical_record:'.$plan->targetLogicalReference->key(),
+            'storage_object:'.$plan->targetReference->key(),
+            'storage_object_version:'.$plan->expectedTargetVersion,
+            'object_kind:'.$plan->targetKind->value,
+        ];
+        if ($plan->retentionPolicyCode !== null) {
+            $requiredReferences[] = 'retention_policy:'.$plan->retentionPolicyCode;
+        }
+
+        if ($work->kind !== GovernanceWorkKind::OperationalCopyRemoval
+            || $work->logicalOperationId->value !== $plan->operationId->value
+            || $work->sourceScope->key() !== $plan->targetLogicalReference->key()
+            || $work->targetScope?->key() !== $plan->targetReference->key()
+            || $work->sourceCutoff != $plan->sourceCutoff
+            || $outcome->operationId->value !== $plan->operationId->value
+            || $outcome->targetReference->key() !== $plan->targetReference->key()
+            || $outcome->targetLogicalReference->key() !== $plan->targetLogicalReference->key()
+            || $outcome->targetKind !== $plan->targetKind
+            || $outcome->expectedTargetVersion !== $plan->expectedTargetVersion
+            || $outcome->verifiedArchiveId->value !== $plan->verifiedArchiveId->value
+            || ! hash_equals($outcome->verifiedArchiveFingerprint, $plan->verifiedArchiveFingerprint)
+            || $outcome->recordPurposeCode !== $plan->recordPurposeCode
+            || $outcome->retentionPolicyCode !== $plan->retentionPolicyCode
+            || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
+            || $outcome->removalConfirmed !== true
+            || $outcome->occurredAt < $plan->sourceCutoff
+            || array_diff($requiredReferences, $work->versionReferences) !== []) {
+            throw new InvalidArgumentException('Operational copy removal outcome does not match registered work.');
+        }
+    }
+}
