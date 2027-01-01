@@ -24,7 +24,11 @@ final class ArchiveRestorePublicationLifecycle
         return new ArchiveRestorePublicationPlan(
             $request->operationId,
             $request->archiveId,
+            $request->sourceArchiveVersion,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             $request->targetIdentity,
             $request->expectedTargetState,

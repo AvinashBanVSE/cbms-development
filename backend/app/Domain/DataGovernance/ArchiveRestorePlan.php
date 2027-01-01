@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 
 /** Restore request fenced for restricted staging; it grants no live publication authority. */
 final readonly class ArchiveRestorePlan
@@ -14,6 +15,9 @@ final readonly class ArchiveRestorePlan
         public CanonicalIdentifier $archiveId,
         public int $sourceArchiveVersion,
         public string $sourceManifestFingerprint,
+        public string $sourceScope,
+        public string $sourceContext,
+        public DateTimeImmutable $sourceCutoff,
         public string $destinationContext,
         public ArchiveRestoreMode $mode,
         public string $purpose,
