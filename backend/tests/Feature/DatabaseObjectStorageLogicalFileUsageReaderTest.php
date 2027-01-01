@@ -182,6 +182,23 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject stale scanner evidence');
     }
 
+    public function test_usage_fails_closed_when_current_scanner_qualification_is_unavailable(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:qualification-unavailable', 'original', $context,
+            'document:qualification-unavailable', 1, 12);
+        $access = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void {}
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($access);
+
+        $this->expectExceptionMessage('Object storage scanner qualification is unavailable.');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(),
+            'reject usage without current scanner qualification');
+    }
+
     public function test_usage_revalidates_scanner_qualification_before_disclosure(): void
     {
         $context = CanonicalIdentifier::generate();
