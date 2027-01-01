@@ -8,6 +8,7 @@ use App\Domain\DataGovernance\BackupRecoveryExercise;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
+use App\Domain\DataGovernance\BackupRecoveryObjectives;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -22,6 +23,7 @@ final class BackupRecoveryExerciseTest extends TestCase
 
         self::assertSame($source->backupId, $exercise->backupId);
         self::assertSame($source->fingerprint(), $exercise->manifestFingerprint);
+        self::assertSame('approval:recovery-objectives-v1', $exercise->objectivesEvidenceReference);
         self::assertSame($source->scopeReference, $exercise->scopeReference);
         self::assertTrue($exercise->meetsApprovedObjectives());
         self::assertTrue($exercise->isReadinessEvidence());
@@ -61,12 +63,35 @@ final class BackupRecoveryExerciseTest extends TestCase
         try {
             BackupRecoveryExercise::record(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
-                new DateTimeImmutable('2026-01-02T00:00:00Z'), 0, 0, 0, 0,
+                new BackupRecoveryObjectives($source->scopeReference, 0, 0, 'approval:objectives', true, true),
+                new DateTimeImmutable('2026-01-02T00:00:00Z'), 0, 0,
                 true, true, true, true, true, true,
             );
             self::fail('Recovery exercise predating source verification was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Backup recovery exercise source is not qualified.', $exception->getMessage());
+        }
+    }
+
+    public function test_objectives_must_be_reviewed_approved_and_bound_to_source_scope(): void
+    {
+        $source = $this->verifiedManifest();
+        foreach ([
+            new BackupRecoveryObjectives('scope:other', 3600, 28800, 'approval:objectives', true, true),
+            new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, '', true, true),
+            new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, 'approval:objectives', null, true),
+            new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, 'approval:objectives', true, false),
+        ] as $objectives) {
+            try {
+                BackupRecoveryExercise::record(
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source, $objectives,
+                    new DateTimeImmutable('2026-02-01T00:00:00Z'), 1800, 14400,
+                    true, true, true, true, true, true,
+                );
+                self::fail('Unbound or unapproved recovery objectives were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup recovery objectives are not approved for this source.', $exception->getMessage());
+            }
         }
     }
 
@@ -85,7 +110,9 @@ final class BackupRecoveryExerciseTest extends TestCase
     ): BackupRecoveryExercise {
         return BackupRecoveryExercise::record(
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
-            new DateTimeImmutable('2026-02-01T00:00:00Z'), $rpo, $rto, $approvedRpo, $approvedRto,
+            new BackupRecoveryObjectives(
+                $source->scopeReference, $approvedRpo, $approvedRto, 'approval:recovery-objectives-v1', true, true,
+            ), new DateTimeImmutable('2026-02-01T00:00:00Z'), $rpo, $rto,
             $integrity, $continuity, $history, $fences, $sideEffects, $recorded,
         );
     }

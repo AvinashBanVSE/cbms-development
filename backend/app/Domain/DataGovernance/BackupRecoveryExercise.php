@@ -16,6 +16,7 @@ final readonly class BackupRecoveryExercise
         public CanonicalIdentifier $operationId,
         public CanonicalIdentifier $backupId,
         public string $manifestFingerprint,
+        public string $objectivesEvidenceReference,
         public string $scopeReference,
         public DateTimeImmutable $performedAt,
         public int $measuredRpoSeconds,
@@ -31,6 +32,7 @@ final readonly class BackupRecoveryExercise
     ) {
         if ($exerciseId->value === $operationId->value
             || preg_match('/^[a-f0-9]{64}$/D', $manifestFingerprint) !== 1
+            || trim($objectivesEvidenceReference) === ''
             || trim($scopeReference) === ''
             || min($measuredRpoSeconds, $measuredRtoSeconds, $approvedRpoSeconds, $approvedRtoSeconds) < 0) {
             throw new InvalidArgumentException('Backup recovery exercise evidence is unavailable.');
@@ -41,11 +43,10 @@ final readonly class BackupRecoveryExercise
         CanonicalIdentifier $exerciseId,
         CanonicalIdentifier $operationId,
         BackupRecoveryManifest $source,
+        BackupRecoveryObjectives $objectives,
         DateTimeImmutable $performedAt,
         int $measuredRpoSeconds,
         int $measuredRtoSeconds,
-        int $approvedRpoSeconds,
-        int $approvedRtoSeconds,
         ?bool $integrityVerified,
         ?bool $tenantAndIdentityContinuityVerified,
         ?bool $historyAndLedgerReconciled,
@@ -57,18 +58,22 @@ final readonly class BackupRecoveryExercise
             || $performedAt < $source->verification->verifiedAt) {
             throw new InvalidArgumentException('Backup recovery exercise source is not qualified.');
         }
+        if (! $objectives->passesFor($source->scopeReference)) {
+            throw new InvalidArgumentException('Backup recovery objectives are not approved for this source.');
+        }
 
         return new self(
             $exerciseId,
             $operationId,
             $source->backupId,
             $source->fingerprint(),
+            $objectives->approvalEvidenceReference,
             $source->scopeReference,
             $performedAt,
             $measuredRpoSeconds,
             $measuredRtoSeconds,
-            $approvedRpoSeconds,
-            $approvedRtoSeconds,
+            $objectives->approvedRpoSeconds,
+            $objectives->approvedRtoSeconds,
             $integrityVerified,
             $tenantAndIdentityContinuityVerified,
             $historyAndLedgerReconciled,
