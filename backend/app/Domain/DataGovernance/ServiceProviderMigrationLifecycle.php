@@ -23,7 +23,14 @@ final class ServiceProviderMigrationLifecycle
         ServiceProviderMigrationEvidence $evidence,
     ): ServiceProviderMigrationPlan {
         if ($sourceProviderId->value === $destinationProviderId->value
-            || $expectedRelationshipVersion < 1 || ! $evidence->isReady()) {
+            || $expectedRelationshipVersion < 1
+            || ! $evidence->isReadyFor(
+                $operationId,
+                $organizationId,
+                $sourceProviderId,
+                $destinationProviderId,
+                $expectedRelationshipVersion,
+            )) {
             throw new InvalidArgumentException('Service Provider migration is not eligible.');
         }
 
