@@ -13,6 +13,7 @@ final readonly class BusinessLifecycleOrganizationClosurePlan
     public function __construct(
         public BusinessLifecycleTransition $transition,
         public array $children,
+        public BusinessClosureReadinessEvidence $readinessEvidence,
         public string $actorReference,
         public string $reason,
         public ?string $approvalReference,

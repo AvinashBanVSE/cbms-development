@@ -25,7 +25,12 @@ final class BusinessLifecycleOrganizationClosureWriter
             $transition = $plan->transition;
             if ($transition->kind->value !== 'organization' || $transition->to !== BusinessState::Closed ||
                 ! $transition->from->permits(BusinessState::Closed) || trim($plan->actorReference) === '' ||
-                trim($plan->reason) === '') {
+                trim($plan->reason) === '' || ! $plan->readinessEvidence->passesFor(
+                    $transition->businessId,
+                    $transition->operationId,
+                    $transition->expectedVersion,
+                    $plan->effectiveAt,
+                )) {
                 throw new InvalidArgumentException('Organization closure evidence or target is invalid.');
             }
             SecurityChangeFence::acquire();

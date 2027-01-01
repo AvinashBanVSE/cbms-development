@@ -29,6 +29,7 @@ final class BusinessLifecycleCascade
         string $reason,
         ?string $approvalReference,
         DateTimeImmutable $effectiveAt,
+        BusinessClosureReadinessEvidence $readinessEvidence,
     ): BusinessLifecycleClosurePlan {
         if (! $unit->kind->isUnit() || ! $unit->state->permits(BusinessState::Closed)) {
             throw new InvalidArgumentException('Business unit closure is not permitted.');
@@ -37,6 +38,9 @@ final class BusinessLifecycleCascade
             'Business unit closure requires its exact structural Parent.',
         );
         self::requireOperationEvidence($actorReference, $reason, $operationId);
+        if (! $readinessEvidence->passesFor($unit->id, $operationId, $unit->version, $effectiveAt)) {
+            throw new InvalidArgumentException('Business closure readiness evidence is incomplete or mismatched.');
+        }
 
         $transition = new BusinessLifecycleTransition(
             $unit->id,
@@ -74,6 +78,7 @@ final class BusinessLifecycleCascade
             $transition,
             $parentOrganizationId,
             $mappingTransitions,
+            $readinessEvidence,
             $actorReference,
             $reason,
             $approvalReference,
@@ -95,11 +100,15 @@ final class BusinessLifecycleCascade
         string $reason,
         ?string $approvalReference,
         DateTimeImmutable $effectiveAt,
+        BusinessClosureReadinessEvidence $readinessEvidence,
     ): BusinessLifecycleOrganizationClosurePlan {
         if ($parent->kind !== BusinessKind::Organization || ! $parent->state->permits(BusinessState::Closed)) {
             throw new InvalidArgumentException('Organization closure is not permitted.');
         }
         self::requireOperationEvidence($actorReference, $reason, $operationId);
+        if (! $readinessEvidence->passesFor($parent->id, $operationId, $parent->version, $effectiveAt)) {
+            throw new InvalidArgumentException('Business closure readiness evidence is incomplete or mismatched.');
+        }
 
         $seen = [];
         foreach ($children as $child) {
@@ -121,6 +130,7 @@ final class BusinessLifecycleCascade
                 $operationId,
             ),
             $children,
+            $readinessEvidence,
             $actorReference,
             $reason,
             $approvalReference,

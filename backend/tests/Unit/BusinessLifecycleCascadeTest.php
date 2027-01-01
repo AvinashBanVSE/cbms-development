@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\BusinessIdentity\BusinessClosureReadinessEvidence;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessState;
@@ -91,15 +92,17 @@ final class BusinessLifecycleCascadeTest extends TestCase
         $pending = new BusinessMappingRecord($this->id(), $pair, $shop->id, $distributor->id,
             BusinessMappingState::Pending, $expiry, 3);
         $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+        $operation = $this->id();
 
         $plan = BusinessLifecycleCascade::closeUnit(
             $distributor,
             [$active, $pending],
-            $this->id(),
+            $operation,
             'actor:authorized-user',
             'Authorized unit closure',
             'approval:configured-policy',
             $at,
+            $this->closureReadiness($distributor, $operation, $at),
         );
 
         self::assertSame(BusinessState::Closed, $plan->transition->to);
@@ -110,6 +113,32 @@ final class BusinessLifecycleCascadeTest extends TestCase
         self::assertSame(BusinessMappingState::Deactivated, $plan->mappingTransitions[0]->to);
         self::assertNull($plan->mappingTransitions[0]->parentCausationOperationId);
         self::assertSame($at, $plan->mappingTransitions[0]->effectiveAt);
+    }
+
+    #[Test]
+    public function closure_rejects_unresolved_or_mismatched_readiness_evidence(): void
+    {
+        $parent = $this->parent();
+        $unit = $this->child($parent->id, BusinessState::Active);
+        $operation = $this->id();
+        $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+        $evidence = new BusinessClosureReadinessEvidence(
+            $unit->id,
+            $this->id(),
+            $unit->version,
+            $at,
+            true, true, true, false, true, true, true, true, true,
+            'evidence:business-closure-readiness',
+        );
+
+        try {
+            BusinessLifecycleCascade::closeUnit(
+                $unit, [], $operation, 'actor:authorized-user', 'Authorized unit closure', null, $at, $evidence,
+            );
+            self::fail('Unresolved readiness evidence was accepted for closure.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business closure readiness evidence is incomplete or mismatched.', $exception->getMessage());
+        }
     }
 
     #[Test]
@@ -130,15 +159,23 @@ final class BusinessLifecycleCascadeTest extends TestCase
         );
 
         try {
-            BusinessLifecycleCascade::closeUnit($parent, [], $this->id(), 'actor:authorized-user', 'Close', null,
-                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            $operation = $this->id();
+            $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+            BusinessLifecycleCascade::closeUnit(
+                $parent, [], $operation, 'actor:authorized-user', 'Close', null, $at,
+                $this->closureReadiness($parent, $operation, $at),
+            );
             self::fail('An Organization used the independent unit-closure operation.');
         } catch (Throwable $exception) {
             self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
         try {
-            BusinessLifecycleCascade::closeUnit($child, [$unrelated], $this->id(), 'actor:authorized-user', 'Close', null,
-                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            $operation = $this->id();
+            $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+            BusinessLifecycleCascade::closeUnit(
+                $child, [$unrelated], $operation, 'actor:authorized-user', 'Close', null, $at,
+                $this->closureReadiness($child, $operation, $at),
+            );
             self::fail('An unrelated Mapping entered a closure plan.');
         } catch (Throwable $exception) {
             self::assertInstanceOf(InvalidArgumentException::class, $exception);
@@ -151,14 +188,17 @@ final class BusinessLifecycleCascadeTest extends TestCase
         $parent = $this->parent(BusinessState::Active, 8);
         $closedDistributor = $this->child($parent->id, BusinessState::Closed, 6, null, BusinessKind::Distributor);
         $closedShop = $this->child($parent->id, BusinessState::Closed, 4);
+        $operation = $this->id();
+        $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
         $plan = BusinessLifecycleCascade::closeOrganization(
             $parent,
             [$closedDistributor, $closedShop],
-            $this->id(),
+            $operation,
             'actor:authorized-user',
             'Organization closure after independent child closure',
             'approval:configured-policy',
-            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+            $at,
+            $this->closureReadiness($parent, $operation, $at),
         );
 
         self::assertSame(BusinessKind::Organization, $plan->transition->kind);
@@ -177,7 +217,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
                     'actor:authorized-user',
                     'Invalid Organization closure',
                     null,
-                    new DateTimeImmutable('2026-12-31T12:00:00Z'),
+                    $at,
+                    $this->closureReadiness($parent, $this->id(), $at),
                 );
                 self::fail('Duplicate or open direct children passed Organization closure preconditions.');
             } catch (Throwable $exception) {
@@ -498,5 +539,20 @@ final class BusinessLifecycleCascadeTest extends TestCase
         } catch (Throwable $exception) {
             self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
+    }
+
+    private function closureReadiness(
+        BusinessLifecycleEntityVersion $entity,
+        CanonicalIdentifier $operation,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessClosureReadinessEvidence {
+        return new BusinessClosureReadinessEvidence(
+            $entity->id,
+            $operation,
+            $entity->version,
+            $effectiveAt,
+            true, true, true, true, true, true, true, true, true,
+            'evidence:business-closure-readiness',
+        );
     }
 }

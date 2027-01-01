@@ -12,6 +12,7 @@ use App\Application\BusinessIdentity\BusinessLifecycleProviderWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Application\BusinessRelationships\PendingBusinessMappingExpiry;
+use App\Domain\BusinessIdentity\BusinessClosureReadinessEvidence;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
@@ -42,6 +43,22 @@ final class BusinessMappingPersistenceTest extends TestCase
     private function id(): string
     {
         return CanonicalIdentifier::generate()->value;
+    }
+
+    private function closureReadinessEvidence(
+        string $businessId,
+        string $operationId,
+        int $expectedVersion,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessClosureReadinessEvidence {
+        return new BusinessClosureReadinessEvidence(
+            CanonicalIdentifier::fromString($businessId),
+            CanonicalIdentifier::fromString($operationId),
+            $expectedVersion,
+            $effectiveAt,
+            true, true, true, true, true, true, true, true, true,
+            'evidence:business-closure-readiness',
+        );
     }
 
     private function organization(?string $provider = null): string
@@ -667,9 +684,12 @@ final class BusinessMappingPersistenceTest extends TestCase
             BusinessMappingState::Active, new DateTimeImmutable($mappingRow->expires_at), 2,
             CanonicalIdentifier::fromString($mappingOperationId),
         );
+        $closureOperation = CanonicalIdentifier::generate();
+        $closureAt = new DateTimeImmutable('2026-12-31T12:00:00Z');
         $plan = BusinessLifecycleCascade::closeUnit(
-            $unit, [$mapping], CanonicalIdentifier::generate(), 'test:authorized-lifecycle-actor',
-            'Authorized Distributor closure', 'test:approved-closure', new DateTimeImmutable('2026-12-31T12:00:00Z'),
+            $unit, [$mapping], $closureOperation, 'test:authorized-lifecycle-actor',
+            'Authorized Distributor closure', 'test:approved-closure', $closureAt,
+            $this->closureReadinessEvidence($distributorId, $closureOperation->value, $unit->version, $closureAt),
         );
 
         try {
@@ -745,14 +765,17 @@ final class BusinessMappingPersistenceTest extends TestCase
                 BusinessState::Closed, 2, CanonicalIdentifier::fromString($parentId),
                 CanonicalIdentifier::fromString($childOperations[$shopId])),
         ];
+        $closureOperation = CanonicalIdentifier::generate();
+        $closureAt = new DateTimeImmutable('2026-12-31T13:00:00Z');
         $plan = BusinessLifecycleCascade::closeOrganization(
             $parent,
             $children,
-            CanonicalIdentifier::generate(),
+            $closureOperation,
             'test:authorized-lifecycle-actor',
             'Authorized Organization closure',
             'test:approved-closure',
-            new DateTimeImmutable('2026-12-31T13:00:00Z'),
+            $closureAt,
+            $this->closureReadinessEvidence($parentId, $closureOperation->value, $parent->version, $closureAt),
         );
 
         $incomplete = new BusinessLifecycleOrganizationClosurePlan(
@@ -763,6 +786,7 @@ final class BusinessMappingPersistenceTest extends TestCase
                     BusinessState::Active, 2, CanonicalIdentifier::fromString($parentId),
                     CanonicalIdentifier::fromString($childOperations[$shopId])),
             ],
+            $plan->readinessEvidence,
             $plan->actorReference,
             $plan->reason,
             $plan->approvalReference,
