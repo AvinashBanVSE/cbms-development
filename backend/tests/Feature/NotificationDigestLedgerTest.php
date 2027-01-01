@@ -402,10 +402,12 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         $policy = CanonicalIdentifier::generate();
         $delivery = CanonicalIdentifier::generate();
         $event = CanonicalIdentifier::generate();
+        $secondEvent = CanonicalIdentifier::generate();
         $eventDefinition = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
         DB::transaction(function () use (
-            $digest, $execution, $collection, $occurrence, $intent, $policy, $delivery, $event, $eventDefinition, $actor,
+            $digest, $execution, $collection, $occurrence, $intent, $policy, $delivery, $event, $secondEvent,
+            $eventDefinition, $actor,
         ): void {
             DB::table('communication_notification_schedule_occurrences')->insert([
                 'id' => $occurrence->value, 'policy_version_id' => $policy->value,
@@ -426,8 +428,11 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 'digest-execution-key', $actor, 'open executable digest',
                 'eligibility.fixture', 'main', 'portal.fixture');
             $this->insertEventOccurrence($event, $eventDefinition, $windowStart, $actor, 'digest.execution.item');
+            $this->insertEventOccurrence($secondEvent, $eventDefinition, $windowStart, $actor, 'digest.execution.second-item');
             $digest->addItem($collection, $event, 'digest-execution-item', 'digest-execution-membership', $actor,
                 'add executable digest item');
+            $digest->addItem($collection, $secondEvent, 'digest-execution-second-item',
+                'digest-execution-second-membership', $actor, 'add second executable digest item');
             $digest->closeCollection($collection, 1, $actor, 'close executable digest');
             $validUntil = CarbonImmutable::now()->addHour();
             $binding = $this->channelBinding();
@@ -452,7 +457,8 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
                 ->where('id', $intent->value)->value('state'));
             self::assertSame('completed', DB::table('communication_notification_schedule_occurrences')
                 ->where('id', $occurrence->value)->value('state'));
-            self::assertSame(1, $eligibility->revalidationCalls);
+            self::assertSame(2, $eligibility->revalidationCalls,
+                'The composed execution must revalidate current disclosure for every item before delivery.');
         });
     }
 
