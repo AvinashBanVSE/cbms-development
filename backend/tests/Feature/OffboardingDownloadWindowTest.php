@@ -57,7 +57,7 @@ final class OffboardingDownloadWindowTest extends TestCase
         $window = $this->window();
         $outcome = $window->evaluate(
             $window->closesAt->modify('+1 day'),
-            new OffboardingWindowCompletionEvidence(true, false),
+            $this->evidence($window, true, false),
         );
 
         self::assertSame(OffboardingWindowOutcome::AccessUnavailable, $outcome);
@@ -68,15 +68,15 @@ final class OffboardingDownloadWindowTest extends TestCase
         $window = $this->window();
         self::assertSame(
             OffboardingWindowOutcome::PackageUnverified,
-            $window->evaluate($window->closesAt, new OffboardingWindowCompletionEvidence(false, true)),
+            $window->evaluate($window->closesAt, $this->evidence($window, false, true)),
         );
         self::assertSame(
             OffboardingWindowOutcome::NotElapsed,
-            $window->evaluate($window->closesAt->modify('-1 second'), new OffboardingWindowCompletionEvidence(true, true)),
+            $window->evaluate($window->closesAt->modify('-1 second'), $this->evidence($window, true, true)),
         );
         self::assertSame(
             OffboardingWindowOutcome::CompletedForFurtherEvaluation,
-            $window->evaluate($window->closesAt, new OffboardingWindowCompletionEvidence(true, true)),
+            $window->evaluate($window->closesAt, $this->evidence($window, true, true)),
         );
     }
 
@@ -86,6 +86,22 @@ final class OffboardingDownloadWindowTest extends TestCase
 
         return OffboardingDownloadWindow::open(
             CanonicalIdentifier::generate(), $readyAt, $readyAt, true, true, true,
+        );
+    }
+
+    private function evidence(
+        OffboardingDownloadWindow $window,
+        bool $packageVerified,
+        bool $availabilityMaintained,
+    ): OffboardingWindowCompletionEvidence {
+        return new OffboardingWindowCompletionEvidence(
+            $window->packageId,
+            $window->packageReadyAt,
+            $window->availableAt,
+            $window->closesAt,
+            $packageVerified,
+            $availabilityMaintained,
+            $window->configurationId,
         );
     }
 }

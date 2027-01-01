@@ -17,6 +17,7 @@ final readonly class OffboardingWindowCompletionEvidence
         public DateTimeImmutable $closesAt,
         public bool $packageRemainsVerified,
         public bool $authorizedAvailabilityMaintained,
+        public ?CanonicalIdentifier $configurationId = null,
     ) {}
 
     public function appliesTo(OffboardingDownloadWindow $window): bool
@@ -24,6 +25,7 @@ final readonly class OffboardingWindowCompletionEvidence
         return $this->packageId->value === $window->packageId->value
             && $this->packageReadyAt == $window->packageReadyAt
             && $this->availableAt == $window->availableAt
-            && $this->closesAt == $window->closesAt;
+            && $this->closesAt == $window->closesAt
+            && $this->configurationId?->value === $window->configurationId?->value;
     }
 }

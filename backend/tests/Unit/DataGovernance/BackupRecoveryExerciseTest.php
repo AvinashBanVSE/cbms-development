@@ -34,6 +34,7 @@ final class BackupRecoveryExerciseTest extends TestCase
     public function test_over_objective_or_unresolved_safety_results_do_not_prove_readiness(): void
     {
         $source = $this->verifiedManifest();
+        $atBoundary = $this->record($source, 3600, 28800, 3600, 28800, true, true, true, true, true, true);
         $over = $this->record($source, 3601, 28800, 3600, 28800, true, true, true, true, true, true);
         // RTO exceeds its own objective while remaining below the looser RPO objective.
         $slow = $this->record($source, 1800, 28801, 36000, 28800, true, true, true, true, true, true);
@@ -41,6 +42,8 @@ final class BackupRecoveryExerciseTest extends TestCase
         $late = $this->record($source, 3601, 8000, 3600, 28800, true, true, true, true, true, true);
         $unknown = $this->record($source, 1200, 8000, 3600, 28800, true, null, true, true, true, true);
 
+        self::assertTrue($atBoundary->meetsApprovedObjectives());
+        self::assertTrue($atBoundary->isReadinessEvidence());
         self::assertFalse($over->meetsApprovedObjectives());
         self::assertFalse($over->isReadinessEvidence());
         self::assertFalse($slow->meetsApprovedObjectives());
