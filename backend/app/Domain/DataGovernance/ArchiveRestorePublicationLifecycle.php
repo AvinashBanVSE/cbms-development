@@ -17,6 +17,7 @@ final class ArchiveRestorePublicationLifecycle
             || ! $request->stageAccessRestricted
             || ! $request->suppressExternalEffects
             || ! $request->requiresSeparatePublicationAuthority
+            || ! self::hasExactTargetBinding($request)
             || ! $evidence->passesFor($request)) {
             throw new InvalidArgumentException('Archive restore publication preflight is incomplete.');
         }
@@ -37,5 +38,21 @@ final class ArchiveRestorePublicationLifecycle
             true,
             true,
         );
+    }
+
+    private static function hasExactTargetBinding(ArchiveRestorePlan $request): bool
+    {
+        if ($request->targetIdentity === null
+            || trim($request->targetIdentity) === ''
+            || preg_match('/\p{Cc}/u', $request->targetIdentity) !== 0
+            || $request->expectedTargetVersion === null
+            || $request->expectedTargetVersion < 0) {
+            return false;
+        }
+
+        return $request->expectedTargetVersion === 0
+            || ($request->expectedTargetState !== null
+                && trim($request->expectedTargetState) !== ''
+                && preg_match('/\p{Cc}/u', $request->expectedTargetState) === 0);
     }
 }
