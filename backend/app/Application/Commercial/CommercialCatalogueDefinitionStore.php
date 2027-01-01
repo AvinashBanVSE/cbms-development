@@ -1228,7 +1228,8 @@ final class CommercialCatalogueDefinitionStore
 
     private function requireReason(string $reason): void
     {
-        if (trim($reason) === '' || preg_match('/[\r\n\x00]/', $reason) === 1 || mb_strlen($reason) > 500) {
+        if ($reason === '' || trim($reason) !== $reason || preg_match('//u', $reason) !== 1
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1 || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Commercial catalogue reason is unavailable.');
         }
     }

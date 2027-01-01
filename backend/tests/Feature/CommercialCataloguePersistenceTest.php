@@ -63,6 +63,28 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
         self::assertSame(['commercial_catalogues.register'], $this->operations);
     }
 
+    public function test_catalogue_mutations_reject_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        $store = new CommercialCatalogueDefinitionStore($this);
+        $actor = CanonicalIdentifier::generate();
+
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $index => $reason) {
+            $reference = 'product.invalid-audit-reason-'.$index;
+            try {
+                $store->registerDraft(new CommercialCatalogueDefinition(
+                    CommercialCatalogueRecordType::Product, $reference, 1,
+                    ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                        'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                        'restriction_references' => [], 'override_references' => []],
+                ), $actor, $reason);
+                self::fail('A malformed audit reason was accepted for catalogue registration.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial catalogue reason is unavailable.', $exception->getMessage());
+            }
+            self::assertDatabaseMissing('commercial_catalogues', ['stable_reference' => $reference]);
+        }
+    }
+
     public function test_copies_a_catalogue_as_an_independent_draft_without_copying_history(): void
     {
         $actor = CanonicalIdentifier::generate();
