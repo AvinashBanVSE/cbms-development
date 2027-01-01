@@ -20,6 +20,7 @@ use App\Application\Commercial\CommercialLedgerPostingDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateStore;
 use App\Application\Commercial\CommercialLedgerStore;
+use App\Application\Commercial\CommercialPaymentAllocationLedgerPostingService;
 use App\Application\Commercial\CommercialPaymentAllocationStore;
 use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
@@ -67,6 +68,44 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         self::assertNotNull($event);
         self::assertSame(1, DB::table('commercial_ledger_posting_templates')
             ->where('context_reference', 'commercial-account:ledger-verifier')->count());
+    }
+
+    public function test_application_service_posts_and_replays_an_allocation_from_governed_configuration(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->registerMapping($actor);
+        $this->openLedgerPeriod($actor);
+        $ledger = new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier);
+        $service = new CommercialPaymentAllocationLedgerPostingService(
+            $ledger, new DatabaseCommercialLedgerPostingContractVerifier,
+        );
+
+        $journal = $service->postAllocation($allocation, $actor, 'post governed payment allocation');
+        $ledger->closePeriod('commercial-account:ledger-verifier', 'period:ledger-verifier', $actor,
+            'close allocation ledger period');
+        self::assertSame($journal->value,
+            $service->postAllocation($allocation, $actor, 'replay governed payment allocation')->value);
+        self::assertSame('posted', DB::table('commercial_ledger_journals')->where('id', $journal->value)->value('state'));
+        self::assertSame(2, DB::table('commercial_ledger_entries')->where('journal_id', $journal->value)->count());
+        self::assertSame(1, DB::table('commercial_ledger_journals')
+            ->where('source_event_reference', $allocation->value)->count());
+    }
+
+    public function test_application_service_fails_closed_without_a_governed_mapping(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->openLedgerPeriod($actor);
+        try {
+            (new CommercialPaymentAllocationLedgerPostingService(
+                new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+                new DatabaseCommercialLedgerPostingContractVerifier,
+            ))->postAllocation($allocation, $actor, 'reject unconfigured allocation posting');
+            self::fail('An allocation without governed ledger configuration was posted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment allocation ledger posting is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_ledger_journals')
+            ->where('source_event_reference', $allocation->value)->count());
     }
 
     public function test_rejects_missing_mapping_and_amount_mismatch(): void
@@ -234,9 +273,7 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
     private function postOriginalJournal(CanonicalIdentifier $actor, string $allocation): CanonicalIdentifier
     {
         $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
-        $ledger->openPeriod('commercial-account:ledger-verifier', 'period:ledger-verifier',
-            new DateTimeImmutable('2000-01-01T00:00:00Z'), new DateTimeImmutable('2100-01-01T00:00:00Z'),
-            $actor, 'open ledger verifier period');
+        $this->openLedgerPeriod($actor, $ledger);
         $posting = $this->posting($allocation, 1500);
 
         return $ledger->post(new CommercialLedgerPostingDefinition(
@@ -244,6 +281,15 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
             $posting->sourceEventReference, $posting->idempotencyKey, $posting->eventAt, $posting->effectiveAt,
             $posting->entries,
         ), $actor, 'post allocation-backed original journal');
+    }
+
+    private function openLedgerPeriod(CanonicalIdentifier $actor, ?CommercialLedgerStore $ledger = null): void
+    {
+        ($ledger ?? new CommercialLedgerStore($this))->openPeriod(
+            'commercial-account:ledger-verifier', 'period:ledger-verifier',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'), new DateTimeImmutable('2100-01-01T00:00:00Z'),
+            $actor, 'open ledger verifier period',
+        );
     }
 
     private function refund(CanonicalIdentifier $actor, string $allocation, int $amount, string $key): CanonicalIdentifier

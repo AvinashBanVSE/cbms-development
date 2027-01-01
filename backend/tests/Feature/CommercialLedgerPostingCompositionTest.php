@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\CommercialPaymentAllocationLedgerPostingService;
 use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
 use Tests\TestCase;
@@ -26,5 +27,11 @@ final class CommercialLedgerPostingCompositionTest extends TestCase
             DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class,
             app(CommercialLedgerPeriodGovernanceEvidenceVerifier::class),
         );
+    }
+
+    public function test_application_composition_registers_internal_allocation_ledger_posting_service(): void
+    {
+        self::assertInstanceOf(CommercialPaymentAllocationLedgerPostingService::class,
+            app(CommercialPaymentAllocationLedgerPostingService::class));
     }
 }
