@@ -265,6 +265,10 @@ final readonly class InstallationOwnerSetup implements ProtectedInstallationOwne
             $deadline = $this->lockPlan($plan);
             $mode = CredentialSetupMode::requireExplicit($plan->credentialMode);
             $policy = InstallationOwnerSetupPolicy::from($this->channel->policy($plan), $mode);
+            if (DB::table('deployment_secrets')->where('id', $plan->secretId)
+                ->whereRaw('expires_at <= clock_timestamp()')->exists()) {
+                throw new InvalidArgumentException('Protected installation unavailable.');
+            }
             $now = CarbonImmutable::now();
             $temporary = $mode === CredentialSetupMode::Otp ? null : bin2hex(random_bytes(16));
             DB::table('installation_owner_setups')
