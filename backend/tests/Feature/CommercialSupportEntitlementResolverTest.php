@@ -231,6 +231,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             CommercialCatalogueRecordState::Active, $actor, 'activate current agreement for future offers');
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.pinned-policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted SLA fixture policy');
+        $this->registerCalendar('test.pinned-calendar', 'v1', $start, $start->addDay(), $actor);
 
         $sla = (new CommercialSupportEntitlementResolver)->premiumSla(
             $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
@@ -254,6 +255,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register isolated contract fixture');
+        $this->registerCalendar('test.calendar', 'v2', $start, $start->addDay(), $actor);
         self::assertNull($resolver->premiumSla($id, 'organization:other', 'commercial-account:support-1', $cycle));
         self::assertNull($resolver->premiumSla($id, 'organization:support-1', 'commercial-account:support-1',
             SupportSlaCycleType::Assignment));
@@ -267,6 +269,26 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
         $this->expectExceptionMessage('calendar is unavailable');
         $sla->seconds('test.calendar', 'v3', 'Asia/Kolkata', $start, $start->addMinute(), [], []);
+    }
+
+    public function test_premium_sla_does_not_resolve_when_accepted_calendar_version_is_unregistered(): void
+    {
+        $start = CarbonImmutable::parse('2028-03-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.missing-calendar-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.missing-calendar', 'calendar_version' => 'v1',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(),
+            'test.missing-calendar-policy', 'v1', $cycle, 600, null, true,
+            $start, $start->addDay(), $actor, 'register policy without its calendar');
+
+        $this->expectExceptionMessage('Support SLA calendar version is unavailable.');
+        (new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        );
     }
 
     public function test_records_premium_measurement_against_accepted_terms_and_exact_ticket_subject(): void
@@ -439,6 +461,19 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'activate support subscription');
 
         return [$actor, $subscription];
+    }
+
+    private function registerCalendar(
+        string $reference,
+        string $version,
+        CarbonImmutable $effectiveFrom,
+        CarbonImmutable $effectiveUntil,
+        CanonicalIdentifier $actor,
+    ): void {
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition($reference, $version, [
+                2 => [['start' => '05:00', 'end' => '06:00']],
+            ]), $effectiveFrom, $effectiveUntil, $actor, 'register accepted support calendar fixture');
     }
 
     private function stringValue(mixed $value): string
