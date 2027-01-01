@@ -8,6 +8,7 @@ use App\Application\DataGovernance\ArchiveRestoreWorkOutcomeEvidenceBinding;
 use App\Application\DataGovernance\ArchiveRestoreWorkRegistration;
 use App\Domain\DataGovernance\ArchiveRestorePublicationPlan;
 use App\Domain\DataGovernance\ArchiveRestoreWorkOutcomeEvidence;
+use App\Domain\DataGovernance\ControlledGovernanceWork;
 use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
@@ -50,6 +51,26 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Archive restore outcome evidence does not match registered work.', $exception->getMessage());
             }
+        }
+
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            hash('sha256', 'different restore selection'),
+            $work->authorityEvidenceReference,
+            $work->versionReferences,
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+        try {
+            ArchiveRestoreWorkOutcomeEvidenceBinding::assertMatches($tamperedWork, $plan, $this->outcome($plan));
+            self::fail('Outcome for work with a changed registered restore selection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive restore outcome evidence does not match registered work.', $exception->getMessage());
         }
     }
 
