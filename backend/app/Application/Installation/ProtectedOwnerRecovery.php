@@ -62,7 +62,7 @@ final readonly class ProtectedOwnerRecovery
 
     private function reason(string $reason): string
     {
-        if (preg_match('/[\r\n\x00]/', $reason) === 1) {
+        if (! mb_check_encoding($reason, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Protected recovery unavailable.');
         }
         $reason = trim($reason);
