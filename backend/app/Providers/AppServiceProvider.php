@@ -10,6 +10,7 @@ use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
+use App\Application\Commercial\CommercialPaymentAllocationLedgerPostingService;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
@@ -172,6 +173,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
         $this->app->bind(CommercialLedgerPostingContractVerifier::class,
             DatabaseCommercialLedgerPostingContractVerifier::class);
+        $this->app->singleton(CommercialPaymentAllocationLedgerPostingService::class);
         $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
             DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class);
         $this->app->bind(RecoveryNoticeProviderAccess::class, FailClosedRecoveryNoticeProviderAccess::class);
