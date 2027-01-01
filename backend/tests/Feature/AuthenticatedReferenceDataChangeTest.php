@@ -99,6 +99,31 @@ final class AuthenticatedReferenceDataChangeTest extends TestCase
         }
     }
 
+    public function test_denied_configuration_grant_leaves_no_staged_reference_data(): void
+    {
+        $main = $this->mainPortal();
+        $account = CanonicalIdentifier::generate();
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::once())->method('businessGrant')
+            ->willThrowException(new InvalidArgumentException('Configuration authority unavailable.'));
+        $safeguards = $this->createMock(AuthorityChangeGuard::class);
+        $safeguards->expects(self::never())->method('verify');
+        $operations = new ReferenceDataAdministrationOperations($authorization, $safeguards);
+        $actor = TrustedContext::fromVerifiedFacts($account, $account, 'main', $main, 'configuration');
+
+        try {
+            $operations->stageCsv($actor, CanonicalIdentifier::generate(), 'synthetic-session-secret',
+                'india.pin', 1, 'official.pin.release-1', "code,label\n000001,Synthetic PIN\n",
+                'reject stage without configuration authority');
+            self::fail('Reference-data staging succeeded without current configuration authority.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Configuration authority unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('platform_reference_data_import_batches')
+            ->where('dataset', 'india.pin')->count());
+    }
+
     private function mainPortal(): CanonicalIdentifier
     {
         $portal = CanonicalIdentifier::generate();
