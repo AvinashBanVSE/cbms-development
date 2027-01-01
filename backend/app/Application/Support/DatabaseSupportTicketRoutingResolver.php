@@ -41,6 +41,29 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.', previous: $exception);
         }
         SecurityChangeFence::acquire();
+        $mainPortal = $this->installedMainPortal();
+        if ($mainPortal !== null && $accountContext->value === $mainPortal
+            && $scope->value === $mainPortal && $affected->value === $mainPortal) {
+            $eligibleRequester = $this->requesters->eligibleCandidate(
+                $requester->value, 'main', $mainPortal,
+                'support.ticket', 'current_authorized', null,
+            );
+            if ($eligibleRequester === null || $eligibleRequester->reference !== $requester->value
+                || $eligibleRequester->context !== 'main' || $eligibleRequester->contextReference !== $mainPortal) {
+                throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
+            }
+
+            return new SupportTicketRoutingEvidence(
+                $requester->value,
+                $eligibleRequester->eligibilityEvidenceReference,
+                $mainPortal,
+                $mainPortal,
+                $mainPortal,
+                $mainPortal,
+                null,
+                $mainPortal,
+            );
+        }
         $entity = DB::table('business_entities')->where('id', $affected->value)->sharedLock()
             ->first(['id', 'kind', 'state', 'parent_organization_id']);
         if ($entity === null || DatabaseRow::string($entity, 'state') !== 'Active') {
@@ -55,7 +78,6 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
                 $requester->value, 'provider', $affected->value,
                 'support.ticket', 'current_authorized', null,
             );
-            $mainPortal = $this->installedMainPortal();
             if ($eligibleRequester === null || $eligibleRequester->reference !== $requester->value
                 || $eligibleRequester->context !== 'provider'
                 || $eligibleRequester->contextReference !== $affected->value || $mainPortal === null) {

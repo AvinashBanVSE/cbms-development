@@ -111,6 +111,36 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         }
     }
 
+    public function test_platform_internal_ticket_requires_current_main_portal_account_and_exact_portal_scope(): void
+    {
+        DB::statement('SET CONSTRAINTS ALL DEFERRED');
+        $mainPortal = $this->installedMainPortal();
+        $requester = $this->activeMainPortalAccount($mainPortal);
+
+        $evidence = (new DatabaseSupportTicketRoutingResolver)->resolve(
+            $requester->value, $mainPortal->value, $mainPortal->value, $mainPortal->value,
+        );
+
+        self::assertSame($requester->value, $evidence->requesterReference);
+        self::assertStringStartsWith('notification-eligibility.sha256:',
+            $evidence->requesterEligibilityEvidenceReference);
+        self::assertSame($mainPortal->value, $evidence->accountContextReference);
+        self::assertSame($mainPortal->value, $evidence->scopeReference);
+        self::assertSame($mainPortal->value, $evidence->affectedEntityReference);
+        self::assertSame($mainPortal->value, $evidence->originalProviderReference);
+        self::assertSame($mainPortal->value, $evidence->providerReference);
+        self::assertNull($evidence->providerRelationshipVersion);
+
+        try {
+            (new DatabaseSupportTicketRoutingResolver)->resolve(
+                $requester->value, $mainPortal->value, CanonicalIdentifier::generate()->value, $mainPortal->value,
+            );
+            self::fail('A platform-internal ticket accepted a caller-selected unrelated scope.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket routing evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     private function entity(string $kind, ?string $parent = null): CanonicalIdentifier
     {
         $id = CanonicalIdentifier::generate();
@@ -199,6 +229,30 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
             'operation_id' => $operation->value, 'user_id' => $requester->value,
             'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
             'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate provider requester fixture',
+            'effective_at' => $now, 'recorded_at' => $now,
+        ]);
+
+        return $requester;
+    }
+
+    private function activeMainPortalAccount(CanonicalIdentifier $portal): CanonicalIdentifier
+    {
+        $requester = CanonicalIdentifier::generate();
+        $operation = CanonicalIdentifier::generate();
+        $now = CarbonImmutable::now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $requester->value, 'email' => $requester->value.'@example.test',
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $operation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate Main Portal requester fixture',
+            'lifecycle_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('main_account_bindings')->insert([
+            'user_id' => $requester->value, 'portal_id' => $portal->value, 'created_at' => $now,
+        ]);
+        DB::table('user_account_history')->insert([
+            'operation_id' => $operation->value, 'user_id' => $requester->value,
+            'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
+            'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate Main Portal requester fixture',
             'effective_at' => $now, 'recorded_at' => $now,
         ]);
 
