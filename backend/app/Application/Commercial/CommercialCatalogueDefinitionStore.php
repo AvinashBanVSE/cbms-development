@@ -896,14 +896,17 @@ final class CommercialCatalogueDefinitionStore
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $offer->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->value('versions.definition');
-        if (! is_string($productRow)) {
+            ->first(['versions.id', 'versions.definition']);
+        if ($productRow === null || ! is_string($productRow->definition)) {
             throw new InvalidArgumentException('Initial offer requires an active published product version.');
         }
-        $product = CommercialProductDefinition::fromArray($this->decode($productRow));
+        $product = CommercialProductDefinition::fromArray($this->decode($productRow->definition));
         if ($product->family !== $offer->family) {
             throw new InvalidArgumentException('Initial offer product family does not match its context.');
         }
+        (new CommercialProductModuleClosureResolver)->resolveForPublishedProduct(
+            CanonicalIdentifier::fromString($this->stringValue($productRow->id, 'Published Product version identity')),
+        );
         (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
 
         foreach ([$offer->userCapacityReference] as $pool) {
