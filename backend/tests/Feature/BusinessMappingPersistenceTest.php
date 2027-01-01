@@ -29,6 +29,7 @@ use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Tests\TestCase;
 
 final class BusinessMappingPersistenceTest extends TestCase
@@ -774,6 +775,19 @@ final class BusinessMappingPersistenceTest extends TestCase
             new DateTimeImmutable('2026-12-31T14:00:00Z'),
         );
 
+        try {
+            DB::transaction(function () use ($plan): void {
+                (new BusinessLifecycleProviderWriter)->apply($plan);
+                throw new RuntimeException('Simulated failure after Provider closure.');
+            });
+            self::fail('Provider closure transaction failure was swallowed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after Provider closure.', $exception->getMessage());
+        }
+        self::assertSame('Active', DB::table('business_entities')->where('id', $providerId)->value('state'));
+        self::assertSame(0, DB::table('business_lifecycle_history')
+            ->where('operation_id', $plan->transition->operationId->value)->count());
+
         DB::transaction(fn () => (new BusinessLifecycleProviderWriter)->apply($plan));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
@@ -783,6 +797,16 @@ final class BusinessMappingPersistenceTest extends TestCase
             ->value('provider_kind'));
         self::assertSame($providerId, DB::table('service_provider_relationships')->where('organization_id', $organizationId)
             ->value('sub_portal_id'));
+        self::assertSame(1, DB::table('business_lifecycle_history')
+            ->where('operation_id', $plan->transition->operationId->value)->count());
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleProviderWriter)->apply($plan));
+            self::fail('Stale Provider closure plan was accepted twice.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $providerId)->value('state'));
+            self::assertSame(1, DB::table('business_lifecycle_history')
+                ->where('operation_id', $plan->transition->operationId->value)->count());
+        }
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
