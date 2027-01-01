@@ -42,6 +42,7 @@ final class MainPortalSessionGatewayTest extends TestCase
         self::assertSame($fixture['account']->value, $overview['owner']);
         self::assertNotEmpty($overview['settings']);
         self::assertNotEmpty($overview['operations']);
+        self::assertNotEmpty($overview['settingPrerequisites']);
         self::assertContains('platform.date_display_format', array_column($overview['settings'], 'key'));
     }
 
