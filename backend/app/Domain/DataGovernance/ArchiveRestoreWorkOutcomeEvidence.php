@@ -17,6 +17,7 @@ final readonly class ArchiveRestoreWorkOutcomeEvidence
         public int $sourceArchiveVersion,
         public string $sourceManifestFingerprint,
         public string $destinationContext,
+        public string $purpose,
         public ?string $targetIdentity,
         public ?string $targetState,
         public ?int $targetVersion,
@@ -27,6 +28,7 @@ final readonly class ArchiveRestoreWorkOutcomeEvidence
         if ($sourceArchiveVersion < 1 || ($targetVersion !== null && $targetVersion < 0)
             || preg_match('/^[a-f0-9]{64}$/D', $sourceManifestFingerprint) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $destinationContext) !== 1
+            || trim($purpose) === '' || preg_match('/\p{Cc}/u', $purpose) !== 0
             || ($targetIdentity !== null && trim($targetIdentity) === '')
             || ($targetState !== null && trim($targetState) === '')
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1

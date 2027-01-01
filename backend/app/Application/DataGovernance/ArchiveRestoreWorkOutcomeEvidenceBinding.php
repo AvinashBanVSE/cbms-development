@@ -43,6 +43,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBinding
             || $outcome->sourceArchiveVersion !== $plan->sourceArchiveVersion
             || ! hash_equals($outcome->sourceManifestFingerprint, $plan->sourceManifestFingerprint)
             || $outcome->destinationContext !== $plan->destinationContext
+            || $outcome->purpose !== $plan->purpose
             || $outcome->targetIdentity !== $plan->targetIdentity
             || $outcome->targetState !== $plan->targetState
             || $outcome->targetVersion !== $plan->targetVersion

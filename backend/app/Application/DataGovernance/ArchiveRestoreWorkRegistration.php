@@ -66,6 +66,7 @@ final class ArchiveRestoreWorkRegistration
             $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
             $sourceScope->key(),
             $targetScope->key(),
+            $plan->purpose,
             $plan->targetIdentity,
             $plan->targetState,
             $plan->targetVersion,
