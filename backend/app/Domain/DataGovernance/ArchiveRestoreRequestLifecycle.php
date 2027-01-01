@@ -18,6 +18,7 @@ final class ArchiveRestoreRequestLifecycle
         ArchiveRestoreMode $mode,
         string $purpose,
         ?string $targetIdentity,
+        ?string $expectedTargetState,
         ?int $expectedTargetVersion,
         ArchiveRestoreRequestEvidence $evidence,
     ): ArchiveRestorePlan {
@@ -26,8 +27,9 @@ final class ArchiveRestoreRequestLifecycle
             || ! self::isSafeRequiredText($destinationContext)
             || ! self::isSafeRequiredText($purpose)
             || ($targetIdentity !== null && ! self::isSafeRequiredText($targetIdentity))
+            || ($expectedTargetState !== null && ! self::isSafeRequiredText($expectedTargetState))
             || ($expectedTargetVersion !== null && $expectedTargetVersion < 0)
-            || ! self::hasRequiredTargetBinding($mode, $targetIdentity, $expectedTargetVersion)
+            || ! self::hasRequiredTargetBinding($mode, $targetIdentity, $expectedTargetState, $expectedTargetVersion)
             || ! $evidence->passesFor(
                 $operationId,
                 $source,
@@ -36,6 +38,7 @@ final class ArchiveRestoreRequestLifecycle
                 $mode,
                 $purpose,
                 $targetIdentity,
+                $expectedTargetState,
                 $expectedTargetVersion,
             )) {
             throw new InvalidArgumentException('Archive restore request is not eligible.');
@@ -50,6 +53,7 @@ final class ArchiveRestoreRequestLifecycle
             $mode,
             $purpose,
             $targetIdentity,
+            $expectedTargetState,
             $expectedTargetVersion,
             true,
             true,
@@ -65,9 +69,15 @@ final class ArchiveRestoreRequestLifecycle
     private static function hasRequiredTargetBinding(
         ArchiveRestoreMode $mode,
         ?string $targetIdentity,
+        ?string $expectedTargetState,
         ?int $expectedTargetVersion,
     ): bool {
-        return $mode === ArchiveRestoreMode::IsolatedInspection
-            || ($targetIdentity !== null && $expectedTargetVersion !== null);
+        if ($mode === ArchiveRestoreMode::IsolatedInspection
+            && $targetIdentity === null && $expectedTargetState === null && $expectedTargetVersion === null) {
+            return true;
+        }
+
+        return $targetIdentity !== null && $expectedTargetVersion !== null
+            && ($expectedTargetVersion === 0 || $expectedTargetState !== null);
     }
 }

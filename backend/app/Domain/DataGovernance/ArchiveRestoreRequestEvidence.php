@@ -18,6 +18,7 @@ final readonly class ArchiveRestoreRequestEvidence
         public ArchiveRestoreMode $mode,
         public string $purpose,
         public ?string $targetIdentity,
+        public ?string $expectedTargetState,
         public ?int $expectedTargetVersion,
         public ?bool $sourceArchiveQualified,
         public ?bool $restoreAuthorityCurrent,
@@ -39,6 +40,7 @@ final readonly class ArchiveRestoreRequestEvidence
         ArchiveRestoreMode $mode,
         string $purpose,
         ?string $targetIdentity,
+        ?string $expectedTargetState,
         ?int $expectedTargetVersion,
     ): bool {
         return $this->operationId->value === $operationId->value
@@ -49,6 +51,7 @@ final readonly class ArchiveRestoreRequestEvidence
             && $this->mode === $mode
             && $this->purpose === $purpose
             && $this->targetIdentity === $targetIdentity
+            && $this->expectedTargetState === $expectedTargetState
             && $this->expectedTargetVersion === $expectedTargetVersion
             && $this->sourceArchiveQualified === true
             && $this->restoreAuthorityCurrent === true

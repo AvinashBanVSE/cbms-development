@@ -18,6 +18,7 @@ final readonly class ArchiveRestorePlan
         public ArchiveRestoreMode $mode,
         public string $purpose,
         public ?string $targetIdentity,
+        public ?string $expectedTargetState,
         public ?int $expectedTargetVersion,
         public bool $stageAccessRestricted,
         public bool $suppressExternalEffects,

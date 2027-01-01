@@ -24,10 +24,10 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         $source = $this->verifiedArchive();
         $operation = CanonicalIdentifier::generate();
         $plan = ArchiveRestoreRequestLifecycle::plan(
-            $operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
-            'integrity verification', 'record:exact', 8,
-            $this->evidence($operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
-                'integrity verification', 'record:exact', 8),
+            $operation, $source, 3, 'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery,
+            'integrity verification', 'record:exact', 'active', 8,
+            $this->evidence($operation, $source, 3, 'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery,
+                'integrity verification', 'record:exact', 'active', 8),
         );
 
         self::assertSame($operation, $plan->operationId);
@@ -35,8 +35,9 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         self::assertSame($source->fingerprint(), $plan->sourceManifestFingerprint);
         self::assertSame(3, $plan->sourceArchiveVersion);
         self::assertSame('organization:current', $plan->destinationContext);
-        self::assertSame(ArchiveRestoreMode::IsolatedInspection, $plan->mode);
+        self::assertSame(ArchiveRestoreMode::MissingRepresentationRecovery, $plan->mode);
         self::assertSame('record:exact', $plan->targetIdentity);
+        self::assertSame('active', $plan->expectedTargetState);
         self::assertSame(8, $plan->expectedTargetVersion);
         self::assertTrue($plan->stageAccessRestricted);
         self::assertTrue($plan->suppressExternalEffects);
@@ -49,12 +50,13 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         $operation = CanonicalIdentifier::generate();
         $plan = ArchiveRestoreRequestLifecycle::plan(
             $operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
-            'integrity verification', null, null,
+            'integrity verification', null, null, null,
             $this->evidence($operation, $source, 3, 'organization:current', ArchiveRestoreMode::IsolatedInspection,
-                'integrity verification', null, null),
+                'integrity verification', null, null, null),
         );
 
         self::assertNull($plan->targetIdentity);
+        self::assertNull($plan->expectedTargetState);
         self::assertNull($plan->expectedTargetVersion);
         self::assertTrue($plan->stageAccessRestricted);
         self::assertTrue($plan->suppressExternalEffects);
@@ -74,9 +76,9 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
             try {
                 ArchiveRestoreRequestLifecycle::plan(
                     $operation, $source, 1, 'organization:current', ArchiveRestoreMode::ApprovedContinuityReconstruction,
-                    'approved reconstruction', 'record:exact', 0,
+                    'approved reconstruction', 'record:exact', null, 0,
                     $this->evidence($operation, $source, 1, 'organization:current',
-                        ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', 'record:exact', 0,
+                        ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', 'record:exact', null, 0,
                         [$failed => null]),
                 );
                 self::fail("Unresolved restore gate {$failed} was accepted.");
@@ -93,9 +95,9 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
             $operation = CanonicalIdentifier::generate();
             ArchiveRestoreRequestLifecycle::plan(
                 $operation, $source, 1, 'organization:current',
-                ArchiveRestoreMode::MissingRepresentationRecovery, 'recovery', 'record:exact', 1,
+                ArchiveRestoreMode::MissingRepresentationRecovery, 'recovery', 'record:exact', 'active', 1,
                 $this->evidence($operation, $source, 1,
-                    'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery, 'recovery', 'record:exact', 1),
+                    'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery, 'recovery', 'record:exact', 'active', 1),
             );
             self::fail('Unverified archive was eligible for restoration.');
         } catch (InvalidArgumentException $exception) {
@@ -103,22 +105,23 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         }
 
         foreach ([
-            ['', 'purpose', 'record:exact', 1],
-            ['organization:current', ' ', 'record:exact', 1],
-            ['organization:current', 'recovery', ' ', 1],
-            ['organization:current', 'recovery', 'record:exact', -1],
-            ['organization:current', 'recovery', null, 1],
-            ['organization:current', 'recovery', 'record:exact', null],
-            ['organization:current', 'recovery', null, null],
-        ] as [$context, $purpose, $identity, $version]) {
+            ['', 'purpose', 'record:exact', 'active', 1],
+            ['organization:current', ' ', 'record:exact', 'active', 1],
+            ['organization:current', 'recovery', ' ', 'active', 1],
+            ['organization:current', 'recovery', 'record:exact', 'active', -1],
+            ['organization:current', 'recovery', null, 'active', 1],
+            ['organization:current', 'recovery', 'record:exact', 'active', null],
+            ['organization:current', 'recovery', null, null, null],
+            ['organization:current', 'recovery', 'record:exact', null, 1],
+        ] as [$context, $purpose, $identity, $state, $version]) {
             $source = $this->verifiedArchive();
             $operation = CanonicalIdentifier::generate();
             try {
                 ArchiveRestoreRequestLifecycle::plan(
                     $operation, $source, 1, $context,
-                    ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $identity, $version,
+                    ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $identity, $state, $version,
                     $this->evidence($operation, $source, 1,
-                        $context, ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $identity, $version),
+                        $context, ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $identity, $state, $version),
                 );
                 self::fail('Incomplete or invalid restore identity was accepted.');
             } catch (InvalidArgumentException $exception) {
@@ -130,20 +133,22 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
     public function test_control_characters_and_invalid_utf8_in_scope_text_are_rejected(): void
     {
         foreach ([
-            ["organization:\ncurrent", 'recovery', 'record:exact'],
-            ['organization:current', "recover\0y", 'record:exact'],
-            ['organization:current', 'recovery', "record:\x7fexact"],
-            ["organization:\xFFcurrent", 'recovery', 'record:exact'],
-        ] as [$context, $purpose, $target]) {
+            ["organization:\ncurrent", 'recovery', 'record:exact', 'active'],
+            ['organization:current', "recover\0y", 'record:exact', 'active'],
+            ['organization:current', 'recovery', "record:\x7fexact", 'active'],
+            ["organization:\xFFcurrent", 'recovery', 'record:exact', 'active'],
+            ['organization:current', 'recovery', 'record:exact', "active\0"],
+            ['organization:current', 'recovery', 'record:exact', "state:\xFF"],
+        ] as [$context, $purpose, $target, $state]) {
             $source = $this->verifiedArchive();
             $operation = CanonicalIdentifier::generate();
             try {
                 ArchiveRestoreRequestLifecycle::plan(
                     $operation, $source, 1, $context,
-                    ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, 1,
+                    ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, $state, 1,
                     $this->evidence(
                         $operation, $source, 1, $context,
-                        ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, 1,
+                        ArchiveRestoreMode::MissingRepresentationRecovery, $purpose, $target, $state, 1,
                     ),
                 );
                 self::fail('Control or malformed text was accepted in restore scope.');
@@ -158,13 +163,14 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         $source = $this->verifiedArchive();
         $operation = CanonicalIdentifier::generate();
         $evidence = $this->evidence($operation, $source, 1, 'organization:current',
-            ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', 'record:one', 3);
+            ArchiveRestoreMode::ApprovedContinuityReconstruction, 'approved reconstruction', 'record:one', 'active', 3);
 
-        foreach ([['organization:other', 'record:one', 3], ['organization:current', 'record:two', 3]] as [$context, $target, $version]) {
+        foreach ([['organization:other', 'record:one', 'active', 3], ['organization:current', 'record:two', 'active', 3],
+            ['organization:current', 'record:one', 'suspended', 3]] as [$context, $target, $state, $version]) {
             try {
                 ArchiveRestoreRequestLifecycle::plan(
                     $operation, $source, 1, $context, ArchiveRestoreMode::ApprovedContinuityReconstruction,
-                    'approved reconstruction', $target, $version, $evidence,
+                    'approved reconstruction', $target, $state, $version, $evidence,
                 );
                 self::fail('Restore evidence was reused for another destination or target.');
             } catch (InvalidArgumentException $exception) {
@@ -205,6 +211,7 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         ArchiveRestoreMode $mode,
         string $purpose,
         ?string $targetIdentity,
+        ?string $targetState,
         ?int $targetVersion,
         array $overrides = [],
     ): ArchiveRestoreRequestEvidence {
@@ -217,7 +224,7 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
 
         return new ArchiveRestoreRequestEvidence(
             $operation, $source->archiveId, $version, $source->fingerprint(), $context, $mode, $purpose,
-            $targetIdentity, $targetVersion, ...array_values($fields),
+            $targetIdentity, $targetState, $targetVersion, ...array_values($fields),
         );
     }
 }
