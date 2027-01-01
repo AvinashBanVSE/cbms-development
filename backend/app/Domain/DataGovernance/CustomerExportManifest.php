@@ -87,6 +87,8 @@ final readonly class CustomerExportManifest implements JsonSerializable
                 $file->contentLength,
                 $file->sha256,
                 $file->provenanceReference,
+                $file->encrypted,
+                $file->encryptionKeyReferenceForInternalVerification(),
             ];
         }
 

@@ -35,6 +35,7 @@ final class CustomerExportManifestTest extends TestCase
             ['verified' => true, 'complete_for_authorized_scope' => false],
             json_decode(json_encode($verified, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR),
         );
+        self::assertStringNotContainsString('key-reference:secret', json_encode($verified, JSON_THROW_ON_ERROR));
     }
 
     public function test_manifest_rejects_ambiguous_scope_and_content_coverage(): void
@@ -69,6 +70,19 @@ final class CustomerExportManifestTest extends TestCase
         self::assertNotSame($verified->fingerprint(), $changed->fingerprint());
     }
 
+    public function test_export_file_requires_encryption_and_a_protected_key_reference(): void
+    {
+        try {
+            new CustomerExportFile(
+                'file:export-2', ObjectStorageReference::fromStrings('exports', 'second-object'), 1, 1,
+                hash('sha256', 'x'), 'source:record-set', false, 'key-reference:secret',
+            );
+            self::fail('Unencrypted customer export file was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export file evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     private function manifest(): CustomerExportManifest
     {
         return new CustomerExportManifest(
@@ -78,7 +92,7 @@ final class CustomerExportManifestTest extends TestCase
             ['record:unavailable-7'], new DateTimeImmutable('2026-02-01T00:00:00Z'),
             new DateTimeImmutable('2026-02-02T00:00:00Z'), [new CustomerExportFile(
                 'file:export-1', ObjectStorageReference::fromStrings('exports', 'internal-object'), 3, 2048,
-                hash('sha256', 'export-file'), 'source:business-record-collection',
+                hash('sha256', 'export-file'), 'source:business-record-collection', true, 'key-reference:secret',
             )], ['source:business-record-collection'],
         );
     }

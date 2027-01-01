@@ -13,5 +13,6 @@ final readonly class CustomerExportFileDisclosure
         public int $contentLength,
         public string $sha256,
         public string $provenanceReference,
+        public bool $encrypted,
     ) {}
 }
