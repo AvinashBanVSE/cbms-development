@@ -277,6 +277,9 @@ final class AuthenticationSecurityTest extends TestCase
             'Verified test revocation',
             $at,
         ), 'Mobile activation is unavailable.');
+
+        self::assertSame(0, DB::table('user_mobile_activations')->whereIn('user_id', [$operator->value, $target->value])->count());
+        self::assertSame(0, DB::table('user_mobile_activation_history')->whereIn('user_id', [$operator->value, $target->value])->count());
     }
 
     public function test_setup_requires_exact_current_proof_and_both_factors_then_consumes_it(): void
