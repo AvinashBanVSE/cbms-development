@@ -29,6 +29,9 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
         if ($plan->retentionPolicyCode !== null) {
             $requiredReferences[] = 'retention_policy:'.$plan->retentionPolicyCode;
         }
+        if ($plan->offboardingWindowFingerprint !== null) {
+            $requiredReferences[] = 'offboarding_window:'.$plan->offboardingWindowFingerprint;
+        }
 
         if ($work->kind !== GovernanceWorkKind::OperationalCopyRemoval
             || $work->logicalOperationId->value !== $plan->operationId->value
@@ -47,7 +50,10 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
             || $outcome->removalConfirmed !== true
             || $outcome->occurredAt < $plan->sourceCutoff
-            || array_diff($requiredReferences, $work->versionReferences) !== []) {
+            || array_filter(
+                $requiredReferences,
+                static fn (string $reference): bool => ! in_array($reference, $work->versionReferences, true),
+            ) !== []) {
             throw new InvalidArgumentException('Operational copy removal outcome does not match registered work.');
         }
     }
