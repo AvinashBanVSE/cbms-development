@@ -121,6 +121,17 @@ final readonly class ArchiveManifest
         );
     }
 
+    public function segment(string $segmentId): ArchiveManifestSegment
+    {
+        foreach ($this->segments as $segment) {
+            if ($segment instanceof ArchiveManifestSegment && $segment->segmentId === $segmentId) {
+                return $segment;
+            }
+        }
+
+        throw new InvalidArgumentException('Archive manifest segment unavailable.');
+    }
+
     public function isVerified(): bool
     {
         return $this->verification !== null && $this->verification->passedFor($this->fingerprint());
