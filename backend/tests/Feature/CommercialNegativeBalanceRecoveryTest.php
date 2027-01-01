@@ -67,6 +67,27 @@ final class CommercialNegativeBalanceRecoveryTest extends TestCase implements Au
         self::assertSame(1, DB::table('commercial_negative_balance_recoveries')->count());
     }
 
+    public function test_recovery_recording_rejects_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        [$actor, $journal] = $this->fixtures();
+        $store = new CommercialNegativeBalanceRecoveryStore($this);
+        $before = DB::table('commercial_negative_balance_recoveries')->count();
+
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $reason) {
+            try {
+                $store->record(new CommercialNegativeBalanceRecoveryDefinition(
+                    'commercial-account:recovery-1', 'recovery:invalid-reason', $journal,
+                    'account:receivable', 1000, 'INR', CommercialNegativeBalanceRecoveryMode::Receivable,
+                ), $actor, $reason);
+                self::fail('A malformed audit reason was accepted for financial recovery.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial recovery reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame($before, DB::table('commercial_negative_balance_recoveries')->count());
+    }
+
     public function test_rejects_unposted_or_cross_context_journals_unknown_accounts_and_duplicate_sources(): void
     {
         [$actor, $journal] = $this->fixtures();

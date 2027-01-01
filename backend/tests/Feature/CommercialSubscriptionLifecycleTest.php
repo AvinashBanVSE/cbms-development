@@ -189,6 +189,23 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame(60, $acceptanceVerifier->bindings[0]['reservation_seconds']);
     }
 
+    public function test_subscription_creation_rejects_malformed_utf8_and_control_bytes_in_audit_reasons(): void
+    {
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $before = DB::table('commercial_subscriptions')->count();
+
+        foreach (["malformed\xC3\x28", "control\x1Fbyte", "delete\x7Fbyte"] as $reason) {
+            try {
+                $store->createPending($this->definition(), $actor, $reason);
+                self::fail('A malformed audit reason was accepted for subscription creation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial subscription reason is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame($before, DB::table('commercial_subscriptions')->count());
+    }
+
     public function test_creates_pending_subscription_with_immutable_terms_and_history(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
