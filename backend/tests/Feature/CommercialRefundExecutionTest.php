@@ -251,6 +251,39 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
         self::assertSame(CommercialRefundExecutionState::Processing->value,
             DB::table('commercial_refund_executions')->where('id', $unknown->value)->value('state'));
         self::assertSame(1, $uncertainProvider->calls);
+
+        $responseLost = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', $payment, 200, 'INR', 'refund:worker-response-lost',
+        ), $actor, 'prepare refund after possible provider acceptance');
+        $throwingProvider = new class implements CommercialRefundProviderAdapter
+        {
+            public int $calls = 0;
+
+            public function methodReference(): string
+            {
+                return 'method:manual';
+            }
+
+            public function submit(CommercialExecutionOutcomeBinding $binding): ?CommercialRefundExecutionOutcomeEvidence
+            {
+                $this->calls++;
+                throw new \RuntimeException('Provider accepted refund but response was lost.');
+            }
+        };
+        $throwingWorker = new CommercialRefundExecutionWorker($refunds, $throwingProvider);
+        self::assertNull($throwingWorker->execute($responseLost, 1, $actor,
+            'retain refund after possible provider acceptance'));
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            $refunds->snapshot($responseLost)['state']);
+        try {
+            $throwingWorker->execute($responseLost, 2, $actor, 'prevent uncertain refund resubmission');
+            self::fail('An uncertain refund was resubmitted after a provider exception.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial refund provider binding is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(1, $throwingProvider->calls);
+        self::assertSame(CommercialRefundExecutionState::Processing->value,
+            $refunds->snapshot($responseLost)['state']);
     }
 
     public function test_reconciliation_inquires_processing_refund_without_resubmitting_and_records_verified_outcome(): void
