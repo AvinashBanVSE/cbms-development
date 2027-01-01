@@ -167,11 +167,13 @@ use App\Application\Security\AdministrativeRecovery;
 use App\Application\Security\AdministrativeRecoveryEffects;
 use App\Application\Security\AdministrativeRecoveryPurpose;
 use App\Application\Security\AdministrativeSessionOperations;
+use App\Application\Security\AuthorizedMobileActivationOperations;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialService;
 use App\Application\Security\DatabaseSessionAdministrationSafeguards;
 use App\Application\Security\DeliveredOtp;
 use App\Application\Security\MandatoryMfaPolicyResolver;
+use App\Application\Security\MobileActivationWriter;
 use App\Application\Security\PasswordPolicy;
 use App\Application\Security\PasswordPolicyResolver;
 use App\Application\Security\RecoveryCommand;
@@ -3262,6 +3264,48 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
 
         self::assertSame(2, $lifecycle->activateAfterSetup($account, 1, 'Fixture activation with required MFA'));
         $this->assertDatabaseHas('user_masters', ['id' => $account->value, 'state' => 'Active', 'version' => 2]);
+    }
+
+    public function test_mobile_activation_listing_replacement_and_revocation_use_central_permission_and_scope(): void
+    {
+        $organization = $this->business('organization');
+        [$actor, $session] = $this->account($organization);
+        $this->scopeRow($actor, $organization, 'Self');
+        $this->grant($actor, 'devices.activate');
+        $this->grant($actor, 'devices.view');
+        $this->grant($actor, 'devices.replace');
+        $this->grant($actor, 'devices.revoke');
+        $operations = new AuthorizedMobileActivationOperations($this->evaluator, new MobileActivationWriter);
+        $firstOperation = CanonicalIdentifier::generate();
+        $at = CarbonImmutable::now();
+
+        $first = $operations->activate($actor, $session, self::SECRET, 'mobile-installation-one',
+            $firstOperation, 'Activate first Mobile installation', $at);
+        self::assertSame([$first->id->value], array_map(
+            static fn ($activation): string => $activation->id->value,
+            $operations->listCurrent($actor, $session, self::SECRET),
+        ));
+
+        $replacementOperation = CanonicalIdentifier::generate();
+        $replacement = $operations->activate($actor, $session, self::SECRET, 'mobile-installation-two',
+            $replacementOperation, 'Replace Mobile installation', $at->addSecond());
+        self::assertNotSame($first->id->value, $replacement->id->value);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $first->id->value, 'state' => 'Revoked', 'action' => 'Revoked',
+        ]);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $replacement->id->value, 'state' => 'Active', 'action' => 'Replaced',
+            'prior_activation_id' => $first->id->value,
+        ]);
+        self::assertSame([$replacement->id->value], array_map(
+            static fn ($activation): string => $activation->id->value,
+            $operations->listCurrent($actor, $session, self::SECRET),
+        ));
+
+        $operations->revoke($actor, $session, self::SECRET, $replacement->id,
+            CanonicalIdentifier::generate(), 'Revoke Mobile installation', $at->addSeconds(2));
+        self::assertSame([], $operations->listCurrent($actor, $session, self::SECRET));
+        self::assertSame(4, DB::table('user_mobile_activation_history')->where('user_id', $actor->account->value)->count());
     }
 
     public function test_lifecycle_rolls_back_on_safeguard_failure_and_preserves_a_required_designation(): void
