@@ -293,8 +293,23 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame(['Pending', 'Expired'], $history->pluck('next_state')->all());
         self::assertSame(2, $history[1]->version);
         self::assertSame('system:business-mapping-expiry', $history[1]->actor_reference);
-        $snapshot = json_decode((string) $history[1]->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        $snapshotJson = $history[1]->snapshot;
+        self::assertIsString($snapshotJson);
+        $snapshot = json_decode($snapshotJson, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
         self::assertSame('Expired', $snapshot['state'] ?? null);
+    }
+
+    public function test_pending_mapping_expiry_has_an_index_for_due_time_batch_selection(): void
+    {
+        $index = DB::selectOne("SELECT indexdef FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = 'business_mappings'
+              AND indexname = 'e08d_business_mapping_expiry_batch'");
+
+        $indexDefinition = $index instanceof \stdClass ? ($index->indexdef ?? null) : null;
+        self::assertIsString($indexDefinition);
+        self::assertStringContainsString('(state, expires_at, id)', $indexDefinition);
     }
 
     public function test_transaction_bound_writer_commits_policy_plans_and_history_as_one_operation(): void
