@@ -244,7 +244,7 @@ final class ProtectedConsoleInstallationController extends Controller
             'expires_at' => $status->expiresAt->toIso8601String(),
             'failures' => $status->failures,
             'serving' => false,
-        ]);
+        ])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     /** Issue or resume one purpose-bound OTP through the qualified private channel. */

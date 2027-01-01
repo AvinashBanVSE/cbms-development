@@ -485,7 +485,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         ]);
         $this->postJson($path.'status', [...$base, 'session' => 'private-session'])
             ->assertOk()->assertJsonPath('email_verified', true)->assertJsonPath('serving', false)
-            ->assertJsonMissingPath('session')->assertJsonMissingPath('password')->assertJsonMissingPath('totp_seed');
+            ->assertJsonMissingPath('session')->assertJsonMissingPath('password')->assertJsonMissingPath('totp_seed')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson($path.'send-otp', [...$base, 'session' => 'private-session', 'purpose' => 'installation.email'])
             ->assertOk()->assertExactJson(['status' => 'accepted', 'purpose' => 'installation.email', 'serving' => false]);
         $this->postJson($path.'prove', [...$base, 'session' => 'private-session', 'purpose' => 'installation.email', 'value' => '123456'])
