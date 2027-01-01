@@ -37,10 +37,6 @@ final readonly class AuthorizedMobileActivationOperations
         return DB::transaction(function () use ($actor, $session, $secret, $instanceKey, $operationId, $reason, $effectiveAt): MobileActivationRecord {
             SecurityChangeFence::acquire();
             SecurityAccounts::lock($actor->account);
-            $binding = SecurityAccounts::binding($actor->account->value);
-            if ($binding['kind'] !== $actor->kind || $binding['business'] !== $actor->context->value) {
-                throw new InvalidArgumentException('Mobile activation is unavailable.');
-            }
             $credential = DB::table('credential_identities')->where('user_id', $actor->account->value)
                 ->lockForUpdate()->first(['user_activation_generation']);
             $active = DB::table('user_mobile_activations')->where('user_id', $actor->account->value)
@@ -72,10 +68,6 @@ final readonly class AuthorizedMobileActivationOperations
         DB::transaction(function () use ($actor, $session, $secret, $activationId, $operationId, $reason, $effectiveAt): void {
             SecurityChangeFence::acquire();
             SecurityAccounts::lock($actor->account);
-            $binding = SecurityAccounts::binding($actor->account->value);
-            if ($binding['kind'] !== $actor->kind || $binding['business'] !== $actor->context->value) {
-                throw new InvalidArgumentException('Mobile activation is unavailable.');
-            }
             $this->authorization->businessGrant($actor, $session, $secret, 'devices.revoke', $actor->context);
             $this->writer->revoke($actor->account, $activationId, $operationId,
                 $actor->actor->value, $reason, $effectiveAt);
