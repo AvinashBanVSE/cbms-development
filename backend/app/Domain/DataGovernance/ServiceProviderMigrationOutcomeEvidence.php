@@ -15,6 +15,7 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
         public CanonicalIdentifier $sourceProviderId,
         public CanonicalIdentifier $destinationProviderId,
         public int $expectedRelationshipVersion,
+        public string $migrationContinuityEvidenceReference,
         public int $actualRelationshipVersion,
         public CanonicalIdentifier $actualCurrentProviderId,
         public ?bool $cutoverCommitted,
@@ -47,6 +48,7 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
             && $this->sourceProviderId->value === $sourceProviderId->value
             && $this->destinationProviderId->value === $destinationProviderId->value
             && $sourceProviderId->value !== $destinationProviderId->value
+            && self::isSafeRequiredReference($this->migrationContinuityEvidenceReference)
             && $this->expectedRelationshipVersion === $expectedRelationshipVersion
             && $this->actualRelationshipVersion === $expectedRelationshipVersion + 1
             && $this->actualCurrentProviderId->value === $destinationProviderId->value
@@ -58,8 +60,8 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
             && $this->pendingSupportWorkRevalidated === true
             && $this->commercialAndFinancialProvenancePreserved === true
             && $this->auditAvailable === true
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->outcomeEvidenceReference) === 1
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1
+            && self::isSafeRequiredReference($this->outcomeEvidenceReference)
+            && self::isSafeRequiredReference($this->mandatoryAuditEvidenceReference)
             && $this->priorFailedAttemptId?->value === $priorFailedAttemptId?->value
             && $this->priorFailureEvidenceReference === $priorFailureEvidenceReference
             && $this->priorFailureAuditEvidenceReference === $priorFailureAuditEvidenceReference
@@ -69,5 +71,10 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
                     && $this->priorFailureAuditEvidenceReference !== null
                     && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->priorFailureEvidenceReference) === 1
                     && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->priorFailureAuditEvidenceReference) === 1));
+    }
+
+    private static function isSafeRequiredReference(string $reference): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 }
