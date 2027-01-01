@@ -21,6 +21,7 @@ final readonly class RecoveryNoticeProviderWorker
         private ProviderAdapterRegistry $adapters,
         private ProviderEmailCredentialResolver $credentials,
         private RecoveryNoticeProviderAccess $access,
+        private ?RecoveryNoticeIntentResolver $intents = null,
     ) {}
 
     public function dispatch(CanonicalIdentifier $attempt, CanonicalIdentifier $intent, CanonicalIdentifier $account): void
@@ -30,7 +31,8 @@ final readonly class RecoveryNoticeProviderWorker
             // Route resolution may persist a durable not-dispatched outcome. Keep it
             // outside the pre-dispatch transaction so that outcome is not rolled back
             // together with the provider preflight below.
-            $resolved = (new RecoveryNoticeIntentResolver($this->adapters))->resolveWithEligibleRoute($intent, $account);
+            $resolved = ($this->intents ?? new RecoveryNoticeIntentResolver($this->adapters))
+                ->resolveWithEligibleRoute($intent, $account);
         } catch (Throwable $exception) {
             // No provider effect was admitted. Close only this prepared attempt;
             // the delivery ledger remains responsible for any durable suppression.
@@ -41,49 +43,60 @@ final readonly class RecoveryNoticeProviderWorker
             throw $exception;
         }
 
-        [$adapter, $submission, $connection, $credential] = DB::transaction(function () use ($attempt, $resolved): array {
-            $route = $resolved['route'];
-            $source = $this->access->sender($route);
-            if ($route->senderIdentityReference !== null
-                && $source->senderReference !== $route->senderIdentityReference) {
-                throw new InvalidArgumentException('Recovery Notice sender identity changed.');
-            }
-            $connection = $source->connection;
-            if ($connection->connectionId !== $route->connectionId?->value
-                || $connection->configurationVersion !== $route->connectionVersion
-                || $connection->credentialReference !== $route->credentialReference
-                || $connection->credentialGeneration !== $route->credentialGeneration) {
-                throw new InvalidArgumentException('Recovery Notice connection changed.');
-            }
+        try {
+            [$adapter, $submission, $connection, $credential] = DB::transaction(function () use ($attempt, $resolved): array {
+                $route = $resolved['route'];
+                $source = $this->access->sender($route);
+                if ($route->senderIdentityReference !== null
+                    && $source->senderReference !== $route->senderIdentityReference) {
+                    throw new InvalidArgumentException('Recovery Notice sender identity changed.');
+                }
+                $connection = $source->connection;
+                if ($connection->connectionId !== $route->connectionId?->value
+                    || $connection->configurationVersion !== $route->connectionVersion
+                    || $connection->credentialReference !== $route->credentialReference
+                    || $connection->credentialGeneration !== $route->credentialGeneration) {
+                    throw new InvalidArgumentException('Recovery Notice connection changed.');
+                }
 
-            $adapter = $this->adapters->requireEmailAdapter($connection->adapterIdentity, $connection->adapterVersion);
-            $credential = $this->credentials->resolve($connection);
-            if ($credential->reference !== $connection->credentialReference
-                || $credential->generation !== $connection->credentialGeneration) {
-                throw new InvalidArgumentException('Recovery Notice credential changed.');
-            }
+                $adapter = $this->adapters->requireEmailAdapter($connection->adapterIdentity, $connection->adapterVersion);
+                $credential = $this->credentials->resolve($connection);
+                if ($credential->reference !== $connection->credentialReference
+                    || $credential->generation !== $connection->credentialGeneration) {
+                    throw new InvalidArgumentException('Recovery Notice credential changed.');
+                }
 
-            $this->ledger->beginDispatch($resolved['intent'], $attempt, $route);
-            $row = DB::table('recovery_notice_delivery_attempts')->where('id', $attempt->value)
-                ->first(['attempt_reference', 'idempotency_key']);
-            $email = DB::table('user_masters')->where('id', $resolved['intent']->accountId)->value('email');
-            if ($row === null || ! is_string($email) || $resolved['intent']->message->content !== RecoveryNoticePurposeContract::CONTENT) {
-                throw new InvalidArgumentException('Recovery Notice payload unavailable.');
-            }
-            $attemptReference = DatabaseRow::string($row, 'attempt_reference');
-            $idempotencyKey = DatabaseRow::string($row, 'idempotency_key');
+                $this->ledger->beginDispatch($resolved['intent'], $attempt, $route);
+                $row = DB::table('recovery_notice_delivery_attempts')->where('id', $attempt->value)
+                    ->first(['attempt_reference', 'idempotency_key']);
+                $email = DB::table('user_masters')->where('id', $resolved['intent']->accountId)->value('email');
+                if ($row === null || ! is_string($email) || $resolved['intent']->message->content !== RecoveryNoticePurposeContract::CONTENT) {
+                    throw new InvalidArgumentException('Recovery Notice payload unavailable.');
+                }
+                $attemptReference = DatabaseRow::string($row, 'attempt_reference');
+                $idempotencyKey = DatabaseRow::string($row, 'idempotency_key');
 
-            $submission = (new RecoveryNoticeProviderSubmissionFactory)->create(
-                $attemptReference,
-                $idempotencyKey,
-                $source,
-                $email,
-                '',
-                $resolved['intent']->message,
-            );
+                $submission = (new RecoveryNoticeProviderSubmissionFactory)->create(
+                    $attemptReference,
+                    $idempotencyKey,
+                    $source,
+                    $email,
+                    '',
+                    $resolved['intent']->message,
+                );
 
-            return [$adapter, $submission, $connection, $credential];
-        });
+                return [$adapter, $submission, $connection, $credential];
+            });
+        } catch (Throwable $exception) {
+            // The owning transaction rolls any dispatch admission back. Only a
+            // still-prepared attempt is cancelled; a committed Dispatching state
+            // remains uncertain and must be reconciled rather than retried.
+            DB::transaction(function () use ($attempt): void {
+                $this->ledger->cancelPreparedIfOpen($attempt, 'dispatch_not_started');
+            });
+
+            throw $exception;
+        }
 
         try {
             $result = $adapter->submit($submission, $connection, $credential);
