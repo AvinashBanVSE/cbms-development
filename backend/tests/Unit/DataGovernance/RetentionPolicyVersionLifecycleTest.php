@@ -18,11 +18,13 @@ final class RetentionPolicyVersionLifecycleTest extends TestCase
     public function a_draft_version_can_be_published_after_all_bound_reviews(): void
     {
         $versionId = CanonicalIdentifier::generate();
+        $from = RetentionPolicyVersionState::Draft;
+        $to = RetentionPolicyVersionState::Published;
         $plan = RetentionPolicyVersionLifecycle::planTransition(
             $versionId,
-            RetentionPolicyVersionState::Draft,
-            RetentionPolicyVersionState::Published,
-            $this->evidence(true, true, true, true),
+            $from,
+            $to,
+            $this->evidence($versionId, $from, $to, true, true, true, true),
         );
 
         self::assertSame($versionId->value, $plan->versionId->value);
@@ -33,11 +35,14 @@ final class RetentionPolicyVersionLifecycleTest extends TestCase
     #[Test]
     public function a_draft_version_can_be_discarded_without_becoming_effective(): void
     {
+        $versionId = CanonicalIdentifier::generate();
+        $from = RetentionPolicyVersionState::Draft;
+        $to = RetentionPolicyVersionState::Discarded;
         $plan = RetentionPolicyVersionLifecycle::planTransition(
-            CanonicalIdentifier::generate(),
-            RetentionPolicyVersionState::Draft,
-            RetentionPolicyVersionState::Discarded,
-            $this->evidence(true),
+            $versionId,
+            $from,
+            $to,
+            $this->evidence($versionId, $from, $to, true),
         );
 
         self::assertSame(RetentionPolicyVersionState::Discarded, $plan->to);
@@ -49,10 +54,18 @@ final class RetentionPolicyVersionLifecycleTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         RetentionPolicyVersionLifecycle::planTransition(
-            CanonicalIdentifier::generate(),
+            $versionId = CanonicalIdentifier::generate(),
             RetentionPolicyVersionState::Draft,
             RetentionPolicyVersionState::Published,
-            $this->evidence(true, true, null, true),
+            $this->evidence(
+                $versionId,
+                RetentionPolicyVersionState::Draft,
+                RetentionPolicyVersionState::Published,
+                true,
+                true,
+                null,
+                true,
+            ),
         );
     }
 
@@ -61,11 +74,13 @@ final class RetentionPolicyVersionLifecycleTest extends TestCase
     {
         foreach ([RetentionPolicyVersionState::Published, RetentionPolicyVersionState::Discarded] as $state) {
             try {
+                $versionId = CanonicalIdentifier::generate();
+                $to = RetentionPolicyVersionState::Draft;
                 RetentionPolicyVersionLifecycle::planTransition(
-                    CanonicalIdentifier::generate(),
+                    $versionId,
                     $state,
-                    RetentionPolicyVersionState::Draft,
-                    $this->evidence(true),
+                    $to,
+                    $this->evidence($versionId, $state, $to, true),
                 );
                 self::fail('Terminal policy versions cannot transition.');
             } catch (InvalidArgumentException) {
@@ -74,13 +89,46 @@ final class RetentionPolicyVersionLifecycleTest extends TestCase
         }
     }
 
+    #[Test]
+    public function transition_evidence_cannot_be_reused_for_another_version_or_transition(): void
+    {
+        $versionId = CanonicalIdentifier::generate();
+        $evidence = $this->evidence(
+            $versionId,
+            RetentionPolicyVersionState::Draft,
+            RetentionPolicyVersionState::Published,
+            true,
+            true,
+            true,
+            true,
+        );
+
+        foreach ([
+            [CanonicalIdentifier::generate(), RetentionPolicyVersionState::Draft, RetentionPolicyVersionState::Published],
+            [$versionId, RetentionPolicyVersionState::Draft, RetentionPolicyVersionState::Discarded],
+        ] as [$attemptVersion, $from, $to]) {
+            try {
+                RetentionPolicyVersionLifecycle::planTransition($attemptVersion, $from, $to, $evidence);
+                self::fail('Retention version evidence for another transition was reused.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
     private function evidence(
+        CanonicalIdentifier $versionId,
+        RetentionPolicyVersionState $from,
+        RetentionPolicyVersionState $to,
         ?bool $authorized,
         ?bool $semanticValidationComplete = null,
         ?bool $impactReviewed = null,
         ?bool $parentEligible = null,
     ): RetentionPolicyVersionEvidence {
         return new RetentionPolicyVersionEvidence(
+            $versionId,
+            $from,
+            $to,
             $authorized,
             $semanticValidationComplete,
             $impactReviewed,

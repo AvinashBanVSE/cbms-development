@@ -92,6 +92,7 @@ final class PreservationHoldLifecycle
         PreservationHoldReleaseEvidence $evidence,
     ): PreservationHoldReleasePlan {
         if ($expectedVersion < 1 || $current !== PreservationHoldState::Active
+            || ! $evidence->appliesTo($holdId, $expectedVersion)
             || $evidence->releaseAuthorityVerified !== true
             || ($evidence->approvalRequired && $evidence->approvalSatisfied !== true)
             || $evidence->impactedRecordsReviewed !== true

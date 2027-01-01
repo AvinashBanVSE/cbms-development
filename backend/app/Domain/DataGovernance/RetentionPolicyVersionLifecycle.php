@@ -20,7 +20,9 @@ final class RetentionPolicyVersionLifecycle
         RetentionPolicyVersionState $to,
         RetentionPolicyVersionEvidence $evidence,
     ): RetentionPolicyVersionTransitionPlan {
-        if ($from !== RetentionPolicyVersionState::Draft || $evidence->authorized !== true) {
+        if ($from !== RetentionPolicyVersionState::Draft
+            || ! $evidence->appliesTo($versionId, $from, $to)
+            || $evidence->authorized !== true) {
             throw new InvalidArgumentException('Retention policy version transition is not eligible.');
         }
 

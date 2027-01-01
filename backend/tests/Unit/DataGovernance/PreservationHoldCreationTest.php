@@ -22,10 +22,13 @@ final class PreservationHoldCreationTest extends TestCase
         $scope = new PreservationHoldScope(
             PreservationHoldScopeKind::RecordSet, 'organization', 'record-set-1', PreservationHoldCoverageMode::FixedMembership,
         );
+        $holdId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
+        $reviewAt = new DateTimeImmutable('2026-04-01T00:00:00Z');
         $hold = PreservationHold::establish(
-            CanonicalIdentifier::generate(), 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
-            $scope, new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-04-01T00:00:00Z'),
-            $this->evidence(ordinaryApproval: true),
+            $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
+            $scope, $effectiveAt, $reviewAt,
+            $this->evidence($holdId, $scope, $effectiveAt, $reviewAt, ordinaryApproval: true),
         );
 
         self::assertSame(PreservationHoldState::Active, $hold->state);
@@ -40,19 +43,19 @@ final class PreservationHoldCreationTest extends TestCase
             'coverage:contract-1',
         );
         try {
-            $this->establish($scope, $this->evidence(dynamicCoverage: null));
+            $this->establish($scope, ['registeredDynamicCoverageVerified' => null]);
             self::fail('Dynamic scope without resolved registered coverage became effective.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Preservation hold is not eligible to become effective.', $exception->getMessage());
         }
-        self::assertSame(PreservationHoldState::Active, $this->establish($scope, $this->evidence())->state);
+        self::assertSame(PreservationHoldState::Active, $this->establish($scope)->state);
     }
 
     public function test_urgent_protective_path_is_distinct_from_ordinary_approval(): void
     {
         $hold = $this->establish(
             $this->fixedScope(),
-            $this->evidence(ordinaryApproval: false, urgentProtection: true),
+            ['ordinaryApprovalSatisfied' => false, 'urgentProtectiveContractVerified' => true],
         );
         self::assertSame(PreservationHoldState::Active, $hold->state);
     }
@@ -60,13 +63,13 @@ final class PreservationHoldCreationTest extends TestCase
     public function test_missing_authority_purpose_scope_approval_or_audit_fails_closed(): void
     {
         foreach ([
-            $this->evidence(actorAuthority: null),
-            $this->evidence(lawfulPurpose: false),
-            $this->evidence(ordinaryApproval: false, urgentProtection: false),
-            $this->evidence(crossContextRequired: true, crossContextAuthority: false),
-            $this->evidence(scopeBroad: true, broadScope: null),
-            $this->evidence(reviewDate: null),
-            $this->evidence(audit: false),
+            ['actorAuthorityVerified' => null],
+            ['lawfulPurposeVerified' => false],
+            ['ordinaryApprovalSatisfied' => false, 'urgentProtectiveContractVerified' => false],
+            ['crossContextAuthorizationRequired' => true, 'crossContextAuthorityVerified' => false],
+            ['scopeIsBroad' => true, 'broadScopeJustifiedAndBounded' => null],
+            ['reviewDateVerified' => null],
+            ['mandatoryAuditAvailable' => false],
         ] as $evidence) {
             try {
                 $this->establish($this->fixedScope(), $evidence);
@@ -77,12 +80,35 @@ final class PreservationHoldCreationTest extends TestCase
         }
     }
 
-    public function test_review_date_must_follow_effective_time_and_scope_rejects_unregistered_dynamic_mode(): void
+    public function test_creation_evidence_cannot_be_reused_for_another_hold_request(): void
     {
+        $scope = $this->fixedScope();
+        $holdId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
+        $reviewAt = new DateTimeImmutable('2026-04-01T00:00:00Z');
+        $evidence = $this->evidence($holdId, $scope, $effectiveAt, $reviewAt);
+
         try {
             PreservationHold::establish(
                 CanonicalIdentifier::generate(), 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
-                $this->fixedScope(), new DateTimeImmutable('2026-01-01'), new DateTimeImmutable('2026-01-01'), $this->evidence(),
+                $scope, $effectiveAt, $reviewAt, $evidence,
+            );
+            self::fail('Evidence for another preservation hold request was reused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Preservation hold is not eligible to become effective.', $exception->getMessage());
+        }
+    }
+
+    public function test_review_date_must_follow_effective_time_and_scope_rejects_unregistered_dynamic_mode(): void
+    {
+        $scope = $this->fixedScope();
+        $holdId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-01-01');
+        $reviewAt = new DateTimeImmutable('2026-01-01');
+        try {
+            PreservationHold::establish(
+                $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
+                $scope, $effectiveAt, $reviewAt, $this->evidence($holdId, $scope, $effectiveAt, $reviewAt),
             );
             self::fail('A nonfuture review date was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -101,11 +127,14 @@ final class PreservationHoldCreationTest extends TestCase
 
     public function test_review_deadline_cannot_exceed_the_initial_ninety_day_interval(): void
     {
+        $scope = $this->fixedScope();
+        $holdId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
+        $reviewAt = new DateTimeImmutable('2026-04-02T00:00:00Z');
         try {
             PreservationHold::establish(
-                CanonicalIdentifier::generate(), 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
-                $this->fixedScope(), new DateTimeImmutable('2026-01-01T00:00:00Z'),
-                new DateTimeImmutable('2026-04-02T00:00:00Z'), $this->evidence(),
+                $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
+                $scope, $effectiveAt, $reviewAt, $this->evidence($holdId, $scope, $effectiveAt, $reviewAt),
             );
             self::fail('A review deadline beyond the initial ninety-day interval was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -113,11 +142,17 @@ final class PreservationHoldCreationTest extends TestCase
         }
     }
 
-    private function establish(PreservationHoldScope $scope, PreservationHoldCreationEvidence $evidence): PreservationHold
+    /** @param array<string, mixed> $overrides */
+    private function establish(PreservationHoldScope $scope, array $overrides = []): PreservationHold
     {
+        $holdId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
+        $reviewAt = new DateTimeImmutable('2026-04-01T00:00:00Z');
+
         return PreservationHold::establish(
-            CanonicalIdentifier::generate(), 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
-            $scope, new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-04-01T00:00:00Z'), $evidence,
+            $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
+            $scope, $effectiveAt, $reviewAt,
+            $this->evidence($holdId, $scope, $effectiveAt, $reviewAt, $overrides),
         );
     }
 
@@ -129,8 +164,11 @@ final class PreservationHoldCreationTest extends TestCase
     }
 
     private function evidence(
-        ?bool $actorAuthority = true,
-        ?bool $lawfulPurpose = true,
+        CanonicalIdentifier $holdId,
+        PreservationHoldScope $scope,
+        DateTimeImmutable $effectiveAt,
+        DateTimeImmutable $reviewAt,
+        array $overrides = [],
         ?bool $ordinaryApproval = true,
         ?bool $urgentProtection = false,
         bool $crossContextRequired = false,
@@ -141,9 +179,29 @@ final class PreservationHoldCreationTest extends TestCase
         ?bool $reviewDate = true,
         ?bool $audit = true,
     ): PreservationHoldCreationEvidence {
+        $values = [
+            'actorAuthorityVerified' => true,
+            'lawfulPurposeVerified' => true,
+            'ordinaryApprovalSatisfied' => $ordinaryApproval,
+            'urgentProtectiveContractVerified' => $urgentProtection,
+            'crossContextAuthorizationRequired' => $crossContextRequired,
+            'crossContextAuthorityVerified' => $crossContextAuthority,
+            'scopeIsBroad' => $scopeBroad,
+            'broadScopeJustifiedAndBounded' => $broadScope,
+            'registeredDynamicCoverageVerified' => $dynamicCoverage,
+            'reviewDateVerified' => $reviewDate,
+            'mandatoryAuditAvailable' => $audit,
+        ];
+        $values = array_replace($values, $overrides);
+
         return new PreservationHoldCreationEvidence(
-            $actorAuthority, $lawfulPurpose, $ordinaryApproval, $urgentProtection, $crossContextRequired,
-            $crossContextAuthority, $scopeBroad, $broadScope, $dynamicCoverage, $reviewDate, $audit,
+            $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in', $scope,
+            $effectiveAt, $reviewAt,
+            $values['actorAuthorityVerified'], $values['lawfulPurposeVerified'],
+            $values['ordinaryApprovalSatisfied'], $values['urgentProtectiveContractVerified'],
+            $values['crossContextAuthorizationRequired'], $values['crossContextAuthorityVerified'],
+            $values['scopeIsBroad'], $values['broadScopeJustifiedAndBounded'],
+            $values['registeredDynamicCoverageVerified'], $values['reviewDateVerified'], $values['mandatoryAuditAvailable'],
         );
     }
 }

@@ -20,7 +20,7 @@ final class ArchiveExportLifecycle
         if (! $archive->isVerified()
             || $expectedArchiveVersion < 1
             || trim($purpose) === ''
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor($operationId, $archive, $expectedArchiveVersion, $purpose)) {
             throw new InvalidArgumentException('Archive export is not eligible.');
         }
 
