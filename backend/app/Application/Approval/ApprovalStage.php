@@ -31,8 +31,9 @@ final readonly class ApprovalStage
         $seen = [];
         foreach ($reviewerSelectors as $selector) {
             if (! is_array($selector) || ! isset($selector['kind'], $selector['reference'])
+                || count($selector) !== 2
                 || ! is_string($selector['kind']) || ! is_string($selector['reference'])
-                || ! in_array($selector['kind'], ['user', 'role'], true) || $selector['reference'] === '') {
+                || ! in_array($selector['kind'], ['user', 'role'], true) || ! self::validReference($selector['reference'])) {
                 throw new InvalidArgumentException('Invalid reviewer selector.');
             }
             $identity = $selector['kind'].':'.$selector['reference'];
@@ -79,5 +80,11 @@ final readonly class ApprovalStage
     {
         return trim($key) !== '' && mb_check_encoding($key, 'UTF-8') && mb_strlen($key, 'UTF-8') <= 100
             && preg_match('/[\x00-\x1F\x7F]/', $key) !== 1;
+    }
+
+    private static function validReference(string $reference): bool
+    {
+        return trim($reference) !== '' && mb_check_encoding($reference, 'UTF-8') && mb_strlen($reference, 'UTF-8') <= 150
+            && preg_match('/[\x00-\x1F\x7F]/', $reference) !== 1;
     }
 }

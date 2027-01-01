@@ -16,6 +16,9 @@ final class ApprovalStageTest extends TestCase
             ['user'],
             [['kind' => 'user']],
             [['kind' => 'user', 'reference' => 17]],
+            [['kind' => 'user', 'reference' => str_repeat('r', 151)]],
+            [['kind' => 'user', 'reference' => "reviewer\nspoofed"]],
+            [['kind' => 'user', 'reference' => 'reviewer-1', 'elevated' => true]],
             ['named' => ['kind' => 'user', 'reference' => 'reviewer-1']],
         ] as $selectors) {
             try {
