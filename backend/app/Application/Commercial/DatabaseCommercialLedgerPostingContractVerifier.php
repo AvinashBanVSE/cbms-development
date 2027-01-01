@@ -26,7 +26,6 @@ final readonly class DatabaseCommercialLedgerPostingContractVerifier implements 
             ->first([
                 'allocations.id', 'allocations.payment_id', 'allocations.payment_attempt_id',
                 'allocations.invoice_id', 'allocations.amount_minor', 'allocations.created_at',
-                'invoices.commercial_account_reference',
             ]);
         if ($allocation === null) {
             throw new InvalidArgumentException('Commercial ledger source-event posting contract is unavailable.');
