@@ -41,6 +41,8 @@ final readonly class ArchiveManifest
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $formatVersion) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $adapterVersion) !== 1
             || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $encryptionKeyReference) !== 1
+            || ! array_is_list($segments)
+            || ! array_is_list($preservationReferences)
             || $segments === []) {
             throw new InvalidArgumentException('Archive manifest unavailable.');
         }
