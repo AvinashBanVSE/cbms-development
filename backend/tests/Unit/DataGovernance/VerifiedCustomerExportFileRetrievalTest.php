@@ -176,12 +176,14 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
         $access = $this->access($reference, 'archive_restore');
+        $evidence = $this->evidence($manifest, $access);
+        self::assertFalse($evidence->passesFor($manifest, $file, $access, $evidence->downloadOperationId));
 
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
                 $this->request($manifest), $file->fileId, $access,
-                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
+                $evidence->downloadOperationId, $evidence,
             );
             self::fail('Customer export content was retrieved for a different purpose.');
         } catch (InvalidArgumentException $exception) {

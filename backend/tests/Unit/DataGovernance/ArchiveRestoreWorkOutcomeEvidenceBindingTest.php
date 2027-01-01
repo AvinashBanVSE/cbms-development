@@ -46,6 +46,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             ['destinationContext' => 'organization:other'],
             ['targetState' => 'suspended'],
             ['operationId' => CanonicalIdentifier::generate()],
+            ['purpose' => 'different purpose'],
             ['mandatoryAuditEvidenceReference' => 'audit:another-restore'],
         ] as $changes) {
             try {
@@ -122,7 +123,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         return new ArchiveRestorePublicationPlan(
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2, str_repeat('a', 64),
             'business', 'organization', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-            'organization:current', 'record:exact', 'active', 7,
+            'organization:current', 'recovery', 'record:exact', 'active', 7,
             'evidence:restore-publication-1', 'audit:restore-publication-1', true, true,
         );
     }
@@ -136,6 +137,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             'sourceArchiveVersion' => $plan->sourceArchiveVersion,
             'sourceManifestFingerprint' => $plan->sourceManifestFingerprint,
             'destinationContext' => $plan->destinationContext,
+            'purpose' => $plan->purpose,
             'targetIdentity' => $plan->targetIdentity,
             'targetState' => $plan->targetState,
             'targetVersion' => $plan->targetVersion,

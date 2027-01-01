@@ -93,9 +93,13 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
                 'customer_export',
             );
             $operationId = CanonicalIdentifier::generate();
+            $evidence = $this->evidence($manifest, 'segment:records-1', $access, $operationId);
+            self::assertFalse($evidence->appliesTo(
+                $operationId, $manifest, $manifest->segment('segment:records-1'), $access,
+            ));
             (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
                 $manifest, 'segment:records-1', $access, 'reason', $operationId,
-                $this->evidence($manifest, 'segment:records-1', $access, $operationId),
+                $evidence,
             );
             self::fail('Archive content was retrieved under a non-archive purpose.');
         } catch (InvalidArgumentException $exception) {

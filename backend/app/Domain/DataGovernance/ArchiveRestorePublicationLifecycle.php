@@ -31,6 +31,7 @@ final class ArchiveRestorePublicationLifecycle
             $request->sourceContext,
             $request->sourceCutoff,
             $request->destinationContext,
+            $request->purpose,
             $request->targetIdentity,
             $request->expectedTargetState,
             $request->expectedTargetVersion,

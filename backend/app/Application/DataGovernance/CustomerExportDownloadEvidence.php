@@ -47,6 +47,7 @@ final readonly class CustomerExportDownloadEvidence
             && $this->objectReference->key() === $file->objectReferenceForAuthorizedRetrieval()->key()
             && $this->objectVersion === $file->objectVersion
             && $access->reference->key() === $file->objectReferenceForAuthorizedRetrieval()->key()
+            && $access->purpose === 'customer_export'
             && $this->recipientAuthorityCurrent === true
             && $this->scopeAndContextCurrent === true
             && $this->classificationAndDisclosureAllowed === true

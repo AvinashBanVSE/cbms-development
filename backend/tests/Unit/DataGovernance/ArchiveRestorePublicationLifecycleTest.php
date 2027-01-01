@@ -28,6 +28,7 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
         self::assertSame($request->sourceContext, $plan->sourceContext);
         self::assertSame($request->sourceCutoff, $plan->sourceCutoff);
         self::assertSame($request->destinationContext, $plan->destinationContext);
+        self::assertSame($request->purpose, $plan->purpose);
         self::assertSame($request->targetIdentity, $plan->targetIdentity);
         self::assertSame($request->expectedTargetState, $plan->targetState);
         self::assertSame($request->expectedTargetVersion, $plan->targetVersion);

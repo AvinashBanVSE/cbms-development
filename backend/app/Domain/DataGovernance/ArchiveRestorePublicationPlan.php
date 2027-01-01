@@ -19,6 +19,7 @@ final readonly class ArchiveRestorePublicationPlan
         public string $sourceContext,
         public DateTimeImmutable $sourceCutoff,
         public string $destinationContext,
+        public string $purpose,
         public ?string $targetIdentity,
         public ?string $targetState,
         public ?int $targetVersion,

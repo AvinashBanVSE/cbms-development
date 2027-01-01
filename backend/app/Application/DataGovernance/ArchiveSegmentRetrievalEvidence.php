@@ -40,6 +40,7 @@ final readonly class ArchiveSegmentRetrievalEvidence
             && $this->segmentId === $segment->segmentId
             && $this->actorId->value === $access->actor->value
             && $this->contextId->value === $access->context->value
+            && $access->purpose === 'archive_read'
             && $this->authorizedReadSucceeded === true
             && $this->retrievedAt >= $verification->verifiedAt
             && $this->mandatoryAuditEvidenceReference !== null
