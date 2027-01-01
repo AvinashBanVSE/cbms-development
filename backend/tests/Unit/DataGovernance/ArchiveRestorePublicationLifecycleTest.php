@@ -9,6 +9,7 @@ use App\Domain\DataGovernance\ArchiveRestorePlan;
 use App\Domain\DataGovernance\ArchiveRestorePublicationEvidence;
 use App\Domain\DataGovernance\ArchiveRestorePublicationLifecycle;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -21,7 +22,11 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
 
         self::assertSame($request->operationId, $plan->operationId);
         self::assertSame($request->archiveId, $plan->archiveId);
+        self::assertSame($request->sourceArchiveVersion, $plan->sourceArchiveVersion);
         self::assertSame($request->sourceManifestFingerprint, $plan->sourceManifestFingerprint);
+        self::assertSame($request->sourceScope, $plan->sourceScope);
+        self::assertSame($request->sourceContext, $plan->sourceContext);
+        self::assertSame($request->sourceCutoff, $plan->sourceCutoff);
         self::assertSame($request->destinationContext, $plan->destinationContext);
         self::assertSame($request->targetIdentity, $plan->targetIdentity);
         self::assertSame($request->expectedTargetState, $plan->targetState);
@@ -53,6 +58,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             CanonicalIdentifier::generate(),
             2,
             str_repeat('a', 64),
+            'business',
+            'organization',
+            new DateTimeImmutable('2026-01-01T00:00:00Z'),
             'organization:current',
             ArchiveRestoreMode::IsolatedInspection,
             'integrity verification',
@@ -81,6 +89,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->archiveId,
             $request->sourceArchiveVersion,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             $request->mode,
             $request->purpose,
@@ -96,6 +107,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->archiveId,
             $request->sourceArchiveVersion,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             $request->mode,
             $request->purpose,
@@ -111,6 +125,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->archiveId,
             $request->sourceArchiveVersion + 1,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             $request->mode,
             $request->purpose,
@@ -126,6 +143,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->archiveId,
             $request->sourceArchiveVersion,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             ArchiveRestoreMode::IsolatedInspection,
             $request->purpose,
@@ -154,6 +174,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             CanonicalIdentifier::generate(),
             2,
             str_repeat('a', 64),
+            'business',
+            'organization',
+            new DateTimeImmutable('2026-01-01T00:00:00Z'),
             'organization:current',
             ArchiveRestoreMode::MissingRepresentationRecovery,
             'recovery',
