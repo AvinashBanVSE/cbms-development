@@ -116,7 +116,10 @@ final class MainPortalSessionControllerTest extends TestCase
         ])->assertOk()->assertExactJson(['status' => 'revoked']);
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/own', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['sessions' => [['id' => $session->value, 'client' => 'web', 'current' => true]]]);
+        ])->assertOk()->assertExactJson(['sessions' => [['id' => $session->value, 'client' => 'web', 'current' => true]]])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_security_activity_route_uses_the_authenticated_account_projection(): void
@@ -148,7 +151,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/security-activity', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret', 'limit' => 2,
-        ])->assertOk()->assertExactJson(['activity' => $activity]);
+        ])->assertOk()->assertExactJson(['activity' => $activity])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_owner_route_delegates_to_existing_owner_session_boundary(): void
@@ -172,7 +178,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/owner', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['status' => 'owner_verified']);
+        ])->assertOk()->assertExactJson(['status' => 'owner_verified'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_login_route_rejects_requests_without_a_verified_ingress_before_gateway(): void

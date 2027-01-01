@@ -117,7 +117,8 @@ final class MainPortalSessionController extends Controller
             $this->string($data, 'secret'),
         );
 
-        return response()->json(['status' => 'owner_verified']);
+        return response()->json(['status' => 'owner_verified'])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function ownSessions(Request $request, string $target): JsonResponse
@@ -134,7 +135,7 @@ final class MainPortalSessionController extends Controller
             CanonicalIdentifier::fromString($this->string($data, 'account')),
             CanonicalIdentifier::fromString($this->string($data, 'session')),
             $this->string($data, 'secret'),
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function securityActivity(Request $request, string $target): JsonResponse
@@ -153,7 +154,7 @@ final class MainPortalSessionController extends Controller
             CanonicalIdentifier::fromString($this->string($data, 'session')),
             $this->string($data, 'secret'),
             isset($data['limit']) && is_int($data['limit']) ? $data['limit'] : 50,
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function logoutAll(Request $request, string $target): JsonResponse
