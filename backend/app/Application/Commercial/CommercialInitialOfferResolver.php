@@ -112,7 +112,7 @@ final class CommercialInitialOfferResolver
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $configuration->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->select(['versions.definition'])->sharedLock()->first();
+            ->select(['versions.id', 'versions.definition'])->sharedLock()->first();
         if ($productRow === null) {
             throw new InvalidArgumentException('Configured initial Trial product is unavailable.');
         }
@@ -123,7 +123,11 @@ final class CommercialInitialOfferResolver
 
         $capacity = new CreationCapacity($configuration->userCapacityReference,
             $configuration->providerCustomerCapacityReference, null);
-        $this->assertCapacityReference($configuration->userCapacityReference, $product);
+        $this->assertCapacityReference(
+            $configuration->userCapacityReference,
+            $this->stringValue($this->rowValue($productRow, 'id')),
+            $product,
+        );
         if ($configuration->providerCustomerCapacityReference !== null) {
             if ($provider === null) {
                 throw new InvalidArgumentException('Configured Provider customer capacity is unavailable.');
@@ -174,19 +178,30 @@ final class CommercialInitialOfferResolver
         return $offer;
     }
 
-    private function assertCapacityReference(string $pool, CommercialProductDefinition $product): void
+    private function assertCapacityReference(
+        string $pool,
+        string $productVersionId,
+        CommercialProductDefinition $product,
+    ): void
     {
         $matches = [];
         foreach ($product->capacityReferences as $reference) {
+            $capacityVersion = DB::table('commercial_product_capacity_bindings')
+                ->where('product_version_id', $productVersionId)
+                ->where('capacity_reference', $reference)->sharedLock()->value('capacity_version');
+            if ($capacityVersion === null) {
+                throw new InvalidArgumentException('Configured initial Trial Product Capacity binding is unavailable.');
+            }
             $row = DB::table('commercial_catalogues as catalogues')
                 ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
                 ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
                 ->where('catalogues.stable_reference', $reference)
                 ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                ->where('versions.version', $this->integerValue($capacityVersion))
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                ->orderByDesc('versions.version')->value('versions.definition');
+                ->value('versions.definition');
             if (! is_string($row)) {
-                continue;
+                throw new InvalidArgumentException('Configured initial Trial Capacity binding is unavailable.');
             }
             $capacity = $this->capacity($row);
             if ($capacity->kind === CommercialCapacityKind::Client && $capacity->reservationReference === $pool) {
