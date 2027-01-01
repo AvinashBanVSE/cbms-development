@@ -33,8 +33,47 @@ final class ServiceProviderMigrationRetryLifecycleTest extends TestCase
         self::assertSame($source, $retry->sourceProviderId);
         self::assertSame($destination, $retry->destinationProviderId);
         self::assertSame($failurePlan->expectedRelationshipVersion, $retry->expectedRelationshipVersion);
+        self::assertSame($failurePlan->attemptId, $retry->priorFailedAttemptId);
+        self::assertSame($failurePlan->failureEvidenceReference, $retry->priorFailureEvidenceReference);
+        self::assertSame($failurePlan->mandatoryAuditEvidenceReference, $retry->priorFailureAuditEvidenceReference);
         self::assertTrue($retry->requiresAtomicRelationshipCutover);
         self::assertTrue($retry->requiresFormerProviderAccessFence);
+    }
+
+    public function test_retry_rejects_failure_recovery_plan_without_valid_preservation_reference(): void
+    {
+        [$failurePlan, $source, $destination] = $this->failurePlan();
+        $invalidFailurePlan = new ServiceProviderMigrationFailureRecoveryPlan(
+            $failurePlan->attemptId,
+            $failurePlan->organizationId,
+            $source,
+            $destination,
+            $failurePlan->expectedRelationshipVersion,
+            'invalid-reference',
+            $failurePlan->mandatoryAuditEvidenceReference,
+            true,
+            true,
+            true,
+            true,
+        );
+        $retryOperation = CanonicalIdentifier::generate();
+
+        try {
+            ServiceProviderMigrationRetryLifecycle::planRetry(
+                $retryOperation,
+                $invalidFailurePlan,
+                $this->migrationEvidence(
+                    $retryOperation,
+                    $failurePlan->organizationId,
+                    $source,
+                    $destination,
+                    $failurePlan->expectedRelationshipVersion,
+                ),
+            );
+            self::fail('Retry accepted an invalid prior failure evidence reference.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Service Provider migration retry is not eligible.', $exception->getMessage());
+        }
     }
 
     public function test_same_operation_or_stale_and_incomplete_evidence_cannot_plan_retry(): void

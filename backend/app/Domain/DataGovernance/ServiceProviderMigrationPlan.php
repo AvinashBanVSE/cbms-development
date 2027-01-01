@@ -27,5 +27,8 @@ final readonly class ServiceProviderMigrationPlan
         public bool $requiresSupportRelationshipGenerationFencing,
         public bool $requiresPendingSupportWorkRevalidation,
         public bool $excludesRestrictedSupportDataFromHandover,
+        public ?CanonicalIdentifier $priorFailedAttemptId = null,
+        public ?string $priorFailureEvidenceReference = null,
+        public ?string $priorFailureAuditEvidenceReference = null,
     ) {}
 }

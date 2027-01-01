@@ -29,6 +29,9 @@ final class ServiceProviderMigrationOutcomeBinding
             || $outcome->actualRelationshipVersion !== $evidence->actualRelationshipVersion
             || ! hash_equals($outcome->outcomeEvidenceReference, $evidence->outcomeEvidenceReference)
             || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $evidence->mandatoryAuditEvidenceReference)
+            || $migration->priorFailedAttemptId?->value !== $outcome->priorFailedAttemptId?->value
+            || $migration->priorFailureEvidenceReference !== $outcome->priorFailureEvidenceReference
+            || $migration->priorFailureAuditEvidenceReference !== $outcome->priorFailureAuditEvidenceReference
             || ! $outcome->destinationIsCurrentProvider
             || ! $outcome->formerProviderAccessIsFenced
             || ! $outcome->continuityEvidenceIsComplete
@@ -48,6 +51,9 @@ final class ServiceProviderMigrationOutcomeBinding
                 $migration->sourceProviderId,
                 $migration->destinationProviderId,
                 $migration->expectedRelationshipVersion,
+                $migration->priorFailedAttemptId,
+                $migration->priorFailureEvidenceReference,
+                $migration->priorFailureAuditEvidenceReference,
             )) {
             throw new InvalidArgumentException('Service Provider migration outcome does not match its eligible plan.');
         }

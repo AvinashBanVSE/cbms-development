@@ -25,6 +25,9 @@ final class ServiceProviderMigrationOutcomeLifecycle
                 $sourceProviderId,
                 $destinationProviderId,
                 $expectedRelationshipVersion,
+                $evidence->priorFailedAttemptId,
+                $evidence->priorFailureEvidenceReference,
+                $evidence->priorFailureAuditEvidenceReference,
             )) {
             throw new InvalidArgumentException('Service Provider migration outcome is not confirmed.');
         }
@@ -41,6 +44,9 @@ final class ServiceProviderMigrationOutcomeLifecycle
             true,
             true,
             true,
+            $evidence->priorFailedAttemptId,
+            $evidence->priorFailureEvidenceReference,
+            $evidence->priorFailureAuditEvidenceReference,
         );
     }
 }
