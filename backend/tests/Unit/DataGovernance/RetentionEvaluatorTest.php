@@ -12,7 +12,9 @@ use App\Domain\DataGovernance\RetentionEvaluator;
 use App\Domain\DataGovernance\RetentionMode;
 use App\Domain\DataGovernance\RetentionPeriod;
 use App\Domain\DataGovernance\RetentionPolicyDefinition;
+use App\Domain\DataGovernance\RetentionPolicyEffectiveVersionBinding;
 use App\Domain\DataGovernance\RetentionPolicyResolution;
+use App\Domain\DataGovernance\RetentionPolicyVersionState;
 use App\Domain\DataGovernance\RetentionTimeUnit;
 use App\Shared\Identity\CanonicalIdentifier;
 use PHPUnit\Framework\Attributes\Test;
@@ -118,7 +120,10 @@ final class RetentionEvaluatorTest extends TestCase
             RetentionEvaluationOutcome::EligibleForFurtherEvaluation,
             RetentionEvaluator::evaluateForRecord(
                 'context:foundation', 'audit.events', [$definition],
-                $this->evidence(policyResolutionFingerprint: RetentionPolicyResolution::resolved([$definition])->fingerprint()),
+                $this->evidence(
+                    policyResolutionFingerprint: RetentionPolicyResolution::resolved([$definition])->fingerprint(),
+                    effectivePolicyVersions: [$this->effectiveVersion($definition)],
+                ),
             ),
         );
         self::assertSame(
@@ -128,6 +133,7 @@ final class RetentionEvaluatorTest extends TestCase
                 $this->evidence(
                     dependenciesResolved: null,
                     policyResolutionFingerprint: RetentionPolicyResolution::resolved([$definition])->fingerprint(),
+                    effectivePolicyVersions: [$this->effectiveVersion($definition)],
                 ),
             ),
         );
@@ -150,11 +156,15 @@ final class RetentionEvaluatorTest extends TestCase
             null, null, null, null, ['legal:instrument-1'], 'action:governed_review', ['policy-version:legal-1'],
         );
         $resolution = RetentionPolicyResolution::resolved([$first, $second]);
-        $missingPolicyBinding = $this->evidence();
+        $missingPolicyBinding = $this->evidence(policyResolutionFingerprint: $resolution->fingerprint());
         $partialPolicyBinding = $this->evidence(
-            policyResolutionFingerprint: RetentionPolicyResolution::resolved([$first])->fingerprint(),
+            policyResolutionFingerprint: $resolution->fingerprint(),
+            effectivePolicyVersions: [$this->effectiveVersion($first)],
         );
-        $completePolicyBinding = $this->evidence(policyResolutionFingerprint: $resolution->fingerprint());
+        $completePolicyBinding = $this->evidence(
+            policyResolutionFingerprint: $resolution->fingerprint(),
+            effectivePolicyVersions: [$this->effectiveVersion($first), $this->effectiveVersion($second, 'policy-version:legal-1')],
+        );
 
         foreach ([$missingPolicyBinding, $partialPolicyBinding] as $evidence) {
             self::assertSame(
@@ -170,6 +180,27 @@ final class RetentionEvaluatorTest extends TestCase
                 'context:foundation', 'audit.events', [$second, $first], $completePolicyBinding,
             ),
         );
+
+        foreach ([
+            $this->effectiveVersion($first, state: RetentionPolicyVersionState::Draft),
+            $this->effectiveVersion($first, effectiveNow: false),
+        ] as $ineligibleFirstVersion) {
+            self::assertSame(
+                RetentionEvaluationOutcome::Indeterminate,
+                RetentionEvaluator::evaluateForRecord(
+                    'context:foundation',
+                    'audit.events',
+                    [$first, $second],
+                    $this->evidence(
+                        policyResolutionFingerprint: $resolution->fingerprint(),
+                        effectivePolicyVersions: [
+                            $ineligibleFirstVersion,
+                            $this->effectiveVersion($second, 'policy-version:legal-1'),
+                        ],
+                    ),
+                ),
+            );
+        }
     }
 
     #[Test]
@@ -210,6 +241,7 @@ final class RetentionEvaluatorTest extends TestCase
         ?bool $purposeEnded = true,
         ?bool $dependenciesResolved = true,
         ?string $policyResolutionFingerprint = null,
+        ?array $effectivePolicyVersions = null,
     ): RetentionEvaluationEvidence {
         return new RetentionEvaluationEvidence(
             $contextReference,
@@ -223,6 +255,22 @@ final class RetentionEvaluatorTest extends TestCase
             $purposeEnded,
             $dependenciesResolved,
             $policyResolutionFingerprint,
+            $effectivePolicyVersions,
+        );
+    }
+
+    private function effectiveVersion(
+        RetentionPolicyDefinition $definition,
+        string $versionReference = 'policy-version:1',
+        RetentionPolicyVersionState $state = RetentionPolicyVersionState::Published,
+        ?bool $effectiveNow = true,
+    ): RetentionPolicyEffectiveVersionBinding {
+        return new RetentionPolicyEffectiveVersionBinding(
+            $definition->definitionId,
+            $versionReference,
+            $state,
+            $effectiveNow,
+            'selection:'.$definition->logicalKey(),
         );
     }
 

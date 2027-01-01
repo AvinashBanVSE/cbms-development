@@ -13,6 +13,7 @@ namespace App\Domain\DataGovernance;
  */
 final class RetentionEvaluator
 {
+    /** @param array<array-key, mixed> $candidateDefinitions */
     public static function evaluateForRecord(
         string $contextReference,
         string $recordTypeId,
