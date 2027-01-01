@@ -145,6 +145,47 @@ final class BusinessLifecycleCascadeTest extends TestCase
     }
 
     #[Test]
+    public function organization_closure_requires_the_exact_set_of_individually_closed_direct_children(): void
+    {
+        $parent = $this->parent(BusinessState::Active, 8);
+        $closedDistributor = $this->child($parent->id, BusinessState::Closed, 6, null, BusinessKind::Distributor);
+        $closedShop = $this->child($parent->id, BusinessState::Closed, 4);
+        $plan = BusinessLifecycleCascade::closeOrganization(
+            $parent,
+            [$closedDistributor, $closedShop],
+            $this->id(),
+            'actor:authorized-user',
+            'Organization closure after independent child closure',
+            'approval:configured-policy',
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+        );
+
+        self::assertSame(BusinessKind::Organization, $plan->transition->kind);
+        self::assertSame(BusinessState::Active, $plan->transition->from);
+        self::assertSame(BusinessState::Closed, $plan->transition->to);
+        self::assertSame(8, $plan->transition->expectedVersion);
+        self::assertCount(2, $plan->children);
+        self::assertSame($closedDistributor->id->value, $plan->children[0]->id->value);
+
+        foreach ([[$closedDistributor, $closedDistributor], [$closedDistributor, $this->child($parent->id, BusinessState::Active)]] as $children) {
+            try {
+                BusinessLifecycleCascade::closeOrganization(
+                    $parent,
+                    $children,
+                    $this->id(),
+                    'actor:authorized-user',
+                    'Invalid Organization closure',
+                    null,
+                    new DateTimeImmutable('2026-12-31T12:00:00Z'),
+                );
+                self::fail('Duplicate or open direct children passed Organization closure preconditions.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    #[Test]
     public function parent_deactivation_captures_active_and_suspended_prior_states_exactly(): void
     {
         $parent = $this->parent();

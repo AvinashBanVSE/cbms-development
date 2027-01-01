@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
+use App\Application\BusinessIdentity\BusinessLifecycleOrganizationClosureWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
@@ -566,6 +567,62 @@ final class BusinessMappingPersistenceTest extends TestCase
             self::assertSame(1, DB::table('business_lifecycle_history')
                 ->where('operation_id', $plan->transition->operationId->value)->count());
         }
+    }
+
+    public function test_organization_closure_persists_only_after_every_exact_direct_child_is_closed(): void
+    {
+        $parentId = $this->organization();
+        $this->activateOrganization($parentId);
+        $distributorId = $this->unit('distributor', $parentId);
+        $shopId = $this->unit('shop', $parentId);
+        $childOperations = [];
+        foreach ([$distributorId, $shopId] as $childId) {
+            $operation = $this->id();
+            $childOperations[$childId] = $operation;
+            DB::table('business_entities')->where('id', $childId)->update([
+                'state' => 'Closed',
+                'version' => 2,
+                'lifecycle_operation_id' => $operation,
+                'lifecycle_actor' => 'test:authorized-lifecycle-actor',
+                'lifecycle_reason' => 'Individually authorized unit closure',
+                'lifecycle_effective_at' => now(),
+                'parent_causation_operation_id' => null,
+                'updated_at' => now(),
+            ]);
+        }
+        $parent = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($parentId), BusinessKind::Organization, BusinessState::Active, 2,
+        );
+        $children = [
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                BusinessState::Closed, 2, CanonicalIdentifier::fromString($parentId),
+                CanonicalIdentifier::fromString($childOperations[$distributorId])),
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($shopId), BusinessKind::Shop,
+                BusinessState::Closed, 2, CanonicalIdentifier::fromString($parentId),
+                CanonicalIdentifier::fromString($childOperations[$shopId])),
+        ];
+        $plan = BusinessLifecycleCascade::closeOrganization(
+            $parent,
+            $children,
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Authorized Organization closure',
+            'test:approved-closure',
+            new DateTimeImmutable('2026-12-31T13:00:00Z'),
+        );
+
+        DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        self::assertSame(['Closed', 'Closed'], DB::table('business_entities')->whereIn('id', [$distributorId, $shopId])
+            ->orderBy('id')->pluck('state')->all());
+        self::assertSame($plan->transition->operationId->value, DB::table('business_lifecycle_history')
+            ->where('business_id', $parentId)->orderByDesc('version')->value('operation_id'));
+        self::assertSame($childOperations[$distributorId], DB::table('business_entities')->where('id', $distributorId)
+            ->value('lifecycle_operation_id'));
+        self::assertSame($childOperations[$shopId], DB::table('business_entities')->where('id', $shopId)
+            ->value('lifecycle_operation_id'));
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
