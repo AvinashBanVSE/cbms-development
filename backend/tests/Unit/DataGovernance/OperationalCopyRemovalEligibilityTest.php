@@ -302,7 +302,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
 
         return $archive->withVerification(new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $archive->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
-            true, true, true, true, true, true,
+            true, true, true, true, true, true, 'audit:archive-verification-1',
         ));
     }
 

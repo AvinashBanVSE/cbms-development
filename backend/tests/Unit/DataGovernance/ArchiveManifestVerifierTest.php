@@ -80,6 +80,33 @@ final class ArchiveManifestVerifierTest extends TestCase
         self::assertSame(0, $reader->calls);
     }
 
+    public function test_manifest_verification_requires_safe_audit_evidence_before_reading_objects(): void
+    {
+        $manifest = $this->manifest();
+        $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $reader = new QueueArchiveSegmentContentReader([$this->content($reference, 1, 'archive-data')]);
+        $verifier = new ArchiveManifestVerifier($reader);
+        $request = new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference));
+        $verificationId = CanonicalIdentifier::generate();
+
+        foreach ([null, 'unsafe reference'] as $auditReference) {
+            try {
+                $verifier->verify(
+                    $manifest,
+                    [$request],
+                    $this->evidence($manifest, $verificationId, mandatoryAuditEvidenceReference: $auditReference),
+                    $verificationId,
+                    new DateTimeImmutable('2026-01-03T00:00:00Z'),
+                );
+                self::fail('Archive verification without safe mandatory audit evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive manifest verification is incomplete.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, $reader->calls);
+    }
+
     public function test_verification_time_cannot_predate_archive_generation(): void
     {
         $manifest = $this->manifest();
@@ -232,10 +259,12 @@ final class ArchiveManifestVerifierTest extends TestCase
         ?bool $encryptionAndKeyRecoverable = true,
         ?bool $schemaCompatible = true,
         ?bool $dependenciesResolved = true,
+        ?string $mandatoryAuditEvidenceReference = 'audit:archive-verification-1',
     ): ArchiveManifestVerificationEvidence {
         return new ArchiveManifestVerificationEvidence(
             $verificationId, $manifest->archiveId, $manifest->fingerprint(),
             $sourceInventoryComplete, $encryptionAndKeyRecoverable, $schemaCompatible, $dependenciesResolved,
+            $mandatoryAuditEvidenceReference,
         );
     }
 

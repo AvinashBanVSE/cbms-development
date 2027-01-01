@@ -33,7 +33,7 @@ final class ArchiveManifestTest extends TestCase
         $manifest = $this->manifest();
         $verification = new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable,
-            true, true, true, true, true, false,
+            true, true, true, true, true, false, 'audit:archive-verification-1',
         );
 
         try {
@@ -175,7 +175,7 @@ final class ArchiveManifestTest extends TestCase
     {
         return new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $fingerprint, new DateTimeImmutable('2026-01-02T00:00:00Z'),
-            true, true, true, true, true, true,
+            true, true, true, true, true, true, 'audit:archive-verification-1',
         );
     }
 }

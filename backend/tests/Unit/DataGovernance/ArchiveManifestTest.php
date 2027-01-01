@@ -33,7 +33,7 @@ final class ArchiveManifestTest extends TestCase
         $manifest = $this->manifest();
         $verification = new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable,
-            true, true, true, true, true, false,
+            true, true, true, true, true, false, 'audit:archive-verification-1',
         );
 
         try {
@@ -43,6 +43,19 @@ final class ArchiveManifestTest extends TestCase
             self::assertSame('Archive manifest verification did not pass.', $exception->getMessage());
         }
         self::assertFalse($manifest->isVerified());
+    }
+
+    public function test_verification_requires_a_safe_mandatory_audit_reference(): void
+    {
+        try {
+            new ArchiveManifestVerification(
+                CanonicalIdentifier::generate(), hash('sha256', 'manifest'), new DateTimeImmutable,
+                true, true, true, true, true, true, 'unsafe reference',
+            );
+            self::fail('Archive verification with an unsafe audit reference was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive verification evidence unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_verification_for_a_different_or_changed_manifest_is_rejected(): void
@@ -186,7 +199,7 @@ final class ArchiveManifestTest extends TestCase
     {
         return new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $fingerprint, new DateTimeImmutable('2026-01-02T00:00:00Z'),
-            true, true, true, true, true, true,
+            true, true, true, true, true, true, 'audit:archive-verification-1',
         );
     }
 }

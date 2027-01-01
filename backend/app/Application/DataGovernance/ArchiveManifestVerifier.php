@@ -81,6 +81,7 @@ final readonly class ArchiveManifestVerifier
             $evidence->schemaCompatible === true,
             $evidence->dependenciesResolved === true,
             true,
+            $evidence->mandatoryAuditEvidenceReference,
         ));
     }
 }
