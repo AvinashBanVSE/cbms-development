@@ -1144,12 +1144,10 @@ final class FoundationDataElements
             identity: 'foundation.own-session-projection.client', source: 'GF-04B own-session projection',
             use: 'optional authenticated holder client label'));
         $registry->register(new DataElement('own_session_projection', 'current', 'normal',
-            identity: 'foundation.own-session-projection.current', baselineHistory: [
-                ['version' => 1, 'classification' => 'sensitive', 'provenance' => 'GF-04B initial marker'],
-                ['version' => 2, 'classification' => 'normal', 'provenance' => 'GF-04B exact own-session safe projection'],
-            ], source: 'GF-04B own-session projection', use: 'current authenticated Session marker'));
+            identity: 'foundation.own-session-projection.current',
+            source: 'GF-04B own-session projection', use: 'current authenticated Session marker'));
         foreach (['id', 'event', 'session', 'recorded_at'] as $field) {
-            self::registerSafeProjection($registry, 'own_security_activity_projection', $field, false);
+            self::registerSafeProjection($registry, 'own_security_activity_projection', $field);
         }
         // Safe management summaries contain no protected source snapshot, actor, reason,
         // secret or subject data. Exact current management/review authority still gates them.
@@ -1159,23 +1157,21 @@ final class FoundationDataElements
         foreach (['version', 'event', 'recorded_at'] as $field) {
             self::registerSafeProjection($registry, 'classification_history_projection', $field);
         }
-        self::registerSafeProjection($registry, 'remaining_clearance_source_projection', 'id', false);
+        self::registerSafeProjection($registry, 'remaining_clearance_source_projection', 'id');
         foreach (['version', 'action', 'effective_at'] as $field) {
-            self::registerSafeProjection($registry, 'authority_history_projection', $field, false);
+            self::registerSafeProjection($registry, 'authority_history_projection', $field);
         }
 
         return $registry;
     }
 
-    private static function registerSafeProjection(DataElementRegistry $registry, string $resource, string $field,
-        bool $reclassified = true): void
+    private static function registerSafeProjection(DataElementRegistry $registry, string $resource, string $field): void
     {
         $identity = 'foundation.'.str_replace('_', '-', $resource).'.'.str_replace('_', '-', $field);
-        $history = $reclassified ? [
-            ['version' => 1, 'classification' => 'sensitive', 'provenance' => 'GF-04B initial projection'],
-            ['version' => 2, 'classification' => 'normal', 'provenance' => 'GF-04B exact authorized safe summary'],
-        ] : [];
-        $registry->register(new DataElement($resource, $field, 'normal', identity: $identity, baselineHistory: $history,
+        // A bounded projection is a distinct semantic field. It is classified
+        // from its first registration, rather than recording a downgrade of its
+        // protected source field.
+        $registry->register(new DataElement($resource, $field, 'normal', identity: $identity,
             source: 'GF-04B bounded management projection', use: 'authorized safe summary '.$resource.'.'.$field));
     }
 
