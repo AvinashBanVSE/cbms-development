@@ -26,11 +26,19 @@ final readonly class OperationalCopyRemovalOutcomeEvidence
         public ?string $retentionPolicyCode,
         public string $disposalEvidenceFingerprint,
         public string $mandatoryAuditEvidenceReference,
+        public int $revalidatedTargetVersion,
+        public ?bool $currentAuthorityVerified,
+        public ?bool $targetVersionCurrent,
+        public ?bool $retentionAndLawfulPurposeVerified,
+        public ?bool $preservationCoverageClear,
+        public ?bool $dependenciesClear,
+        public ?bool $archiveStillVerified,
+        public ?bool $offboardingWindowStillCompleted,
         public ?bool $removalConfirmed,
         public string $outcomeEvidenceReference,
         public DateTimeImmutable $occurredAt,
     ) {
-        if ($expectedTargetVersion < 1
+        if ($expectedTargetVersion < 1 || $revalidatedTargetVersion < 1
             || preg_match('/^[a-f0-9]{64}$/D', $verifiedArchiveFingerprint) !== 1
             || preg_match('/^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$/D', $recordPurposeCode) !== 1
             || ($retentionPolicyCode !== null

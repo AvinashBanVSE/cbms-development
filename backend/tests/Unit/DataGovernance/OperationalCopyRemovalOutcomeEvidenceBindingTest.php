@@ -56,6 +56,14 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
 
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $outcome);
         self::assertContains($requiredWindowReference, $work->versionReferences);
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches(
+                $work, $plan, $this->outcome($plan, ['offboardingWindowStillCompleted' => false]),
+            );
+            self::fail('A no longer completed offboarding window was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
 
         $workWithoutWindow = new ControlledGovernanceWork(
             $work->workId,
@@ -94,6 +102,13 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             ['retentionPolicyCode' => 'retention.other'],
             ['disposalEvidenceFingerprint' => str_repeat('d', 64)],
             ['mandatoryAuditEvidenceReference' => 'audit:tampered-copy-removal'],
+            ['revalidatedTargetVersion' => $plan->expectedTargetVersion + 1],
+            ['currentAuthorityVerified' => false],
+            ['targetVersionCurrent' => null],
+            ['retentionAndLawfulPurposeVerified' => false],
+            ['preservationCoverageClear' => null],
+            ['dependenciesClear' => false],
+            ['archiveStillVerified' => false],
             ['removalConfirmed' => false],
             ['removalConfirmed' => null],
         ] as $changes) {
@@ -205,6 +220,14 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             'retentionPolicyCode' => $plan->retentionPolicyCode,
             'disposalEvidenceFingerprint' => $plan->disposalEvidenceFingerprint,
             'mandatoryAuditEvidenceReference' => $plan->mandatoryAuditEvidenceReference,
+            'revalidatedTargetVersion' => $plan->expectedTargetVersion,
+            'currentAuthorityVerified' => true,
+            'targetVersionCurrent' => true,
+            'retentionAndLawfulPurposeVerified' => true,
+            'preservationCoverageClear' => true,
+            'dependenciesClear' => true,
+            'archiveStillVerified' => true,
+            'offboardingWindowStillCompleted' => $plan->closureRelated ? true : null,
             'removalConfirmed' => true,
             'outcomeEvidenceReference' => 'evidence:copy-removal-1',
             'occurredAt' => new DateTimeImmutable('2026-01-02T00:00:00Z'),

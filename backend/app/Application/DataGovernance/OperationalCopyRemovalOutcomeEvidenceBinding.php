@@ -60,6 +60,16 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             || $outcome->retentionPolicyCode !== $plan->retentionPolicyCode
             || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
             || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $plan->mandatoryAuditEvidenceReference)
+            || $outcome->revalidatedTargetVersion !== $plan->expectedTargetVersion
+            || $outcome->currentAuthorityVerified !== true
+            || $outcome->targetVersionCurrent !== true
+            || $outcome->retentionAndLawfulPurposeVerified !== true
+            || $outcome->preservationCoverageClear !== true
+            || $outcome->dependenciesClear !== true
+            || $outcome->archiveStillVerified !== true
+            || ($plan->closureRelated
+                ? $outcome->offboardingWindowStillCompleted !== true
+                : $outcome->offboardingWindowStillCompleted !== null)
             || $outcome->removalConfirmed !== true
             || $outcome->occurredAt < $plan->sourceCutoff
             || array_filter(
