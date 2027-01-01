@@ -21,5 +21,8 @@ final readonly class ServiceProviderMigrationOutcomePlan
         public bool $destinationIsCurrentProvider,
         public bool $formerProviderAccessIsFenced,
         public bool $continuityEvidenceIsComplete,
+        public ?CanonicalIdentifier $priorFailedAttemptId = null,
+        public ?string $priorFailureEvidenceReference = null,
+        public ?string $priorFailureAuditEvidenceReference = null,
     ) {}
 }

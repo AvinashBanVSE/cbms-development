@@ -81,6 +81,37 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
         }
     }
 
+    public function test_retry_outcome_preserves_and_binds_prior_failure_lineage(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $organization = CanonicalIdentifier::generate();
+        $source = CanonicalIdentifier::generate();
+        $destination = CanonicalIdentifier::generate();
+        $priorAttempt = CanonicalIdentifier::generate();
+        $priorFailure = 'evidence:migration-failure-2';
+        $priorAudit = 'audit:migration-failure-2';
+        $migration = new ServiceProviderMigrationPlan(
+            $operation, $organization, $source, $destination, 8,
+            'evidence:migration-continuity-2', 'audit:migration-request-2',
+            true, true, true, true, true, true, true, true, true, true,
+            $priorAttempt, $priorFailure, $priorAudit,
+        );
+        $evidence = new ServiceProviderMigrationOutcomeEvidence(
+            $operation, $organization, $source, $destination, 8, 9, $destination,
+            true, true, true, true, true, true, true, true,
+            'evidence:migration-outcome-2', 'audit:migration-outcome-2',
+            $priorAttempt, $priorFailure, $priorAudit,
+        );
+        $outcome = ServiceProviderMigrationOutcomeLifecycle::confirmCutover(
+            $operation, $organization, $source, $destination, 8, $evidence,
+        );
+
+        ServiceProviderMigrationOutcomeBinding::assertMatches($migration, $outcome, $evidence);
+        self::assertSame($priorAttempt, $outcome->priorFailedAttemptId);
+        self::assertSame($priorFailure, $outcome->priorFailureEvidenceReference);
+        self::assertSame($priorAudit, $outcome->priorFailureAuditEvidenceReference);
+    }
+
     /** @return array{ServiceProviderMigrationPlan, ServiceProviderMigrationOutcomeEvidence} */
     private function migrationAndEvidence(): array
     {

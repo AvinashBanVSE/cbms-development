@@ -27,6 +27,9 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
         public ?bool $auditAvailable,
         public string $outcomeEvidenceReference,
         public string $mandatoryAuditEvidenceReference,
+        public ?CanonicalIdentifier $priorFailedAttemptId = null,
+        public ?string $priorFailureEvidenceReference = null,
+        public ?string $priorFailureAuditEvidenceReference = null,
     ) {}
 
     public function confirmsCutoverFor(
@@ -35,6 +38,9 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
         CanonicalIdentifier $sourceProviderId,
         CanonicalIdentifier $destinationProviderId,
         int $expectedRelationshipVersion,
+        ?CanonicalIdentifier $priorFailedAttemptId = null,
+        ?string $priorFailureEvidenceReference = null,
+        ?string $priorFailureAuditEvidenceReference = null,
     ): bool {
         return $this->operationId->value === $operationId->value
             && $this->organizationId->value === $organizationId->value
@@ -53,6 +59,15 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
             && $this->commercialAndFinancialProvenancePreserved === true
             && $this->auditAvailable === true
             && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->outcomeEvidenceReference) === 1
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1
+            && $this->priorFailedAttemptId?->value === $priorFailedAttemptId?->value
+            && $this->priorFailureEvidenceReference === $priorFailureEvidenceReference
+            && $this->priorFailureAuditEvidenceReference === $priorFailureAuditEvidenceReference
+            && (($this->priorFailedAttemptId === null && $this->priorFailureEvidenceReference === null && $this->priorFailureAuditEvidenceReference === null)
+                || ($this->priorFailedAttemptId !== null
+                    && $this->priorFailureEvidenceReference !== null
+                    && $this->priorFailureAuditEvidenceReference !== null
+                    && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->priorFailureEvidenceReference) === 1
+                    && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->priorFailureAuditEvidenceReference) === 1));
     }
 }

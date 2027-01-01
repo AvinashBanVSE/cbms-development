@@ -16,6 +16,7 @@ final class ServiceProviderMigrationRetryLifecycle
         ServiceProviderMigrationEvidence $freshEvidence,
     ): ServiceProviderMigrationPlan {
         if ($retryOperationId->value === $failurePlan->attemptId->value
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $failurePlan->failureEvidenceReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $failurePlan->mandatoryAuditEvidenceReference) !== 1
             || ! $failurePlan->preservesPriorRelationship
             || ! $failurePlan->keepsDestinationNonAuthoritative
@@ -24,13 +25,36 @@ final class ServiceProviderMigrationRetryLifecycle
             throw new InvalidArgumentException('Service Provider migration retry is not eligible.');
         }
 
-        return ServiceProviderMigrationLifecycle::plan(
+        $plan = ServiceProviderMigrationLifecycle::plan(
             $retryOperationId,
             $failurePlan->organizationId,
             $failurePlan->sourceProviderId,
             $failurePlan->destinationProviderId,
             $failurePlan->expectedRelationshipVersion,
             $freshEvidence,
+        );
+
+        return new ServiceProviderMigrationPlan(
+            $plan->operationId,
+            $plan->organizationId,
+            $plan->sourceProviderId,
+            $plan->destinationProviderId,
+            $plan->expectedRelationshipVersion,
+            $plan->migrationContinuityEvidenceReference,
+            $plan->mandatoryAuditEvidenceReference,
+            $plan->preservesBusinessIdentityOwnershipAndStructure,
+            $plan->requiresAtomicRelationshipCutover,
+            $plan->requiresFormerProviderAccessFence,
+            $plan->requiresPriorStatePreservationOnFailedCutover,
+            $plan->requiresOutcomeReconciliationBeforeRetry,
+            $plan->preservesSupportTicketIdentityConversationAndSlaHistory,
+            $plan->requiresEligibleSupportTicketHandover,
+            $plan->requiresSupportRelationshipGenerationFencing,
+            $plan->requiresPendingSupportWorkRevalidation,
+            $plan->excludesRestrictedSupportDataFromHandover,
+            $failurePlan->attemptId,
+            $failurePlan->failureEvidenceReference,
+            $failurePlan->mandatoryAuditEvidenceReference,
         );
     }
 }
