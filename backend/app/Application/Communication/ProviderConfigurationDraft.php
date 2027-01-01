@@ -148,8 +148,13 @@ final readonly class ProviderConfigurationDraft
                 self::assertSafeValue($item);
             } elseif (! is_string($item) && ! is_int($item) && ! is_bool($item) && $item !== null) {
                 throw new InvalidArgumentException('Invalid provider configuration detail.');
-            } elseif (is_string($item) && preg_match('/[a-z][a-z0-9+.-]*:\/\//i', $item) === 1) {
-                throw new InvalidArgumentException('Provider endpoints are not accepted in configuration metadata.');
+            } elseif (is_string($item)) {
+                if (! mb_check_encoding($item, 'UTF-8')) {
+                    throw new InvalidArgumentException('Invalid provider configuration detail.');
+                }
+                if (preg_match('/[a-z][a-z0-9+.-]*:\/\//i', $item) === 1) {
+                    throw new InvalidArgumentException('Provider endpoints are not accepted in configuration metadata.');
+                }
             }
         }
     }
