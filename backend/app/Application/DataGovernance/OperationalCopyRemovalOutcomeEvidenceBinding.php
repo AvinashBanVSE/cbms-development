@@ -33,11 +33,21 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             $requiredReferences[] = 'offboarding_window:'.$plan->offboardingWindowFingerprint;
         }
 
+        if ($work->targetScope === null) {
+            throw new InvalidArgumentException('Operational copy removal outcome does not match registered work.');
+        }
+        $expectedSelectionFingerprint = OperationalCopyRemovalWorkRegistration::selectionFingerprint(
+            $plan,
+            $work->sourceScope,
+            $work->targetScope,
+        );
+
         if ($work->kind !== GovernanceWorkKind::OperationalCopyRemoval
             || $work->logicalOperationId->value !== $plan->operationId->value
             || $work->sourceScope->key() !== $plan->targetLogicalReference->key()
             || $work->targetScope?->key() !== $plan->targetReference->key()
             || $work->sourceCutoff != $plan->sourceCutoff
+            || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $outcome->operationId->value !== $plan->operationId->value
             || $outcome->targetReference->key() !== $plan->targetReference->key()
             || $outcome->targetLogicalReference->key() !== $plan->targetLogicalReference->key()

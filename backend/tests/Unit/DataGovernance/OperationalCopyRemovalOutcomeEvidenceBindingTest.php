@@ -101,6 +101,26 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
                 self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
             }
         }
+
+        $tamperedWork = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            hash('sha256', 'different operational copy selection'),
+            $work->authorityEvidenceReference,
+            $work->versionReferences,
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($tamperedWork, $plan, $this->outcome($plan));
+            self::fail('Outcome for work with a changed registered copy selection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
     }
 
     public function test_outcome_predating_the_archive_source_cutoff_is_rejected(): void
