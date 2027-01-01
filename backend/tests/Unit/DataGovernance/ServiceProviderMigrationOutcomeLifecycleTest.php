@@ -28,6 +28,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
         self::assertTrue($plan->destinationIsCurrentProvider);
         self::assertTrue($plan->formerProviderAccessIsFenced);
         self::assertTrue($plan->continuityEvidenceIsComplete);
+        self::assertSame('evidence:migration-continuity-1', $plan->migrationContinuityEvidenceReference);
         self::assertSame('audit:migration-outcome-1', $plan->mandatoryAuditEvidenceReference);
     }
 
@@ -44,6 +45,10 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
             $this->outcome(
                 $operation, $organization, $source, $destination, $version,
                 mandatoryAuditEvidenceReference: 'unsafe audit reference',
+            ),
+            $this->outcome(
+                $operation, $organization, $source, $destination, $version,
+                migrationContinuityEvidenceReference: 'unsafe continuity reference',
             ),
         ] as $evidence) {
             try {
@@ -98,6 +103,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
         ?int $actualVersion = null,
         bool $continuityVerified = true,
         string $mandatoryAuditEvidenceReference = 'audit:migration-outcome-1',
+        string $migrationContinuityEvidenceReference = 'evidence:migration-continuity-1',
     ): ServiceProviderMigrationOutcomeEvidence {
         return new ServiceProviderMigrationOutcomeEvidence(
             $operation,
@@ -105,6 +111,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
             $source,
             $destination,
             $version,
+            $migrationContinuityEvidenceReference,
             $actualVersion ?? $version + 1,
             $actualProvider ?? $destination,
             $cutoverCommitted,

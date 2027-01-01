@@ -38,6 +38,7 @@ final class ServiceProviderMigrationOutcomeLifecycle
             $sourceProviderId,
             $destinationProviderId,
             $expectedRelationshipVersion,
+            $evidence->migrationContinuityEvidenceReference,
             $evidence->actualRelationshipVersion,
             $evidence->outcomeEvidenceReference,
             $evidence->mandatoryAuditEvidenceReference,

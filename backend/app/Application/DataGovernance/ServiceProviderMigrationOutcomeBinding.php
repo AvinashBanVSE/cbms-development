@@ -26,6 +26,8 @@ final class ServiceProviderMigrationOutcomeBinding
             || $migration->sourceProviderId->value !== $outcome->sourceProviderId->value
             || $migration->destinationProviderId->value !== $outcome->destinationProviderId->value
             || $migration->expectedRelationshipVersion !== $outcome->expectedRelationshipVersion
+            || ! hash_equals($migration->migrationContinuityEvidenceReference, $outcome->migrationContinuityEvidenceReference)
+            || ! hash_equals($outcome->migrationContinuityEvidenceReference, $evidence->migrationContinuityEvidenceReference)
             || $outcome->actualRelationshipVersion !== $evidence->actualRelationshipVersion
             || ! hash_equals($outcome->outcomeEvidenceReference, $evidence->outcomeEvidenceReference)
             || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $evidence->mandatoryAuditEvidenceReference)

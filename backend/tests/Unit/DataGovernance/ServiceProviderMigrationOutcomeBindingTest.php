@@ -67,7 +67,8 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
             [$otherPlan, $outcome, $evidence],
             [$migration, new ServiceProviderMigrationOutcomePlan(
                 $outcome->operationId, $outcome->organizationId, $outcome->sourceProviderId, $outcome->destinationProviderId,
-                $outcome->expectedRelationshipVersion, $outcome->actualRelationshipVersion, $outcome->outcomeEvidenceReference,
+                $outcome->expectedRelationshipVersion, 'evidence:tampered-continuity',
+                $outcome->actualRelationshipVersion, $outcome->outcomeEvidenceReference,
                 'audit:tampered-migration-outcome',
                 false, $outcome->formerProviderAccessIsFenced, $outcome->continuityEvidenceIsComplete,
             ), $evidence],
@@ -97,7 +98,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
             $priorAttempt, $priorFailure, $priorAudit,
         );
         $evidence = new ServiceProviderMigrationOutcomeEvidence(
-            $operation, $organization, $source, $destination, 8, 9, $destination,
+            $operation, $organization, $source, $destination, 8, 'evidence:migration-continuity-2', 9, $destination,
             true, true, true, true, true, true, true, true,
             'evidence:migration-outcome-2', 'audit:migration-outcome-2',
             $priorAttempt, $priorFailure, $priorAudit,
@@ -110,6 +111,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
         self::assertSame($priorAttempt, $outcome->priorFailedAttemptId);
         self::assertSame($priorFailure, $outcome->priorFailureEvidenceReference);
         self::assertSame($priorAudit, $outcome->priorFailureAuditEvidenceReference);
+        self::assertSame('evidence:migration-continuity-2', $outcome->migrationContinuityEvidenceReference);
     }
 
     /** @return array{ServiceProviderMigrationPlan, ServiceProviderMigrationOutcomeEvidence} */
@@ -120,7 +122,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
         $source = CanonicalIdentifier::generate();
         $destination = CanonicalIdentifier::generate();
         $evidence = new ServiceProviderMigrationOutcomeEvidence(
-            $operation, $organization, $source, $destination, 4, 5, $destination,
+            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1', 5, $destination,
             true, true, true, true, true, true, true, true, 'evidence:migration-outcome-1',
             'audit:migration-outcome-1',
         );
