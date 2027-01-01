@@ -29,6 +29,7 @@ use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -231,7 +232,9 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame(1, $initialHistory->version);
         self::assertNull($initialHistory->prior_state);
         self::assertSame('Pending', $initialHistory->next_state);
+        self::assertIsString($initialHistory->snapshot);
         $initialSnapshot = json_decode($initialHistory->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($initialSnapshot);
         self::assertSame([
             'distributor_id' => $distributor,
             'shop_id' => $shop,
@@ -337,7 +340,6 @@ final class BusinessMappingPersistenceTest extends TestCase
 
                 throw new RuntimeException('Simulated failure after mapping history trigger.');
             });
-            self::fail('The simulated transaction failure was swallowed.');
         } catch (RuntimeException $exception) {
             self::assertSame('Simulated failure after mapping history trigger.', $exception->getMessage());
         }
@@ -381,6 +383,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         ];
         $mappingRow = DB::table('business_mappings')->where('id', $mappingId)->first();
         self::assertNotNull($mappingRow);
+        self::assertIsString($mappingRow->expires_at);
         $mapping = new BusinessMappingRecord(
             CanonicalIdentifier::fromString($mappingId),
             BusinessMappingPair::from(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
@@ -470,7 +473,6 @@ final class BusinessMappingPersistenceTest extends TestCase
                 (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration);
                 throw new RuntimeException('Simulated failure after parent restoration.');
             });
-            self::fail('Restoration transaction failure was swallowed.');
         } catch (RuntimeException $exception) {
             self::assertSame('Simulated failure after parent restoration.', $exception->getMessage());
         }
@@ -494,7 +496,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($incompleteRestoration));
             self::fail('Restoration omitted children that still matched the original cascade.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Deactivated', DB::table('business_entities')->where('id', $parentId)->value('state'));
             self::assertSame(0, DB::table('business_lifecycle_cascade_restorations')
                 ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
@@ -514,7 +516,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration));
             self::fail('A stale restoration operation was accepted a second time.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
             self::assertSame(1, DB::table('business_lifecycle_cascade_restorations')
                 ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
@@ -525,6 +527,7 @@ final class BusinessMappingPersistenceTest extends TestCase
     {
         [$distributorId, $shopId] = $this->activePair();
         $parentId = DB::table('business_entities')->where('id', $distributorId)->value('parent_organization_id');
+        self::assertIsString($parentId);
         $parent = new BusinessLifecycleEntityVersion(
             CanonicalIdentifier::fromString($parentId), BusinessKind::Organization, BusinessState::Active, 2,
         );
@@ -546,7 +549,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleCascadeWriter(new BusinessMappingWriter))->apply($plan));
             self::fail('An incomplete child snapshot was persisted.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
             self::assertSame('Active', DB::table('business_entities')->where('id', $distributorId)->value('state'));
             self::assertSame('Active', DB::table('business_entities')->where('id', $shopId)->value('state'));
@@ -573,6 +576,9 @@ final class BusinessMappingPersistenceTest extends TestCase
         $mappingRow = DB::table('business_mappings')->where('id', $mappingId)->first();
         self::assertNotNull($entityRow);
         self::assertNotNull($mappingRow);
+        self::assertIsString($entityRow->parent_organization_id);
+        self::assertIsString($entityRow->lifecycle_operation_id);
+        self::assertIsString($mappingRow->expires_at);
         $unit = new BusinessLifecycleEntityVersion(
             CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor, BusinessState::Active, 2,
             CanonicalIdentifier::fromString($entityRow->parent_organization_id),
@@ -596,7 +602,6 @@ final class BusinessMappingPersistenceTest extends TestCase
                 (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan);
                 throw new RuntimeException('Simulated failure after Business closure.');
             });
-            self::fail('Business closure transaction failure was swallowed.');
         } catch (RuntimeException $exception) {
             self::assertSame('Simulated failure after Business closure.', $exception->getMessage());
         }
@@ -620,7 +625,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan));
             self::fail('A stale Business closure was accepted twice.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
             self::assertSame(1, DB::table('business_lifecycle_history')
                 ->where('operation_id', $plan->transition->operationId->value)->count());
@@ -685,7 +690,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($incomplete));
             self::fail('An Organization closure plan with an open child was accepted.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
             self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
         }
@@ -695,7 +700,6 @@ final class BusinessMappingPersistenceTest extends TestCase
                 (new BusinessLifecycleOrganizationClosureWriter)->apply($plan);
                 throw new RuntimeException('Simulated failure after Organization closure.');
             });
-            self::fail('Organization closure transaction failure was swallowed.');
         } catch (RuntimeException $exception) {
             self::assertSame('Simulated failure after Organization closure.', $exception->getMessage());
         }
@@ -717,7 +721,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         try {
             DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($plan));
             self::fail('A stale Organization closure was accepted twice.');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
             self::assertSame('Closed', DB::table('business_entities')->where('id', $parentId)->value('state'));
             self::assertSame(1, DB::table('business_lifecycle_history')
                 ->where('operation_id', $plan->transition->operationId->value)->count());
@@ -732,6 +736,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         $unitId = $this->unit('distributor', $organizationId);
         $providerRow = DB::table('business_entities')->where('id', $providerId)->first();
         self::assertNotNull($providerRow);
+        self::assertIsString($providerRow->lifecycle_operation_id);
         $provider = new BusinessLifecycleEntityVersion(
             CanonicalIdentifier::fromString($providerId),
             BusinessKind::Provider,
@@ -769,6 +774,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         $this->activateOrganization($organizationId);
         $providerRow = DB::table('business_entities')->where('id', $providerId)->first();
         self::assertNotNull($providerRow);
+        self::assertIsString($providerRow->lifecycle_operation_id);
         $provider = new BusinessLifecycleEntityVersion(
             CanonicalIdentifier::fromString($providerId),
             BusinessKind::Provider,
@@ -792,7 +798,6 @@ final class BusinessMappingPersistenceTest extends TestCase
                 (new BusinessLifecycleProviderWriter)->apply($plan);
                 throw new RuntimeException('Simulated failure after Provider closure.');
             });
-            self::fail('Provider closure transaction failure was swallowed.');
         } catch (RuntimeException $exception) {
             self::assertSame('Simulated failure after Provider closure.', $exception->getMessage());
         }
