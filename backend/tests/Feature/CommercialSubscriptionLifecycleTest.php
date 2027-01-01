@@ -22,21 +22,23 @@ use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionActivationBinding;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
-use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
-use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceBinding;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverBinding;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationDefinition;
+use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
+use App\Application\Commercial\CommercialSubscriptionRestorationBinding;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Application\Commercial\CommercialSubscriptionStore;
-use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceBinding;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\CommercialTrialConversionAcceptanceStore;
 use App\Application\Commercial\CommercialTrialConversionDefinition;
 use App\Application\Commercial\CommercialTrialRepeatEligibilityBinding;
+use App\Application\Commercial\DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionActivationEvidenceVerifier;
+use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -66,6 +68,95 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
     private array $operations = [];
 
     private ?string $deniedOperation = null;
+
+    public function test_trial_conversion_acceptance_is_immutable_and_bound_to_exact_trial_and_paid_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $trial = $store->createPending($this->definition(), $actor, 'create accepted conversion Trial');
+        $store->transition($trial, 1, CommercialSubscriptionState::Trial, $actor,
+            'activate accepted conversion Trial');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection();
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2030-01-01T00:00:00Z'),
+        );
+        $trialFingerprint = DB::table('commercial_subscriptions')->where('id', $trial->value)
+            ->value('accepted_terms_fingerprint');
+        self::assertIsString($trialFingerprint);
+        $binding = new CommercialTrialConversionAcceptanceBinding(
+            $trial, 2, $trialFingerprint, $replacement, $selection, $actor, 'acceptance:trial-paid-v1',
+        );
+        $acceptances = new CommercialTrialConversionAcceptanceStore($this);
+
+        $acceptance = $acceptances->record($binding, $actor, 'record accepted paid Trial conversion terms');
+        self::assertSame($acceptance->value,
+            $acceptances->record($binding, $actor, 'replay accepted paid Trial conversion terms')->value);
+        (new DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier)->verify($binding);
+        $converted = CommercialSubscriptionTestSupport::store(
+            $this,
+            trialConversionVerifier: new DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier,
+        )->scheduleTrialConversion(new CommercialTrialConversionDefinition(
+            $trial, 2, $replacement, $selection, 'acceptance:trial-paid-v1',
+        ), $actor, 'schedule the exactly accepted Trial conversion');
+        self::assertSame(CommercialSubscriptionState::PendingActivation->value,
+            DB::table('commercial_subscriptions')->where('id', $converted->value)->value('state'));
+
+        $changedReplacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer,
+            'organization:customer-1',
+            'commercial-account:customer-1',
+            'customer.base',
+            1,
+            $selection->snapshot(),
+            new DateTimeImmutable('2029-01-01T00:00:00Z'),
+            new DateTimeImmutable('2031-01-01T00:00:00Z'),
+        );
+        $changedBinding = new CommercialTrialConversionAcceptanceBinding(
+            $trial, 2, $trialFingerprint, $changedReplacement, $selection, $actor, 'acceptance:trial-paid-v1',
+        );
+        try {
+            $acceptances->record($changedBinding, $actor, 'reject changed accepted paid terms');
+            self::fail('A prior acceptance reference was rebound to changed paid terms.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion acceptance reference conflicts.', $exception->getMessage());
+        }
+        try {
+            (new DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier)->verify($changedBinding);
+            self::fail('Changed paid terms reused the prior Trial conversion acceptance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion acceptance evidence is unavailable.', $exception->getMessage());
+        }
+        $this->deniedOperation = 'commercial_subscriptions.convert_trial';
+        $deniedBinding = new CommercialTrialConversionAcceptanceBinding(
+            $trial, 2, $trialFingerprint, $replacement, $selection, $actor, 'acceptance:trial-paid-denied',
+        );
+        try {
+            $acceptances->record($deniedBinding, $actor, 'deny Trial conversion acceptance evidence');
+            self::fail('Unauthorized Trial conversion acceptance was persisted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial subscription renewal denied.', $exception->getMessage());
+        }
+        self::assertFalse(DB::table('commercial_trial_conversion_acceptances')
+            ->where('acceptance_reference', 'acceptance:trial-paid-denied')->exists());
+        $this->deniedOperation = null;
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        try {
+            $acceptances->record(new CommercialTrialConversionAcceptanceBinding(
+                $trial, 2, $trialFingerprint, $replacement, $selection, $actor, 'acceptance:expired-trial',
+            ), $actor, 'reject acceptance after Trial cutoff');
+            self::fail('A Trial conversion was accepted after the Trial term cutoff.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Trial conversion acceptance source is unavailable.', $exception->getMessage());
+        }
+    }
 
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
@@ -1443,7 +1534,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         self::assertSame('commercial-account:provider-target', $binding->toArray()['target_commercial_account_reference']);
         self::assertSame($replacement->termsFingerprint(), $binding->toArray()['target_terms_fingerprint']);
         self::assertSame('migration.acceptance.v1', $binding->toArray()['acceptance_reference']);
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(InvalidArgumentException::class);
         (new FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier)->verify($binding);
     }
 
@@ -1585,7 +1676,7 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
                 $source, 2, $replacement, $selection, 'migration.acceptance.overlap',
             ), $actor, 'reject overlapping provider migration');
             self::fail('Overlapping provider migration terms were scheduled.');
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial provider migration would overlap accepted source terms.', $exception->getMessage());
         }
         self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $source->value)->count());
