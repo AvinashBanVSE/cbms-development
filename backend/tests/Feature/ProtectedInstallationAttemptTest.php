@@ -145,6 +145,35 @@ final class ProtectedInstallationAttemptTest extends TestCase
         }
     }
 
+    public function test_begin_rejects_malformed_utf8_and_control_bytes_before_persisting_attempt_evidence(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        foreach ([
+            ['operator', "operator\nreference"],
+            ['operator', "operator\xFFreference"],
+            ['reason', "reason\rwith-break"],
+            ['reason', "reason\x00with-nul"],
+            ['reason', "reason\xFFinvalid-utf8"],
+            ['request', "request\tkey"],
+            ['request', "request\x00key"],
+            ['request', "request\xFFkey"],
+        ] as [$field, $value]) {
+            $operator = $field === 'operator' ? $value : 'operator-1';
+            $reason = $field === 'reason' ? $value : 'authorized isolated test';
+            $requestKey = $field === 'request' ? $value : 'request-1';
+            try {
+                $this->attempt()->begin($target, $operator, $reason, $requestKey, random_bytes(32));
+                self::fail('Malformed UTF-8 or control bytes were accepted in installation evidence.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Installation reference is unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('installation_controls')->where('target_id', $target->value)->count());
+        self::assertSame(0, DB::table('deployment_secrets')->where('target_id', $target->value)->count());
+        self::assertSame(0, DB::table('mandatory_audit')->where('context_key', $target->value)->count());
+    }
+
     public function test_begin_rejects_a_new_target_after_the_main_portal_singleton_exists(): void
     {
         $existingTarget = CanonicalIdentifier::generate();
