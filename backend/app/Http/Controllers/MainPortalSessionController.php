@@ -62,7 +62,8 @@ final class MainPortalSessionController extends Controller
             $this->string($data, 'secret'),
         );
 
-        return response()->json(['status' => $status]);
+        return response()->json(['status' => $status])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function restrictedAdmissionOptions(Request $request, string $target): JsonResponse
@@ -79,7 +80,7 @@ final class MainPortalSessionController extends Controller
             CanonicalIdentifier::fromString($this->string($data, 'account')),
             CanonicalIdentifier::fromString($this->string($data, 'flow')),
             $this->string($data, 'secret'),
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function completeRestrictedAdmission(Request $request, string $target): JsonResponse
@@ -177,7 +178,8 @@ final class MainPortalSessionController extends Controller
             $this->nullableString($data, 'mfa_code'),
         );
 
-        return response()->json(['status' => 'logged_out_all']);
+        return response()->json(['status' => 'logged_out_all'])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function logoutOthers(Request $request, string $target): JsonResponse
@@ -200,7 +202,8 @@ final class MainPortalSessionController extends Controller
             $this->nullableString($data, 'mfa_code'),
         );
 
-        return response()->json(['status' => 'logged_out_others']);
+        return response()->json(['status' => 'logged_out_others'])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function revokeOwn(Request $request, string $target): JsonResponse
@@ -226,7 +229,8 @@ final class MainPortalSessionController extends Controller
             $this->identifiers($data, 'sessions'),
         );
 
-        return response()->json(['status' => 'revoked', 'outcomes' => $outcomes]);
+        return response()->json(['status' => 'revoked', 'outcomes' => $outcomes])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function reportSuspicious(Request $request, string $target): JsonResponse
@@ -252,7 +256,8 @@ final class MainPortalSessionController extends Controller
             CanonicalIdentifier::fromString($this->string($data, 'suspicious_session')),
         );
 
-        return response()->json(['status' => 'reported', 'revocation' => $revocation]);
+        return response()->json(['status' => 'reported', 'revocation' => $revocation])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     /** @param array<mixed> $data */
