@@ -181,6 +181,32 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
             ->where('journal_kind', 'reversal')->count());
     }
 
+    public function test_one_full_chargeback_event_posts_exact_reversals_for_every_split_allocation_journal(): void
+    {
+        [$actor, $allocations] = $this->splitAllocatedPayment();
+        $this->registerMapping($actor);
+        $originals = array_map(fn (CanonicalIdentifier $allocation): CanonicalIdentifier => $this->postOriginalJournal($actor, $allocation->value), $allocations);
+        $chargeback = $this->chargeback($actor, $allocations[0]->value, 1500, 'chargeback:ledger-split-full');
+        $service = new CommercialPaymentReversalLedgerPostingService(
+            new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier),
+        );
+
+        $reversals = [];
+        foreach ($originals as $original) {
+            $reversal = $service->postReversal($original, $chargeback, $actor,
+                'post split allocation chargeback reversal');
+            self::assertSame($original->value, DB::table('commercial_ledger_journals')
+                ->where('id', $reversal->value)->value('linked_journal_id'));
+            self::assertSame($reversal->value, $service->postReversal($original, $chargeback, $actor,
+                'replay split allocation chargeback reversal')->value);
+            $reversals[] = $reversal->value;
+        }
+
+        self::assertCount(2, $reversals);
+        self::assertSame(2, DB::table('commercial_ledger_journals')->where('source_event_reference', $chargeback->value)
+            ->where('journal_kind', 'reversal')->count());
+    }
+
     public function test_rejects_reversal_without_full_payment_reversal_event(): void
     {
         [$actor, $allocation] = $this->allocatedPayment();
