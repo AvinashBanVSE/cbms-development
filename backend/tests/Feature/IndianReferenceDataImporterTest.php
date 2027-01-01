@@ -51,6 +51,18 @@ final class IndianReferenceDataImporterTest extends TestCase
         self::assertSame(hash('sha256', $csv), $batch->sourceDigest);
     }
 
+    public function test_csv_import_accepts_utf8_bom_without_changing_source_provenance(): void
+    {
+        $csv = "\xEF\xBB\xBFcode,label\r\n001,Fixture District\r\n";
+        $batch = (new IndianReferenceDataImporter)->importCsv(
+            'india.district', 4, 'synthetic-bom-source', $csv,
+        );
+
+        self::assertSame('001', $batch->records[0]->code);
+        self::assertSame('Fixture District', $batch->records[0]->label);
+        self::assertSame(hash('sha256', $csv), $batch->sourceDigest);
+    }
+
     public function test_csv_import_rejects_unknown_columns_and_malformed_rows(): void
     {
         $importer = new IndianReferenceDataImporter;
