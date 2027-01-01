@@ -13,6 +13,18 @@ namespace App\Domain\DataGovernance;
  */
 final class RetentionEvaluator
 {
+    public static function evaluateWithApplicability(
+        RetentionPolicyResolution $resolution,
+        RetentionEvaluationEvidence $evidence,
+    ): RetentionEvaluationOutcome {
+        return match ($resolution->outcome) {
+            RetentionPolicyResolutionOutcome::NoMatch,
+            RetentionPolicyResolutionOutcome::Indeterminate => RetentionEvaluationOutcome::Indeterminate,
+            RetentionPolicyResolutionOutcome::PolicyConflict => RetentionEvaluationOutcome::PolicyConflict,
+            RetentionPolicyResolutionOutcome::Resolved => self::evaluate($evidence),
+        };
+    }
+
     public static function evaluate(RetentionEvaluationEvidence $evidence): RetentionEvaluationOutcome
     {
         if ($evidence->policyConflict === true) {

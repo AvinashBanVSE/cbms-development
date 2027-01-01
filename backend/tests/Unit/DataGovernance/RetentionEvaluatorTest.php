@@ -5,9 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\DataGovernance;
 
 use App\Domain\DataGovernance\PreservationHoldCoverage;
+use App\Domain\DataGovernance\RetentionAnchor;
 use App\Domain\DataGovernance\RetentionEvaluationEvidence;
 use App\Domain\DataGovernance\RetentionEvaluationOutcome;
 use App\Domain\DataGovernance\RetentionEvaluator;
+use App\Domain\DataGovernance\RetentionMode;
+use App\Domain\DataGovernance\RetentionPeriod;
+use App\Domain\DataGovernance\RetentionPolicyDefinition;
+use App\Domain\DataGovernance\RetentionPolicyResolution;
+use App\Domain\DataGovernance\RetentionTimeUnit;
+use App\Shared\Identity\CanonicalIdentifier;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -82,6 +89,38 @@ final class RetentionEvaluatorTest extends TestCase
         );
     }
 
+    #[Test]
+    public function applicability_conflicts_and_missing_policies_cannot_become_disposal_eligibility(): void
+    {
+        self::assertSame(
+            RetentionEvaluationOutcome::PolicyConflict,
+            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::conflict(), $this->evidence()),
+        );
+        self::assertSame(
+            RetentionEvaluationOutcome::Indeterminate,
+            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::noMatch(), $this->evidence()),
+        );
+        self::assertSame(
+            RetentionEvaluationOutcome::Indeterminate,
+            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::indeterminate(), $this->evidence()),
+        );
+    }
+
+    #[Test]
+    public function resolved_applicability_still_requires_all_independent_evaluation_facts(): void
+    {
+        $resolution = RetentionPolicyResolution::resolved([$this->definition()]);
+
+        self::assertSame(
+            RetentionEvaluationOutcome::EligibleForFurtherEvaluation,
+            RetentionEvaluator::evaluateWithApplicability($resolution, $this->evidence()),
+        );
+        self::assertSame(
+            RetentionEvaluationOutcome::Indeterminate,
+            RetentionEvaluator::evaluateWithApplicability($resolution, $this->evidence(dependenciesResolved: null)),
+        );
+    }
+
     private function evidence(
         ?bool $policyResolved = true,
         ?bool $policyConflict = false,
@@ -101,6 +140,16 @@ final class RetentionEvaluatorTest extends TestCase
             $retentionComplete,
             $purposeEnded,
             $dependenciesResolved,
+        );
+    }
+
+    private function definition(): RetentionPolicyDefinition
+    {
+        return new RetentionPolicyDefinition(
+            CanonicalIdentifier::generate(), 'foundation', 'audit_events', 'purpose:audit', ['audit.events'],
+            'context:foundation', 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
+            RetentionMode::Finite, new RetentionPeriod(1, RetentionTimeUnit::ElapsedDays), null,
+            null, null, null, null, [], 'action:governed_review', ['policy-version:1'],
         );
     }
 }
