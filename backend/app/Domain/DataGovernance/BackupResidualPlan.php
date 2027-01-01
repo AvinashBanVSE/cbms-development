@@ -18,6 +18,7 @@ final readonly class BackupResidualPlan
         public string $lawfulDeadlineEvidenceReference,
         public string $authorizedSanitizationPathEvidenceReference,
         public string $residualAuditEvidenceReference,
+        public BackupResidualOutcome $outcome,
         public bool $normalAccessSuppressed,
         public bool $backupReusePrevented,
         public bool $backupResidualPending,
