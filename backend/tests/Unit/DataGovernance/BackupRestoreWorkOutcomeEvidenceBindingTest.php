@@ -39,6 +39,18 @@ final class BackupRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         BackupRestoreWorkOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
     }
 
+    public function test_negative_target_version_cannot_be_recorded_as_restore_outcome_evidence(): void
+    {
+        [$plan] = $this->registeredWork();
+
+        try {
+            $this->outcome($plan, ['expectedTargetVersion' => -1]);
+            self::fail('Negative target version was accepted as restore outcome evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup restore work outcome evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_changed_selection_or_unresolved_safety_facts_cannot_complete_work(): void
     {
         [$plan, $work] = $this->registeredWork();
