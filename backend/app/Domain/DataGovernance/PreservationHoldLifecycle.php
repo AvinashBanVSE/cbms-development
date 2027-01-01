@@ -24,7 +24,9 @@ final class PreservationHoldLifecycle
         DateTimeImmutable $reviewedAt,
         PreservationHoldReviewEvidence $evidence,
     ): PreservationHoldReviewPlan {
-        if ($reviewId->value === $holdId->value || $expectedHoldVersion < 1 || $evidence->reviewIsDue === false) {
+        if ($reviewId->value === $holdId->value || $expectedHoldVersion < 1
+            || ! $evidence->appliesTo($reviewId, $holdId, $expectedHoldVersion, $reviewedAt)
+            || $evidence->reviewIsDue === false) {
             throw new InvalidArgumentException('Preservation hold review is not eligible.');
         }
 
@@ -54,6 +56,9 @@ final class PreservationHoldLifecycle
         if ($amendmentId->value === $holdId->value || $expectedHoldVersion < 1
             || self::sameScope($previousScope, $newScope)
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reasonReference) !== 1
+            || ! $evidence->appliesTo(
+                $amendmentId, $holdId, $expectedHoldVersion, $previousScope, $newScope, $change, $reasonReference, $effectiveAt,
+            )
             || $evidence->currentAuthorityVerified !== true || $evidence->activeHoldVerified !== true
             || $evidence->affectedRecordsReviewed !== true
             || ($evidence->approvalRequired && $evidence->applicableApprovalSatisfied !== true)
@@ -98,7 +103,8 @@ final class PreservationHoldLifecycle
             || $evidence->impactedRecordsReviewed !== true
             || $evidence->overlappingHoldsReviewed !== true
             || ! is_string($evidence->reason)
-            || trim($evidence->reason) === '') {
+            || trim($evidence->reason) === ''
+            || preg_match('/[\x00-\x1F\x7F]/', $evidence->reason) === 1) {
             throw new InvalidArgumentException('Preservation hold release is not eligible.');
         }
 
