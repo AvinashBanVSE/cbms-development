@@ -20,6 +20,8 @@ final class BackupRestoreSafetyLifecycle
         DateTimeImmutable $evaluatedAt,
     ): BackupRestoreSafetyPlan {
         if (! $source->isQualified()
+            || $source->verification === null
+            || $evaluatedAt < $source->verification->verifiedAt
             || ($source->expiresAt !== null && $evaluatedAt >= $source->expiresAt)
             || ! self::isSafeRequiredText($destinationContext)
             || $expectedTargetVersion < 0

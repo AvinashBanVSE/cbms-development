@@ -163,6 +163,26 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         }
     }
 
+    public function test_restore_cannot_be_evaluated_before_the_source_manifest_was_verified(): void
+    {
+        $source = $this->verifiedManifest();
+        $operation = CanonicalIdentifier::generate();
+
+        try {
+            BackupRestoreSafetyLifecycle::plan(
+                $operation,
+                $source,
+                'tenant:original',
+                1,
+                $this->evidence($operation, $source, 'tenant:original', 1),
+                new DateTimeImmutable('2026-01-02T23:59:59Z'),
+            );
+            self::fail('Restore staging was evaluated before source verification completed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
+        }
+    }
+
     private function unverifiedManifest(): BackupRecoveryManifest
     {
         return new BackupRecoveryManifest(
