@@ -151,14 +151,22 @@ final readonly class CommercialCapacityReservation
             $seconds,
         ): string {
             SecurityChangeFence::acquire();
-            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
-            $subscriptionRow = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
-            if ($subscriptionRow === null) {
+            $scope = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 throw new InvalidArgumentException('Commercial capacity subscription is unavailable.');
             }
-            $account = $this->stringValue($this->rowValue($subscriptionRow, 'commercial_account_reference'),
+            $account = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
                 'Commercial account reference');
             CommercialEntitlementScopeLock::acquire($subjectReference, $account);
+            $subscriptionRow = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->lockForUpdate()->first();
+            if ($subscriptionRow === null
+                || $this->stringValue($this->rowValue($subscriptionRow, 'commercial_account_reference'),
+                    'Commercial account reference') !== $account) {
+                throw new InvalidArgumentException('Commercial capacity subscription is unavailable.');
+            }
+            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
             $effectiveLimit = $this->effectiveCapacityLimit(
                 $subscription, $subscriptionRow, $capacityReference, $capacity, $subjectReference,
             );
@@ -196,13 +204,22 @@ final readonly class CommercialCapacityReservation
             $attempt,
         ): void {
             SecurityChangeFence::acquire();
-            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
-            $account = DB::table('commercial_subscriptions')->where('id', $subscription->value)
-                ->where('subject_reference', $subjectReference)->value('commercial_account_reference');
-            if (! is_string($account) || $account === '') {
+            $scope = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 throw new InvalidArgumentException('Commercial capacity account binding is unavailable.');
             }
+            $account = $this->stringValue($this->rowValue($scope, 'commercial_account_reference'),
+                'Commercial capacity account');
             CommercialEntitlementScopeLock::acquire($subjectReference, $account);
+            $current = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->lockForUpdate()->first();
+            if ($current === null
+                || $this->stringValue($this->rowValue($current, 'commercial_account_reference'),
+                    'Commercial capacity account') !== $account) {
+                throw new InvalidArgumentException('Commercial capacity account binding is unavailable.');
+            }
+            $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
             $this->lockAttempt($attempt, $subjectReference);
             $this->reservations->convert($capacity->reservationReference, $allocation, $attempt);
             // The shared converter now holds the allocation lock. Roll the outer

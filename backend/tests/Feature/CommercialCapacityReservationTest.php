@@ -271,8 +271,24 @@ final class CommercialCapacityReservationTest extends TestCase implements Author
             self::assertStringContainsString('attempt binding', $error->getMessage());
         }
         self::assertFalse(DB::table('capacity_allocations')->where('attempt_id', $other->value)->exists());
+        $reservationOrder = [];
+        DB::listen(static function (QueryExecuted $query) use (&$reservationOrder): void {
+            if (str_contains($query->sql, 'pg_advisory_xact_lock')
+                && in_array('commercial-purchased-addon-entitlements:organization:capacity-1' . "\0"
+                    . 'commercial-account:capacity-1', $query->bindings, true)) {
+                $reservationOrder[] = 'scope-lock';
+            } elseif (str_contains($query->sql, 'commercial_catalogue_versions')) {
+                $reservationOrder[] = 'catalogue-read';
+            }
+        });
         $allocation = $reservation->reserve($subscription, 'capacity.users', 'organization:capacity-1',
             $attempt->value, 60);
+        $scopeLockIndex = array_search('scope-lock', $reservationOrder, true);
+        $catalogueReadIndex = array_search('catalogue-read', $reservationOrder, true);
+        self::assertIsInt($scopeLockIndex);
+        self::assertIsInt($catalogueReadIndex);
+        self::assertLessThan($catalogueReadIndex, $scopeLockIndex,
+            'Capacity eligibility must be read after entitlement scope serialization.');
 
         self::assertNotSame('', $allocation);
         self::assertSame($allocation, $reservation->reserve($subscription, 'capacity.users',
