@@ -93,6 +93,7 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         foreach ([
             $this->content($reference, 2, 'archive-data'),
             $this->content($reference, 1, 'altered-data'),
+            $this->content($reference, 1, 'altered-data', hash('sha256', 'archive-data')),
         ] as $invalidContent) {
             $reader = new FakeArchiveSegmentContentReader($invalidContent);
             try {
@@ -153,8 +154,12 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         );
     }
 
-    private function content(ObjectStorageReference $reference, int $version, string $payload): ObjectStorageRetrievedContent
-    {
+    private function content(
+        ObjectStorageReference $reference,
+        int $version,
+        string $payload,
+        ?string $reportedDigest = null,
+    ): ObjectStorageRetrievedContent {
         $stream = fopen('php://temp', 'w+b');
         fwrite($stream, $payload);
         rewind($stream);
@@ -165,7 +170,7 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
             $version,
             'version:'.$version,
             strlen($payload),
-            hash('sha256', $payload),
+            $reportedDigest ?? hash('sha256', $payload),
         );
     }
 }

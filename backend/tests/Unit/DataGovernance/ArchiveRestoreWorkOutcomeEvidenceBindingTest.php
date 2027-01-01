@@ -6,7 +6,6 @@ namespace Tests\Unit\DataGovernance;
 
 use App\Application\DataGovernance\ArchiveRestoreWorkOutcomeEvidenceBinding;
 use App\Application\DataGovernance\ArchiveRestoreWorkRegistration;
-use App\Domain\DataGovernance\ArchiveRestoreMode;
 use App\Domain\DataGovernance\ArchiveRestorePublicationPlan;
 use App\Domain\DataGovernance\ArchiveRestoreWorkOutcomeEvidence;
 use App\Domain\DataGovernance\GovernanceWorkScope;
@@ -27,6 +26,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         );
 
         ArchiveRestoreWorkOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
+        self::assertTrue(true);
     }
 
     public function test_changed_source_target_or_operation_outcome_cannot_complete_the_work(): void
@@ -74,13 +74,24 @@ final class ArchiveRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         }
     }
 
+    public function test_outcome_requires_the_qualified_destination_context(): void
+    {
+        $plan = $this->plan();
+
+        try {
+            $this->outcome($plan, ['destinationContext' => 'organization']);
+            self::fail('An unqualified restore destination was accepted as outcome evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive restore outcome evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     private function plan(): ArchiveRestorePublicationPlan
     {
         return new ArchiveRestorePublicationPlan(
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2, str_repeat('a', 64),
             'business', 'organization', new DateTimeImmutable('2026-01-01T00:00:00Z'),
-            'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery,
-            'recovery', 'record:exact', 'active', 7, 'evidence:restore-publication-1', true, true,
+            'organization:current', 'record:exact', 'active', 7, 'evidence:restore-publication-1', true, true,
         );
     }
 

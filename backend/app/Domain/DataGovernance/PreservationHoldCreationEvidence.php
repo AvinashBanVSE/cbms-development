@@ -31,6 +31,8 @@ final readonly class PreservationHoldCreationEvidence
         public ?bool $reviewDateVerified,
         public ?bool $mandatoryAuditAvailable,
         public string $mandatoryAuditEvidenceReference,
+        public ?string $ordinaryApprovalReference = null,
+        public ?string $urgentProtectiveContractReference = null,
     ) {}
 
     public function permitsEffectiveHoldFor(
@@ -53,6 +55,12 @@ final readonly class PreservationHoldCreationEvidence
             && $this->reviewAt == $reviewAt
             && $this->actorAuthorityVerified === true
             && $this->lawfulPurposeVerified === true
+            && ($this->ordinaryApprovalSatisfied === true
+                ? self::isSafeRequiredReference($this->ordinaryApprovalReference)
+                : $this->ordinaryApprovalReference === null)
+            && ($this->urgentProtectiveContractVerified === true
+                ? self::isSafeRequiredReference($this->urgentProtectiveContractReference)
+                : $this->urgentProtectiveContractReference === null)
             && ($this->ordinaryApprovalSatisfied === true || $this->urgentProtectiveContractVerified === true)
             && (! $this->crossContextAuthorizationRequired || $this->crossContextAuthorityVerified === true)
             && (! $this->scopeIsBroad || $this->broadScopeJustifiedAndBounded === true)
@@ -63,9 +71,10 @@ final readonly class PreservationHoldCreationEvidence
             && self::isSafeRequiredReference($this->mandatoryAuditEvidenceReference);
     }
 
-    private static function isSafeRequiredReference(string $reference): bool
+    private static function isSafeRequiredReference(?string $reference): bool
     {
-        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
+        return $reference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 
     private static function sameScope(PreservationHoldScope $left, PreservationHoldScope $right): bool

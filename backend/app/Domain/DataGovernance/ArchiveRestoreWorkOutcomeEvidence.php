@@ -25,7 +25,7 @@ final readonly class ArchiveRestoreWorkOutcomeEvidence
     ) {
         if ($sourceArchiveVersion < 1 || ($targetVersion !== null && $targetVersion < 0)
             || preg_match('/^[a-f0-9]{64}$/D', $sourceManifestFingerprint) !== 1
-            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $destinationContext) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $destinationContext) !== 1
             || ($targetIdentity !== null && trim($targetIdentity) === '')
             || ($targetState !== null && trim($targetState) === '')
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1) {

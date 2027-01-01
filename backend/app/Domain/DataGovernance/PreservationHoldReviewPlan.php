@@ -16,5 +16,6 @@ final readonly class PreservationHoldReviewPlan
         public int $expectedHoldVersion,
         public DateTimeImmutable $reviewedAt,
         public PreservationHoldReviewOutcome $outcome,
+        public ?string $mandatoryAuditEvidenceReference = null,
     ) {}
 }

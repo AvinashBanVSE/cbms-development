@@ -21,6 +21,8 @@ final readonly class PreservationHold
         public DateTimeImmutable $effectiveAt,
         public DateTimeImmutable $reviewAt,
         public string $mandatoryAuditEvidenceReference,
+        public ?string $ordinaryApprovalReference,
+        public ?string $urgentProtectiveContractReference,
         public PreservationHoldState $state,
     ) {}
 
@@ -68,6 +70,8 @@ final readonly class PreservationHold
             $effectiveAt,
             $reviewAt,
             $evidence->mandatoryAuditEvidenceReference,
+            $evidence->ordinaryApprovalReference,
+            $evidence->urgentProtectiveContractReference,
             PreservationHoldState::Active,
         );
     }

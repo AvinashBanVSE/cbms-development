@@ -24,6 +24,7 @@ final class PreservationHoldCreationTest extends TestCase
         self::assertSame(PreservationHoldState::Active, $hold->state);
         self::assertSame('case:case-1', $hold->caseReference);
         self::assertSame('audit:hold-create-1', $hold->mandatoryAuditEvidenceReference);
+        self::assertSame('approval:hold-create-1', $hold->ordinaryApprovalReference);
     }
 
     public function test_dynamic_scope_requires_its_registered_coverage_contract(): void
@@ -49,6 +50,7 @@ final class PreservationHoldCreationTest extends TestCase
         ]);
 
         self::assertSame(PreservationHoldState::Active, $hold->state);
+        self::assertSame('protective:hold-fast-path-1', $hold->urgentProtectiveContractReference);
     }
 
     public function test_missing_authority_purpose_scope_approval_or_audit_fails_closed(): void
@@ -168,6 +170,12 @@ final class PreservationHoldCreationTest extends TestCase
             'crossContextAuthorizationRequired' => false,
             'scopeIsBroad' => false,
         ], $overrides);
+        $ordinaryApprovalReference = $gates['ordinaryApprovalSatisfied'] === true
+            ? ($overrides['ordinaryApprovalReference'] ?? 'approval:hold-create-1')
+            : ($overrides['ordinaryApprovalReference'] ?? null);
+        $urgentProtectiveContractReference = $gates['urgentProtectiveContractVerified'] === true
+            ? ($overrides['urgentProtectiveContractReference'] ?? 'protective:hold-fast-path-1')
+            : ($overrides['urgentProtectiveContractReference'] ?? null);
 
         return new PreservationHoldCreationEvidence(
             $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
@@ -177,6 +185,8 @@ final class PreservationHoldCreationTest extends TestCase
             $gates['crossContextAuthorityVerified'], $gates['scopeIsBroad'], $gates['broadScopeJustifiedAndBounded'],
             $gates['registeredDynamicCoverageVerified'], $gates['reviewDateVerified'], $gates['mandatoryAuditAvailable'],
             $auditReference,
+            $ordinaryApprovalReference,
+            $urgentProtectiveContractReference,
         );
     }
 }
