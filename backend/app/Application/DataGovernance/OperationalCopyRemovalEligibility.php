@@ -20,9 +20,6 @@ use InvalidArgumentException;
  */
 final class OperationalCopyRemovalEligibility
 {
-    /**
-     * @param  array<string, bool|null>  $disposalEvidence
-     */
     public static function plan(
         CanonicalIdentifier $operationId,
         ObjectStorageReference $targetReference,
@@ -33,7 +30,7 @@ final class OperationalCopyRemovalEligibility
         ArchiveManifest $archive,
         bool $closureRelated,
         ?OffboardingWindowOutcome $offboardingWindow,
-        array $disposalEvidence,
+        OperationalCopyRemovalEvidence $evidence,
     ): OperationalCopyRemovalPlan {
         if ($targetKind === ObjectStorageObjectKind::Archive
             || $expectedTargetVersion < 1
@@ -43,7 +40,18 @@ final class OperationalCopyRemovalEligibility
             || ! $archive->isVerified()
             || ! $archive->containsLogicalReference($targetLogicalReference)
             || ($closureRelated && $offboardingWindow !== OffboardingWindowOutcome::CompletedForFurtherEvaluation)
-            || ! DisposalEligibility::eligible($purpose, $disposalEvidence)) {
+            || ! $evidence->matches(
+                $operationId,
+                $targetReference,
+                $targetLogicalReference,
+                $targetKind,
+                $expectedTargetVersion,
+                $archive,
+                $closureRelated,
+                $offboardingWindow,
+                $purpose,
+            )
+            || ! DisposalEligibility::eligible($purpose, $evidence->disposalEvidence)) {
             throw new InvalidArgumentException('Operational copy removal is not eligible.');
         }
 

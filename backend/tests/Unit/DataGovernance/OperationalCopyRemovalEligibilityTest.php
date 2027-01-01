@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\DataGovernance;
 
 use App\Application\DataGovernance\OperationalCopyRemovalEligibility;
+use App\Application\DataGovernance\OperationalCopyRemovalEvidence;
+use App\Application\DataGovernance\OperationalCopyRemovalPlan;
 use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageObjectKind;
 use App\Application\Storage\ObjectStorageReference;
@@ -24,7 +26,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
     {
         $archive = $this->verifiedArchive();
         $target = ObjectStorageReference::fromStrings('business', 'copy-1');
-        $plan = OperationalCopyRemovalEligibility::plan(
+        $plan = $this->plan(
             CanonicalIdentifier::generate(), $target, $this->logicalTarget(), ObjectStorageObjectKind::Original, 2,
             $this->purpose(), $archive, false, null, $this->disposalEvidence(),
         );
@@ -42,7 +44,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         foreach ([null, OffboardingWindowOutcome::NotElapsed, OffboardingWindowOutcome::AccessUnavailable,
             OffboardingWindowOutcome::PackageUnverified] as $outcome) {
             try {
-                OperationalCopyRemovalEligibility::plan(
+                $this->plan(
                     CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-1'),
                     $this->logicalTarget(),
                     ObjectStorageObjectKind::Original, 1, $this->purpose(), $this->verifiedArchive(), true,
@@ -54,7 +56,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             }
         }
 
-        $plan = OperationalCopyRemovalEligibility::plan(
+        $plan = $this->plan(
             CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-2'),
             $this->logicalTarget(),
             ObjectStorageObjectKind::Migrated, 3, $this->purpose(), $this->verifiedArchive(), true,
@@ -77,7 +79,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
 
         foreach ($calls as [$archive, $kind, $evidence]) {
             try {
-                OperationalCopyRemovalEligibility::plan(
+                $this->plan(
                     CanonicalIdentifier::generate(), $target, $this->logicalTarget(), $kind, 1,
                     $this->purpose(), $archive, false, null, $evidence,
                 );
@@ -92,7 +94,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
     {
         foreach ([[0, true], [1, false]] as [$version, $archiveEligible]) {
             try {
-                OperationalCopyRemovalEligibility::plan(
+                $this->plan(
                     CanonicalIdentifier::generate(), ObjectStorageReference::fromStrings('business', 'copy-1'),
                     $this->logicalTarget(),
                     ObjectStorageObjectKind::Replica, $version, $this->purpose($archiveEligible), $this->verifiedArchive(),
@@ -113,7 +115,7 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
             [$this->logicalTarget(), $this->purposeWithContexts(['unit']), $this->verifiedArchive()],
         ] as [$logicalTarget, $purpose, $archive]) {
             try {
-                OperationalCopyRemovalEligibility::plan(
+                $this->plan(
                     CanonicalIdentifier::generate(),
                     ObjectStorageReference::fromStrings('business', 'copy-1'),
                     $logicalTarget,
@@ -130,6 +132,71 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
                 self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
             }
         }
+    }
+
+    public function test_disposal_evidence_cannot_be_reused_for_another_copy_operation(): void
+    {
+        $archive = $this->verifiedArchive();
+        $operation = CanonicalIdentifier::generate();
+        $target = ObjectStorageReference::fromStrings('business', 'copy-1');
+        $logicalTarget = $this->logicalTarget();
+        $kind = ObjectStorageObjectKind::Original;
+        $version = 2;
+        $purpose = $this->purpose();
+        $evidence = $this->evidence(
+            $operation, $target, $logicalTarget, $kind, $version, $archive, false, null, $purpose, $this->disposalEvidence(),
+        );
+
+        try {
+            OperationalCopyRemovalEligibility::plan(
+                CanonicalIdentifier::generate(), $target, $logicalTarget, $kind, $version, $purpose,
+                $archive, false, null, $evidence,
+            );
+            self::fail('Disposal evidence for another removal operation was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
+        }
+    }
+
+    private function plan(
+        CanonicalIdentifier $operation,
+        ObjectStorageReference $target,
+        ObjectStorageLogicalReference $logicalTarget,
+        ObjectStorageObjectKind $kind,
+        int $version,
+        RecordPurpose $purpose,
+        ArchiveManifest $archive,
+        bool $closureRelated,
+        ?OffboardingWindowOutcome $offboardingWindow,
+        array $disposalEvidence,
+    ): OperationalCopyRemovalPlan {
+        return OperationalCopyRemovalEligibility::plan(
+            $operation, $target, $logicalTarget, $kind, $version, $purpose, $archive,
+            $closureRelated, $offboardingWindow,
+            $this->evidence(
+                $operation, $target, $logicalTarget, $kind, $version, $archive,
+                $closureRelated, $offboardingWindow, $purpose, $disposalEvidence,
+            ),
+        );
+    }
+
+    /** @param array<string, bool|null> $disposalEvidence */
+    private function evidence(
+        CanonicalIdentifier $operation,
+        ObjectStorageReference $target,
+        ObjectStorageLogicalReference $logicalTarget,
+        ObjectStorageObjectKind $kind,
+        int $version,
+        ArchiveManifest $archive,
+        bool $closureRelated,
+        ?OffboardingWindowOutcome $offboardingWindow,
+        RecordPurpose $purpose,
+        array $disposalEvidence,
+    ): OperationalCopyRemovalEvidence {
+        return new OperationalCopyRemovalEvidence(
+            $operation, $target, $logicalTarget, $kind, $version, $archive->archiveId, $archive->fingerprint(),
+            $closureRelated, $offboardingWindow, $purpose->code, $purpose->policyCode, $disposalEvidence,
+        );
     }
 
     private function archive(string $scope = 'business'): ArchiveManifest
