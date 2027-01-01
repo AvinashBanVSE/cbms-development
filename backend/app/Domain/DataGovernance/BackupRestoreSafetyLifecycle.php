@@ -28,6 +28,7 @@ final class BackupRestoreSafetyLifecycle
             $operationId,
             $source->backupId,
             $source->fingerprint(),
+            $evidence->reconciliationEvidenceReference,
             $source->cutoff,
             $source->scopeReference,
             $destinationContext,

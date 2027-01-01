@@ -14,6 +14,7 @@ final readonly class BackupRestoreSafetyPlan
         public CanonicalIdentifier $operationId,
         public CanonicalIdentifier $backupId,
         public string $manifestFingerprint,
+        public string $reconciliationEvidenceReference,
         public DateTimeImmutable $sourceCutoff,
         public string $sourceScopeReference,
         public string $destinationContext,
