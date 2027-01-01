@@ -134,8 +134,15 @@ final readonly class ProviderConfigurationDraft
     private static function assertSafeValue(array $value): void
     {
         foreach ($value as $key => $item) {
-            if (is_string($key) && self::containsProtectedKey($key)) {
-                throw new InvalidArgumentException('Protected provider material is not accepted in configuration metadata.');
+            if (is_string($key)) {
+                // Keep the application boundary consistent with PostgreSQL's persisted
+                // guard: normalized ASCII lookalikes must not hide protected key names.
+                if (! mb_check_encoding($key, 'UTF-8') || strlen($key) !== mb_strlen($key, 'UTF-8')) {
+                    throw new InvalidArgumentException('Invalid provider configuration detail key.');
+                }
+                if (self::containsProtectedKey($key)) {
+                    throw new InvalidArgumentException('Protected provider material is not accepted in configuration metadata.');
+                }
             }
             if (is_array($item)) {
                 self::assertSafeValue($item);
