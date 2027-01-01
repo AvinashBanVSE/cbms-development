@@ -1,0 +1,73 @@
+{
+  "protocol": "CBMS-PILOT-1",
+  "mode": "SHADOW_ONLY",
+  "allowExecution": false,
+  "repository": "AvinashBanVSE/cbms-development",
+  "branch": "governance/development-control",
+  "baseline": {
+    "main": "40a8596b3883f74fd19cc91920dbd6dffffac8cf",
+    "integration/a16-backend-consolidation": "51157e4608d0752123420328ef0e31832b37a5bd",
+    "development/codex-a": "0e843f5fa8b5f9d8b5fbee44f4a20ffb995bbad7",
+    "development/codex-c": "bc5a0b9e9946b1793c4129b9fdac162fbf45fd47",
+    "development/codex-d": "b1682e27dfe8746be4dc1dd8221360b650a9833d",
+    "development/codex-e": "6c5e9cc61d7cae506f39bbd17ef274440293a2b0",
+    "development/codex-f": "0b67463950fd4caf2ba250dc88d53d488f7b1b18"
+  },
+  "authority": "Owner retains decisions. Management may observe only. A coordinates shared files, migrations and integration. Existing governance and Status Register remain authoritative. This file grants no permissions. Never merge this branch.",
+  "rules": [
+    "No commands, code changes, pushes, Goal edits or developer messages from pilot records.",
+    "Use only an independently pinned revision. Reject unexpected issuer, target, branch, baseline, action or duplicate ID. Stale or unavailable observations must not block normal development.",
+    "Future activation requires separate owner approval, publisher identity enforcement and verified per-session opt-in. Receipt is not implementation. Require independent commit, change and test evidence before closure.",
+    "Escalate shared ownership, migration ordering and dependency conflicts to A for review. No automatic business, security, scope, release or deployment decisions."
+  ],
+  "queues": {
+    "A": {
+      "id": "PROBE-01-A",
+      "target": "A",
+      "ref": "development/codex-a",
+      "sha": "0e843f5fa8b5f9d8b5fbee44f4a20ffb995bbad7",
+      "scope": "GF-07A..GF-07F",
+      "action": "OBSERVE_ONLY",
+      "ack": null
+    },
+    "C": {
+      "id": "PROBE-01-C",
+      "target": "C",
+      "ref": "development/codex-c",
+      "sha": "bc5a0b9e9946b1793c4129b9fdac162fbf45fd47",
+      "scope": "GF-06A..GF-06E",
+      "action": "OBSERVE_ONLY",
+      "ack": null
+    },
+    "D": {
+      "id": "PROBE-01-D",
+      "target": "D",
+      "ref": "development/codex-d",
+      "sha": "b1682e27dfe8746be4dc1dd8221360b650a9833d",
+      "scope": "GF-01A..GF-05C",
+      "action": "OBSERVE_ONLY",
+      "ack": null
+    },
+    "E": {
+      "id": "PROBE-01-E",
+      "target": "E",
+      "ref": "development/codex-e",
+      "sha": "6c5e9cc61d7cae506f39bbd17ef274440293a2b0",
+      "scope": "GF-08A..GF-09D",
+      "action": "OBSERVE_ONLY",
+      "ack": null
+    },
+    "F": {
+      "id": "PROBE-01-F",
+      "target": "F",
+      "ref": "development/codex-f",
+      "sha": "0b67463950fd4caf2ba250dc88d53d488f7b1b18",
+      "scope": "GF-10A..GF-10D",
+      "action": "OBSERVE_ONLY",
+      "ack": null
+    }
+  },
+  "audit": [
+    "Pilot initialized. No developer acknowledgements or automated corrections claimed."
+  ]
+}
