@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\DataGovernance;
+
+use App\Application\Storage\ObjectStorageLogicalReference;
+use App\Application\Storage\ObjectStorageObjectKind;
+use App\Application\Storage\ObjectStorageReference;
+use App\Domain\DataGovernance\ArchiveManifest;
+use App\Domain\DataGovernance\OffboardingWindowOutcome;
+use App\Shared\DataGovernance\RecordPurpose;
+use App\Shared\Identity\CanonicalIdentifier;
+
+/** Resolved disposal facts bound to one exact operational-copy removal request. */
+final readonly class OperationalCopyRemovalEvidence
+{
+    /**
+     * @param  array<string, bool|null>  $disposalEvidence
+     */
+    public function __construct(
+        public CanonicalIdentifier $operationId,
+        public ObjectStorageReference $targetReference,
+        public ObjectStorageLogicalReference $targetLogicalReference,
+        public ObjectStorageObjectKind $targetKind,
+        public int $expectedTargetVersion,
+        public CanonicalIdentifier $archiveId,
+        public string $archiveFingerprint,
+        public bool $closureRelated,
+        public ?OffboardingWindowOutcome $offboardingWindow,
+        public string $purposeCode,
+        public ?string $policyCode,
+        public array $disposalEvidence,
+    ) {}
+
+    public function matches(
+        CanonicalIdentifier $operationId,
+        ObjectStorageReference $targetReference,
+        ObjectStorageLogicalReference $targetLogicalReference,
+        ObjectStorageObjectKind $targetKind,
+        int $expectedTargetVersion,
+        ArchiveManifest $archive,
+        bool $closureRelated,
+        ?OffboardingWindowOutcome $offboardingWindow,
+        RecordPurpose $purpose,
+    ): bool {
+        return $this->operationId->value === $operationId->value
+            && $this->targetReference->key() === $targetReference->key()
+            && $this->targetLogicalReference->key() === $targetLogicalReference->key()
+            && $this->targetKind === $targetKind
+            && $this->expectedTargetVersion === $expectedTargetVersion
+            && $this->archiveId->value === $archive->archiveId->value
+            && hash_equals($this->archiveFingerprint, $archive->fingerprint())
+            && $this->closureRelated === $closureRelated
+            && $this->offboardingWindow === $offboardingWindow
+            && $this->purposeCode === $purpose->code
+            && $this->policyCode === $purpose->policyCode;
+    }
+}
