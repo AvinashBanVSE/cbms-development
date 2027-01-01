@@ -622,6 +622,12 @@ final class CommercialCatalogueDefinitionStore
     private function assertProductReferencesExist(CommercialCatalogueDefinition $definition, string $stableReference): void
     {
         $product = CommercialProductDefinition::fromArray($definition->definition);
+        if ($product->restrictionReferences !== []) {
+            throw new InvalidArgumentException('Commercial Product restrictions have no registered evaluator.');
+        }
+        if ($product->overrideReferences !== []) {
+            throw new InvalidArgumentException('Commercial Product overrides have no registered evaluator.');
+        }
         if (in_array($stableReference, $product->compatibilityReferences, true)) {
             throw new InvalidArgumentException('Commercial product cannot be compatible with itself.');
         }
