@@ -254,6 +254,11 @@ final class AuthenticationSecurityTest extends TestCase
         );
         $operations = new AuthorizedMobileActivationOperations(app(CentralAuthorization::class));
         $at = new DateTimeImmutable('2026-12-31T12:00:00+00:00');
+        $this->denied(fn () => $operations->listCurrent(
+            $actor,
+            CanonicalIdentifier::generate(),
+            'proof-secret',
+        ), 'Mobile activation is unavailable.');
         $this->denied(fn () => $operations->activate(
             $actor,
             CanonicalIdentifier::generate(),
