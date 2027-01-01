@@ -34,10 +34,10 @@ final readonly class InitializationInventory
                 continue;
             }
             $effective = $effectiveValues[$definition->key] ?? $this->configuration->resolve($definition->key, $context);
-            if ($effective->key !== $definition->key || $effective->definitionVersion !== $definition->version) {
+            $this->validateCurrent($definition->key, $effective);
+            if ($effective->source === 'inherited' && $context === 'main') {
                 throw new InvalidArgumentException('Stale inventory setting.');
             }
-            $definition->validate($effective->value);
             $entries[] = [
                 'key' => $definition->key, 'owner' => $definition->owner, 'source' => $definition->source,
                 'type' => $definition->type, 'default' => $definition->default,
