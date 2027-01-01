@@ -122,7 +122,10 @@ final readonly class RecoveryNoticeProviderWorker
         }
 
         DB::transaction(function () use ($attempt, $inquiry, $connection, $result): void {
-            $current = $this->ledger->evidenceSnapshot($attempt);
+            // Another exact reconciliation may have closed the attempt while this
+            // provider inquiry was in flight. Let the ledger record idempotent or
+            // conflicting late evidence against that terminal result.
+            $current = $this->ledger->evidenceSnapshot($attempt, allowTerminalRecheck: true);
             if ($current['connection'] !== $connection->connectionId
                 || $current['version'] !== $connection->configurationVersion
                 || $current['inquiry']->attemptReference !== $inquiry->attemptReference
