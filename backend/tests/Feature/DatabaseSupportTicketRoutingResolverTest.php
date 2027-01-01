@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Support\DatabaseSupportTicketRoutingResolver;
+use App\Application\Support\SupportTicketContext;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -68,7 +69,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($unit->value, $evidence->affectedEntityReference);
         self::assertSame($provider->value, $evidence->providerReference);
         self::assertSame(3, $evidence->providerRelationshipVersion);
-        self::assertSame(\App\Application\Support\SupportTicketContext::Customer, $evidence->ticketContext);
+        self::assertSame(SupportTicketContext::Customer, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(
@@ -101,7 +102,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($provider->value, $evidence->originalProviderReference);
         self::assertSame($mainPortal->value, $evidence->providerReference);
         self::assertNull($evidence->providerRelationshipVersion);
-        self::assertSame(\App\Application\Support\SupportTicketContext::Provider, $evidence->ticketContext);
+        self::assertSame(SupportTicketContext::Provider, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(
@@ -132,7 +133,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($mainPortal->value, $evidence->originalProviderReference);
         self::assertSame($mainPortal->value, $evidence->providerReference);
         self::assertNull($evidence->providerRelationshipVersion);
-        self::assertSame(\App\Application\Support\SupportTicketContext::PlatformInternal, $evidence->ticketContext);
+        self::assertSame(SupportTicketContext::PlatformInternal, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketLedger;
-use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketState;
 use App\Application\Support\SupportTicketTriageAssessment;
 use App\Application\Support\SupportTicketUrgency;
@@ -73,8 +73,7 @@ final class SupportTicketLedgerTest extends TestCase
 
             self::assertSame(SupportTicketContext::Provider->value,
                 DB::table('support_tickets')->where('id', $ticket->value)->value('support_context_kind'));
-            foreach (DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->orderBy('revision')->get()
-                as $history) {
+            foreach (DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->orderBy('revision')->get() as $history) {
                 $snapshot = json_decode((string) $history->snapshot, true, flags: JSON_THROW_ON_ERROR);
                 self::assertSame(SupportTicketContext::Provider->value, $snapshot['support_context_kind']);
             }
