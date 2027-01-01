@@ -532,6 +532,19 @@ final class BusinessMappingPersistenceTest extends TestCase
             'Authorized Distributor closure', 'test:approved-closure', new DateTimeImmutable('2026-12-31T12:00:00Z'),
         );
 
+        try {
+            DB::transaction(function () use ($plan): void {
+                (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan);
+                throw new RuntimeException('Simulated failure after Business closure.');
+            });
+            self::fail('Business closure transaction failure was swallowed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after Business closure.', $exception->getMessage());
+        }
+        self::assertSame('Active', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+        self::assertSame('Active', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
+
         DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
@@ -540,6 +553,19 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame('Active', DB::table('business_entities')->where('id', $entityRow->parent_organization_id)->value('state'));
         self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
         self::assertNull(DB::table('business_mappings')->where('id', $mappingId)->value('parent_causation_operation_id'));
+        self::assertSame('Closed', DB::table('business_lifecycle_history')
+            ->where('operation_id', $plan->transition->operationId->value)->value('next_state'));
+        self::assertNull(DB::table('business_mapping_history')->where('mapping_id', $mappingId)
+            ->orderByDesc('version')->value('parent_causation_operation_id'));
+
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan));
+            self::fail('A stale Business closure was accepted twice.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+            self::assertSame(1, DB::table('business_lifecycle_history')
+                ->where('operation_id', $plan->transition->operationId->value)->count());
+        }
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
