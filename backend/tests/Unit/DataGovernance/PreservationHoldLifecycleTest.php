@@ -227,6 +227,20 @@ final class PreservationHoldLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function release_can_proceed_without_separate_approval_only_when_the_contract_says_it_is_not_required(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+        $plan = PreservationHoldLifecycle::planRelease(
+            $holdId,
+            7,
+            PreservationHoldState::Active,
+            $this->evidence($holdId, 7, approvalRequired: false, approvalSatisfied: null),
+        );
+
+        self::assertSame(PreservationHoldState::Released, $plan->to);
+    }
+
+    #[Test]
     public function unresolved_or_missing_release_checks_fail_closed(): void
     {
         $holdId = CanonicalIdentifier::generate();
@@ -238,6 +252,8 @@ final class PreservationHoldLifecycleTest extends TestCase
             $this->evidence($holdId, $version, approvalSatisfied: false),
             $this->evidence($holdId, $version, overlappingHoldsReviewed: null),
             $this->evidence($holdId, $version, overlappingHoldsReviewed: false),
+            $this->evidence($holdId, $version, impactedRecordsReviewed: null),
+            $this->evidence($holdId, $version, impactedRecordsReviewed: false),
             $this->evidence($holdId, $version, reason: null),
             $this->evidence($holdId, $version, reason: '   '),
             $this->evidence($holdId, $version, reason: "release\r\nforged-event"),
@@ -295,7 +311,9 @@ final class PreservationHoldLifecycleTest extends TestCase
         CanonicalIdentifier $holdId,
         int $version,
         ?bool $releaseAuthorityVerified = true,
+        bool $approvalRequired = true,
         ?bool $approvalSatisfied = true,
+        ?bool $impactedRecordsReviewed = true,
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
     ): PreservationHoldReleaseEvidence {
@@ -303,7 +321,9 @@ final class PreservationHoldLifecycleTest extends TestCase
             $holdId,
             $version,
             $releaseAuthorityVerified,
+            $approvalRequired,
             $approvalSatisfied,
+            $impactedRecordsReviewed,
             $overlappingHoldsReviewed,
             $reason,
         );
