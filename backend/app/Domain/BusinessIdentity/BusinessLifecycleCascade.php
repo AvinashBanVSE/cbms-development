@@ -38,7 +38,9 @@ final class BusinessLifecycleCascade
             'Business unit closure requires its exact structural Parent.',
         );
         self::requireOperationEvidence($actorReference, $reason, $operationId);
-        if (! $readinessEvidence->passesFor($unit->id, $operationId, $unit->version, $effectiveAt)) {
+        if (! $readinessEvidence->passesFor(
+            $unit->id, $operationId, $unit->version, $effectiveAt, $approvalReference,
+        )) {
             throw new InvalidArgumentException('Business closure readiness evidence is incomplete or mismatched.');
         }
 
@@ -106,7 +108,9 @@ final class BusinessLifecycleCascade
             throw new InvalidArgumentException('Organization closure is not permitted.');
         }
         self::requireOperationEvidence($actorReference, $reason, $operationId);
-        if (! $readinessEvidence->passesFor($parent->id, $operationId, $parent->version, $effectiveAt)) {
+        if (! $readinessEvidence->passesFor(
+            $parent->id, $operationId, $parent->version, $effectiveAt, $approvalReference,
+        )) {
             throw new InvalidArgumentException('Business closure readiness evidence is incomplete or mismatched.');
         }
 

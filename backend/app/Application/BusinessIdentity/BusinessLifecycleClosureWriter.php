@@ -35,6 +35,7 @@ final class BusinessLifecycleClosureWriter
                     $transition->operationId,
                     $transition->expectedVersion,
                     $plan->effectiveAt,
+                    $plan->approvalReference,
                 )) {
                 throw new InvalidArgumentException('Business closure evidence or target is invalid.');
             }
