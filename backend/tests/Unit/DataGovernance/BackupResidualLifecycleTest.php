@@ -255,7 +255,22 @@ final class BackupResidualLifecycleTest extends TestCase
             'authority:disposal-review-1',
         );
 
-        BackupResidualVerifiedDisposalBinding::assertCompletes($work, $pending, $this->verifiedDisposalEvidence($pending));
+        $evidence = $this->verifiedDisposalEvidence($pending);
+        $completed = BackupResidualVerifiedDisposalBinding::complete($work, $pending, $evidence);
+
+        self::assertSame(BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE, $completed->outcome);
+        self::assertFalse($completed->backupResidualPending);
+        self::assertFalse($completed->awaitingExternalVerification);
+        self::assertTrue($completed->destructionPerformed);
+        self::assertTrue($completed->verifiedDisposedWithinDefinedScope);
+        self::assertTrue($completed->normalAccessSuppressed);
+        self::assertTrue($completed->backupReusePrevented);
+        self::assertTrue($completed->commonDisposalGovernanceRequired);
+        self::assertSame($evidence->copyOutcomeEvidenceReference, $completed->verifiedDisposalEvidenceReference);
+        self::assertSame($evidence->copyOutcomeFingerprint, $completed->verifiedDisposalOutcomeFingerprint);
+        self::assertSame($evidence->verifiedAt, $completed->verifiedDisposedAt);
+        self::assertSame(BackupResidualOutcome::BACKUP_RESIDUAL_PENDING, $pending->outcome);
+        self::assertTrue($pending->backupResidualPending);
 
         foreach ([
             ['unresolvedCopyCount' => 1],
@@ -266,7 +281,7 @@ final class BackupResidualLifecycleTest extends TestCase
             ['destructionPerformed' => false],
         ] as $changes) {
             try {
-                BackupResidualVerifiedDisposalBinding::assertCompletes(
+                BackupResidualVerifiedDisposalBinding::complete(
                     $work, $pending, $this->verifiedDisposalEvidence($pending, $changes),
                 );
                 self::fail('Unverified or unresolved backup residual disposal completed common work.');

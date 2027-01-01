@@ -14,6 +14,38 @@ use InvalidArgumentException;
 /** Allows completion only for exact, fully verified residual disposal with no unresolved copies. */
 final class BackupResidualVerifiedDisposalBinding
 {
+    /** Materializes a factual completed record only after exact evidence validation. */
+    public static function complete(
+        ControlledGovernanceWork $work,
+        BackupResidualPlan $pending,
+        BackupResidualVerifiedDisposalEvidence $evidence,
+    ): BackupResidualPlan {
+        self::assertCompletes($work, $pending, $evidence);
+
+        return new BackupResidualPlan(
+            $pending->operationId,
+            $pending->backupId,
+            $pending->backupManifestFingerprint,
+            $pending->backupScopeReference,
+            $pending->backupCutoff,
+            $pending->suppressionMarkerEvidenceReference,
+            $pending->lawfulDeadlineEvidenceReference,
+            $pending->authorizedSanitizationPathEvidenceReference,
+            $pending->residualAuditEvidenceReference,
+            BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
+            true,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+            $evidence->copyOutcomeEvidenceReference,
+            $evidence->copyOutcomeFingerprint,
+            $evidence->verifiedAt,
+        );
+    }
+
     public static function assertCompletes(
         ControlledGovernanceWork $work,
         BackupResidualPlan $pending,

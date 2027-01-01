@@ -68,6 +68,9 @@ final class BackupResidualWorkRegistration
             $plan->authorizedSanitizationPathEvidenceReference,
             $plan->residualAuditEvidenceReference,
             $plan->outcome->value,
+            $plan->verifiedDisposalEvidenceReference,
+            $plan->verifiedDisposalOutcomeFingerprint,
+            $plan->verifiedDisposedAt?->format('Y-m-d\\TH:i:s.uP'),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

@@ -28,5 +28,8 @@ final readonly class BackupResidualPlan
         public bool $destructionPerformed,
         public bool $verifiedDisposedWithinDefinedScope,
         public bool $commonDisposalGovernanceRequired,
+        public ?string $verifiedDisposalEvidenceReference = null,
+        public ?string $verifiedDisposalOutcomeFingerprint = null,
+        public ?DateTimeImmutable $verifiedDisposedAt = null,
     ) {}
 }
