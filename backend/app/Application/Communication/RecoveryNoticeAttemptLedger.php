@@ -163,8 +163,8 @@ final class RecoveryNoticeAttemptLedger
         // it records the adapter result. That is still an external-effect boundary:
         // inquire by the exact attempt reference instead of leaving it stranded.
         $row = $this->lockAttempt($attempt);
-        if (! in_array($row['state'], [RecoveryNoticeAttemptState::Dispatching->value,
-            RecoveryNoticeAttemptState::AwaitingEvidence->value], true)) {
+        $state = RecoveryNoticeAttemptState::tryFrom($row['state']);
+        if ($state === null || ! $state->allowsProviderEvidenceReconciliation()) {
             throw new InvalidArgumentException('Recovery Notice evidence is not bound to an outstanding exact Attempt.');
         }
         $destination = DB::table('user_masters')->where('id', $row['account_id'])
