@@ -21,6 +21,7 @@ use App\Application\Commercial\CommercialPurchasedAddonDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
+use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
 use App\Application\Commercial\CommercialSubscriptionState;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -475,6 +476,88 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00+00:00'));
         self::assertSame(CommercialEntitlementEligibilityState::NotApplicable,
             (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.analytics')->state);
+    }
+
+    public function test_compatible_addon_survives_renewal_and_rejects_cross_context_lineage(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2029-12-31T23:59:00+00:00'));
+        [$actor, $subscription] = $this->subscriptionWithEntitlement();
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $entitlement = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.analytics', 1,
+            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+        ), $actor, 'register renewal-lineage Add-on Entitlement');
+        $catalogue->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish renewal-lineage Add-on Entitlement');
+        $entitlementId = DB::table('commercial_catalogues')->where('stable_reference', 'feature.analytics')->value('id');
+        self::assertIsString($entitlementId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($entitlementId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate renewal-lineage Add-on Entitlement');
+        $addonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.feature.analytics', 1,
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.entitled-plan', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.analytics', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false,
+                'minimum_quantity' => 1, 'maximum_quantity' => 1, 'stackable' => false],
+        ), $actor, 'register renewal-lineage feature Add-on');
+        $catalogue->transitionVersion($addonVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish renewal-lineage feature Add-on');
+        $addonId = DB::table('commercial_catalogues')->where('stable_reference', 'addon.feature.analytics')->value('id');
+        self::assertIsString($addonId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($addonId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate renewal-lineage feature Add-on');
+
+        $addons = new CommercialPurchasedAddonStore($this);
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:entitled-1', 'commercial-account:entitled-1',
+            'addon.feature.analytics', 1, 'addon:renewal-lineage:feature', $subscription, null,
+            ['terms_reference' => 'accepted.addon.renewal-lineage'],
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        ), $actor, 'create feature Add-on spanning base renewal');
+        $addons->transition($addon, 1, CommercialAddonState::Active,
+            $actor, 'activate feature Add-on spanning base renewal');
+
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $renewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $subscription,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer, 'organization:entitled-1', 'commercial-account:entitled-1',
+                'customer.entitled-plan', 1, ['terms_reference' => 'approved.renewal.v1'],
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'schedule compatible base renewal');
+        $this->travelTo(new DateTimeImmutable('2030-01-01T00:00:00+00:00'));
+        CommercialSubscriptionTestSupport::activate($subscriptions, $renewal, 1, $actor,
+            'activate compatible base renewal');
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($renewal, 'feature.analytics');
+        self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
+        self::assertSame([
+            'catalogue:1', 'product:1',
+            'addon:'.$addon->value.':addon.feature.analytics:1:1:entitlement:feature.analytics:1',
+        ], $resolved->sources);
+
+        (new CommercialAccountStore($this))->register(new CommercialAccountDefinition(
+            'commercial-account:other-entitled', 'main-portal:direct',
+        ), $actor, 'register unrelated renewal-lineage account');
+        $otherSubscription = $subscriptions->createPending(new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:other-entitled',
+            'commercial-account:other-entitled', 'customer.entitled-plan', 1,
+            ['terms_reference' => 'approved.other.v1'],
+            new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2031-01-01T00:00:00+00:00'),
+        ), $actor, 'create unrelated subscription for lineage boundary');
+        CommercialSubscriptionTestSupport::activate($subscriptions, $otherSubscription, 1, $actor,
+            'activate unrelated subscription for lineage boundary');
+        DB::table('commercial_subscriptions')->where('id', $renewal->value)->update([
+            'replaces_subscription_id' => $otherSubscription->value,
+        ]);
+
+        $this->expectExceptionMessage('Commercial subscription replacement lineage is unavailable.');
+        (new CommercialEntitlementEligibilityResolver)->resolve($renewal, 'feature.analytics');
     }
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */

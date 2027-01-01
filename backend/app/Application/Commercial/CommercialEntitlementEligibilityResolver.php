@@ -160,7 +160,6 @@ final class CommercialEntitlementEligibilityResolver
         string $entitlementReference,
         CarbonImmutable $when,
     ): array {
-        $subscriptionId = $this->stringValue($this->rowValue($subscription, 'id'), 'Subscription identity');
         $family = CommercialSubscriptionFamily::from($this->stringValue(
             $this->rowValue($subscription, 'family'), 'Subscription family'));
         $subject = $this->stringValue($this->rowValue($subscription, 'subject_reference'), 'Subscription subject');
@@ -169,6 +168,7 @@ final class CommercialEntitlementEligibilityResolver
         $productReference = $this->stringValue($this->rowValue($subscription, 'product_reference'),
             'Subscription Product reference');
         $productVersion = $this->integerValue($this->rowValue($subscription, 'product_version'));
+        $subscriptionLineage = $this->subscriptionLineage($subscription);
         $sources = [];
         $resolvedEntitlement = null;
         $resolvedEntitlementVersion = null;
@@ -176,14 +176,14 @@ final class CommercialEntitlementEligibilityResolver
         /** @var array<string,array{version:int,quantity:int,maximum:int,stackable:bool}> $stacked */
         $stacked = [];
 
-        foreach (DB::table('commercial_purchased_addons')->where('base_subscription_id', $subscriptionId)
+        foreach (DB::table('commercial_purchased_addons')->whereIn('base_subscription_id', $subscriptionLineage)
             ->where('subject_reference', $subject)->where('commercial_account_reference', $account)
             ->where('state', CommercialAddonState::Active->value)->where('effective_from', '<=', $when)
             ->where(static function (Builder $query) use ($when): void {
                 $query->whereNull('effective_until')->orWhere('effective_until', '>', $when);
             })->orderBy('addon_reference')->orderBy('addon_version')->orderBy('id')->get() as $row) {
             $addon = $this->purchasedAddonDefinition($row);
-            if ($addon->baseSubscription?->value !== $subscriptionId
+            if (! in_array($addon->baseSubscription?->value, $subscriptionLineage, true)
                 || ! in_array($addon->type->value, $product->allowedAddonTypes, true)) {
                 continue;
             }
@@ -270,6 +270,43 @@ final class CommercialEntitlementEligibilityResolver
             'version' => $resolvedEntitlementVersion,
             'conflict' => $conflict,
         ];
+    }
+
+    /** @return list<string> */
+    private function subscriptionLineage(object $subscription): array
+    {
+        $subject = $this->stringValue($this->rowValue($subscription, 'subject_reference'), 'Subscription subject');
+        $account = $this->stringValue($this->rowValue($subscription, 'commercial_account_reference'),
+            'Subscription commercial account');
+        $family = $this->stringValue($this->rowValue($subscription, 'family'), 'Subscription family');
+        $ids = [];
+        $seen = [];
+        $cursor = $subscription;
+        do {
+            $id = $this->stringValue($this->rowValue($cursor, 'id'), 'Subscription identity');
+            if (isset($seen[$id])) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $seen[$id] = true;
+            $ids[] = $id;
+            $parent = $this->rowValue($cursor, 'replaces_subscription_id');
+            if ($parent === null) {
+                break;
+            }
+            if (! is_string($parent) || $parent === '') {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $cursor = DB::table('commercial_subscriptions')->where('id', $parent)->first();
+            if ($cursor === null
+                || $this->stringValue($this->rowValue($cursor, 'subject_reference'), 'Subscription subject') !== $subject
+                || $this->stringValue($this->rowValue($cursor, 'commercial_account_reference'),
+                    'Subscription commercial account') !== $account
+                || $this->stringValue($this->rowValue($cursor, 'family'), 'Subscription family') !== $family) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+        } while (true);
+
+        return $ids;
     }
 
     private function purchasedAddonDefinition(object $row): CommercialPurchasedAddonDefinition
