@@ -40,7 +40,7 @@ final readonly class PendingBusinessMappingExpiry
             $now = $this->databaseNow();
             $candidates = DB::table('business_mappings')->where('state', BusinessMappingState::Pending->value)
                 ->where('expires_at', '<=', $now)
-                ->orderBy('distributor_id')->orderBy('shop_id')->orderBy('id')
+                ->orderBy('expires_at')->orderBy('id')
                 ->limit($limit)->get(['id', 'distributor_id', 'shop_id']);
             $expired = 0;
 
