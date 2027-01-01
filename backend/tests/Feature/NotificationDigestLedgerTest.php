@@ -113,6 +113,34 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         ));
     }
 
+    public function test_database_digest_composition_shares_the_authoritative_guard_for_admission_and_execution(): void
+    {
+        $occurrences = new class implements NotificationEventOccurrenceReader
+        {
+            public function forRegisteredConsumer(CanonicalIdentifier $occurrence, string $consumerReference): NotificationEventOccurrence
+            {
+                throw new InvalidArgumentException('The composition test must not resolve event facts.');
+            }
+        };
+        $consumers = new class implements NotificationRecipientSelectionConsumerResolver
+        {
+            public function forConsumer(string $consumerReference): NotificationRecipientSelectionService
+            {
+                throw new InvalidArgumentException('The composition test must not resolve recipient facts.');
+            }
+        };
+        $composition = NotificationDigestApplicationComposition::database(
+            $this, $occurrences, $consumers, 'notification.worker',
+        );
+        $ledgerGuard = (new \ReflectionProperty(NotificationDigestLedger::class, 'itemEligibility'))
+            ->getValue($composition->ledger);
+        $executionGuard = (new \ReflectionProperty(NotificationDigestExecution::class, 'itemEligibility'))
+            ->getValue($composition->execution);
+
+        self::assertInstanceOf(DatabaseNotificationDigestItemEligibilityGuard::class, $ledgerGuard);
+        self::assertSame($ledgerGuard, $executionGuard);
+    }
+
     public function test_digest_item_is_not_persisted_without_current_admission_evidence(): void
     {
         $ledger = new NotificationDigestLedger;
