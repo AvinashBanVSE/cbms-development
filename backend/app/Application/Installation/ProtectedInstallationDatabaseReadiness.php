@@ -37,7 +37,6 @@ final readonly class ProtectedInstallationDatabaseReadiness implements Protected
         'totp_challenge_state',
         'protected_root_identity',
         'installation_owner_setups',
-        'administrative_designations',
     ];
 
     public function assertReady(
