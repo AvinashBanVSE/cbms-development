@@ -46,7 +46,10 @@ final class MainPortalSessionControllerTest extends TestCase
             'account' => $account->value, 'identity' => $identity->value, 'user_code' => 'AB1234',
             'identifier_kind' => 'email', 'identifier' => 'owner@example.test', 'password' => 'secret',
             'mfa_code' => '123456', 'request_restricted_admission' => true,
-        ])->assertOk()->assertJson(['secret' => 'session-secret']);
+        ])->assertOk()->assertJson(['secret' => 'session-secret'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_restricted_admission_routes_list_and_complete_only_through_the_gateway(): void
@@ -80,7 +83,10 @@ final class MainPortalSessionControllerTest extends TestCase
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/restricted-admission/complete', [
             'account' => $account->value, 'flow' => $flow->value,
             'secret' => 'restricted-flow-secret', 'selected_session' => $selected->value,
-        ])->assertOk()->assertJsonPath('secret', 'session-secret');
+        ])->assertOk()->assertJsonPath('secret', 'session-secret')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_logout_and_own_session_routes_use_the_same_gateway_boundary(): void

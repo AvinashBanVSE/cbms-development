@@ -35,7 +35,10 @@ final class ProtectedConsoleOwnerRecoveryControllerTest extends TestCase
 
         $this->postJson('/api/v1/protected-console/'.$target->value.'/owner-recovery/begin', [
             'account' => $account->value, 'purpose' => 'admin-combined', 'reason' => 'Owner selected recovery',
-        ])->assertOk()->assertJsonPath('flow.id', $flow['id']->value)->assertJsonPath('flow.secret', 'restricted-flow-secret');
+        ])->assertOk()->assertJsonPath('flow.id', $flow['id']->value)->assertJsonPath('flow.secret', 'restricted-flow-secret')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/protected-console/'.$target->value.'/owner-recovery/restore', [
             'account' => $account->value, 'before' => 'Suspended', 'version' => 3,
             'reason' => 'Owner restored protected account',

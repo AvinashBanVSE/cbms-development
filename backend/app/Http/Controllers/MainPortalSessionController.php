@@ -43,7 +43,7 @@ final class MainPortalSessionController extends Controller
             $this->string($data, 'password'),
             $this->nullableString($data, 'mfa_code'),
             $request->boolean('request_restricted_admission'),
-        ));
+        ))->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function logout(Request $request, string $target): JsonResponse
@@ -98,7 +98,7 @@ final class MainPortalSessionController extends Controller
             CanonicalIdentifier::fromString($this->string($data, 'flow')),
             $this->string($data, 'secret'),
             CanonicalIdentifier::fromString($this->string($data, 'selected_session')),
-        ));
+        ))->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function owner(Request $request, string $target): JsonResponse

@@ -39,7 +39,7 @@ final class ProtectedConsoleOwnerRecoveryController extends Controller
         return response()->json(['flow' => [
             'id' => $flow['id']->value,
             'secret' => $flow['secret'],
-        ]]);
+        ]])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function restore(Request $request, string $target): JsonResponse
