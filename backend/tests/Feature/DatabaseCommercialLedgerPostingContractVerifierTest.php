@@ -11,6 +11,7 @@ use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
 use App\Application\Commercial\CommercialInvoiceStore;
+use App\Application\Commercial\CommercialLedgerCorrectionDefinition;
 use App\Application\Commercial\CommercialLedgerPostingDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateDefinition;
 use App\Application\Commercial\CommercialLedgerPostingTemplateStore;
@@ -20,6 +21,10 @@ use App\Application\Commercial\CommercialPaymentAttemptDefinition;
 use App\Application\Commercial\CommercialPaymentAttemptState;
 use App\Application\Commercial\CommercialPaymentAttemptStore;
 use App\Application\Commercial\CommercialPaymentOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionDefinition;
+use App\Application\Commercial\CommercialRefundExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialRefundExecutionState;
+use App\Application\Commercial\CommercialRefundExecutionStore;
 use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
@@ -28,6 +33,8 @@ use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
+use Tests\Support\AcceptingCommercialLedgerPostingContractVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
 
@@ -86,6 +93,64 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         }
     }
 
+    public function test_verifies_exact_reversal_only_after_successful_full_refund_evidence(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->registerMapping($actor);
+        $original = $this->postOriginalJournal($actor, $allocation->value);
+        $refund = $this->refund($actor, $allocation->value, 1500, 'refund:ledger-reversal-full');
+        $event = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$refund->value])->first(['created_at']);
+        self::assertNotNull($event);
+        self::assertIsString($event->created_at);
+        $eventAt = CarbonImmutable::parse($event->created_at);
+        $correction = new CommercialLedgerCorrectionDefinition($original, new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $refund->value,
+            'posting:ledger-verifier:refund-reversal', $eventAt, $eventAt, [
+                ['line_reference' => 'payment-allocation.reversal-debit',
+                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
+                ['line_reference' => 'payment-allocation.reversal-credit',
+                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
+            ],
+        ), 'reversal');
+
+        $posted = (new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier))
+            ->postCorrection($correction, $actor, 'post evidenced full refund reversal');
+
+        self::assertSame($original->value, DB::table('commercial_ledger_journals')->where('id', $posted->value)
+            ->value('linked_journal_id'));
+        self::assertSame('reversal', DB::table('commercial_ledger_journals')->where('id', $posted->value)
+            ->value('journal_kind'));
+    }
+
+    public function test_rejects_reversal_without_full_payment_reversal_event(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->registerMapping($actor);
+        $original = $this->postOriginalJournal($actor, $allocation->value);
+        $refund = $this->refund($actor, $allocation->value, 500, 'refund:ledger-reversal-partial');
+        $posting = new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $refund->value,
+            'posting:ledger-verifier:partial-reversal', new DateTimeImmutable('2028-01-02T00:00:00Z'),
+            new DateTimeImmutable('2028-01-02T00:00:00Z'), [
+                ['line_reference' => 'payment-allocation.reversal-debit',
+                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
+                ['line_reference' => 'payment-allocation.reversal-credit',
+                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
+            ],
+        );
+
+        try {
+            (new DatabaseCommercialLedgerPostingContractVerifier)->verifyCorrection(
+                new CommercialLedgerCorrectionDefinition($original, $posting, 'reversal'),
+            );
+            self::fail('A partial refund without a full reversal event authorized a full journal reversal.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial ledger correction posting contract is unavailable.', $exception->getMessage());
+        }
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function allocatedPayment(): array
     {
@@ -131,6 +196,38 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
             'payment-allocation.credit', 'ledger:receivable:verifier',
             new DateTimeImmutable('2000-01-01T00:00:00Z'),
         ), $actor, 'register verifier posting mapping');
+    }
+
+    private function postOriginalJournal(CanonicalIdentifier $actor, string $allocation): CanonicalIdentifier
+    {
+        $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
+        $ledger->openPeriod('commercial-account:ledger-verifier', 'period:ledger-verifier',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'), new DateTimeImmutable('2100-01-01T00:00:00Z'),
+            $actor, 'open ledger verifier period');
+        $posting = $this->posting($allocation, 1500);
+
+        return $ledger->post(new CommercialLedgerPostingDefinition(
+            $posting->contextReference, $posting->periodReference, $posting->currencyCode,
+            $posting->sourceEventReference, $posting->idempotencyKey, $posting->eventAt, $posting->effectiveAt,
+            $posting->entries,
+        ), $actor, 'post allocation-backed original journal');
+    }
+
+    private function refund(CanonicalIdentifier $actor, string $allocation, int $amount, string $key): CanonicalIdentifier
+    {
+        $attemptReference = DB::table('commercial_payment_allocations')->where('id', $allocation)
+            ->value('payment_attempt_id');
+        self::assertIsString($attemptReference);
+        $refunds = new CommercialRefundExecutionStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $refund = $refunds->initiate(new CommercialRefundExecutionDefinition(
+            'main-portal:direct', CanonicalIdentifier::fromString($attemptReference), $amount, 'INR', $key,
+        ), $actor, 'initiate ledger verifier refund');
+        $refunds->process($refund, 1, $actor, 'process ledger verifier refund');
+        $refunds->recordOutcome($refund, 2, new CommercialRefundExecutionOutcomeEvidence(
+            CommercialRefundExecutionState::Successful, 'provider:'.$key, $amount, 'INR', 'evidence:'.$key,
+        ), $actor, 'record ledger verifier refund');
+
+        return $refund;
     }
 
     private function posting(

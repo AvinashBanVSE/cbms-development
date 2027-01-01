@@ -101,7 +101,70 @@ final readonly class DatabaseCommercialLedgerPostingContractVerifier implements 
 
     public function verifyCorrection(CommercialLedgerCorrectionDefinition $correction): void
     {
-        throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        $posting = $correction->posting;
+        if ($correction->journalKind !== 'reversal' || $posting->currencyCode !== 'INR') {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
+
+        $original = DB::table('commercial_ledger_journals')
+            ->where('id', $correction->originalJournal->value)
+            ->where('context_reference', $posting->contextReference)
+            ->where('currency_code', $posting->currencyCode)
+            ->where('journal_kind', 'original')->where('state', 'posted')
+            ->first(['source_event_reference']);
+        if ($original === null) {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
+
+        $allocation = DB::table('commercial_payment_allocations as allocations')
+            ->join('commercial_invoices as invoices', 'invoices.id', '=', 'allocations.invoice_id')
+            ->where('allocations.id', $original->source_event_reference)
+            ->where('invoices.commercial_account_reference', $posting->contextReference)
+            ->where('invoices.currency', $posting->currencyCode)
+            ->first(['allocations.payment_id', 'allocations.payment_attempt_id', 'invoices.context_reference']);
+        if ($allocation === null || ! DB::table('commercial_payments')
+            ->where('id', $allocation->payment_id)
+            ->where('state', CommercialPaymentAttemptState::ReversedRefunded->value)->exists()) {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
+
+        $events = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$posting->sourceEventReference])
+            ->get(['payload', 'created_at']);
+        $event = $events->count() === 1 ? $events->first() : null;
+        if (! $event instanceof \stdClass) {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
+
+        $payload = json_decode($this->stringValue($event->payload), true, 512, JSON_THROW_ON_ERROR);
+        if (! is_array($payload) || array_is_list($payload)
+            || ! in_array($payload['execution_kind'] ?? null, ['refund', 'chargeback'], true)) {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
+        $actualPayload = [];
+        foreach ($payload as $key => $value) {
+            if (! is_string($key) || ! is_string($value)) {
+                throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+            }
+            $actualPayload[$key] = $value;
+        }
+        $executionTable = $payload['execution_kind'] === 'refund'
+            ? 'commercial_refund_executions' : 'commercial_chargeback_executions';
+        $execution = DB::table($executionTable)->where('id', $posting->sourceEventReference)
+            ->where('context_reference', $allocation->context_reference)
+            ->where('payment_attempt_id', $allocation->payment_attempt_id)
+            ->where('state', 'successful')->exists();
+        $expectedPayload = [
+            'payment_id' => $this->stringValue($allocation->payment_id),
+            'execution_id' => $posting->sourceEventReference,
+            'execution_kind' => $payload['execution_kind'],
+        ];
+        if (! $execution || $this->canonicalPayload($actualPayload) !== $this->canonicalPayload($expectedPayload)
+            || CommercialInstant::encode(CarbonImmutable::parse($this->stringValue($event->created_at)))
+                !== CommercialInstant::encode($posting->eventAt)) {
+            throw new InvalidArgumentException('Commercial ledger correction posting contract is unavailable.');
+        }
     }
 
     private function stringValue(mixed $value): string
