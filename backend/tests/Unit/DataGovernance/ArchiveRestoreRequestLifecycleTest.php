@@ -68,7 +68,8 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         $fields = [
             'sourceArchiveQualified', 'restoreAuthorityCurrent', 'destinationContextAuthorized',
             'modeSeparatelyApproved', 'dependenciesSupported', 'currentRestrictionsChecked',
-            'disposalAndErasureMarkersClear', 'targetConflictChecked', 'targetIdentityApproved', 'auditAvailable',
+            'preservationHoldsResolvedOrPreserved', 'disposalAndErasureMarkersClear', 'targetConflictChecked',
+            'targetIdentityApproved', 'auditAvailable',
         ];
         foreach ($fields as $failed) {
             $source = $this->verifiedArchive();
@@ -85,6 +86,24 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Archive restore request is not eligible.', $exception->getMessage());
             }
+        }
+    }
+
+    public function test_unpreserved_hold_obligations_block_archive_restoration(): void
+    {
+        $source = $this->verifiedArchive();
+        $operation = CanonicalIdentifier::generate();
+        try {
+            ArchiveRestoreRequestLifecycle::plan(
+                $operation, $source, 1, 'organization:current', ArchiveRestoreMode::MissingRepresentationRecovery,
+                'recovery', 'record:exact', 'active', 1,
+                $this->evidence($operation, $source, 1, 'organization:current',
+                    ArchiveRestoreMode::MissingRepresentationRecovery, 'recovery', 'record:exact', 'active', 1,
+                    ['preservationHoldsResolvedOrPreserved' => false]),
+            );
+            self::fail('Restoration that failed to preserve hold obligations was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive restore request is not eligible.', $exception->getMessage());
         }
     }
 
@@ -218,7 +237,8 @@ final class ArchiveRestoreRequestLifecycleTest extends TestCase
         $fields = array_fill_keys([
             'sourceArchiveQualified', 'restoreAuthorityCurrent', 'destinationContextAuthorized',
             'modeSeparatelyApproved', 'dependenciesSupported', 'currentRestrictionsChecked',
-            'disposalAndErasureMarkersClear', 'targetConflictChecked', 'targetIdentityApproved', 'auditAvailable',
+            'preservationHoldsResolvedOrPreserved', 'disposalAndErasureMarkersClear', 'targetConflictChecked',
+            'targetIdentityApproved', 'auditAvailable',
         ], true);
         $fields = array_replace($fields, $overrides);
 

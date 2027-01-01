@@ -6,7 +6,7 @@ namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
 
-/** Current, independently resolved archive, authority, target and restriction evidence. */
+/** Current, independently resolved archive, authority, target, preservation-hold and restriction evidence. */
 final readonly class ArchiveRestoreRequestEvidence
 {
     public function __construct(
@@ -26,6 +26,7 @@ final readonly class ArchiveRestoreRequestEvidence
         public ?bool $modeSeparatelyApproved,
         public ?bool $dependenciesSupported,
         public ?bool $currentRestrictionsChecked,
+        public ?bool $preservationHoldsResolvedOrPreserved,
         public ?bool $disposalAndErasureMarkersClear,
         public ?bool $targetConflictChecked,
         public ?bool $targetIdentityApproved,
@@ -59,6 +60,7 @@ final readonly class ArchiveRestoreRequestEvidence
             && $this->modeSeparatelyApproved === true
             && $this->dependenciesSupported === true
             && $this->currentRestrictionsChecked === true
+            && $this->preservationHoldsResolvedOrPreserved === true
             && $this->disposalAndErasureMarkersClear === true
             && $this->targetConflictChecked === true
             && $this->targetIdentityApproved === true
