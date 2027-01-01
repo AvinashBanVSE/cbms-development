@@ -18,7 +18,7 @@ final class BackupRestoreSafetyLifecycle
         BackupRestoreSafetyEvidence $evidence,
     ): BackupRestoreSafetyPlan {
         if (! $source->isQualified()
-            || trim($destinationContext) === ''
+            || ! self::isSafeRequiredText($destinationContext)
             || $expectedTargetVersion < 0
             || ! $evidence->passesFor($operationId, $source, $destinationContext, $expectedTargetVersion)) {
             throw new InvalidArgumentException('Backup restore is not safe to stage.');
@@ -37,5 +37,10 @@ final class BackupRestoreSafetyLifecycle
             true,
             true,
         );
+    }
+
+    private static function isSafeRequiredText(string $value): bool
+    {
+        return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
     }
 }
