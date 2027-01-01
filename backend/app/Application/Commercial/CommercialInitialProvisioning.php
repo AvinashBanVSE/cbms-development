@@ -101,27 +101,8 @@ final readonly class CommercialInitialProvisioning
             $acceptanceBinding = new CommercialInitialOfferAcceptanceBinding(
                 $attempt, $actor, $plan, $offer, $capacityBindings,
             );
+            (new CommercialInitialOfferAcceptanceStore($this->authority))->record($acceptanceBinding, $reason);
             $this->acceptanceVerifier->verifyAcceptance($acceptanceBinding);
-            $this->authority->verify('commercial_subscriptions.initial_activation', $actor->account, [], [
-                'attempt' => $attempt, 'subject' => $definition->subjectReference,
-                'account' => $definition->commercialAccountReference, 'provider' => $provider?->value,
-                'context' => $offer->commercialContext,
-                'provider_agreement' => $offer->providerAgreementReference,
-                'provider_agreement_version' => $offer->providerAgreementVersion,
-                'family' => $definition->family->value,
-                'product' => $definition->productReference, 'version' => $definition->productVersion,
-                'terms' => $definition->termsFingerprint(), 'activation' => $target->value,
-                'from' => CommercialInstant::encode($definition->effectiveFrom),
-                'until' => $definition->effectiveUntil === null ? null : CommercialInstant::encode($definition->effectiveUntil),
-                'acceptance' => $offer->acceptanceReference, 'evidence' => $offer->activationEvidence,
-                'configuration' => $offer->configurationReference, 'configuration_version' => $offer->configurationVersion,
-                'user_pool' => $offer->capacity->user, 'provider_pool' => $offer->capacity->providerCustomer,
-                'capacity_bindings' => array_map(
-                    static fn (CommercialCapacityVersionBinding $binding): array => $binding->toArray(),
-                    $capacityBindings,
-                ),
-                'seconds' => $offer->reservationSeconds,
-            ], $reason);
             $subscriptions = new CommercialSubscriptionStore($this->authority,
                 activationVerifier: $this->acceptanceVerifier);
             $subscriptionCapacityBindings = array_values(array_filter(

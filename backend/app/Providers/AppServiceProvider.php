@@ -7,11 +7,13 @@ namespace App\Providers;
 use App\Application\Authorization\CentralAuthorization;
 use App\Application\Authorization\FoundationAuthorization;
 use App\Application\Commercial\CommercialEventContracts;
+use App\Application\Commercial\CommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\CommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
@@ -227,6 +229,8 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->app->bind(CommercialTrialConversionAcceptanceEvidenceVerifier::class,
             DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier::class);
+        $this->app->bind(CommercialInitialOfferAcceptanceEvidenceVerifier::class,
+            DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier::class);
         // Provider migration acceptance and cutover remain unavailable until their evidence adapters are qualified.
         $this->app->bind(CommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class,
             FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier::class);

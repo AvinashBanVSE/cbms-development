@@ -15,6 +15,8 @@ use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialInitialOffer;
+use App\Application\Commercial\CommercialInitialOfferAcceptanceBinding;
+use App\Application\Commercial\CommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\CommercialInitialOfferDefinition;
 use App\Application\Commercial\CommercialInitialOfferResolver;
 use App\Application\Commercial\CommercialInitialProvisioning;
@@ -25,6 +27,8 @@ use App\Application\Commercial\CommercialProviderAgreementDefinition;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionState;
+use App\Application\Commercial\CommercialTrialEntitlementValidator;
+use App\Application\Commercial\DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Execution\CapacityReservation;
 use App\Application\Execution\TrustedContext;
 use App\Application\Provisioning\CreationCapacity;
@@ -257,7 +261,7 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
 
         try {
-            (new \App\Application\Commercial\CommercialTrialEntitlementValidator)->assertEligible(
+            (new CommercialTrialEntitlementValidator)->assertEligible(
                 ['trial_entitlement_references' => ['entitlement.initial.trial']],
                 new CommercialProductDefinition(CommercialSubscriptionFamily::Customer, [],
                     ['entitlement.initial.trial'], [], [], [], [], []),
@@ -271,6 +275,8 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
 
     public function test_configured_trial_is_established_before_the_first_user_reservation(): void
     {
+        self::assertInstanceOf(DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier::class,
+            app(CommercialInitialOfferAcceptanceEvidenceVerifier::class));
         $actor = CanonicalIdentifier::generate();
         $catalogue = $this->storeWithActiveProduct($actor);
         $this->activateOffer($catalogue, $actor, 'initial.trial.customer.atomic', new DateTimeImmutable('2000-01-01T00:00:00Z'));
@@ -335,9 +341,26 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertSame('initial.trial.customer.atomic', $this->initialActivationEvidence['configuration'] ?? null);
         self::assertSame(1, $this->initialActivationEvidence['configuration_version'] ?? null);
         self::assertNotNull($capacity->initialCommercialReceipt);
+        $acceptanceBinding = $capacity->initialCommercialReceipt->acceptanceBinding;
+        (new DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier)->verifyAcceptance($acceptanceBinding);
+        self::assertDatabaseHas('commercial_initial_offer_acceptances', [
+            'attempt_reference' => $attempt,
+            'acceptance_reference' => 'acceptance:creation:atomic',
+            'actor_reference' => $trusted->actor->value,
+        ]);
         $changedCreator = TrustedContext::fromVerifiedFacts(
             $trusted->actor, $trusted->account, 'provider', $trusted->context, 'provisioning',
         );
+        try {
+            (new DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier)->verifyAcceptance(
+                new CommercialInitialOfferAcceptanceBinding(
+                    $attempt, $changedCreator, $plan, $acceptanceBinding->offer, $acceptanceBinding->capacityBindings,
+                ),
+            );
+            self::fail('Initial commercial acceptance was reused by a changed trusted creator.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Initial commercial acceptance evidence is unavailable.', $exception->getMessage());
+        }
         try {
             DB::transaction(fn () => $provisioning->assertEstablished(
                 $changedCreator, $plan, $business, $attempt, $capacity,
