@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use InvalidArgumentException;
+
+/** Group 13 13.08.R19-R21: revalidate exact restore scope before publication. */
+final class ArchiveRestorePublicationLifecycle
+{
+    public static function plan(
+        ArchiveRestorePlan $request,
+        ArchiveRestorePublicationEvidence $evidence,
+    ): ArchiveRestorePublicationPlan {
+        if ($request->mode === ArchiveRestoreMode::IsolatedInspection
+            || ! $request->stageAccessRestricted
+            || ! $request->suppressExternalEffects
+            || ! $request->requiresSeparatePublicationAuthority
+            || ! $evidence->passesFor($request)) {
+            throw new InvalidArgumentException('Archive restore publication preflight is incomplete.');
+        }
+
+        return new ArchiveRestorePublicationPlan(
+            $request->operationId,
+            $request->archiveId,
+            $request->sourceManifestFingerprint,
+            $request->destinationContext,
+            $request->targetIdentity,
+            $request->expectedTargetState,
+            $request->expectedTargetVersion,
+            $evidence->evidenceReference,
+            true,
+            true,
+        );
+    }
+}
