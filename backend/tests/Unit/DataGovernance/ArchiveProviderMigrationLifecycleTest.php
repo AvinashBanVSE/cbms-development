@@ -25,7 +25,8 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
         $destination = ObjectStorageReference::fromStrings('archive', 'destination-object');
         $operation = CanonicalIdentifier::generate();
         $plan = ArchiveProviderMigrationLifecycle::plan(
-            $operation, $archive, 4, 1, $current, $destination, $this->evidence(),
+            $operation, $archive, 4, 1, $current, $destination,
+            $this->evidence($operation, $archive, 4, 1, $current, $destination),
         );
 
         self::assertSame($operation, $plan->operationId);
@@ -43,9 +44,12 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
     {
         $current = ObjectStorageReference::fromStrings('archive', 'current-object');
         $destination = ObjectStorageReference::fromStrings('archive', 'destination-object');
+        $operation = CanonicalIdentifier::generate();
+        $unverified = $this->manifest();
         try {
             ArchiveProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $this->manifest(), 1, 1, $current, $destination, $this->evidence(),
+                $operation, $unverified, 1, 1, $current, $destination,
+                $this->evidence($operation, $unverified, 1, 1, $current, $destination),
             );
             self::fail('Unverified source archive was eligible for provider migration.');
         } catch (InvalidArgumentException $exception) {
@@ -58,13 +62,15 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
             'dependenciesAndManifestEquivalent', 'destinationRetrievalVerified',
             'scopeAndLogicalAccountingReconciled', 'mandatoryAuditAvailable',
         ];
+        $archive = $this->verifiedArchive();
         foreach ($parameters as $failed) {
             $values = array_fill_keys($parameters, true);
             $values[$failed] = null;
+            $operation = CanonicalIdentifier::generate();
             try {
                 ArchiveProviderMigrationLifecycle::plan(
-                    CanonicalIdentifier::generate(), $this->verifiedArchive(), 1, 1, $current, $destination,
-                    new ArchiveProviderMigrationEvidence(...array_values($values)),
+                    $operation, $archive, 1, 1, $current, $destination,
+                    $this->evidence($operation, $archive, 1, 1, $current, $destination, $values),
                 );
                 self::fail("Unresolved migration gate {$failed} was accepted.");
             } catch (InvalidArgumentException $exception) {
@@ -77,9 +83,11 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
     {
         $archive = $this->verifiedArchive();
         $reference = ObjectStorageReference::fromStrings('archive', 'same-object');
+        $operation = CanonicalIdentifier::generate();
         try {
             ArchiveProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $archive, 1, 1, $reference, $reference, $this->evidence(),
+                $operation, $archive, 1, 1, $reference, $reference,
+                $this->evidence($operation, $archive, 1, 1, $reference, $reference),
             );
             self::fail('A no-op provider migration was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -87,9 +95,11 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
         }
 
         try {
+            $operation = CanonicalIdentifier::generate();
+            $destination = ObjectStorageReference::fromStrings('archive', 'destination-object');
             ArchiveProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $archive, 0, 1, $reference,
-                ObjectStorageReference::fromStrings('archive', 'destination-object'), $this->evidence(),
+                $operation, $archive, 0, 1, $reference, $destination,
+                $this->evidence($operation, $archive, 0, 1, $reference, $destination),
             );
             self::fail('A missing expected archive version was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -99,11 +109,14 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
 
     public function test_current_object_must_be_bound_to_the_verified_source_manifest(): void
     {
+        $archive = $this->verifiedArchive();
+        $current = ObjectStorageReference::fromStrings('archive', 'unlisted-object');
+        $destination = ObjectStorageReference::fromStrings('archive', 'destination-object');
+        $operation = CanonicalIdentifier::generate();
         try {
             ArchiveProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $this->verifiedArchive(), 1, 1,
-                ObjectStorageReference::fromStrings('archive', 'unlisted-object'),
-                ObjectStorageReference::fromStrings('archive', 'destination-object'), $this->evidence(),
+                $operation, $archive, 1, 1, $current, $destination,
+                $this->evidence($operation, $archive, 1, 1, $current, $destination),
             );
             self::fail('A source object outside the verified manifest was accepted.');
         } catch (InvalidArgumentException $exception) {
@@ -111,14 +124,37 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
         }
 
         try {
+            $current = ObjectStorageReference::fromStrings('archive', 'current-object');
             ArchiveProviderMigrationLifecycle::plan(
-                CanonicalIdentifier::generate(), $this->verifiedArchive(), 1, 2,
-                ObjectStorageReference::fromStrings('archive', 'current-object'),
-                ObjectStorageReference::fromStrings('archive', 'destination-object'), $this->evidence(),
+                $operation, $archive, 1, 2, $current, $destination,
+                $this->evidence($operation, $archive, 1, 2, $current, $destination),
             );
             self::fail('A stale source object version was accepted for archive migration.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Archive provider migration is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_migration_evidence_cannot_be_reused_for_another_operation_or_destination(): void
+    {
+        $archive = $this->verifiedArchive();
+        $operation = CanonicalIdentifier::generate();
+        $current = ObjectStorageReference::fromStrings('archive', 'current-object');
+        $destination = ObjectStorageReference::fromStrings('archive', 'destination-object');
+        $evidence = $this->evidence($operation, $archive, 2, 1, $current, $destination);
+
+        foreach ([
+            [CanonicalIdentifier::generate(), $destination],
+            [$operation, ObjectStorageReference::fromStrings('archive', 'other-destination')],
+        ] as [$attemptOperation, $attemptDestination]) {
+            try {
+                ArchiveProviderMigrationLifecycle::plan(
+                    $attemptOperation, $archive, 2, 1, $current, $attemptDestination, $evidence,
+                );
+                self::fail('Evidence for another archive migration operation was reused.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive provider migration is not eligible.', $exception->getMessage());
+            }
         }
     }
 
@@ -146,8 +182,33 @@ final class ArchiveProviderMigrationLifecycleTest extends TestCase
         ));
     }
 
-    private function evidence(): ArchiveProviderMigrationEvidence
-    {
-        return new ArchiveProviderMigrationEvidence(true, true, true, true, true, true, true, true, true, true);
+    /** @param array<string, ?bool> $overrides */
+    private function evidence(
+        CanonicalIdentifier $operation,
+        ArchiveManifest $archive,
+        int $archiveVersion,
+        int $objectVersion,
+        ObjectStorageReference $current,
+        ObjectStorageReference $destination,
+        array $overrides = [],
+    ): ArchiveProviderMigrationEvidence {
+        $parameters = [
+            'migrationAuthorityVerified', 'destinationProviderQualified', 'destinationRegionApproved',
+            'formatAndSchemaCompatible', 'encryptionAndKeyRecoverable', 'holdsAndRetentionPreserved',
+            'dependenciesAndManifestEquivalent', 'destinationRetrievalVerified',
+            'scopeAndLogicalAccountingReconciled', 'mandatoryAuditAvailable',
+        ];
+        $values = array_replace(array_fill_keys($parameters, true), $overrides);
+
+        return new ArchiveProviderMigrationEvidence(
+            $operation,
+            $archive->archiveId,
+            $archive->fingerprint(),
+            $archiveVersion,
+            $objectVersion,
+            $current,
+            $destination,
+            ...array_values($values),
+        );
     }
 }

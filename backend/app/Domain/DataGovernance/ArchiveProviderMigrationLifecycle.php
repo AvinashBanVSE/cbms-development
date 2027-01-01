@@ -27,7 +27,14 @@ final class ArchiveProviderMigrationLifecycle
             || $expectedArchiveVersion < 1
             || ! $sourceManifest->containsStorageObjectVersion($currentObjectReference, $expectedObjectVersion)
             || $currentObjectReference->key() === $destinationObjectReference->key()
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor(
+                $operationId,
+                $sourceManifest,
+                $expectedArchiveVersion,
+                $expectedObjectVersion,
+                $currentObjectReference,
+                $destinationObjectReference,
+            )) {
             throw new InvalidArgumentException('Archive provider migration is not eligible.');
         }
 
