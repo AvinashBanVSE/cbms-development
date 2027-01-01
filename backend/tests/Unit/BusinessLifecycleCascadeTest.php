@@ -503,6 +503,54 @@ final class BusinessLifecycleCascadeTest extends TestCase
     }
 
     #[Test]
+    public function a_deactivated_parent_is_not_restored_as_active_when_its_snapshot_was_suspended(): void
+    {
+        $parent = $this->parent(BusinessState::Suspended, 5);
+        $child = $this->child($parent->id, BusinessState::Suspended, 3);
+        $operation = $this->id();
+        $cascade = BusinessLifecycleCascade::restrictChildren(
+            $parent,
+            [$child],
+            BusinessState::Deactivated,
+            $operation,
+            'actor:authorized-user',
+            'Authorized parent deactivation',
+            null,
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+        );
+
+        try {
+            BusinessLifecycleCascade::restoreChildren(
+                new BusinessLifecycleEntityVersion(
+                    $parent->id,
+                    BusinessKind::Organization,
+                    BusinessState::Deactivated,
+                    $parent->version + 1,
+                    null,
+                    $operation,
+                ),
+                [new BusinessLifecycleEntityVersion(
+                    $child->id,
+                    $child->kind,
+                    BusinessState::Deactivated,
+                    $child->version + 1,
+                    $parent->id,
+                    $cascade->snapshot->children[0]->appliedOperationId,
+                    $operation,
+                )],
+                $cascade->snapshot,
+                $this->id(),
+                actorReference: 'actor:authorized-user',
+                reason: 'Attempt exact restoration',
+                effectiveAt: new DateTimeImmutable('2026-12-31T13:00:00Z'),
+            );
+            self::fail('A suspended Parent was restored to Active through a Deactivated cascade.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Lifecycle restoration does not match the exact current Parent operation.', $exception->getMessage());
+        }
+    }
+
+    #[Test]
     public function wrong_parent_duplicate_children_and_missing_evidence_are_rejected(): void
     {
         $parent = $this->parent();

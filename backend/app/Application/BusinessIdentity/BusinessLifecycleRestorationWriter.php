@@ -28,8 +28,11 @@ final class BusinessLifecycleRestorationWriter
             $parentTransition = $plan->parentTransition;
             if ($parentTransition->businessId->value !== $snapshot->parentOrganizationId->value ||
                 $parentTransition->from !== $snapshot->parentAppliedState ||
+                $parentTransition->to !== $snapshot->parentPriorState ||
                 $parentTransition->expectedVersion !== $snapshot->parentAppliedVersion ||
                 $parentTransition->parentCausationOperationId?->value !== $snapshot->operationId->value ||
+                $parentTransition->operationId->value === $snapshot->operationId->value ||
+                ! $parentTransition->from->permits($parentTransition->to) ||
                 $plan->actorReference === '' || trim($plan->reason) === '') {
                 throw new InvalidArgumentException('Restoration parent transition does not match exact cascade evidence.');
             }

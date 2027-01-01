@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\DataGovernance;
+
+use App\Application\DataGovernance\CustomerExportManifestWorkBinding;
+use App\Application\DataGovernance\CustomerExportWorkRegistration;
+use App\Application\Storage\ObjectStorageReference;
+use App\Domain\DataGovernance\ControlledGovernanceWork;
+use App\Domain\DataGovernance\CustomerExportFile;
+use App\Domain\DataGovernance\CustomerExportManifest;
+use App\Domain\DataGovernance\CustomerExportManifestVerification;
+use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
+use App\Domain\DataGovernance\CustomerExportRequestPlan;
+use App\Domain\DataGovernance\GovernanceWorkScope;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class CustomerExportManifestWorkBindingTest extends TestCase
+{
+    public function test_complete_verified_manifest_binds_to_exact_registered_export_work(): void
+    {
+        [$request, $work] = $this->registeredWork();
+
+        CustomerExportManifestWorkBinding::assertCompletes($work, $request, $this->manifest($request));
+        self::assertContains('selection:'.$request->selectionFingerprint, $work->versionReferences);
+    }
+
+    public function test_unverified_incomplete_or_mismatched_export_cannot_complete_work(): void
+    {
+        [$request, $work] = $this->registeredWork();
+        $incomplete = $this->manifest($request, ['record:missing-1']);
+        $unverified = $this->manifest($request, [], false);
+        $otherRequest = new CustomerExportRequestPlan(
+            $request->operationId, $request->authorizedContext, $request->scopeReference,
+            $request->schemaVersion, ['business.other'], $request->sourceCutoff,
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
+                ['business.other'], $request->sourceCutoff,
+            ),
+        );
+
+        foreach ([$incomplete, $unverified, $this->manifest($otherRequest)] as $manifest) {
+            try {
+                CustomerExportManifestWorkBinding::assertCompletes($work, $request, $manifest);
+                self::fail('Unverified, incomplete, or unrelated export manifest was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Customer export manifest cannot complete unrelated or incomplete work.', $exception->getMessage());
+            }
+        }
+    }
+
+    /** @return array{CustomerExportRequestPlan, ControlledGovernanceWork} */
+    private function registeredWork(): array
+    {
+        $cutoff = new DateTimeImmutable('2026-02-01T00:00:00Z');
+        $types = ['business.records'];
+        $request = new CustomerExportRequestPlan(
+            CanonicalIdentifier::generate(), 'organization', 'organization:customer-1', 'json_v1', $types,
+            $cutoff,
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                'organization', 'organization:customer-1', 'json_v1', $types, $cutoff,
+            ),
+        );
+        $work = CustomerExportWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $request,
+            new GovernanceWorkScope('organization', 'customer-1'),
+            'export_authority:proof-1',
+        );
+
+        return [$request, $work];
+    }
+
+    /** @param list<string> $missingReferences */
+    private function manifest(
+        CustomerExportRequestPlan $request,
+        array $missingReferences = [],
+        bool $verified = true,
+    ): CustomerExportManifest {
+        $manifest = new CustomerExportManifest(
+            CanonicalIdentifier::generate(),
+            $request->operationId,
+            $request->selectionFingerprint,
+            $request->authorizedContext,
+            $request->scopeReference,
+            $request->schemaVersion,
+            $request->selectedTypeIds,
+            [$request->selectedTypeIds[0] => 1],
+            [],
+            $missingReferences,
+            $request->sourceCutoff,
+            new DateTimeImmutable('2026-02-02T00:00:00Z'),
+            [new CustomerExportFile(
+                'file:export-1', ObjectStorageReference::fromStrings('exports', 'internal-object'),
+                3, 2048, hash('sha256', 'export-file'), 'source:business-record-collection', true,
+                'key-reference:secret',
+            )],
+            ['source:business-record-collection'],
+        );
+
+        return $verified ? $manifest->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-02-03T00:00:00Z'), true,
+        )) : $manifest;
+    }
+}

@@ -70,7 +70,9 @@ final class BusinessLifecycleOrganizationClosureWriter
                     $child->state !== BusinessState::Closed || $this->string($row, 'kind') !== $child->kind->value ||
                     $this->string($row, 'parent_organization_id') !== $transition->businessId->value ||
                     $this->string($row, 'state') !== BusinessState::Closed->value ||
-                    $this->integer($row, 'version') !== $child->version) {
+                    $this->integer($row, 'version') !== $child->version ||
+                    $this->nullableString($row, 'lifecycle_operation_id') !== $child->lastLifecycleOperationId?->value ||
+                    $this->nullableString($row, 'parent_causation_operation_id') !== $child->parentCausationOperationId?->value) {
                     throw new InvalidArgumentException('Organization closure requires unchanged individually Closed children.');
                 }
             }
@@ -117,5 +119,15 @@ final class BusinessLifecycleOrganizationClosureWriter
         }
 
         return (int) $value;
+    }
+
+    private function nullableString(stdClass $row, string $column): ?string
+    {
+        $value = $row->{$column} ?? null;
+        if ($value !== null && ! is_string($value)) {
+            throw new InvalidArgumentException('Locked lifecycle row has invalid '.$column.'.');
+        }
+
+        return $value;
     }
 }
