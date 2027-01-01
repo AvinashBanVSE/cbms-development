@@ -21,6 +21,10 @@ _cbms_testenv() {
     echo 'Cannot locate the CBMS repository root.' >&2
     return 1
   }
+  if [[ ! -r "$repo_root/backend/vendor/autoload.php" ]]; then
+    echo 'Backend dependencies from composer.lock are unavailable; provision dependencies before database checks.' >&2
+    return 1
+  fi
   workspace_root=$(dirname -- "$repo_root")
   tools_dir=${CBMS_DEV_TOOLS_DIR:-"$workspace_root/cbms-dev-tools-v2"}
   if [[ ! -r "$tools_dir/activate" ]]; then

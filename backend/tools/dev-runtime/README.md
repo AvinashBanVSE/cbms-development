@@ -41,4 +41,4 @@ bash tools/dev-runtime/migrate-db
 
 The helper first attests runtime and fixture isolation. It temporarily grants schema `CREATE` to the migration identity, verifies that identity, and runs migrations. On success, failure, or handled termination, it reassigns migration-owned objects to the fixture identity, restores fixture schema ownership, revokes migration `CREATE`, and verifies fixture/runtime attestation. It preserves the migration command's exit status unless cleanup or post-migration attestation fails, in which case it exits nonzero with a cleanup diagnostic. Do not run migrations directly or run `migrate-db` before the managed database has been provisioned.
 
-The repository tools do not install PHP, Composer, PostgreSQL, the managed database cluster, or private credentials. Those remain environment-provisioned prerequisites.
+The repository tools do not install PHP, Composer, PostgreSQL, the managed database cluster, private credentials, or backend dependencies. Provision backend dependencies from `composer.lock` in the environment before database checks.
