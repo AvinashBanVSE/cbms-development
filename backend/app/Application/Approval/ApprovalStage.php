@@ -20,7 +20,7 @@ final readonly class ApprovalStage
         public string $policyId = '',
         public int $policyVersion = 0,
     ) {
-        if ($key === '' || $ordinal < 0 || $requiredCount < 1
+        if (! self::validKey($key) || $ordinal < 0 || $requiredCount < 1
             || ! array_is_list($reviewerSelectors)
             || ! in_array($mode, ['single', 'multiple', 'parallel', 'sequential', 'one_of_two', 'all_eligible', 'count'], true)
             || ! in_array($reviewerConstraint, ['distinct_per_stage', 'distinct_across_request', 'same_across_stages'], true)
@@ -73,5 +73,11 @@ final readonly class ApprovalStage
             || ($this->mode === 'all_eligible' && $count !== $this->requiredCount)) {
             throw new InvalidArgumentException('Approval stage quorum is not feasible.');
         }
+    }
+
+    private static function validKey(string $key): bool
+    {
+        return trim($key) !== '' && mb_check_encoding($key, 'UTF-8') && mb_strlen($key, 'UTF-8') <= 100
+            && preg_match('/[\x00-\x1F\x7F]/', $key) !== 1;
     }
 }
