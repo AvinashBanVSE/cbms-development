@@ -10,6 +10,8 @@ use App\Application\Approval\ApprovalConditionType;
 use App\Application\Approval\ApprovalPolicy;
 use App\Application\Approval\ApprovalPolicySource;
 use App\Application\Approval\ApprovalPolicyState;
+use App\Application\Approval\ApprovalPolicyResolver;
+use App\Application\Approval\ApprovalResolutionContext;
 use App\Application\Approval\ApprovalStage;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -56,10 +58,22 @@ final class ApprovalPolicyTest extends TestCase
         self::assertSame('Société Exemple', $policy->governingEntity);
     }
 
+    public function test_policy_matching_uses_business_context_as_the_governing_entity_fallback(): void
+    {
+        $context = ApprovalResolutionContext::fromVerifiedFacts(
+            'actor-1', 'account-1', 'business-1', 'operation-1', 'target-1',
+        );
+        $policy = $this->policy([], [], ['governingEntity' => 'unrelated-entity']);
+
+        $resolution = (new ApprovalPolicyResolver)->resolve($context, [$policy]);
+
+        self::assertFalse($resolution->configured);
+    }
+
     private function policy(array $conditions, array $stages, array $override = []): ApprovalPolicy
     {
         return new ApprovalPolicy(
-            'policy-1', $override['governingEntity'] ?? 'entity-1', $override['accountContext'] ?? 'account-1',
+            'policy-1', $override['governingEntity'] ?? 'business-1', $override['accountContext'] ?? 'account-1',
             $override['businessContext'] ?? 'business-1', ApprovalPolicySource::BUSINESS, null,
             'operation-1', isset($override['target']) ? ['target' => $override['target']] : [],
             $conditions, $stages, 1, ApprovalPolicyState::ACTIVE, $override['creatorReference'] ?? 'creator-1',

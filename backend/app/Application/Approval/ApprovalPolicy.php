@@ -94,7 +94,8 @@ final readonly class ApprovalPolicy
             || $this->accountContext !== $context->accountContext || $this->businessContext !== $context->businessContext) {
             return false;
         }
-        if ($context->governingEntity !== '' && $this->governingEntity !== $context->governingEntity) {
+        $governingEntity = $context->governingEntity !== '' ? $context->governingEntity : $context->businessContext;
+        if ($this->governingEntity !== $governingEntity) {
             return false;
         }
         if ($this->source === ApprovalPolicySource::USER && $this->subjectReference !== $context->actorReference) {
