@@ -22,7 +22,10 @@ final class ArchiveExportLifecycleTest extends TestCase
     {
         $archive = $this->verifiedArchive();
         $operation = CanonicalIdentifier::generate();
-        $plan = ArchiveExportLifecycle::plan($operation, $archive, 5, 'authorized records export', $this->evidence());
+        $plan = ArchiveExportLifecycle::plan(
+            $operation, $archive, 5, 'authorized records export',
+            $this->evidence($operation, $archive, 5, 'authorized records export'),
+        );
 
         self::assertSame($operation, $plan->operationId);
         self::assertSame($archive->archiveId, $plan->archiveId);
@@ -40,12 +43,12 @@ final class ArchiveExportLifecycleTest extends TestCase
             'classificationAndDependenciesChecked', 'temporaryPackageProtectionAvailable', 'auditAvailable',
         ];
         foreach ($fields as $failed) {
-            $values = array_fill_keys($fields, true);
-            $values[$failed] = null;
+            $operation = CanonicalIdentifier::generate();
+            $archive = $this->verifiedArchive();
             try {
                 ArchiveExportLifecycle::plan(
-                    CanonicalIdentifier::generate(), $this->verifiedArchive(), 1, 'export',
-                    new ArchiveExportEvidence(...array_values($values)),
+                    $operation, $archive, 1, 'export',
+                    $this->evidence($operation, $archive, 1, 'export', [$failed => null]),
                 );
                 self::fail("Unresolved export gate {$failed} was accepted.");
             } catch (InvalidArgumentException $exception) {
@@ -54,12 +57,35 @@ final class ArchiveExportLifecycleTest extends TestCase
         }
 
         try {
+            $archive = $this->manifest();
+            $operation = CanonicalIdentifier::generate();
             ArchiveExportLifecycle::plan(
-                CanonicalIdentifier::generate(), $this->manifest(), 1, 'export', $this->evidence(),
+                $operation, $archive, 1, 'export', $this->evidence($operation, $archive, 1, 'export'),
             );
             self::fail('Unverified archive was eligible for export.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Archive export is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_export_evidence_cannot_be_reused_for_another_operation_or_manifest(): void
+    {
+        $archive = $this->verifiedArchive();
+        $operation = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($operation, $archive, 4, 'authorized records export');
+
+        foreach ([
+            [CanonicalIdentifier::generate(), $archive, 4, 'authorized records export'],
+            [$operation, $archive, 5, 'authorized records export'],
+            [$operation, $archive, 4, 'another purpose'],
+            [$operation, $this->verifiedArchive(), 4, 'authorized records export'],
+        ] as [$attemptOperation, $attemptArchive, $version, $purpose]) {
+            try {
+                ArchiveExportLifecycle::plan($attemptOperation, $attemptArchive, $version, $purpose, $evidence);
+                self::fail('Evidence for another archive export request was reused.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive export is not eligible.', $exception->getMessage());
+            }
         }
     }
 
@@ -87,8 +113,23 @@ final class ArchiveExportLifecycleTest extends TestCase
         ));
     }
 
-    private function evidence(): ArchiveExportEvidence
-    {
-        return new ArchiveExportEvidence(true, true, true, true, true, true, true);
+    /** @param array<string, ?bool> $overrides */
+    private function evidence(
+        CanonicalIdentifier $operation,
+        ArchiveManifest $archive,
+        int $version,
+        string $purpose,
+        array $overrides = [],
+    ): ArchiveExportEvidence {
+        $fields = array_fill_keys([
+            'archiveQualified', 'generationAuthorityCurrent', 'scopeAndTenantAuthorized', 'retentionAndHoldChecked',
+            'classificationAndDependenciesChecked', 'temporaryPackageProtectionAvailable', 'auditAvailable',
+        ], true);
+        $fields = array_replace($fields, $overrides);
+
+        return new ArchiveExportEvidence(
+            $operation, $archive->archiveId, $archive->fingerprint(), $version, $purpose,
+            ...array_values($fields),
+        );
     }
 }
