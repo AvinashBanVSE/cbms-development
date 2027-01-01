@@ -31,6 +31,6 @@ final class ProtectedConsoleOwnerHandoverController extends Controller
 
         return response()->json(['user_code' => $this->installation->committedOwnerCode(
             CanonicalIdentifier::fromString($target), CanonicalIdentifier::fromString($account), $this->handover,
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }

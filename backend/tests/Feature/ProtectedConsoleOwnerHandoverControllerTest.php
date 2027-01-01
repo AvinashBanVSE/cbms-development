@@ -82,7 +82,10 @@ final class ProtectedConsoleOwnerHandoverControllerTest extends TestCase
 
         $this->postJson('/api/v1/protected-console/'.$target->value.'/owner-code', ['account' => $account->value])
             ->assertOk()->assertJsonStructure(['user_code'])
-            ->assertJsonPath('user_code', DB::table('user_masters')->where('id', $account->value)->value('user_code'));
+            ->assertJsonPath('user_code', DB::table('user_masters')->where('id', $account->value)->value('user_code'))
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_request_attribute_handover_requires_the_exact_prequalified_edge(): void
