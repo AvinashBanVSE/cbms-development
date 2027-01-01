@@ -64,4 +64,23 @@ final class NormalizedHostnameTest extends TestCase
             }
         }
     }
+
+    public function test_dns_name_and_label_length_boundaries_are_enforced(): void
+    {
+        $maximumLength = implode('.', [str_repeat('a', 63), str_repeat('b', 63), str_repeat('c', 63), str_repeat('d', 61)]);
+        self::assertSame(253, strlen($maximumLength));
+        self::assertSame($maximumLength, NormalizedHostname::fromInput($maximumLength)->ascii);
+
+        foreach ([
+            implode('.', [str_repeat('a', 63), str_repeat('b', 63), str_repeat('c', 63), str_repeat('d', 62)]),
+            str_repeat('a', 64).'.example',
+        ] as $input) {
+            try {
+                NormalizedHostname::fromInput($input);
+                self::fail('An overlong DNS name or label was accepted.');
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
+            }
+        }
+    }
 }
