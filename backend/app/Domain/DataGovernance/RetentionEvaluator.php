@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+/**
+ * Composes current retention and preservation facts into the approved read-only outcomes.
+ * Policy selection, date calculation, legal interpretation, authorization and disposal
+ * execution remain with their owning contracts.
+ *
+ * Group 13: 13.04.R01, R05, R08, R14, R25, R28-R29; 13.05.R01.
+ */
+final class RetentionEvaluator
+{
+    public static function evaluate(RetentionEvaluationEvidence $evidence): RetentionEvaluationOutcome
+    {
+        if ($evidence->policyConflict === true) {
+            return RetentionEvaluationOutcome::PolicyConflict;
+        }
+
+        if ($evidence->preservationClear === false) {
+            return RetentionEvaluationOutcome::PreservationRestricted;
+        }
+
+        if ($evidence->policyResolved !== true || $evidence->policyConflict !== false
+            || $evidence->preservationClear !== true || $evidence->reviewDue === null
+            || $evidence->retentionComplete === null || $evidence->purposeEnded === null) {
+            return RetentionEvaluationOutcome::Indeterminate;
+        }
+
+        if ($evidence->reviewDue) {
+            return RetentionEvaluationOutcome::ReviewDue;
+        }
+
+        if (! $evidence->retentionComplete || ! $evidence->purposeEnded) {
+            return RetentionEvaluationOutcome::NotDue;
+        }
+
+        if ($evidence->dependenciesResolved !== true) {
+            return RetentionEvaluationOutcome::Indeterminate;
+        }
+
+        return RetentionEvaluationOutcome::EligibleForFurtherEvaluation;
+    }
+}
