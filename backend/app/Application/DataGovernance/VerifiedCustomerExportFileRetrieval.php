@@ -6,9 +6,11 @@ namespace App\Application\DataGovernance;
 
 use App\Application\Storage\ObjectStorageAccessRequest;
 use App\Application\Storage\ObjectStorageRetrievedContent;
+use App\Domain\DataGovernance\CustomerExportAvailabilityWindow;
 use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportRequestPlan;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /** Current-authority, exact-version file download; never exposes a provider link. */
@@ -18,12 +20,15 @@ final readonly class VerifiedCustomerExportFileRetrieval
 
     public function retrieve(
         CustomerExportManifest $manifest,
+        CustomerExportAvailabilityWindow $availability,
+        DateTimeImmutable $requestedAt,
         CustomerExportRequestPlan $request,
         string $fileId,
         ObjectStorageAccessRequest $access,
         CustomerExportDownloadEvidence $evidence,
     ): ObjectStorageRetrievedContent {
         if ($access->purpose !== 'customer_export'
+            || ! $availability->allows($manifest, $requestedAt)
             || ! $manifest->correspondsToRequest($request)
             || ! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope()
             || ! $evidence->passesFor($manifest, $access)) {

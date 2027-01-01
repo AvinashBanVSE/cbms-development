@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\DataGovernance;
+
+use App\Domain\DataGovernance\CustomerExportAvailabilityWindow;
+use App\Domain\DataGovernance\CustomerExportManifest;
+use App\Domain\DataGovernance\CustomerExportManifestVerification;
+use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class CustomerExportAvailabilityWindowTest extends TestCase
+{
+    public function test_routine_window_binds_verified_package_and_closes_after_seven_days(): void
+    {
+        $manifest = $this->verifiedManifest();
+        $availableAt = new DateTimeImmutable('2026-02-04T12:00:00Z');
+        $window = CustomerExportAvailabilityWindow::routine($manifest, $availableAt);
+
+        self::assertSame($manifest->packageId->value, $window->packageId);
+        self::assertSame($availableAt, $window->availableAt);
+        self::assertSame('2026-02-11T12:00:00+00:00', $window->expiresAt->format('Y-m-d\TH:i:sP'));
+        self::assertTrue($window->allows($manifest, $availableAt));
+        self::assertFalse($window->allows($manifest, $window->expiresAt));
+        self::assertFalse($window->allows($this->verifiedManifest(), $availableAt));
+    }
+
+    public function test_offboarding_window_uses_the_existing_thirty_day_availability_deadline(): void
+    {
+        $manifest = $this->verifiedManifest();
+        $readyAt = new DateTimeImmutable('2026-02-04T00:00:00Z');
+        $offboarding = OffboardingDownloadWindow::open(
+            $manifest->packageId,
+            $readyAt,
+            new DateTimeImmutable('2026-02-05T00:00:00Z'),
+            true,
+            true,
+            true,
+        );
+        $window = CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
+
+        self::assertSame($offboarding->closesAt, $window->expiresAt);
+        self::assertTrue($window->allows($manifest, $offboarding->availableAt));
+        self::assertFalse($window->allows($manifest, $offboarding->closesAt));
+    }
+
+    public function test_unverified_package_cannot_open_a_routine_window(): void
+    {
+        $manifest = $this->unverifiedManifest();
+
+        try {
+            CustomerExportAvailabilityWindow::routine($manifest, new DateTimeImmutable('2026-02-04T00:00:00Z'));
+            self::fail('An unverified package opened a download window.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export availability is not eligible.', $exception->getMessage());
+        }
+    }
+
+    private function verifiedManifest(): CustomerExportManifest
+    {
+        $manifest = $this->unverifiedManifest();
+
+        return $manifest->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(),
+            $manifest->fingerprint(),
+            new DateTimeImmutable('2026-02-03T00:00:00Z'),
+            true,
+        ));
+    }
+
+    private function unverifiedManifest(): CustomerExportManifest
+    {
+        $operationId = CanonicalIdentifier::generate();
+        $cutoff = new DateTimeImmutable('2026-02-01T00:00:00Z');
+
+        return new CustomerExportManifest(
+            CanonicalIdentifier::generate(),
+            $operationId,
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                'organization', 'organization:customer-1', 'json_v1', ['business.records'], $cutoff,
+            ),
+            'organization',
+            'organization:customer-1',
+            'json_v1',
+            ['business.records'],
+            ['business.records' => 0],
+            [],
+            [],
+            $cutoff,
+            new DateTimeImmutable('2026-02-02T00:00:00Z'),
+            [],
+            [],
+        );
+    }
+}
