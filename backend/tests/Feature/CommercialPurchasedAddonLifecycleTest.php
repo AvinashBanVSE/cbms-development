@@ -301,6 +301,72 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
     }
 
+    public function test_capacity_addon_cancellation_preserves_capacity_until_accepted_term_end(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.capacity.users',
+            1,
+            'addon:capacity:cancellation:term-end',
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => 2],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'create capacity Add-on for end-of-term cancellation');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate capacity Add-on before scheduled cancellation');
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+
+        $reservations = new CommercialCapacityReservation(new CapacityReservation);
+        $existingAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $existingAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $existingAttempt->value, 'fingerprint' => hash('sha256', $existingAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        $existingAllocation = $reservations->reserve(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $existingAttempt->value, 60,
+        );
+        $reservations->convert(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $existingAllocation, $existingAttempt->value,
+        );
+
+        $orders = new CommercialOrderStore($this);
+        $changes = new CommercialPurchasedAddonChangeStore($orders, $addons);
+        $order = $changes->createCancellationDraft(new CommercialPurchasedAddonCancellationDefinition(
+            $addon, 2, 'addon:capacity:cancellation:term-end-order',
+        ), $actor, 'schedule capacity reduction at accepted term end');
+        $scheduled = $orders->snapshot($order);
+        self::assertIsString($scheduled['effective_at']);
+        self::assertSame('2029-01-01T00:00:00+00:00', (new DateTimeImmutable($scheduled['effective_at']))->format(DATE_ATOM));
+        self::assertSame(CommercialAddonState::Active->value, $addons->snapshot($addon)['state']);
+
+        $nextAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $nextAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $nextAttempt->value, 'fingerprint' => hash('sha256', $nextAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+
+        $nextAllocation = $reservations->reserve(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $nextAttempt->value, 60,
+        );
+
+        self::assertNotSame('', $nextAllocation);
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+        self::assertSame(CommercialAddonState::Active->value, $addons->snapshot($addon)['state']);
+    }
+
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures(
