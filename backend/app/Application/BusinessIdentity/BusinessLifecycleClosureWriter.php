@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\BusinessIdentity;
 
 use App\Application\BusinessRelationships\BusinessMappingWriter;
+use App\Application\DataProtection\ClearanceDependencyLifecycle;
 use App\Domain\BusinessIdentity\BusinessLifecycleClosurePlan;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingState;
@@ -92,6 +93,11 @@ final class BusinessLifecycleClosureWriter
             if ($updated !== 1) {
                 throw new InvalidArgumentException('Business closure lost its locked version.');
             }
+            ClearanceDependencyLifecycle::businessClosed(
+                $transition->businessId,
+                $transition->expectedVersion + 1,
+                $transition->operationId->value,
+            );
             foreach ($planned as $mappingTransition) {
                 $this->mappings->transition($mappingTransition);
             }
