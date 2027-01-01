@@ -18,10 +18,12 @@ use App\Application\Security\HibpBreachChecker;
 use App\Application\Security\IdentifierChangeBoundary;
 use App\Application\Security\LoginIdentifiers;
 use App\Application\Security\MandatoryMfaPolicyResolver;
+use App\Application\Security\MobileActivationWriter;
 use App\Application\Security\PasswordPolicy;
 use App\Application\Security\PasswordPolicyResolver;
 use App\Application\Security\PasswordRecoveryBoundary;
 use App\Application\Security\RecoveryChannel;
+use App\Application\Security\RequestAttributeSessionBindingProvider;
 use App\Application\Security\RestrictedProofs;
 use App\Application\Security\SecretVerifier;
 use App\Application\Security\SecurityAccounts;
@@ -35,8 +37,10 @@ use App\Application\Security\TotpAuthenticator;
 use App\Application\Security\TotpChallengePolicyResolver;
 use App\Shared\Identity\CanonicalIdentifier;
 use Carbon\CarbonImmutable;
+use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -1106,7 +1110,7 @@ final class AuthenticationSecurityTest extends TestCase
 
     public function test_account_state_fences_mobile_activation_without_consuming_tenant_desktop_activation(): void
     {
-        [$account, $identity, $code, $email] = $this->account();
+        [$account, $identity, $code, $email, $business] = $this->account();
         $this->establish($account);
         $this->transition($account, 'Pending Verification', 'Active', 2);
         $binding = new class implements SessionBindingProvider
@@ -1118,7 +1122,17 @@ final class AuthenticationSecurityTest extends TestCase
                 return $this->binding;
             }
         };
-        $mobile = new SessionBinding('mobile', 'fixture-mobile', 1, null, 1);
+        $activation = DB::transaction(fn () => (new MobileActivationWriter)->activate(
+            $account, 'fixture-mobile', CanonicalIdentifier::generate(), 'security-test',
+            'Authorized Mobile activation', new DateTimeImmutable('now'),
+        ));
+        $mobile = new SessionBinding('mobile', $activation->instanceKey, $activation->generation, null, $activation->generation);
+        $request = Request::create('/');
+        $request->attributes->set(RequestAttributeSessionBindingProvider::MOBILE_INSTANCE_ATTRIBUTE, $activation->instanceKey);
+        $mobileProvider = new RequestAttributeSessionBindingProvider($request);
+        self::assertSame($mobile->digest(), $mobileProvider->current($account, 'customer', $business)?->digest());
+        $request->attributes->set(RequestAttributeSessionBindingProvider::MOBILE_INSTANCE_ATTRIBUTE, 'unactivated-device');
+        self::assertNull($mobileProvider->current($account, 'customer', $business));
         $desktop = new SessionBinding('desktop', 'fixture-tenant-desktop', 7, null);
         $ledger = new SessionLedger($this->verifiers, $this->totp, $binding, new SessionPolicy);
         $admit = fn () => $ledger->admit($account, $identity, $code, 'email', $email, self::PASSWORD);
@@ -1128,19 +1142,108 @@ final class AuthenticationSecurityTest extends TestCase
         $oldDesktop = $admit();
         $this->transition($account, 'Active', 'Deactivated', 3);
         $this->transition($account, 'Deactivated', 'Active', 4);
-        $this->assertDatabaseHas('credential_identities', ['user_id' => $account->value, 'user_activation_generation' => 2]);
+        $this->assertDatabaseHas('credential_identities', ['user_id' => $account->value, 'user_activation_generation' => 3]);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $activation->id->value, 'state' => 'Revoked', 'action' => 'AccountRevoked',
+        ]);
         $this->assertDatabaseHas('normal_sessions', ['id' => $oldMobile['id'], 'state' => 'Revoked']);
         $this->assertDatabaseHas('normal_sessions', ['id' => $oldDesktop['id'], 'state' => 'Revoked']);
 
         $binding->binding = $mobile;
         $this->denied($admit, 'Normal admission rejected.');
-        $binding->binding = new SessionBinding('mobile', 'fixture-mobile-new', 2, null, 2);
+        $replacement = DB::transaction(fn () => (new MobileActivationWriter)->activate(
+            $account, 'fixture-mobile-new', CanonicalIdentifier::generate(), 'security-test',
+            'Authorized Mobile replacement', new DateTimeImmutable('now'),
+        ));
+        $binding->binding = new SessionBinding(
+            'mobile', $replacement->instanceKey, $replacement->generation, null, $replacement->generation,
+        );
+        $this->assertDatabaseHas('user_mobile_activation_history', [
+            'activation_id' => $replacement->id->value, 'action' => 'Activated',
+        ]);
         self::assertArrayHasKey('id', $admit());
         $binding->binding = $desktop;
         $newDesktop = $admit();
         $this->assertDatabaseHas('normal_sessions', [
             'id' => $newDesktop['id'], 'client' => 'desktop', 'instance_key' => 'fixture-tenant-desktop', 'instance_generation' => 7,
         ]);
+    }
+
+    public function test_mobile_activation_replacement_rolls_back_then_revokes_the_previous_instance(): void
+    {
+        [$account, $identity, $code, $email] = $this->account();
+        $this->establish($account);
+        $this->transition($account, 'Pending Verification', 'Active', 2);
+        $writer = new MobileActivationWriter;
+        $initial = DB::transaction(fn () => $writer->activate(
+            $account, 'mobile-instance-old', CanonicalIdentifier::generate(), 'security-test',
+            'Initial authorized Mobile activation', new DateTimeImmutable('now'),
+        ));
+        $binding = new class(new SessionBinding(
+            'mobile', $initial->instanceKey, $initial->generation, null, $initial->generation,
+        )) implements SessionBindingProvider {
+            public function __construct(private SessionBinding $current) {}
+
+            public function current(CanonicalIdentifier $account, string $kind, string $business): ?SessionBinding
+            {
+                return $this->current;
+            }
+
+            public function replace(SessionBinding $binding): void
+            {
+                $this->current = $binding;
+            }
+        };
+        $ledger = new SessionLedger($this->verifiers, $this->totp, $binding, new SessionPolicy);
+        $session = $ledger->admit($account, $identity, $code, 'email', $email, self::PASSWORD);
+        try {
+            DB::transaction(function () use ($writer, $account): void {
+                $writer->activate($account, 'mobile-instance-rolled-back', CanonicalIdentifier::generate(),
+                    'security-test', 'Rejected replacement attempt', new DateTimeImmutable('now'));
+                throw new RuntimeException('Simulated failure after Mobile replacement.');
+            });
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after Mobile replacement.', $exception->getMessage());
+        }
+        $this->assertDatabaseHas('user_mobile_activations', ['id' => $initial->id->value, 'state' => 'Active']);
+        $this->assertDatabaseHas('normal_sessions', ['id' => $session['id'], 'state' => 'Active']);
+        self::assertSame(1, DB::table('user_mobile_activation_history')->where('user_id', $account->value)->count());
+
+        $replacement = DB::transaction(fn () => $writer->activate(
+            $account, 'mobile-instance-new', CanonicalIdentifier::generate(), 'security-test',
+            'Authorized Mobile replacement', new DateTimeImmutable('now'),
+        ));
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $initial->id->value, 'state' => 'Revoked', 'action' => 'Revoked',
+        ]);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $replacement->id->value, 'state' => 'Active', 'action' => 'Replaced',
+            'prior_activation_id' => $initial->id->value,
+        ]);
+        $this->assertDatabaseHas('normal_sessions', ['id' => $session['id'], 'state' => 'Revoked']);
+        self::assertSame(3, DB::table('user_mobile_activation_history')->where('user_id', $account->value)->count());
+        $binding->replace(new SessionBinding(
+            'mobile', $replacement->instanceKey, $replacement->generation, null, $replacement->generation,
+        ));
+        $newSession = $ledger->admit($account, $identity, $code, 'email', $email, self::PASSWORD);
+        self::assertArrayHasKey('id', $newSession);
+
+        DB::transaction(fn () => $writer->revoke(
+            $account, $replacement->id, CanonicalIdentifier::generate(), 'security-test',
+            'Authorized Mobile revocation', new DateTimeImmutable('now'),
+        ));
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $replacement->id->value, 'state' => 'Revoked', 'action' => 'Revoked',
+        ]);
+        $this->assertDatabaseHas('normal_sessions', ['id' => $newSession['id'], 'state' => 'Revoked']);
+        self::assertSame(4, DB::table('user_mobile_activation_history')->where('user_id', $account->value)->count());
+
+        try {
+            DB::transaction(fn () => DB::table('user_mobile_activation_history')->where('activation_id', $initial->id->value)->delete());
+            self::fail('Mobile activation history deletion was accepted.');
+        } catch (QueryException) {
+            self::assertSame(4, DB::table('user_mobile_activation_history')->where('user_id', $account->value)->count());
+        }
     }
 
     public function test_combined_recovery_requires_new_password_and_reenrollment_before_normal_access(): void

@@ -282,11 +282,12 @@ final class RestrictedProofs
             $changes['mfa_reenrollment_required'] = true;
         }
         DB::table('credential_identities')->where('user_id', $user->id)->update($changes);
-        SecurityAccounts::fenceUserActivations($user->id);
+        $flow = CanonicalIdentifier::generate();
+        SecurityAccounts::fenceUserActivations($user->id, $flow);
         SecurityAccounts::revokeSessions($user->id, 'Administrative recovery');
         $this->close($user->id);
 
-        return $this->issue($user->id, 'credential-recovery', $generation, $purpose->value);
+        return $this->issue($user->id, 'credential-recovery', $generation, $purpose->value, id: $flow);
     }
 
     /** Swap the one-time administrative handover for a restricted session after the independent factors pass. */
