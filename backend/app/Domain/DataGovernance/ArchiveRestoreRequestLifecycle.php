@@ -23,9 +23,9 @@ final class ArchiveRestoreRequestLifecycle
     ): ArchiveRestorePlan {
         if (! $source->isVerified()
             || $sourceArchiveVersion < 1
-            || trim($destinationContext) === ''
-            || trim($purpose) === ''
-            || ($targetIdentity !== null && trim($targetIdentity) === '')
+            || ! self::isSafeRequiredText($destinationContext)
+            || ! self::isSafeRequiredText($purpose)
+            || ($targetIdentity !== null && ! self::isSafeRequiredText($targetIdentity))
             || ($expectedTargetVersion !== null && $expectedTargetVersion < 0)
             || ! $evidence->passesFor(
                 $operationId,
@@ -54,5 +54,10 @@ final class ArchiveRestoreRequestLifecycle
             true,
             true,
         );
+    }
+
+    private static function isSafeRequiredText(string $value): bool
+    {
+        return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
     }
 }
