@@ -22,6 +22,24 @@ final readonly class BackupRecoveryManifestEvidence
         public ?bool $consistentCutoffAndDependencyChainVerified,
     ) {}
 
+    public function fingerprint(): string
+    {
+        return hash('sha256', json_encode([
+            $this->databaseAndObjectMetadataCovered,
+            $this->configurationReferencesCovered,
+            $this->auditIntegrityCovered,
+            $this->keyRecoveryQualified,
+            $this->manifestIntegrityVerified,
+            $this->registeredRecoveryCapabilityQualified,
+            $this->holdsAndEvidenceMetadataPreserved,
+            $this->expiryAndHoldRulesResolved,
+            $this->independentFailureDomainQualified,
+            $this->separateAdministrativeBoundaryQualified,
+            $this->approvedRecoveryRegionQualified,
+            $this->consistentCutoffAndDependencyChainVerified,
+        ], JSON_THROW_ON_ERROR));
+    }
+
     public function passes(): bool
     {
         return $this->databaseAndObjectMetadataCovered === true

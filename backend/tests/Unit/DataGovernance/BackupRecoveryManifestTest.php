@@ -45,6 +45,30 @@ final class BackupRecoveryManifestTest extends TestCase
         self::assertFalse($changed->isQualified());
     }
 
+    public function test_verification_cannot_be_reused_after_qualification_evidence_changes(): void
+    {
+        $manifest = $this->manifest($this->evidence());
+        $verification = new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        );
+        $changedEvidence = new BackupRecoveryManifestEvidence(
+            true, true, true, true, true, true, true, true, true, true, true, false,
+        );
+        $changed = new BackupRecoveryManifest(
+            $manifest->backupId, $manifest->scopeReference, $manifest->cutoff, $manifest->dependencyChain,
+            $manifest->formatVersion, $manifest->keyReference, $manifest->integrityDigest, $manifest->locationReference,
+            $manifest->createdAt, $manifest->expiresAt, $manifest->holdAndEvidenceReference, $changedEvidence,
+        );
+
+        self::assertNotSame($manifest->fingerprint(), $changed->fingerprint());
+        try {
+            $changed->withVerification($verification);
+            self::fail('Verification was reused after backup qualification evidence changed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery manifest verification did not pass.', $exception->getMessage());
+        }
+    }
+
     public function test_creation_time_cannot_precede_the_recovery_cutoff(): void
     {
         try {
