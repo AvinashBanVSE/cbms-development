@@ -28,129 +28,142 @@ final class CommercialEntitlementEligibilityResolver
             throw new InvalidArgumentException('Commercial entitlement reference is unavailable.');
         }
         $when = $at ?? CarbonImmutable::now();
-        $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
-        if ($row === null) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                null, $subscription, [], 'Subscription is unavailable.');
-        }
-        $acceptedTerms = $this->assertAcceptedTermsIntegrity($row);
-        $catalogue = $this->publishedEntitlement($entitlementReference);
-        if ($catalogue === null) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                null, $subscription, [], 'Entitlement catalogue is unavailable.');
-        }
-        [$entitlement, $entitlementVersion] = $catalogue;
-        $state = CommercialSubscriptionState::tryFrom($this->stringValue($this->rowValue($row, 'state'), 'Subscription state'));
-        if ($state === null) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                $entitlement, $subscription, [], 'Subscription state is unavailable.');
-        }
-        if ($state === CommercialSubscriptionState::GracePeriod) {
-            $untilValue = $this->rowValue($row, 'effective_until');
-            $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms,
-                is_string($untilValue)
-                    ? $this->dateValue($untilValue, 'Subscription effective end')->toDateTimeImmutable()
-                    : null);
-            if ($grace === null) {
-                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                    $entitlement, $subscription, [], 'Accepted Grace terms are unavailable.');
-            }
-            if (! $grace->contains($when)) {
-                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
-                    $entitlement, $subscription, [], 'Grace period is outside its accepted effective window.');
-            }
-        } elseif (! $this->termContains($row, $when)) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription term is not valid.');
-        }
-        if (in_array($state, [CommercialSubscriptionState::PendingActivation,
-            CommercialSubscriptionState::Cancelled, CommercialSubscriptionState::Expired], true)) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription state has no entitlement eligibility.');
-        }
-        if ($state === CommercialSubscriptionState::Suspended) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Suspended subscription restrictions apply.');
-        }
 
-        $product = $this->publishedProduct($row);
-        if ($product === null) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription product is unavailable.');
-        }
-        [$productDefinition, $productVersion, $productVersionId] = $product;
-        if ($productDefinition->restrictionReferences !== []) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
-                'Independent Product restriction evaluation is unavailable.');
-        }
-        if ($productDefinition->overrideReferences !== []) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
-                $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
-                'Authorized Product override evaluation is unavailable.');
-        }
-        $includedInProduct = in_array($entitlementReference, $productDefinition->entitlementReferences, true);
-        if ($includedInProduct) {
-            $bound = $this->publishedProductEntitlement($productVersionId, $entitlementReference);
-            if ($bound === null) {
+        return DB::transaction(function () use ($subscription, $entitlementReference, $when): CommercialEntitlementEligibility {
+            $scope = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->first(['subject_reference', 'commercial_account_reference']);
+            if ($scope === null) {
                 return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                    null, $subscription, ['product:'.$productVersion],
-                    'Product Entitlement version binding is unavailable.');
+                    null, $subscription, [], 'Subscription is unavailable.');
             }
-            [$entitlement, $entitlementVersion] = $bound;
-        }
-        $addonResolution = $includedInProduct ? null
-            : $this->eligibleAddonSources($row, $productDefinition, $entitlementReference, $when);
-        if ($addonResolution !== null && $addonResolution['conflict']) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
-                null, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion,
-                    ...$addonResolution['sources']],
-                'Purchased Add-on Entitlement version contracts conflict.');
-        }
-        $addonSources = $addonResolution['sources'] ?? [];
-        if (! $includedInProduct && $addonSources !== []) {
-            $addonEntitlement = $addonResolution['definition'];
-            $addonEntitlementVersion = $addonResolution['version'];
-            if ($addonEntitlement === null || $addonEntitlementVersion === null) {
+            CommercialEntitlementScopeLock::acquire(
+                $this->stringValue($this->rowValue($scope, 'subject_reference'), 'Subscription subject'),
+                $this->stringValue($this->rowValue($scope, 'commercial_account_reference'), 'Commercial account'),
+            );
+            $row = DB::table('commercial_subscriptions')->where('id', $subscription->value)->lockForUpdate()->first();
+            if ($row === null) {
                 return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                    null, $subscription, ['product:'.$productVersion, ...$addonSources],
-                    'Purchased Add-on Entitlement version binding is unavailable.');
+                    null, $subscription, [], 'Subscription is unavailable.');
             }
-            $entitlement = $addonEntitlement;
-            $entitlementVersion = $addonEntitlementVersion;
-        }
-        if (! $includedInProduct && $addonSources === []) {
-            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+            $acceptedTerms = $this->assertAcceptedTermsIntegrity($row);
+            $catalogue = $this->publishedEntitlement($entitlementReference);
+            if ($catalogue === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    null, $subscription, [], 'Entitlement catalogue is unavailable.');
+            }
+            [$entitlement, $entitlementVersion] = $catalogue;
+            $state = CommercialSubscriptionState::tryFrom($this->stringValue($this->rowValue($row, 'state'), 'Subscription state'));
+            if ($state === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    $entitlement, $subscription, [], 'Subscription state is unavailable.');
+            }
+            if ($state === CommercialSubscriptionState::GracePeriod) {
+                $untilValue = $this->rowValue($row, 'effective_until');
+                $grace = CommercialGracePolicy::fromAcceptedTerms($acceptedTerms,
+                    is_string($untilValue)
+                        ? $this->dateValue($untilValue, 'Subscription effective end')->toDateTimeImmutable()
+                        : null);
+                if ($grace === null) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                        $entitlement, $subscription, [], 'Accepted Grace terms are unavailable.');
+                }
+                if (! $grace->contains($when)) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                        $entitlement, $subscription, [], 'Grace period is outside its accepted effective window.');
+                }
+            } elseif (! $this->termContains($row, $when)) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription term is not valid.');
+            }
+            if (in_array($state, [CommercialSubscriptionState::PendingActivation,
+                CommercialSubscriptionState::Cancelled, CommercialSubscriptionState::Expired], true)) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription state has no entitlement eligibility.');
+            }
+            if ($state === CommercialSubscriptionState::Suspended) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Suspended subscription restrictions apply.');
+            }
+
+            $product = $this->publishedProduct($row);
+            if ($product === null) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion], 'Subscription product is unavailable.');
+            }
+            [$productDefinition, $productVersion, $productVersionId] = $product;
+            if ($productDefinition->restrictionReferences !== []) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                    'Independent Product restriction evaluation is unavailable.');
+            }
+            if ($productDefinition->overrideReferences !== []) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                    'Authorized Product override evaluation is unavailable.');
+            }
+            $includedInProduct = in_array($entitlementReference, $productDefinition->entitlementReferences, true);
+            if ($includedInProduct) {
+                $bound = $this->publishedProductEntitlement($productVersionId, $entitlementReference);
+                if ($bound === null) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                        null, $subscription, ['product:'.$productVersion],
+                        'Product Entitlement version binding is unavailable.');
+                }
+                [$entitlement, $entitlementVersion] = $bound;
+            }
+            $addonResolution = $includedInProduct ? null
+                : $this->eligibleAddonSources($row, $productDefinition, $entitlementReference, $when);
+            if ($addonResolution !== null && $addonResolution['conflict']) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                    null, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion,
+                        ...$addonResolution['sources']],
+                    'Purchased Add-on Entitlement version contracts conflict.');
+            }
+            $addonSources = $addonResolution['sources'] ?? [];
+            if (! $includedInProduct && $addonSources !== []) {
+                $addonEntitlement = $addonResolution['definition'];
+                $addonEntitlementVersion = $addonResolution['version'];
+                if ($addonEntitlement === null || $addonEntitlementVersion === null) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                        null, $subscription, ['product:'.$productVersion, ...$addonSources],
+                        'Purchased Add-on Entitlement version binding is unavailable.');
+                }
+                $entitlement = $addonEntitlement;
+                $entitlementVersion = $addonEntitlementVersion;
+            }
+            if (! $includedInProduct && $addonSources === []) {
+                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                    $entitlement, $subscription,
+                    ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                    'Entitlement is not included in the published product.');
+            }
+            $policyKey = match ($state) {
+                CommercialSubscriptionState::Trial => 'trial_entitlement_references',
+                CommercialSubscriptionState::GracePeriod => 'grace_entitlement_references',
+                default => null,
+            };
+            if ($policyKey !== null) {
+                $policy = CommercialSubscriptionEntitlementPolicy::references($acceptedTerms, $policyKey);
+                if ($policy === null) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
+                        $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                        'Trial or Grace entitlement policy is unavailable.');
+                }
+                if (! in_array($entitlementReference, $policy, true)) {
+                    return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
+                        $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                        'Entitlement is excluded by accepted Trial or Grace terms.');
+                }
+            }
+
+            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Effective,
                 $entitlement, $subscription,
-                ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
-                'Entitlement is not included in the published product.');
-        }
-        $policyKey = match ($state) {
-            CommercialSubscriptionState::Trial => 'trial_entitlement_references',
-            CommercialSubscriptionState::GracePeriod => 'grace_entitlement_references',
-            default => null,
-        };
-        if ($policyKey !== null) {
-            $policy = CommercialSubscriptionEntitlementPolicy::references($acceptedTerms, $policyKey);
-            if ($policy === null) {
-                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Missing,
-                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
-                    'Trial or Grace entitlement policy is unavailable.');
-            }
-            if (! in_array($entitlementReference, $policy, true)) {
-                return $this->result($entitlementReference, CommercialEntitlementEligibilityState::NotApplicable,
-                    $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
-                    'Entitlement is excluded by accepted Trial or Grace terms.');
-            }
-        }
-
-        return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Effective,
-            $entitlement, $subscription,
-            array_values(array_unique(['catalogue:'.$entitlementVersion, 'product:'.$productVersion,
-                ...$addonSources])),
-            $includedInProduct
-                ? 'Published product and current subscription are eligible.'
-                : 'A compatible, valid purchased Add-on and current subscription are eligible.');
+                array_values(array_unique(['catalogue:'.$entitlementVersion, 'product:'.$productVersion,
+                    ...$addonSources])),
+                $includedInProduct
+                    ? 'Published product and current subscription are eligible.'
+                    : 'A compatible, valid purchased Add-on and current subscription are eligible.');
+        }, 3);
     }
 
     /** @return array{sources:list<string>,definition:?CommercialEntitlementDefinition,version:?int,conflict:bool} */
