@@ -76,6 +76,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         self::assertSame('sender.reference', $evidence->senderReference);
         self::assertSame('configuration.reference', $evidence->configurationReference);
         self::assertSame('installation.owner', $evidence->providerPurpose);
+        self::assertSame($plan->secretId, $evidence->secretId);
+        self::assertSame($plan->inputFingerprint, $evidence->inputFingerprint);
         self::assertSame($databaseValidUntil, $evidence->validUntil);
     }
 
@@ -306,6 +308,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $override['providerRouteReference'] ?? 'route.reference',
             $override['senderReference'] ?? 'sender.reference',
             $override['configurationReference'] ?? 'configuration.reference', 'installation.owner',
+            'secret-reference', str_repeat('a', 64),
         );
     }
 }

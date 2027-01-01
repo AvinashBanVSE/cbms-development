@@ -202,6 +202,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'isolated-sender-v1',
             'isolated-config-v1',
             'protected-installation-owner-verification',
+            $plan->secretId,
+            $plan->inputFingerprint,
         );
     }
 
@@ -213,6 +215,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $account = $plan->accountSubject;
         $email = $plan->email;
         $credentialMode = $plan->credentialMode;
+        $secretId = $plan->secretId;
+        $inputFingerprint = $plan->inputFingerprint;
         $states = array_fill_keys([
             'database', 'secretManagement', 'ownerIdentity', 'accountBinding', 'emailVerification',
             'credentialEstablishment', 'mfaEnrollment', 'providerRoute', 'configuration', 'recovery', 'audit',
@@ -226,6 +230,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'account' => $account = CanonicalIdentifier::generate(),
             'email' => $email = 'different-owner@example.test',
             'credential' => $credentialMode = 'otp',
+            'secret' => $secretId = 'different-secret',
+            'fingerprint' => $inputFingerprint = str_repeat('f', 64),
             'expired' => $validUntil = CarbonImmutable::now()->subSecond(),
             default => $states[$variant] = InstallationReadinessEvidenceState::Unavailable,
         };
@@ -258,6 +264,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'isolated-sender-v1',
             'isolated-config-v1',
             'protected-installation-owner-verification',
+            $secretId,
+            $inputFingerprint,
         );
     }
 
@@ -525,7 +533,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
 
     public function test_readiness_validator_rejects_each_remaining_exact_binding_dimension(): void
     {
-        foreach (['ingress', 'owners', 'account', 'email', 'credential'] as $variant) {
+        foreach (['ingress', 'owners', 'account', 'email', 'credential', 'secret', 'fingerprint'] as $variant) {
             [$plan, $reconciliation] = $this->stagedPlan();
 
             try {

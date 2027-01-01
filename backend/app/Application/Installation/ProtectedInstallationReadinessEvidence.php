@@ -47,8 +47,11 @@ final readonly class ProtectedInstallationReadinessEvidence
         public string $senderReference,
         public string $configurationReference,
         public string $providerPurpose,
+        public string $secretId,
+        public string $inputFingerprint,
     ) {
         if ($generation < 1 || ! self::safeReference($operatorReference, 150)
+            || ! self::safeReference($secretId, 150) || preg_match('/^[a-f0-9]{64}$/D', $inputFingerprint) !== 1
             || ! array_is_list($ownerIds) || $ownerIds === []
             || array_filter($ownerIds, static fn (mixed $owner): bool => ! $owner instanceof CanonicalIdentifier) !== []
             || count(array_unique(array_map(
