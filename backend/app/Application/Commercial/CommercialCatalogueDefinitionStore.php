@@ -282,6 +282,7 @@ final class CommercialCatalogueDefinitionStore
                 && $definition->recordType === CommercialCatalogueRecordType::Product) {
                 $product = CommercialProductDefinition::fromArray($definition->definition);
                 $this->persistProductModuleBindings($rowId, $product);
+                $this->persistProductModuleClosureBindings($rowId, $product);
                 $this->persistProductEntitlementBindings($rowId, $product);
             }
             $this->history($catalogueId, $rowId, $next, 'version_'.$target->value, $from,
@@ -682,6 +683,44 @@ final class CommercialCatalogueDefinitionStore
                 'product_version_id' => $productVersionId,
                 'module_reference' => $reference,
                 'module_version' => $this->integerValue($version->version),
+                'created_at' => now(),
+            ]);
+        }
+    }
+
+    /** Persist exact published versions for every direct and transitive Product Module dependency. */
+    private function persistProductModuleClosureBindings(string $productVersionId, CommercialProductDefinition $product): void
+    {
+        $versions = [];
+        $visit = function (string $reference) use (&$visit, &$versions): void {
+            if (isset($versions[$reference])) {
+                return;
+            }
+            $row = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')->sharedLock()->first(['versions.version', 'versions.definition']);
+            if ($row === null || ! is_string($row->definition)) {
+                throw new InvalidArgumentException('Commercial product Module dependency has no published version.');
+            }
+            $version = $this->integerValue($row->version);
+            $module = CommercialModuleDefinition::fromArray($this->decode($row->definition));
+            $versions[$reference] = $version;
+            foreach ($module->dependencyReferences as $dependency) {
+                $visit($dependency);
+            }
+        };
+        foreach ($product->moduleReferences as $reference) {
+            $visit($reference);
+        }
+        ksort($versions);
+        foreach ($versions as $reference => $version) {
+            DB::table('commercial_product_module_closure_bindings')->insert([
+                'product_version_id' => $productVersionId,
+                'module_reference' => $reference,
+                'module_version' => $version,
                 'created_at' => now(),
             ]);
         }
