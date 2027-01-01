@@ -46,4 +46,20 @@ final class PreservationHoldCoverageResolverTest extends TestCase
             PreservationHoldCoverageResolver::resolve(true, [PreservationHoldApplicability::Unresolved]),
         );
     }
+
+    #[Test]
+    public function incomplete_or_malformed_coverage_never_resolves_clear(): void
+    {
+        foreach ([
+            [false, [PreservationHoldApplicability::NotApplicable]],
+            [true, ['unknown']],
+            [true, [1 => PreservationHoldApplicability::NotApplicable]],
+            [true, [PreservationHoldApplicability::NotApplicable, null]],
+        ] as [$coverageComplete, $matches]) {
+            self::assertSame(
+                PreservationHoldCoverage::Indeterminate,
+                PreservationHoldCoverageResolver::resolve($coverageComplete, $matches),
+            );
+        }
+    }
 }
