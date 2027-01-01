@@ -15,8 +15,8 @@ use App\Application\Commercial\CommercialSubscriptionProviderMigrationCutoverEvi
 use App\Application\Commercial\CommercialTrialConversionAcceptanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier;
 use App\Application\Commercial\DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier;
+use App\Application\Commercial\DatabaseCommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\DatabaseCommercialTrialConversionAcceptanceEvidenceVerifier;
-use App\Application\Commercial\FailClosedCommercialLedgerPostingContractVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationAcceptanceEvidenceVerifier;
 use App\Application\Commercial\FailClosedCommercialSubscriptionProviderMigrationCutoverEvidenceVerifier;
 use App\Application\Communication\DatabaseRecoveryNoticeDispatchAdmission;
@@ -171,7 +171,7 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
         $this->app->bind(CommercialLedgerPostingContractVerifier::class,
-            FailClosedCommercialLedgerPostingContractVerifier::class);
+            DatabaseCommercialLedgerPostingContractVerifier::class);
         $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
             DatabaseCommercialLedgerPeriodGovernanceEvidenceVerifier::class);
         $this->app->bind(RecoveryNoticeProviderAccess::class, FailClosedRecoveryNoticeProviderAccess::class);
