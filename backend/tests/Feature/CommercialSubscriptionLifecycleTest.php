@@ -1485,6 +1485,31 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
             ->value('replaces_subscription_id'));
     }
 
+    public function test_provider_migration_rejects_overlapping_target_terms_without_creating_a_successor(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $source = $store->createPending($this->definition(), $actor, 'create overlap migration source');
+        CommercialSubscriptionTestSupport::activate($store, $source, 1, $actor, 'activate overlap migration source');
+        $this->publishPaidOfferDefinitions($actor);
+        $selection = $this->paidOfferSelection(new DateTimeImmutable('2028-12-01T00:00:00Z'));
+        $replacement = new CommercialSubscriptionDefinition(
+            CommercialSubscriptionFamily::Customer, 'organization:customer-1',
+            'commercial-account:provider-target', 'customer.base', 1, $selection->snapshot(),
+            new DateTimeImmutable('2028-12-01T00:00:00Z'), new DateTimeImmutable('2029-12-01T00:00:00Z'),
+        );
+
+        try {
+            $store->scheduleProviderMigration(new CommercialSubscriptionProviderMigrationDefinition(
+                $source, 2, $replacement, $selection, 'migration.acceptance.overlap',
+            ), $actor, 'reject overlapping provider migration');
+            self::fail('Overlapping provider migration terms were scheduled.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Commercial provider migration would overlap accepted source terms.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('replaces_subscription_id', $source->value)->count());
+    }
+
     private function publishPaidOfferDefinitions(CanonicalIdentifier $actor): void
     {
         $store = new CommercialCatalogueDefinitionStore($this);

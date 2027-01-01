@@ -870,7 +870,19 @@ final readonly class CommercialSubscriptionStore
             SecurityChangeFence::acquire();
             $replacement = $definition->replacement;
             $this->lockSubject($replacement);
-            $accounts = [$replacement->commercialAccountReference];
+            $sourceAccount = DB::table('commercial_subscriptions')
+                ->where('id', $definition->sourceSubscription->value)->value('commercial_account_reference');
+            if (! is_string($sourceAccount) || $sourceAccount === '') {
+                throw new InvalidArgumentException('Commercial provider migration source is unavailable.');
+            }
+            if ($sourceAccount === $replacement->commercialAccountReference) {
+                throw new InvalidArgumentException('Commercial provider migration requires a distinct target account.');
+            }
+            $accounts = [$replacement->commercialAccountReference, $sourceAccount];
+            sort($accounts, SORT_STRING);
+            foreach ($accounts as $account) {
+                CommercialEntitlementScopeLock::acquire($replacement->subjectReference, $account);
+            }
             $current = DB::table('commercial_subscriptions')->where('id', $definition->sourceSubscription->value)
                 ->lockForUpdate()->first();
             if ($current === null
@@ -881,14 +893,9 @@ final readonly class CommercialSubscriptionStore
                     !== $replacement->subjectReference) {
                 throw new InvalidArgumentException('Commercial provider migration source is unavailable.');
             }
-            $sourceAccount = $this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account');
-            if ($sourceAccount === $replacement->commercialAccountReference) {
-                throw new InvalidArgumentException('Commercial provider migration requires a distinct target account.');
-            }
-            $accounts[] = $sourceAccount;
-            sort($accounts, SORT_STRING);
-            foreach ($accounts as $account) {
-                CommercialEntitlementScopeLock::acquire($replacement->subjectReference, $account);
+            if ($this->stringValue($this->rowValue($current, 'commercial_account_reference'), 'Commercial account')
+                !== $sourceAccount) {
+                throw new InvalidArgumentException('Commercial provider migration source account changed.');
             }
             $acceptedTerms = $this->assertAcceptedTermsIntegrity($current);
             $sourceState = CommercialSubscriptionState::from($this->stringValue(
