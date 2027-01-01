@@ -33,6 +33,31 @@ INTEGRATION = {"UNVERIFIED", "NOT_STARTED", "IN_PROGRESS", "INTEGRATED"}
 ACCEPTANCE = {"PENDING", "ACCEPTED", "REJECTED"}
 KINDS = {"requirement", "scenario", "clause", "gate", "contract"}
 SHA = re.compile(r"^[0-9a-f]{40}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+ZERO_SHA = "0" * 40
+ZERO_SHA256 = "0" * 64
+EXPECTED_FAMILIES = {
+    "group13_rules": (r"^G13\.13\.\d{2}\.R\d{3}$", 380),
+    "group13_scenarios": (r"^G13\.13\.\d{2}\.S\d{3}$", 274),
+    "group13_lifecycle_checks": (r"^G13\.L\d{2}\.P\d{2}$", 96),
+    "group11_lifecycle_checks": (r"^G11\.L\d{2}\.P\d{2}$", 176),
+    "group11_integrated_scenarios": (r"^G11-AC-\d{2}$", 40),
+    "group12_approved_scenarios": (r"^G12\.12\.\d{2}\.(?:S\d{3}|L\d{2}|I\d{2})$", 330),
+    "group14_atomic_rules": (r"^14\.\d{2}(?:-A|-B)?\.R\d{2,3}$", 532),
+    "group14_atomic_scenarios": (r"^14\.\d{2}(?:-A|-B)?\.S\d{2,3}$", 365),
+    "group14_stable_locators": (r"^G14\.[ECKDS]\d{3}$", 61),
+    "group14_original_gates": (r"^G14\.G\d{3}$", 22),
+}
+MAINTENANCE_CHANGE_TYPES = {
+    "REQUIREMENT_ADDED", "SCENARIO_ADDED", "APPLICABILITY_CORRECTED",
+    "ALLOCATION_GROUPS_CHANGED",
+}
+INVENTORY_STATE_FIELDS = {
+    "canonical_requirement_count", "canonical_ids_sha256", "mandatory_scenario_count",
+    "scenario_ids_sha256", "expanded_requirement_package_pair_count", "expanded_pair_sha256",
+    "package_ids", "legacy_record_count", "allocation_group_count",
+    "allocation_groups_sha256", "applicability_scopes_sha256", "normative_family_counts",
+}
 BEGIN = "<!-- BEGIN CBMS_REQUIREMENT_MATRIX -->"
 END = "<!-- END CBMS_REQUIREMENT_MATRIX -->"
 
@@ -44,6 +69,107 @@ class MatrixError(ValueError):
 def _need(condition: bool, message: str) -> None:
     if not condition:
         raise MatrixError(message)
+
+
+def _valid_revision(value: Any) -> bool:
+    """Check revision syntax only; this does not resolve a Git object or prove execution."""
+    return isinstance(value, str) and bool(SHA.fullmatch(value)) and value != ZERO_SHA
+
+
+def _valid_digest(value: Any) -> bool:
+    return isinstance(value, str) and bool(SHA256.fullmatch(value)) and value != ZERO_SHA256
+
+
+def inventory_state(matrix: dict[str, Any]) -> dict[str, Any]:
+    """Return normalized inventory counts/digests used by controlled maintenance history."""
+    requirements = [item for item in matrix.get("requirements", []) if isinstance(item, dict)]
+    allocations = [item for item in matrix.get("allocations", []) if isinstance(item, dict)]
+    packages = sorted(item["id"] for item in matrix.get("packages", [])
+                      if isinstance(item, dict) and isinstance(item.get("id"), str))
+    requirement_ids = sorted(item["id"] for item in requirements
+                             if isinstance(item.get("id"), str))
+    scenario_ids = sorted(item["id"] for item in requirements
+                          if item.get("kind") == "scenario" and isinstance(item.get("id"), str))
+    pairs = sorted((item["requirement_id"], package_id) for item in allocations
+                   if isinstance(item.get("requirement_id"), str)
+                   and isinstance(item.get("package_ids"), list)
+                   for package_id in item["package_ids"] if isinstance(package_id, str))
+    groups = sorted((item.get("allocation_group_id"), item.get("requirement_id"),
+                     item.get("scope_id"), sorted(item.get("package_ids", [])))
+                    for item in allocations
+                    if isinstance(item.get("allocation_group_id"), str)
+                    and isinstance(item.get("requirement_id"), str)
+                    and isinstance(item.get("scope_id"), str)
+                    and isinstance(item.get("package_ids"), list)
+                    and all(isinstance(package_id, str) for package_id in item["package_ids"]))
+    scopes = sorted((item.get("id"), item.get("category"), sorted(item.get("package_ids", [])),
+                     sorted(item.get("owner_by_package", {}).items()))
+                    for item in matrix.get("applicability_scopes", [])
+                    if isinstance(item, dict) and isinstance(item.get("id"), str)
+                    and isinstance(item.get("category"), str)
+                    and isinstance(item.get("package_ids"), list)
+                    and all(isinstance(package_id, str) for package_id in item["package_ids"])
+                    and isinstance(item.get("owner_by_package"), dict)
+                    and all(isinstance(key, str) and isinstance(value, str)
+                            for key, value in item["owner_by_package"].items()))
+    expansion = matrix.get("normative_expansion")
+    family_counts = {}
+    if isinstance(expansion, dict):
+        for field, (pattern, _) in EXPECTED_FAMILIES.items():
+            family_counts[field] = sum(1 for requirement_id in requirement_ids
+                                       if re.fullmatch(pattern, requirement_id))
+
+    def digest(values: list[str]) -> str:
+        return hashlib.sha256(("\n".join(values) + "\n").encode()).hexdigest()
+
+    return {
+        "canonical_requirement_count": len(requirement_ids),
+        "canonical_ids_sha256": digest(requirement_ids),
+        "mandatory_scenario_count": len(scenario_ids),
+        "scenario_ids_sha256": digest(scenario_ids),
+        "expanded_requirement_package_pair_count": len(pairs),
+        "expanded_pair_sha256": hashlib.sha256(
+            "".join(f"{requirement_id}\t{package_id}\n" for requirement_id, package_id in pairs)
+            .encode()).hexdigest(),
+        "package_ids": packages,
+        "legacy_record_count": matrix.get("legacy_record_count"),
+        "allocation_group_count": len(allocations),
+        "allocation_groups_sha256": hashlib.sha256(
+            json.dumps(groups, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest(),
+        "applicability_scopes_sha256": hashlib.sha256(
+            json.dumps(scopes, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest(),
+        "normative_family_counts": family_counts,
+    }
+
+
+def _validate_inventory_state(state: Any, where: str, errors: list[str]) -> None:
+    _need(isinstance(state, dict), f"{where}: inventory state must be an object")
+    if not isinstance(state, dict):
+        return
+    _need(set(state) == INVENTORY_STATE_FIELDS,
+          f"{where}: inventory state fields are incomplete or unexpected")
+    for field in ("canonical_requirement_count", "mandatory_scenario_count",
+                  "expanded_requirement_package_pair_count", "legacy_record_count",
+                  "allocation_group_count"):
+        value = state.get(field)
+        _need(type(value) is int and value >= 0, f"{where}.{field}: expected a non-negative integer")
+    for field in ("canonical_ids_sha256", "scenario_ids_sha256", "expanded_pair_sha256",
+                  "allocation_groups_sha256", "applicability_scopes_sha256"):
+        _need(_valid_digest(state.get(field)),
+              f"{where}.{field}: expected a non-zero lowercase 64-character SHA-256 digest")
+    package_ids = state.get("package_ids")
+    package_ids_valid = (isinstance(package_ids, list)
+                         and all(isinstance(package_id, str) for package_id in package_ids))
+    _need(package_ids_valid and package_ids == sorted(set(package_ids))
+          and all(package_id in PACKAGES for package_id in package_ids),
+          f"{where}.package_ids: expected sorted unique Backend package IDs")
+    family_counts = state.get("normative_family_counts")
+    _need(isinstance(family_counts, dict)
+          and set(family_counts) in (set(), set(EXPECTED_FAMILIES)),
+          f"{where}.normative_family_counts: invalid family inventory")
+    if isinstance(family_counts, dict):
+        _need(all(type(count) is int and count >= 0 for count in family_counts.values()),
+              f"{where}.normative_family_counts: counts must be non-negative integers")
 
 
 def _path(root: Path, value: Any, where: str, errors: list[str]) -> None:
@@ -155,26 +281,14 @@ def validate_matrix(matrix: dict[str, Any], repository_root: Path) -> list[str]:
                 if isinstance(refs, list):
                     _need(len(refs) == len(set(refs)),
                           f"{requirement_id}: duplicate scenario reference")
-        expected_families = {
-            "group13_rules": (r"^G13\.13\.\d{2}\.R\d{3}$", 380),
-            "group13_scenarios": (r"^G13\.13\.\d{2}\.S\d{3}$", 274),
-            "group13_lifecycle_checks": (r"^G13\.L\d{2}\.P\d{2}$", 96),
-            "group11_lifecycle_checks": (r"^G11\.L\d{2}\.P\d{2}$", 176),
-            "group11_integrated_scenarios": (r"^G11-AC-\d{2}$", 40),
-            "group12_approved_scenarios": (r"^G12\.12\.\d{2}\.(?:S\d{3}|L\d{2}|I\d{2})$", 330),
-            "group14_atomic_rules": (r"^14\.\d{2}(?:-A|-B)?\.R\d{2,3}$", 532),
-            "group14_atomic_scenarios": (r"^14\.\d{2}(?:-A|-B)?\.S\d{2,3}$", 365),
-            "group14_stable_locators": (r"^G14\.[ECKDS]\d{3}$", 61),
-            "group14_original_gates": (r"^G14\.G\d{3}$", 22),
-        }
         expansion = matrix.get("normative_expansion", {})
         if matrix.get("normative_expansion") is not None:
-            for field, (pattern, expected_count) in expected_families.items():
+            _need(isinstance(expansion, dict), "normative_expansion must be an object")
+            for field, (pattern, _) in EXPECTED_FAMILIES.items():
                 actual_count = sum(1 for rid in requirement_by_id if re.fullmatch(pattern, rid))
-                _need(actual_count == expected_count,
-                      f"{field}: expected {expected_count} canonical entries, found {actual_count}")
-                _need(expansion.get(field) == expected_count,
-                      f"normative_expansion.{field} does not match canonical inventory")
+                if isinstance(expansion, dict):
+                    _need(expansion.get(field) == actual_count,
+                          f"normative_expansion.{field} does not match canonical inventory")
         for requirement_id, requirement in requirement_by_id.items():
             for scenario_id in requirement.get("scenario_refs", []):
                 _need(scenario_id in requirement_by_id
@@ -316,16 +430,46 @@ def validate_matrix(matrix: dict[str, Any], repository_root: Path) -> list[str]:
                 _need(bool(allocation.get("application_source_refs")),
                       f"{requirement_id}@{scope_id}: IMPLEMENTED requires source refs")
             if allocation.get("test_execution_status") == "PASSED":
+                _need(allocation.get("test_source_status") == "PRESENT",
+                      f"{requirement_id}@{scope_id}: PASSED requires test_source_status PRESENT")
                 _need(bool(allocation.get("test_source_refs")),
                       f"{requirement_id}@{scope_id}: PASSED requires test source refs")
-                _need(bool(SHA.fullmatch(str(allocation.get("test_evidence_revision", "")))),
-                      f"{requirement_id}@{scope_id}: PASSED requires exact evidence revision")
+                _need(_valid_revision(allocation.get("test_evidence_revision")),
+                      f"{requirement_id}@{scope_id}: PASSED requires a non-zero full lowercase 40-character revision (format only; commit and execution are not verified)")
             if allocation.get("integration_status") == "INTEGRATED":
-                _need(bool(SHA.fullmatch(str(allocation.get("integration_evidence_revision", "")))),
-                      f"{requirement_id}@{scope_id}: INTEGRATED requires exact evidence revision")
+                _need(_valid_revision(allocation.get("integration_evidence_revision")),
+                      f"{requirement_id}@{scope_id}: INTEGRATED requires a non-zero full lowercase 40-character revision (format only; commit and integration are not verified)")
             if allocation.get("independent_acceptance_status") == "ACCEPTED":
                 _need(bool(allocation.get("acceptance_evidence_refs")),
                       f"{requirement_id}@{scope_id}: ACCEPTED requires evidence refs")
+                _need(allocation.get("implementation_status") == "IMPLEMENTED",
+                      f"{requirement_id}@{scope_id}: ACCEPTED requires IMPLEMENTED source")
+                _need(allocation.get("test_source_status") == "PRESENT",
+                      f"{requirement_id}@{scope_id}: ACCEPTED requires PRESENT test source")
+                _need(allocation.get("test_execution_status") == "PASSED",
+                      f"{requirement_id}@{scope_id}: ACCEPTED requires PASSED test execution")
+                _need(allocation.get("integration_status") == "INTEGRATED",
+                      f"{requirement_id}@{scope_id}: ACCEPTED requires INTEGRATED status")
+            dependencies = allocation.get("protected_runtime_dependencies")
+            _need(isinstance(dependencies, list),
+                  f"{requirement_id}@{scope_id}: protected_runtime_dependencies must be an array")
+            if isinstance(dependencies, list):
+                dependency_names: set[str] = set()
+                for index, dependency in enumerate(dependencies):
+                    where = f"{requirement_id}@{scope_id}.protected_runtime_dependencies[{index}]"
+                    _need(isinstance(dependency, dict), f"{where}: dependency must be an object")
+                    if not isinstance(dependency, dict):
+                        continue
+                    name = dependency.get("name")
+                    purpose = dependency.get("purpose")
+                    _need(isinstance(name, str) and bool(name.strip()),
+                          f"{where}.name: non-empty string is required")
+                    _need(isinstance(purpose, str) and bool(purpose.strip()),
+                          f"{where}.purpose: non-empty string is required")
+                    if isinstance(name, str) and name:
+                        _need(name not in dependency_names,
+                              f"{where}.name: duplicate protected runtime dependency")
+                        dependency_names.add(name)
             if allocation.get("blocker") is not None:
                 blocker = allocation["blocker"]
                 _need(isinstance(blocker, dict) and isinstance(blocker.get("type"), str)
@@ -377,39 +521,135 @@ def validate_matrix(matrix: dict[str, Any], repository_root: Path) -> list[str]:
         audit = matrix.get("normalization_audit")
         _need(isinstance(audit, dict), "normalization_audit is required")
         if isinstance(audit, dict):
-            expanded_pairs = {(a["requirement_id"], p) for a in allocations
-                              if isinstance(a, dict) and isinstance(a.get("package_ids"), list)
-                              for p in a["package_ids"]}
-            def _pairs_sha(pairs: set[tuple[str, str]]) -> str:
-                return hashlib.sha256("".join(f"{r}\t{p}\n" for r,p in sorted(pairs)).encode()).hexdigest()
-            def _ids_sha(values: list[str]) -> str:
-                return hashlib.sha256(("\n".join(sorted(values))+"\n").encode()).hexdigest()
-            for phase in ("before", "after"):
-                record = audit.get(phase)
-                _need(isinstance(record, dict), f"normalization_audit.{phase} is required")
-                if not isinstance(record, dict):
-                    continue
-                _need(record.get("canonical_requirement_count") == len(requirement_by_id),
-                      f"normalization_audit.{phase}: canonical count mismatch")
-                _need(record.get("canonical_ids_sha256") == _ids_sha(list(requirement_by_id)),
-                      f"normalization_audit.{phase}: canonical identities changed")
-                scenario_ids = [rid for rid, item in requirement_by_id.items() if item.get("kind") == "scenario"]
-                _need(record.get("mandatory_scenario_count") == len(scenario_ids)
-                      and record.get("scenario_ids_sha256") == _ids_sha(scenario_ids),
-                      f"normalization_audit.{phase}: scenario inventory changed")
-                _need(record.get("expanded_requirement_package_pair_count") == len(expanded_pairs)
-                      and record.get("expanded_pair_sha256") == _pairs_sha(expanded_pairs),
-                      f"normalization_audit.{phase}: package applicability changed")
-                _need(record.get("package_ids") == sorted(package_by_id),
-                      f"normalization_audit.{phase}: package inventory changed")
-                _need(record.get("legacy_record_count") == matrix.get("legacy_record_count"),
-                      f"normalization_audit.{phase}: legacy record count changed")
-            _need(audit.get("allocation_group_count") == len(allocations),
-                  "normalization audit allocation group count mismatch")
-            _need(audit.get("expanded_package_pair_count") == len(expanded_pairs),
-                  "normalization audit expanded pair count mismatch")
+            before = audit.get("before")
+            after = audit.get("after")
+            _need(isinstance(before, dict), "normalization_audit.before is required")
+            _need(isinstance(after, dict), "normalization_audit.after is required")
+            historical_fields = (
+                "canonical_requirement_count", "canonical_ids_sha256", "mandatory_scenario_count",
+                "scenario_ids_sha256", "expanded_requirement_package_pair_count",
+                "expanded_pair_sha256", "package_ids", "legacy_record_count",
+            )
+            if isinstance(before, dict) and isinstance(after, dict):
+                for field in historical_fields:
+                    _need(before.get(field) == after.get(field),
+                          f"normalization_audit historical {field} differs before/after")
+                _need(type(audit.get("allocation_group_count")) is int
+                      and audit.get("allocation_group_count", -1) >= 0,
+                      "normalization_audit historical allocation_group_count is invalid")
+                _need(type(audit.get("expanded_package_pair_count")) is int
+                      and audit.get("expanded_package_pair_count", -1) >= 0,
+                      "normalization_audit historical expanded_package_pair_count is invalid")
             _need(audit.get("pair_preservation_verified") is True,
                   "normalization audit does not record pair preservation")
+
+            maintenance_baseline = matrix.get("maintenance_baseline")
+            _need(isinstance(maintenance_baseline, dict),
+                  "maintenance_baseline is required to preserve the historical inventory anchor")
+            initial_state = (maintenance_baseline.get("inventory_state")
+                             if isinstance(maintenance_baseline, dict) else None)
+            _validate_inventory_state(initial_state, "maintenance_baseline.inventory_state", errors)
+            if isinstance(before, dict) and isinstance(after, dict) and isinstance(initial_state, dict):
+                for field in historical_fields:
+                    _need(initial_state.get(field) == after.get(field),
+                          f"maintenance baseline differs from normalization_audit.after for {field}")
+                _need(initial_state.get("allocation_group_count") == audit.get("allocation_group_count"),
+                      "maintenance baseline differs from historical allocation group count")
+                _need(initial_state.get("expanded_requirement_package_pair_count")
+                      == audit.get("expanded_package_pair_count"),
+                      "maintenance baseline differs from historical expanded pair count")
+                historical_family_counts = initial_state.get("normative_family_counts")
+                accepted_family_counts = ({field: baseline for field, (_, baseline)
+                                           in EXPECTED_FAMILIES.items()}
+                                          if historical_family_counts else {})
+                _need(historical_family_counts == accepted_family_counts,
+                      "maintenance baseline normative family counts differ from accepted starting inventory")
+
+            history = matrix.get("maintenance_history", [])
+            _need(isinstance(history, list), "maintenance_history must be an array")
+            expected_state = initial_state if isinstance(initial_state, dict) else None
+            seen_change_ids: set[str] = set()
+            if isinstance(history, list):
+                for index, change in enumerate(history):
+                    where = f"maintenance_history[{index}]"
+                    _need(isinstance(change, dict), f"{where}: change record must be an object")
+                    if not isinstance(change, dict):
+                        continue
+                    _need(set(change) == {"change_id", "reason", "change_types",
+                                          "previous_state", "resulting_state"},
+                          f"{where}: change record fields are incomplete or unexpected")
+                    change_id = change.get("change_id")
+                    _need(isinstance(change_id, str) and bool(change_id.strip())
+                          and change_id not in seen_change_ids,
+                          f"{where}: change_id must be unique and non-empty")
+                    if isinstance(change_id, str):
+                        seen_change_ids.add(change_id)
+                    _need(isinstance(change.get("reason"), str)
+                          and bool(change.get("reason", "").strip()),
+                          f"{where}: reason is required")
+                    change_types = change.get("change_types")
+                    change_types_valid = (isinstance(change_types, list) and bool(change_types)
+                                          and all(isinstance(value, str) for value in change_types))
+                    _need(change_types_valid and len(change_types) == len(set(change_types))
+                          and all(value in MAINTENANCE_CHANGE_TYPES for value in change_types),
+                          f"{where}: change_types must contain supported unique change kinds")
+                    previous_state = change.get("previous_state")
+                    resulting_state = change.get("resulting_state")
+                    _validate_inventory_state(previous_state, f"{where}.previous_state", errors)
+                    _validate_inventory_state(resulting_state, f"{where}.resulting_state", errors)
+                    if expected_state is not None and isinstance(previous_state, dict):
+                        _need(previous_state == expected_state,
+                              f"{where}: previous_state does not continue the maintenance chain")
+                    if isinstance(previous_state, dict) and isinstance(resulting_state, dict):
+                        _need(previous_state != resulting_state,
+                              f"{where}: maintenance entry must record an inventory change")
+                        if isinstance(initial_state, dict):
+                            _need(resulting_state.get("package_ids") == initial_state.get("package_ids")
+                                  and resulting_state.get("legacy_record_count")
+                                  == initial_state.get("legacy_record_count"),
+                                  f"{where}: package boundaries and legacy count must be preserved")
+                        if isinstance(change_types, list) and all(
+                                isinstance(value, str) for value in change_types):
+                            type_checks = {
+                                "REQUIREMENT_ADDED": (
+                                    resulting_state.get("canonical_requirement_count", 0)
+                                    > previous_state.get("canonical_requirement_count", 0)
+                                    and resulting_state.get("canonical_ids_sha256")
+                                    != previous_state.get("canonical_ids_sha256")),
+                                "SCENARIO_ADDED": (
+                                    resulting_state.get("mandatory_scenario_count", 0)
+                                    > previous_state.get("mandatory_scenario_count", 0)
+                                    and resulting_state.get("scenario_ids_sha256")
+                                    != previous_state.get("scenario_ids_sha256")),
+                                "APPLICABILITY_CORRECTED": (
+                                    resulting_state.get("applicability_scopes_sha256")
+                                    != previous_state.get("applicability_scopes_sha256")
+                                    or resulting_state.get("expanded_pair_sha256")
+                                    != previous_state.get("expanded_pair_sha256")),
+                                "ALLOCATION_GROUPS_CHANGED": (
+                                    resulting_state.get("allocation_groups_sha256")
+                                    != previous_state.get("allocation_groups_sha256")),
+                            }
+                            for change_type in change_types:
+                                if change_type in type_checks:
+                                    _need(type_checks[change_type],
+                                          f"{where}: {change_type} does not match the recorded state change")
+                    if isinstance(resulting_state, dict):
+                        expected_state = resulting_state
+
+            current_state = inventory_state(matrix)
+            _validate_inventory_state(current_state, "current inventory", errors)
+            if isinstance(initial_state, dict):
+                if not history:
+                    for field, baseline_count in initial_state["normative_family_counts"].items():
+                        actual_count = current_state["normative_family_counts"].get(field)
+                        _need(actual_count == baseline_count,
+                              f"{field}: expected {baseline_count} without a maintenance record, found {actual_count}")
+                    _need(current_state == initial_state,
+                          "current inventory differs from maintenance baseline without a maintenance history entry")
+                elif expected_state is not None:
+                    _need(current_state == expected_state,
+                          "current inventory does not match the final maintenance history state")
 
         legacy = matrix.get("legacy_records")
         _need(isinstance(legacy, list), "legacy_records must be an array")

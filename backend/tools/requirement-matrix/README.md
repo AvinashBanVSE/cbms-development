@@ -18,7 +18,25 @@ The version 3 schema separates canonical requirements/scenarios from normalized 
 
 Groups with multiple packages may share references or an unassessed state. They cannot claim implemented, passed, integrated or accepted status from shared evidence. Use a package-specific allocation group when actual consumer behavior or acceptance differs. `SHARED_REFERENCE_ONLY` records shared paths; it does not certify package enforcement. Independent acceptance remains bound to evidence references and exact package scope.
 
-For each functional development batch, reconcile only affected scopes and their cross-package consumers. Preserve prior evidence and aliases, bind new test results and integration evidence to the exact 40-character commit SHA, and leave absent evidence explicitly unverified. Never change implementation, execution, integration, or acceptance states based solely on file presence. Update dependency and migration references when the owning source changes. Run the structural validator and focused validator tests, then review the changed matrix block and path/status diff before publication.
+For each functional development batch, reconcile only affected scopes and their cross-package consumers. Preserve prior evidence and aliases, bind new test results and integration evidence to a full non-zero 40-character lowercase revision, and leave absent evidence explicitly unverified. Never change implementation, execution, integration, or acceptance states based solely on file presence. Update dependency and migration references when the owning source changes. Run the structural validator and focused validator tests, then review the changed matrix block and path/status diff before publication.
+
+`PASSED` test execution requires test-source status `PRESENT` and test file references. `ACCEPTED` package-specific allocation status requires `IMPLEMENTED` application source, `PRESENT` test source, `PASSED` test execution, `INTEGRATED` status, and acceptance evidence references. There is no implicit acceptance exception. Client-only and integrated-only requirements use their explicit applicability scopes rather than an exception to package acceptance prerequisites.
+
+Revision checks validate only the shape of a non-zero, full 40-character lowercase hexadecimal revision. They do not resolve the value to an actual Git commit, verify that the referenced source matches that commit, or prove that a test or integration ran. Evidence and acceptance claims still require independent source and execution evidence review.
+
+Each `protected_runtime_dependencies` value is an array. Every dependency entry is an object with non-empty string `name` and `purpose` fields; names are unique within that allocation. This validates register structure only and does not attest to an available or qualified runtime.
+
+### Controlled inventory maintenance
+
+The existing `normalization_audit.before` and `.after` snapshots are historical evidence. Keep their existing values unchanged. The separate `maintenance_baseline.inventory_state` freezes the post-normalization inventory, including canonical and scenario digests, expanded requirement/package pair digest, package and legacy counts, allocation-group and applicability-scope digests/counts, and normative-family counts. `maintenance_history` starts empty and is append-only.
+
+When an approved requirement or scenario is added, applicability is corrected, or allocation groups change:
+
+1. Update the canonical records, scopes, allocations, and current normative-family counts as supported by the authoritative source.
+2. Append one `maintenance_history` object with a unique `change_id`, concise `reason`, one or more supported `change_types`, and exact `previous_state` and `resulting_state` snapshots. Supported types are `REQUIREMENT_ADDED`, `SCENARIO_ADDED`, `APPLICABILITY_CORRECTED`, and `ALLOCATION_GROUPS_CHANGED`; the validator confirms each declared type corresponds to the recorded state delta.
+3. Leave `maintenance_baseline` and all historical `normalization_audit` values unchanged. The next history entry’s `previous_state` must equal the previous entry’s `resulting_state`; the last resulting state must equal the current matrix inventory.
+4. Review the Git diff to confirm that prior history was only appended to and that its new snapshots match the change. The validator checks state shape, digest continuity, current-state equality, and preserved package/legacy boundaries. It does not verify Git commit existence or source-level correctness; Git history and normal review supply that context.
+5. Run the structural validator and focused tests, then inspect the complete proposed diff before publication.
 
 The validator checks package coverage, stable/unique identifiers, normalized applicability scopes, expanded pair preservation, mandatory scenario allocations, legacy aliases, file references, status/evidence consistency, dependency acyclicity, and exact migration-file inventory. The migration inventory records extracted schema-object names and separates direct register links from unassessed ownership/mapping. It does not execute migration code.
 

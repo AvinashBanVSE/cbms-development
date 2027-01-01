@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validate_matrix import PACKAGES, OWNERS, validate_matrix
+from validate_matrix import PACKAGES, OWNERS, inventory_state, validate_matrix
 
 
 class MatrixValidationTests(unittest.TestCase):
@@ -75,6 +75,8 @@ class MatrixValidationTests(unittest.TestCase):
                 "pair_preservation_verified": True,
             },
         }
+        self.matrix["maintenance_baseline"] = {"inventory_state": inventory_state(self.matrix)}
+        self.matrix["maintenance_history"] = []
     def tearDown(self):
         self.temp.cleanup()
 
@@ -94,6 +96,45 @@ class MatrixValidationTests(unittest.TestCase):
 
     def errors(self):
         return validate_matrix(self.matrix, self.root)
+
+    def record_change(self, change_id, change_types, mutation):
+        previous_state = inventory_state(self.matrix)
+        mutation()
+        self.matrix["maintenance_history"].append({
+            "change_id": change_id,
+            "reason": "Focused validator maintenance regression fixture",
+            "change_types": change_types,
+            "previous_state": previous_state,
+            "resulting_state": inventory_state(self.matrix),
+        })
+
+    def make_requirement_package_specific(self):
+        package = PACKAGES[0]
+
+        def mutation():
+            shared = self.matrix["allocations"][0]
+            others = [item for item in shared["package_ids"] if item != package]
+            shared["scope_id"] = "SCOPE.OTHERS"
+            shared["package_ids"] = others
+            self.matrix["applicability_scopes"].extend([
+                {"id": "SCOPE.OTHERS", "category": "EXPLICIT_MULTI_PACKAGE",
+                 "package_ids": others,
+                 "owner_by_package": {item: OWNERS[item] for item in others}},
+                {"id": "SCOPE.ONE", "category": "PACKAGE_SPECIFIC",
+                 "package_ids": [package], "owner_by_package": {package: OWNERS[package]}},
+            ])
+            single = dict(shared)
+            single["scope_id"] = "SCOPE.ONE"
+            single["package_ids"] = [package]
+            single["allocation_group_id"] = "AG-R-PACKAGE"
+            single["evidence_scope"] = "PACKAGE_SPECIFIC"
+            self.matrix["allocations"].append(single)
+            self.matrix["requirements"][0]["applicability_scope_ids"] = [
+                "SCOPE.OTHERS", "SCOPE.ONE"]
+
+        self.record_change("TEST-ALLOCATION-SPLIT",
+                           ["APPLICABILITY_CORRECTED", "ALLOCATION_GROUPS_CHANGED"], mutation)
+        return self.matrix["allocations"][-1]
 
     def test_accepts_complete_structural_inventory_with_unknown_evidence(self):
         self.assertEqual([], self.errors())
@@ -124,7 +165,8 @@ class MatrixValidationTests(unittest.TestCase):
         row["test_source_refs"] = ["tests/example.php"]
         row["test_source_status"] = "PRESENT"
         row["test_execution_status"] = "PASSED"
-        self.assertTrue(any("exact evidence revision" in error for error in self.errors()))
+        self.assertTrue(any("non-zero full lowercase 40-character revision" in error
+                            for error in self.errors()))
 
     def test_rejects_wrong_allocation_owner(self):
         self.matrix["applicability_scopes"][0]["owner_by_package"][PACKAGES[0]] = "F"
@@ -166,7 +208,8 @@ class MatrixValidationTests(unittest.TestCase):
             "owner_by_package": {package: OWNERS[package] for package in remaining},
         })
         self.matrix["requirements"][0]["applicability_scope_ids"] = [scope_id]
-        self.assertTrue(any("package applicability changed" in error for error in self.errors()))
+        self.assertTrue(any("without a maintenance history entry" in error
+                            for error in self.errors()))
 
     def test_shared_evidence_cannot_claim_package_implementation(self):
         row = self.matrix["allocations"][0]
@@ -188,16 +231,130 @@ class MatrixValidationTests(unittest.TestCase):
 
     def test_shared_acceptance_cannot_inherit_package_acceptance(self):
         row = self.matrix["allocations"][0]
+        row["application_source_refs"] = ["src/example.php"]
+        row["implementation_status"] = "IMPLEMENTED"
+        row["test_source_refs"] = ["tests/example.php"]
+        row["test_source_status"] = "PRESENT"
+        row["test_execution_status"] = "PASSED"
+        row["test_evidence_revision"] = "a" * 40
+        row["integration_status"] = "INTEGRATED"
+        row["integration_evidence_revision"] = "b" * 40
         row["acceptance_evidence_refs"] = ["tests/example.php"]
         row["independent_acceptance_status"] = "ACCEPTED"
         row["evidence_scope"] = "SHARED_REFERENCE_ONLY"
         self.assertTrue(any("shared evidence cannot prove package-specific completion" in error
                             for error in self.errors()))
 
+    def test_accepts_package_specific_acceptance_with_all_prerequisites(self):
+        row = self.make_requirement_package_specific()
+        row["application_source_refs"] = ["src/example.php"]
+        row["implementation_status"] = "IMPLEMENTED"
+        row["test_source_refs"] = ["tests/example.php"]
+        row["test_source_status"] = "PRESENT"
+        row["test_execution_status"] = "PASSED"
+        row["test_evidence_revision"] = "a" * 40
+        row["integration_status"] = "INTEGRATED"
+        row["integration_evidence_revision"] = "b" * 40
+        row["acceptance_evidence_refs"] = ["tests/example.php"]
+        row["independent_acceptance_status"] = "ACCEPTED"
+        self.assertEqual([], self.errors())
+
+    def test_rejects_accepted_status_without_implementation_test_and_integration(self):
+        row = self.make_requirement_package_specific()
+        row["acceptance_evidence_refs"] = ["tests/example.php"]
+        row["independent_acceptance_status"] = "ACCEPTED"
+        self.assertTrue(any("ACCEPTED requires IMPLEMENTED source" in error for error in self.errors()))
+        row["application_source_refs"] = ["src/example.php"]
+        row["implementation_status"] = "IMPLEMENTED"
+        row["test_source_refs"] = ["tests/example.php"]
+        row["test_source_status"] = "PRESENT"
+        self.assertTrue(any("ACCEPTED requires PASSED test execution" in error
+                            for error in self.errors()))
+        row["test_execution_status"] = "PASSED"
+        row["test_evidence_revision"] = "a" * 40
+        self.assertTrue(any("ACCEPTED requires INTEGRATED status" in error
+                            for error in self.errors()))
+
+    def test_rejects_passed_test_when_test_source_is_not_present(self):
+        row = self.matrix["allocations"][0]
+        row["test_source_refs"] = ["tests/example.php"]
+        row["test_execution_status"] = "PASSED"
+        row["test_evidence_revision"] = "a" * 40
+        self.assertTrue(any("PASSED requires test_source_status PRESENT" in error
+                            for error in self.errors()))
+
+    def test_rejects_placeholder_or_all_zero_test_evidence_revision(self):
+        for revision in ("0" * 40, "TBD"):
+            with self.subTest(revision=revision):
+                row = self.matrix["allocations"][0]
+                row["test_source_refs"] = ["tests/example.php"]
+                row["test_source_status"] = "PRESENT"
+                row["test_execution_status"] = "PASSED"
+                row["test_evidence_revision"] = revision
+                self.assertTrue(any("non-zero full lowercase 40-character revision" in error
+                                    for error in self.errors()))
+
+    def test_rejects_all_zero_integration_evidence_revision(self):
+        row = self.matrix["allocations"][0]
+        row["integration_status"] = "INTEGRATED"
+        row["integration_evidence_revision"] = "0" * 40
+        self.assertTrue(any("INTEGRATED requires a non-zero full lowercase 40-character revision"
+                            in error for error in self.errors()))
+
+    def test_accepts_well_formed_protected_runtime_dependency(self):
+        self.matrix["allocations"][0]["protected_runtime_dependencies"] = [
+            {"name": "PHP runtime", "purpose": "Required to execute the Backend application"}
+        ]
+        self.assertEqual([], self.errors())
+
+    def test_rejects_malformed_protected_runtime_dependency_records(self):
+        cases = ({}, ["PHP runtime"], [{"name": "PHP runtime"}],
+                 [{"name": "", "purpose": "Execution"}],
+                 [{"name": "PHP runtime", "purpose": 42}])
+        for value in cases:
+            with self.subTest(value=value):
+                self.matrix["allocations"][0]["protected_runtime_dependencies"] = value
+                self.assertTrue(any("protected_runtime_dependencies" in error
+                                    for error in self.errors()))
+
+    def test_accepts_requirement_addition_with_append_only_maintenance_record(self):
+        def mutation():
+            package = PACKAGES[0]
+            self.matrix["applicability_scopes"].append({
+                "id": "SCOPE.NEW", "category": "PACKAGE_SPECIFIC",
+                "package_ids": [package], "owner_by_package": {package: OWNERS[package]},
+            })
+            self.matrix["requirements"].append({
+                "id": "TEST.R002", "kind": "requirement",
+                "authority": {"document": "src/example.php", "clause": "§2"},
+                "title": "Added test requirement", "scenario_refs": [],
+                "applicability_scope_ids": ["SCOPE.NEW"],
+            })
+            self.matrix["allocations"].append(self.allocation(
+                "TEST.R002", "SCOPE.NEW", [package], [], "AG-R002"))
+            self.matrix["allocations"][-1]["evidence_scope"] = "PACKAGE_SPECIFIC"
+
+        self.record_change("TEST-REQUIREMENT-ADDITION", ["REQUIREMENT_ADDED"], mutation)
+        self.assertEqual([], self.errors())
+
+    def test_rejects_unrecorded_allocation_group_change(self):
+        self.matrix["allocations"][0]["allocation_group_id"] = "AG-RENAMED"
+        self.assertTrue(any("without a maintenance history entry" in error
+                            for error in self.errors()))
+
+    def test_rejects_maintenance_change_type_without_matching_state_delta(self):
+        def mutation():
+            self.matrix["allocations"][0]["allocation_group_id"] = "AG-RENAMED"
+
+        self.record_change("TEST-MISLABELED-CHANGE", ["REQUIREMENT_ADDED"], mutation)
+        self.assertTrue(any("REQUIREMENT_ADDED does not match" in error
+                            for error in self.errors()))
+
 
     def test_rejects_changed_normative_family_count(self):
         self.matrix["normative_expansion"] = {"group13_rules": 379}
-        self.assertTrue(any("group13_rules: expected 380" in error for error in self.errors()))
+        self.assertTrue(any("normative_expansion.group13_rules does not match" in error
+                            for error in self.errors()))
 
     def test_rejects_invalid_status(self):
         self.matrix["allocations"][0]["implementation_status"] = "COMPLETE"

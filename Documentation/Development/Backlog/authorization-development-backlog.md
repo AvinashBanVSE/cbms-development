@@ -144,9 +144,9 @@ A-14 through `f1f79f7` on `development/codex-a` covers the partial behaviors abo
 
 **GF-07E initial offer acceptance evidence — source implemented; database execution deferred.** The atomic onboarding participant now persists the exact actor, attempt, creation plan, offer and capacity-version binding after its existing `commercial_subscriptions.initial_activation` authority check and before acceptance verification. `CommercialInitialOfferAcceptanceStore` is idempotent only for the exact immutable binding; migration `2026_12_31_090014_create_commercial_initial_offer_acceptances.php` adds attempt-bound append-only RLS persistence, and `DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier` verifies the stored binding and is registered in `AppServiceProvider`. The verifier still fails closed for subscription activation, so this does not enable paid-plan activation without its separate evidence. `CommercialInitialOfferResolverTest::test_configured_trial_is_established_before_the_first_user_reservation()` checks persisted exact acceptance and denies reuse by a changed trusted creator. Changed-file PHP syntax, Pint, PHPStan and `git diff --check` pass. The targeted PHPUnit test did not start because the configured test bootstrap requires the unavailable `DB_HOST=cbms-postgres`; database tests and migration execution remain deferred. GF-07E remains partial.
 
-### Requirement-level completion matrix — normalized structured inventory (provisional)
+### Requirement-level completion matrix — machine-validated, provisional inventory
 
-The following structured block remains part of this sole Status Register. It preserves all prior requirement records with traceable aliases, normalizes evidence dimensions, and enumerates all 44 Backend package boundaries. Package-row coverage does not establish atomic normative completeness. The inventory remains **PROVISIONAL** where exact clause and mandatory-scenario reconciliation is incomplete; absent execution and acceptance evidence remains unverified.
+The following structured block is part of this sole Status Register; it is not a second source of truth. It records requirement-level implementation, verification and independent-acceptance dimensions and is intentionally **PROVISIONAL** until every applicable atomic obligation is expanded from the normative sources. The validator reports counts but does not emit completion percentages for provisional denominators. Range-free rows are preferred; the `ROADMAP.*` rows are explicit provisional placeholders for packages whose atomic normative inventory has not yet been reconciled. No row marked `PENDING` is accepted.
 
 <!-- BEGIN CBMS_REQUIREMENT_MATRIX -->
 ```json
@@ -213466,6 +213466,79 @@ The following structured block remains part of this sole Status Register. It pre
     "expanded_package_pair_count": 46013,
     "pair_preservation_verified": true
   },
+  "maintenance_baseline": {
+    "inventory_state": {
+      "canonical_requirement_count": 3143,
+      "canonical_ids_sha256": "ebf87c7dd75c695b1e4bd8ae29647287ba5df66058bc2ba2b039b3a9edbe863d",
+      "mandatory_scenario_count": 1293,
+      "scenario_ids_sha256": "c5ddf200d6253704a98d821d8b0b458c0fc58039550e74792a8902c9ffc7c5db",
+      "expanded_requirement_package_pair_count": 46013,
+      "expanded_pair_sha256": "e852848ce6f733c52924abeaf9a981484c7a72d43fdf109728b39586cf01f5ad",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-01D",
+        "GF-02A",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-03A",
+        "GF-03B",
+        "GF-03C",
+        "GF-03D",
+        "GF-03E",
+        "GF-04A",
+        "GF-04B",
+        "GF-04C",
+        "GF-04D",
+        "GF-05A",
+        "GF-05B",
+        "GF-05C",
+        "GF-06A",
+        "GF-06B",
+        "GF-06C",
+        "GF-06D",
+        "GF-06E",
+        "GF-07A",
+        "GF-07B",
+        "GF-07C",
+        "GF-07D",
+        "GF-07E",
+        "GF-07F",
+        "GF-08A",
+        "GF-08B",
+        "GF-08C",
+        "GF-08D",
+        "GF-08E",
+        "GF-09A",
+        "GF-09B",
+        "GF-09C",
+        "GF-09D",
+        "GF-10A",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "legacy_record_count": 771,
+      "allocation_group_count": 3037,
+      "allocation_groups_sha256": "af7b36e4f5ca44fb222355ed5e1b2854de2994dd7209ca9ea3debfec194b123a",
+      "applicability_scopes_sha256": "3c02da7e0c7be975e6752e17cfcb7a966ae781b95a8ec78d065a9bb8fdcc7062",
+      "normative_family_counts": {
+        "group13_rules": 380,
+        "group13_scenarios": 274,
+        "group13_lifecycle_checks": 96,
+        "group11_lifecycle_checks": 176,
+        "group11_integrated_scenarios": 40,
+        "group12_approved_scenarios": 330,
+        "group14_atomic_rules": 532,
+        "group14_atomic_scenarios": 365,
+        "group14_stable_locators": 61,
+        "group14_original_gates": 22
+      }
+    }
+  },
+  "maintenance_history": [],
   "remaining_normative_reconciliation": [
     {
       "document": "Documentation/Normative/Groups-01-14/01-Distributor-Shop-Mapping-and-Lifecycle.md",
