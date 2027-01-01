@@ -27,6 +27,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
 use Tests\TestCase;
@@ -37,13 +38,39 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
 
     private ?string $deniedOperation = null;
 
+    public function test_payment_allocation_and_reconciliation_reasons_reject_control_characters_and_malformed_utf8(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $attempt = CanonicalIdentifier::generate();
+        $invoice = CanonicalIdentifier::generate();
+        $reconciliation = new CommercialPaymentReconciliationStore($this);
+        $allocation = new CommercialPaymentAllocationStore($this);
+        $definition = new CommercialPaymentReconciliationDefinition(
+            'main-portal:reason', $invoice, 'reconciliation:reason-validation',
+        );
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $allocation->allocate($attempt, $invoice, 1, $actor, $reason);
+                self::fail('An invalid payment allocation reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial payment allocation reason is unavailable.', $exception->getMessage());
+            }
+            try {
+                $reconciliation->reconcileInvoice($definition, $actor, $reason);
+                self::fail('An invalid payment reconciliation reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial reconciliation reason is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();
         self::assertNotNull($actor);
         self::assertNotSame('', trim($reason));
         if ($this->deniedOperation === $operation) {
-            throw new \InvalidArgumentException('Commercial reconciliation creation denied.');
+            throw new InvalidArgumentException('Commercial reconciliation creation denied.');
         }
     }
 
@@ -176,7 +203,7 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
         try {
             $reconciliations->reconcileInvoice($definition, $actor, 'deny reconciliation replay');
             self::fail('An unauthorized reconciliation replay returned the existing record.');
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             self::assertSame('Commercial reconciliation creation denied.', $exception->getMessage());
         }
         $this->deniedOperation = null;
