@@ -277,6 +277,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame(PreservationHoldState::Released, $plan->to);
         self::assertSame('Verified release basis', $plan->reason);
         self::assertSame('approval:hold-release-1', $plan->approvalReference);
+        self::assertSame('audit:hold-release-1', $plan->mandatoryAuditEvidenceReference);
     }
 
     #[Test]
@@ -316,6 +317,8 @@ final class PreservationHoldLifecycleTest extends TestCase
             $this->evidence($holdId, $version, reason: '   '),
             $this->evidence($holdId, $version, reason: "release\r\nforged-event"),
             $this->evidence($holdId, $version, reason: "release\0reason"),
+            $this->evidence($holdId, $version, mandatoryAuditEvidenceReference: null),
+            $this->evidence($holdId, $version, mandatoryAuditEvidenceReference: 'unsafe reference'),
         ];
 
         foreach ($incomplete as $evidence) {
@@ -375,6 +378,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         ?bool $overlappingHoldsReviewed = true,
         ?string $reason = 'Verified release basis',
         ?string $approvalReference = 'approval:hold-release-1',
+        ?string $mandatoryAuditEvidenceReference = 'audit:hold-release-1',
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
             $holdId,
@@ -386,6 +390,7 @@ final class PreservationHoldLifecycleTest extends TestCase
             $overlappingHoldsReviewed,
             $reason,
             $approvalReference,
+            $mandatoryAuditEvidenceReference,
         );
     }
 
