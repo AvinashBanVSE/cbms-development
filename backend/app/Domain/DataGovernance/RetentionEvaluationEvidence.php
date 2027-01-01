@@ -13,7 +13,8 @@ final readonly class RetentionEvaluationEvidence
     public function __construct(
         public ?bool $policyResolved,
         public ?bool $policyConflict,
-        public ?bool $preservationClear,
+        public ?PreservationHoldCoverage $holdCoverage,
+        public ?bool $otherPreservationClear,
         public ?bool $reviewDue,
         public ?bool $retentionComplete,
         public ?bool $purposeEnded,

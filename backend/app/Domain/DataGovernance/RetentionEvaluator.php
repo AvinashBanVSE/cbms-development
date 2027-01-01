@@ -19,12 +19,14 @@ final class RetentionEvaluator
             return RetentionEvaluationOutcome::PolicyConflict;
         }
 
-        if ($evidence->preservationClear === false) {
+        if ($evidence->holdCoverage === PreservationHoldCoverage::Restricted
+            || $evidence->otherPreservationClear === false) {
             return RetentionEvaluationOutcome::PreservationRestricted;
         }
 
         if ($evidence->policyResolved !== true || $evidence->policyConflict !== false
-            || $evidence->preservationClear !== true || $evidence->reviewDue === null
+            || $evidence->holdCoverage !== PreservationHoldCoverage::Clear
+            || $evidence->otherPreservationClear !== true || $evidence->reviewDue === null
             || $evidence->retentionComplete === null || $evidence->purposeEnded === null) {
             return RetentionEvaluationOutcome::Indeterminate;
         }

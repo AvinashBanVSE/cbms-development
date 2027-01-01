@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\DataGovernance;
 
+use App\Domain\DataGovernance\PreservationHoldCoverage;
 use App\Domain\DataGovernance\RetentionEvaluationEvidence;
 use App\Domain\DataGovernance\RetentionEvaluationOutcome;
 use App\Domain\DataGovernance\RetentionEvaluator;
@@ -23,7 +24,7 @@ final class RetentionEvaluatorTest extends TestCase
     #[Test]
     public function active_preservation_restriction_blocks_further_disposal_evaluation(): void
     {
-        $evidence = $this->evidence(preservationClear: false, dependenciesResolved: null);
+        $evidence = $this->evidence(holdCoverage: PreservationHoldCoverage::Restricted, dependenciesResolved: null);
 
         self::assertSame(RetentionEvaluationOutcome::PreservationRestricted, RetentionEvaluator::evaluate($evidence));
     }
@@ -32,6 +33,14 @@ final class RetentionEvaluatorTest extends TestCase
     public function missing_or_unresolved_policy_facts_remain_indeterminate(): void
     {
         $evidence = $this->evidence(policyResolved: null);
+
+        self::assertSame(RetentionEvaluationOutcome::Indeterminate, RetentionEvaluator::evaluate($evidence));
+    }
+
+    #[Test]
+    public function incomplete_hold_coverage_remains_indeterminate(): void
+    {
+        $evidence = $this->evidence(holdCoverage: PreservationHoldCoverage::Indeterminate);
 
         self::assertSame(RetentionEvaluationOutcome::Indeterminate, RetentionEvaluator::evaluate($evidence));
     }
@@ -76,7 +85,8 @@ final class RetentionEvaluatorTest extends TestCase
     private function evidence(
         ?bool $policyResolved = true,
         ?bool $policyConflict = false,
-        ?bool $preservationClear = true,
+        ?PreservationHoldCoverage $holdCoverage = PreservationHoldCoverage::Clear,
+        ?bool $otherPreservationClear = true,
         ?bool $reviewDue = false,
         ?bool $retentionComplete = true,
         ?bool $purposeEnded = true,
@@ -85,7 +95,8 @@ final class RetentionEvaluatorTest extends TestCase
         return new RetentionEvaluationEvidence(
             $policyResolved,
             $policyConflict,
-            $preservationClear,
+            $holdCoverage,
+            $otherPreservationClear,
             $reviewDue,
             $retentionComplete,
             $purposeEnded,
