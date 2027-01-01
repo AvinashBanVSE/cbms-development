@@ -43,7 +43,7 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
             CommercialCatalogueRecordType::Product, 'customer.seat-plan', 1,
             ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
                 'capacity_references' => ['capacity.seats'], 'compatibility_references' => [],
-                'allowed_addon_types' => ['capacity'], 'restriction_references' => [], 'override_references' => []],
+                'allowed_addon_types' => ['capacity', 'service'], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register compatible product');
         $catalogue->transitionVersion($product, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish compatible product');
@@ -61,6 +61,20 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
         }
         self::assertSame('draft', DB::table('commercial_catalogue_versions')
             ->where('id', $missing->value)->value('state'));
+
+        $serviceWithoutContribution = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.service.seats.missing-contribution', 1,
+            $this->addonDefinition([], 'service'),
+        ), $actor, 'register service Add-on with incomplete capacity binding');
+        try {
+            $catalogue->transitionVersion($serviceWithoutContribution, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject Add-on capacity binding without contribution');
+            self::fail('A published Add-on with a Capacity binding but no contribution was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('capacity contribution', strtolower($exception->getMessage()));
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')
+            ->where('id', $serviceWithoutContribution->value)->value('state'));
 
         $wrongUnit = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::AddonType, 'addon.seats.wrong-unit', 1,
@@ -95,10 +109,10 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
     /** @param list<array{capacity_reference:string,capacity_version:int,measurement_unit:string,composition:string,per_unit_contribution:int}> $contributions
      * @return array<string,mixed>
      */
-    private function addonDefinition(array $contributions): array
+    private function addonDefinition(array $contributions, string $type = 'capacity'): array
     {
         return [
-            'addon_type' => 'capacity',
+            'addon_type' => $type,
             'eligible_families' => ['customer'],
             'compatible_products' => [['product_reference' => 'customer.seat-plan', 'product_version' => 1]],
             'entitlement_bindings' => [],
