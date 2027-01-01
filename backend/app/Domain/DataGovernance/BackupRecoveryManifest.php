@@ -22,6 +22,7 @@ final readonly class BackupRecoveryManifest
         public string $integrityDigest,
         public string $locationReference,
         public DateTimeImmutable $createdAt,
+        public ?DateTimeImmutable $expiresAt,
         public string $holdAndEvidenceReference,
         public BackupRecoveryManifestEvidence $evidence,
         public ?BackupRecoveryManifestVerification $verification = null,
@@ -33,6 +34,7 @@ final readonly class BackupRecoveryManifest
             || trim($locationReference) === ''
             || trim($holdAndEvidenceReference) === ''
             || $createdAt < $cutoff
+            || ($expiresAt !== null && $expiresAt <= $createdAt)
             || $dependencyChain === []
             || array_filter($dependencyChain, static fn (string $dependency): bool => trim($dependency) === '') !== []) {
             throw new InvalidArgumentException('Backup recovery manifest identity is incomplete.');
@@ -56,6 +58,7 @@ final readonly class BackupRecoveryManifest
             $this->integrityDigest,
             $this->locationReference,
             $this->createdAt->format('Y-m-d\\TH:i:s.uP'),
+            $this->expiresAt?->format('Y-m-d\\TH:i:s.uP'),
             $this->holdAndEvidenceReference,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
@@ -76,6 +79,7 @@ final readonly class BackupRecoveryManifest
             $this->integrityDigest,
             $this->locationReference,
             $this->createdAt,
+            $this->expiresAt,
             $this->holdAndEvidenceReference,
             $this->evidence,
             $verification,

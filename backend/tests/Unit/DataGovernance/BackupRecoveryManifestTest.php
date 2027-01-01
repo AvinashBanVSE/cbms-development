@@ -23,6 +23,7 @@ final class BackupRecoveryManifestTest extends TestCase
         self::assertSame('key-reference:archive:v2', $manifest->keyReference);
         self::assertSame('sha256:manifest-digest', $manifest->integrityDigest);
         self::assertSame('location:registered-provider-object', $manifest->locationReference);
+        self::assertEquals(new DateTimeImmutable('2027-01-02T00:00:00Z'), $manifest->expiresAt);
         self::assertSame(['base:1', 'increment:2'], $manifest->dependencyChain);
         self::assertTrue($manifest->isQualified());
     }
@@ -38,7 +39,7 @@ final class BackupRecoveryManifestTest extends TestCase
         $changed = new BackupRecoveryManifest(
             $manifest->backupId, $manifest->scopeReference, $manifest->cutoff, $manifest->dependencyChain,
             $manifest->formatVersion, $manifest->keyReference, 'sha256:changed', $manifest->locationReference,
-            $manifest->createdAt, $manifest->holdAndEvidenceReference, $manifest->evidence,
+            $manifest->createdAt, $manifest->expiresAt, $manifest->holdAndEvidenceReference, $manifest->evidence,
         );
         self::assertNotSame($manifest->fingerprint(), $changed->fingerprint());
         self::assertFalse($changed->isQualified());
@@ -50,9 +51,24 @@ final class BackupRecoveryManifestTest extends TestCase
             new BackupRecoveryManifest(
                 CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-02T00:00:00Z'),
                 ['base:1'], 'format:v2', 'key:v2', 'digest', 'location',
-                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'evidence', $this->evidence(),
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), null, 'evidence', $this->evidence(),
             );
             self::fail('Backup manifest created before its recovery cutoff was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery manifest identity is incomplete.', $exception->getMessage());
+        }
+    }
+
+    public function test_expiry_cannot_precede_backup_creation(): void
+    {
+        try {
+            new BackupRecoveryManifest(
+                CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+                ['base:1'], 'format:v2', 'key:v2', 'digest', 'location',
+                new DateTimeImmutable('2026-01-02T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
+                'evidence', $this->evidence(),
+            );
+            self::fail('Backup expiry at creation time was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Backup recovery manifest identity is incomplete.', $exception->getMessage());
         }
@@ -63,7 +79,7 @@ final class BackupRecoveryManifestTest extends TestCase
         $fields = [
             'databaseAndObjectMetadataCovered', 'configurationReferencesCovered', 'auditIntegrityCovered',
             'keyRecoveryQualified', 'manifestIntegrityVerified', 'registeredRecoveryCapabilityQualified',
-            'holdsAndEvidenceMetadataPreserved',
+            'holdsAndEvidenceMetadataPreserved', 'expiryAndHoldRulesResolved',
         ];
         foreach ($fields as $failed) {
             $values = array_fill_keys($fields, true);
@@ -81,7 +97,7 @@ final class BackupRecoveryManifestTest extends TestCase
                 new BackupRecoveryManifest(
                     CanonicalIdentifier::generate(), $scope, new DateTimeImmutable('2026-01-01T00:00:00Z'),
                     $dependencies, $format, $key, $digest, $location,
-                    new DateTimeImmutable('2026-01-02T00:00:00Z'), $hold, $this->evidence(),
+                    new DateTimeImmutable('2026-01-02T00:00:00Z'), null, $hold, $this->evidence(),
                 );
                 self::fail('Incomplete backup recovery identity was accepted.');
             } catch (InvalidArgumentException $exception) {
@@ -96,7 +112,7 @@ final class BackupRecoveryManifestTest extends TestCase
             CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1', 'increment:2'], 'format:v2', 'key-reference:archive:v2', 'sha256:manifest-digest',
             'location:registered-provider-object', new DateTimeImmutable('2026-01-02T00:00:00Z'),
-            'hold-evidence:ref', $evidence,
+            new DateTimeImmutable('2027-01-02T00:00:00Z'), 'hold-evidence:ref', $evidence,
         );
     }
 
@@ -111,6 +127,6 @@ final class BackupRecoveryManifestTest extends TestCase
 
     private function evidence(): BackupRecoveryManifestEvidence
     {
-        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true);
+        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true);
     }
 }

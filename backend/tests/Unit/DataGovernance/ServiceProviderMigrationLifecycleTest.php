@@ -18,9 +18,10 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         $organization = CanonicalIdentifier::generate();
         $source = CanonicalIdentifier::generate();
         $destination = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($operation, $organization, $source, $destination, 4);
 
         $plan = ServiceProviderMigrationLifecycle::plan(
-            $operation, $organization, $source, $destination, 4, $this->evidence(),
+            $operation, $organization, $source, $destination, 4, $evidence,
         );
 
         self::assertSame($operation, $plan->operationId);
@@ -53,7 +54,13 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         foreach ($gates as $gate) {
             $values = array_fill_keys($gates, true);
             $values[$gate] = null;
-            $evidence = new ServiceProviderMigrationEvidence(...array_values($values));
+            $operation = CanonicalIdentifier::generate();
+            $organization = CanonicalIdentifier::generate();
+            $source = CanonicalIdentifier::generate();
+            $destination = CanonicalIdentifier::generate();
+            $evidence = new ServiceProviderMigrationEvidence(
+                $operation, $organization, $source, $destination, 1, ...array_values($values),
+            );
 
             try {
                 $this->plan($evidence);
@@ -71,7 +78,8 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         $provider = CanonicalIdentifier::generate();
         try {
             ServiceProviderMigrationLifecycle::plan(
-                $operation, $organization, $provider, $provider, 1, $this->evidence(),
+                $operation, $organization, $provider, $provider, 1,
+                $this->evidence($operation, $organization, $provider, $provider),
             );
             self::fail('A same-provider migration was planned.');
         } catch (InvalidArgumentException $exception) {
@@ -86,21 +94,49 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         }
     }
 
+    public function test_evidence_bound_to_another_operation_or_provider_pair_is_rejected(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $organization = CanonicalIdentifier::generate();
+        $source = CanonicalIdentifier::generate();
+        $destination = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($operation, $organization, $source, $destination, 3);
+
+        try {
+            ServiceProviderMigrationLifecycle::plan(
+                CanonicalIdentifier::generate(), $organization, $source, $destination, 3, $evidence,
+            );
+            self::fail('Evidence for another migration operation was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Service Provider migration is not eligible.', $exception->getMessage());
+        }
+    }
+
     private function plan(ServiceProviderMigrationEvidence $evidence, int $expectedRelationshipVersion = 1): object
     {
         return ServiceProviderMigrationLifecycle::plan(
-            CanonicalIdentifier::generate(),
-            CanonicalIdentifier::generate(),
-            CanonicalIdentifier::generate(),
-            CanonicalIdentifier::generate(),
+            $evidence->operationId,
+            $evidence->organizationId,
+            $evidence->sourceProviderId,
+            $evidence->destinationProviderId,
             $expectedRelationshipVersion,
             $evidence,
         );
     }
 
-    private function evidence(): ServiceProviderMigrationEvidence
-    {
+    private function evidence(
+        ?CanonicalIdentifier $operation = null,
+        ?CanonicalIdentifier $organization = null,
+        ?CanonicalIdentifier $source = null,
+        ?CanonicalIdentifier $destination = null,
+        int $version = 1,
+    ): ServiceProviderMigrationEvidence {
         return new ServiceProviderMigrationEvidence(
+            $operation ?? CanonicalIdentifier::generate(),
+            $organization ?? CanonicalIdentifier::generate(),
+            $source ?? CanonicalIdentifier::generate(),
+            $destination ?? CanonicalIdentifier::generate(),
+            $version,
             true, true, true, true, true, true, true, true, true, true, true, true,
         );
     }

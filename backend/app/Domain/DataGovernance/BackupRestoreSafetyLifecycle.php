@@ -1,0 +1,41 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+
+/** Group 13 13.09.R13-R19 staged recovery safety boundary. */
+final class BackupRestoreSafetyLifecycle
+{
+    public static function plan(
+        CanonicalIdentifier $operationId,
+        BackupRecoveryManifest $source,
+        string $destinationContext,
+        int $expectedTargetVersion,
+        BackupRestoreSafetyEvidence $evidence,
+    ): BackupRestoreSafetyPlan {
+        if (! $source->isQualified()
+            || trim($destinationContext) === ''
+            || $expectedTargetVersion < 0
+            || ! $evidence->passes()) {
+            throw new InvalidArgumentException('Backup restore is not safe to stage.');
+        }
+
+        return new BackupRestoreSafetyPlan(
+            $operationId,
+            $source->backupId,
+            $source->fingerprint(),
+            $source->cutoff,
+            $source->scopeReference,
+            $destinationContext,
+            $expectedTargetVersion,
+            true,
+            true,
+            true,
+            true,
+        );
+    }
+}

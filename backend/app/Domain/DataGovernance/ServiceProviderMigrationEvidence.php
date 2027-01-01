@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use App\Shared\Identity\CanonicalIdentifier;
+
 /** Resolved evidence from the owning identity, commercial, data and access contracts. */
 final readonly class ServiceProviderMigrationEvidence
 {
     public function __construct(
+        public CanonicalIdentifier $operationId,
+        public CanonicalIdentifier $organizationId,
+        public CanonicalIdentifier $sourceProviderId,
+        public CanonicalIdentifier $destinationProviderId,
+        public int $expectedRelationshipVersion,
         public ?bool $completeAuthorizedScopeInventoried,
         public ?bool $businessIdentityOwnershipAndTenantRightsPreserved,
         public ?bool $structureRelationshipsAndHistoryPreserved,
@@ -22,7 +29,22 @@ final readonly class ServiceProviderMigrationEvidence
         public ?bool $formerProviderAccessFenced,
     ) {}
 
-    public function isReady(): bool
+    public function isReadyFor(
+        CanonicalIdentifier $operationId,
+        CanonicalIdentifier $organizationId,
+        CanonicalIdentifier $sourceProviderId,
+        CanonicalIdentifier $destinationProviderId,
+        int $expectedRelationshipVersion,
+    ): bool {
+        return $this->operationId->value === $operationId->value
+            && $this->organizationId->value === $organizationId->value
+            && $this->sourceProviderId->value === $sourceProviderId->value
+            && $this->destinationProviderId->value === $destinationProviderId->value
+            && $this->expectedRelationshipVersion === $expectedRelationshipVersion
+            && $this->passesContinuityGates();
+    }
+
+    private function passesContinuityGates(): bool
     {
         return $this->completeAuthorizedScopeInventoried === true
             && $this->businessIdentityOwnershipAndTenantRightsPreserved === true
