@@ -23,7 +23,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
 
         try {
             DB::transaction(fn () => (new DatabaseSupportTicketRoutingResolver)->resolve(
-                $scope->value, $affected->value,
+                $scope->value, $scope->value, $scope->value, $affected->value,
             ));
             self::fail('Unknown business entities produced Support routing evidence.');
         } catch (InvalidArgumentException $exception) {
@@ -53,14 +53,28 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         $this->activate($organization, 'activate support organization fixture');
         $unit = $this->entity('shop', $organization->value);
         $this->activate($unit, 'activate support unit fixture');
+        $requester = $this->activeCustomerAccount($organization, $unit);
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
-        $evidence = (new DatabaseSupportTicketRoutingResolver)->resolve($organization->value, $unit->value);
+        $evidence = (new DatabaseSupportTicketRoutingResolver)->resolve(
+            $requester->value, $organization->value, $unit->value, $unit->value,
+        );
 
+        self::assertSame($requester->value, $evidence->requesterReference);
+        self::assertSame($organization->value, $evidence->accountContextReference);
         self::assertSame($organization->value, $evidence->scopeReference);
         self::assertSame($unit->value, $evidence->affectedEntityReference);
         self::assertSame($provider->value, $evidence->providerReference);
         self::assertSame(3, $evidence->providerRelationshipVersion);
+
+        try {
+            (new DatabaseSupportTicketRoutingResolver)->resolve(
+                $requester->value, $organization->value, $organization->value, $unit->value,
+            );
+            self::fail('A unit ticket accepted the Organization as its record scope.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket routing evidence is unavailable.', $exception->getMessage());
+        }
     }
 
     private function entity(string $kind, ?string $parent = null): CanonicalIdentifier
@@ -92,5 +106,44 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
             'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => $reason,
             'lifecycle_effective_at' => CarbonImmutable::now('UTC'), 'updated_at' => CarbonImmutable::now('UTC'),
         ]);
+    }
+
+    private function activeCustomerAccount(
+        CanonicalIdentifier $organization,
+        CanonicalIdentifier $unit,
+    ): CanonicalIdentifier {
+        $requester = CanonicalIdentifier::generate();
+        $operation = CanonicalIdentifier::generate();
+        $now = CarbonImmutable::now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $requester->value, 'email' => $requester->value.'@example.test',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('customer_account_bindings')->insert([
+            'user_id' => $requester->value, 'organization_id' => $organization->value, 'created_at' => $now,
+        ]);
+        DB::table('user_account_history')->insert([
+            'operation_id' => $operation->value, 'user_id' => $requester->value,
+            'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
+            'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate routing requester fixture',
+            'effective_at' => $now, 'recorded_at' => $now,
+        ]);
+        DB::table('user_masters')->where('id', $requester->value)->update([
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $operation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate routing requester fixture',
+            'lifecycle_at' => $now, 'updated_at' => $now,
+        ]);
+        $association = CanonicalIdentifier::generate();
+        DB::table('user_business_associations')->insert([
+            'id' => $association->value, 'user_id' => $requester->value, 'unit_id' => $unit->value,
+            'created_at' => $now,
+        ]);
+        DB::table('user_business_association_history')->insert([
+            'association_id' => $association->value, 'version' => 1, 'action' => 'establish',
+            'actor_id' => $requester->value, 'actor_context_id' => $organization->value,
+            'reason' => 'establish routing requester unit membership fixture', 'recorded_at' => $now,
+        ]);
+
+        return $requester;
     }
 }
