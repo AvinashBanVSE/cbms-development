@@ -118,7 +118,7 @@ final class RetentionPolicyApplicabilityResolverTest extends TestCase
             CanonicalIdentifier::generate(), $namespace, $code, 'purpose:governed_retention', $recordTypeIds,
             $context, 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
             RetentionMode::Finite, new RetentionPeriod(1, RetentionTimeUnit::ElapsedDays), null,
-            null, null, null, null, [], 'action:governed_review', ['policy-version:1'],
+            null, null, null, null, ['instrument:governed-retention'], 'action:governed_review', ['policy-version:1'],
         );
     }
 }

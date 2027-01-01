@@ -280,7 +280,7 @@ final class RetentionEvaluatorTest extends TestCase
             CanonicalIdentifier::generate(), 'foundation', 'audit_events', 'purpose:audit', ['audit.events'],
             'context:foundation', 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
             RetentionMode::Finite, new RetentionPeriod(1, RetentionTimeUnit::ElapsedDays), null,
-            null, null, null, null, [], 'action:governed_review', ['policy-version:1'],
+            null, null, null, null, ['instrument:audit-retention'], 'action:governed_review', ['policy-version:1'],
         );
     }
 }
