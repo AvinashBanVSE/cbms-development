@@ -31,7 +31,10 @@ final class RetentionDeadlineCalculator
     {
         $timezone = new DateTimeZone(CanonicalTime::DISPLAY_TIME_ZONE);
         $anchor = DateTimeImmutable::createFromFormat('!Y-m-d', $anchorDate, $timezone);
-        if ($anchor === false || $anchor->format('Y-m-d') !== $anchorDate) {
+        $parseErrors = DateTimeImmutable::getLastErrors();
+        if ($anchor === false
+            || ($parseErrors !== false && ($parseErrors['warning_count'] > 0 || $parseErrors['error_count'] > 0))
+            || $anchor->format('Y-m-d') !== $anchorDate) {
             throw new InvalidArgumentException('Retention date-only anchor is unavailable.');
         }
 

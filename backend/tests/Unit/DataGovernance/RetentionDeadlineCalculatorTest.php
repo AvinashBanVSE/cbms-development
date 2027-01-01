@@ -65,14 +65,16 @@ final class RetentionDeadlineCalculatorTest extends TestCase
 
     public function test_invalid_date_only_anchor_is_rejected(): void
     {
-        try {
-            RetentionDeadlineCalculator::fromBusinessDate(
-                '2026-02-30',
-                new RetentionPeriod(1, RetentionTimeUnit::CalendarMonths),
-            );
-            self::fail('Invalid date-only retention anchor was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Retention date-only anchor is unavailable.', $exception->getMessage());
+        foreach (['2026-02-30', '2026-01-01trailing'] as $invalidDate) {
+            try {
+                RetentionDeadlineCalculator::fromBusinessDate(
+                    $invalidDate,
+                    new RetentionPeriod(1, RetentionTimeUnit::CalendarMonths),
+                );
+                self::fail('Invalid date-only retention anchor was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Retention date-only anchor is unavailable.', $exception->getMessage());
+            }
         }
     }
 }
