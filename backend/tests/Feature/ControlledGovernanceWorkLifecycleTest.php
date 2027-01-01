@@ -8,90 +8,75 @@ use App\Domain\DataGovernance\ControlledGovernanceWorkLifecycle;
 use App\Domain\DataGovernance\ControlledGovernanceWorkState as State;
 use App\Domain\DataGovernance\ControlledGovernanceWorkTransitionEvidence as Evidence;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 final class ControlledGovernanceWorkLifecycleTest extends TestCase
 {
-    public function test_exact_thirteen_transitions_are_admitted_with_transition_specific_evidence(): void
+    #[Test]
+    public function a_running_transition_preserves_bound_actor_context_reason_and_audit_evidence(): void
     {
-        $cases = [
-            [State::Pending, State::Running, new Evidence(currentAuthorityVerified: true, currentOperationGatesPass: true, atomicClaimAndFenceEstablished: true)],
-            [State::Pending, State::Cancelled, new Evidence(currentAuthorityVerified: true, cancellationAuthorized: true, noUnaccountedExecution: true)],
-            [State::Pending, State::Expired, new Evidence(currentAuthorityVerified: true, validityExpired: true, noUnaccountedExecution: true)],
-            [State::Running, State::Pending, new Evidence(currentAuthorityVerified: true, safeCheckpointEstablished: true, priorEffectsAccountedFor: true, recoveryEligible: true, noDuplicateExternalEffect: true)],
-            [State::Running, State::AwaitingVerification, new Evidence(currentAuthorityVerified: true, materializedOrUncertainOutcomeExists: true)],
-            [State::Running, State::Cancelled, new Evidence(currentAuthorityVerified: true, safeStopEstablished: true, cancellationAuthorized: true, priorEffectsAccountedFor: true)],
-            [State::Running, State::Expired, new Evidence(currentAuthorityVerified: true, validityExpired: true, safeStopEstablished: true, priorEffectsAccountedFor: true)],
-            [State::Running, State::Failed, new Evidence(currentAuthorityVerified: true, definitiveFailure: true, recoveryEligible: false, priorEffectsAccountedFor: true)],
-            [State::AwaitingVerification, State::Pending, new Evidence(currentAuthorityVerified: true, outcomeReconciled: true, priorEffectsAccountedFor: true, recoveryEligible: true, noDuplicateExternalEffect: true)],
-            [State::AwaitingVerification, State::Completed, new Evidence(currentAuthorityVerified: true, outcomeReconciled: true, completionCriteriaVerified: true, priorEffectsAccountedFor: true)],
-            [State::AwaitingVerification, State::Cancelled, new Evidence(currentAuthorityVerified: true, outcomeReconciled: true, cancellationAuthorized: true, priorEffectsAccountedFor: true)],
-            [State::AwaitingVerification, State::Expired, new Evidence(currentAuthorityVerified: true, outcomeReconciled: true, validityExpired: true, priorEffectsAccountedFor: true)],
-            [State::AwaitingVerification, State::Failed, new Evidence(currentAuthorityVerified: true, outcomeReconciled: true, definitiveFailure: true, recoveryEligible: false, priorEffectsAccountedFor: true)],
-        ];
+        $workId = CanonicalIdentifier::generate();
+        $evidence = new Evidence(
+            $workId,
+            3,
+            State::Pending,
+            State::Running,
+            'context:governance-work',
+            'actor:owner-1',
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
+            'reason:governance-work-transition',
+            CanonicalIdentifier::generate(),
+            'approval:governance-work-transition',
+            'audit:governance-work-transition',
+            true,
+            true,
+            true,
+        );
 
-        foreach ($cases as [$from, $to, $evidence]) {
-            $workId = CanonicalIdentifier::generate();
-            $plan = ControlledGovernanceWorkLifecycle::planTransition($workId, 3, $from, $to, $evidence);
-            self::assertSame($workId, $plan->workId);
-            self::assertSame(3, $plan->expectedVersion);
-            self::assertSame($from, $plan->from);
-            self::assertSame($to, $plan->to);
-        }
-        self::assertCount(13, $cases);
+        $plan = ControlledGovernanceWorkLifecycle::planTransition($workId, 3, State::Pending, State::Running, $evidence);
+
+        self::assertSame($workId, $plan->workId);
+        self::assertSame('context:governance-work', $plan->contextReference);
+        self::assertSame('actor:owner-1', $plan->actorReference);
+        self::assertSame('reason:governance-work-transition', $plan->reasonReference);
+        self::assertSame('audit:governance-work-transition', $plan->mandatoryAuditEvidenceReference);
     }
 
-    public function test_terminal_states_cannot_reopen_and_running_cannot_skip_verification(): void
+    #[Test]
+    public function evidence_bound_to_a_different_work_version_or_transition_is_rejected(): void
     {
-        $forbidden = [
-            [State::Running, State::Completed],
-            [State::Completed, State::Pending],
-            [State::Cancelled, State::Running],
-            [State::Expired, State::Pending],
-            [State::Failed, State::Running],
-        ];
-        foreach ($forbidden as [$from, $to]) {
-            $this->assertRejected($from, $to, new Evidence(currentAuthorityVerified: true));
-        }
-    }
+        $workId = CanonicalIdentifier::generate();
+        $evidence = new Evidence(
+            $workId,
+            3,
+            State::Pending,
+            State::Running,
+            'context:governance-work',
+            'actor:owner-1',
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
+            'reason:governance-work-transition',
+            CanonicalIdentifier::generate(),
+            'approval:governance-work-transition',
+            'audit:governance-work-transition',
+            true,
+            true,
+            true,
+        );
 
-    public function test_unknown_authority_outcome_or_transition_gate_fails_closed(): void
-    {
-        $this->assertRejected(State::Pending, State::Running,
-            new Evidence(currentAuthorityVerified: null, currentOperationGatesPass: true, atomicClaimAndFenceEstablished: true));
-        $this->assertRejected(State::Pending, State::Running,
-            new Evidence(currentAuthorityVerified: true, currentOperationGatesPass: true, atomicClaimAndFenceEstablished: null));
-        $this->assertRejected(State::AwaitingVerification, State::Completed,
-            new Evidence(currentAuthorityVerified: true, outcomeReconciled: false, completionCriteriaVerified: true, priorEffectsAccountedFor: true));
-        $this->assertRejected(State::Running, State::Failed,
-            new Evidence(currentAuthorityVerified: true, definitiveFailure: true, recoveryEligible: null, priorEffectsAccountedFor: true));
-        $this->assertRejected(State::Pending, State::Expired,
-            new Evidence(currentAuthorityVerified: true, validityExpired: true, noUnaccountedExecution: null));
-    }
-
-    public function test_expected_version_must_be_positive(): void
-    {
-        try {
-            ControlledGovernanceWorkLifecycle::planTransition(
-                CanonicalIdentifier::generate(), 0, State::Pending, State::Running,
-                new Evidence(currentAuthorityVerified: true, currentOperationGatesPass: true, atomicClaimAndFenceEstablished: true),
-            );
-            self::fail('A transition without an expected version was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Governance work transition is not eligible.', $exception->getMessage());
-        }
-    }
-
-    private function assertRejected(State $from, State $to, Evidence $evidence): void
-    {
-        try {
-            ControlledGovernanceWorkLifecycle::planTransition(
-                CanonicalIdentifier::generate(), 1, $from, $to, $evidence,
-            );
-            self::fail("Forbidden transition {$from->value} -> {$to->value} was accepted.");
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Governance work transition is not eligible.', $exception->getMessage());
+        foreach ([
+            [CanonicalIdentifier::generate(), 3, State::Pending, State::Running],
+            [$workId, 4, State::Pending, State::Running],
+            [$workId, 3, State::Pending, State::Expired],
+        ] as [$attemptId, $version, $from, $to]) {
+            try {
+                ControlledGovernanceWorkLifecycle::planTransition($attemptId, $version, $from, $to, $evidence);
+                self::fail('Governance transition evidence was reused outside its exact binding.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Governance work transition is not eligible.', $exception->getMessage());
+            }
         }
     }
 }

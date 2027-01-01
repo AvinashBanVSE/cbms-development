@@ -20,12 +20,26 @@ final class ControlledGovernanceWorkLifecycle
         ControlledGovernanceWorkState $next,
         ControlledGovernanceWorkTransitionEvidence $evidence,
     ): ControlledGovernanceWorkTransitionPlan {
-        if ($expectedVersion < 1 || ! $evidence->currentAuthorityVerified
+        if ($expectedVersion < 1
+            || ! $evidence->appliesTo($workId, $expectedVersion, $current, $next)
+            || ! $evidence->currentAuthorityVerified
             || ! self::isAllowed($current, $next, $evidence)) {
             throw new InvalidArgumentException('Governance work transition is not eligible.');
         }
 
-        return new ControlledGovernanceWorkTransitionPlan($workId, $expectedVersion, $current, $next);
+        return new ControlledGovernanceWorkTransitionPlan(
+            $workId,
+            $expectedVersion,
+            $current,
+            $next,
+            $evidence->contextReference,
+            $evidence->actorReference,
+            $evidence->transitionedAt,
+            $evidence->reasonReference,
+            $evidence->correlationId,
+            $evidence->authorizationEvidenceReference,
+            $evidence->mandatoryAuditEvidenceReference,
+        );
     }
 
     private static function isAllowed(
