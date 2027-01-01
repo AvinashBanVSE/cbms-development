@@ -252,7 +252,7 @@ final readonly class CommercialCapacityReservation
             ->where('subject_reference', $subjectReference)
             ->where('commercial_account_reference', $this->stringValue(
                 $this->rowValue($subscriptionRow, 'commercial_account_reference'), 'Commercial account reference'))
-            ->where('base_subscription_id', $subscription->value)
+            ->whereIn('base_subscription_id', $this->subscriptionLineage($subscription, $subscriptionRow))
             ->where('addon_type', CommercialAddonType::Capacity->value)
             ->where('state', CommercialAddonState::Active->value)
             ->where('effective_from', '<=', $now)
@@ -310,6 +310,46 @@ final readonly class CommercialCapacityReservation
         }
 
         return CommercialCapacityComposition::effectiveLimit($baseLimit, $contributions);
+    }
+
+    /** @return list<string> */
+    private function subscriptionLineage(CanonicalIdentifier $subscription, object $current): array
+    {
+        $subject = $this->stringValue($this->rowValue($current, 'subject_reference'), 'Subscription subject');
+        $account = $this->stringValue($this->rowValue($current, 'commercial_account_reference'),
+            'Commercial account reference');
+        $ids = [];
+        $seen = [];
+        $cursor = $current;
+        do {
+            $id = $this->stringValue($this->rowValue($cursor, 'id'), 'Commercial subscription identity');
+            if (isset($seen[$id])) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $seen[$id] = true;
+            $ids[] = $id;
+            $parentId = $this->rowValue($cursor, 'replaces_subscription_id');
+            if ($parentId === null) {
+                break;
+            }
+            if (! is_string($parentId) || $parentId === '' || isset($seen[$parentId])) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $parent = DB::table('commercial_subscriptions')->where('id', $parentId)->sharedLock()->first();
+            if ($parent === null
+                || $this->stringValue($this->rowValue($parent, 'subject_reference'), 'Subscription subject') !== $subject
+                || $this->stringValue($this->rowValue($parent, 'commercial_account_reference'),
+                    'Commercial account reference') !== $account) {
+                throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+            }
+            $cursor = $parent;
+        } while (true);
+
+        if (($ids[0] ?? null) !== $subscription->value) {
+            throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
+        }
+
+        return $ids;
     }
 
     private function publishedAddonDefinition(object $row): CommercialAddonDefinition
