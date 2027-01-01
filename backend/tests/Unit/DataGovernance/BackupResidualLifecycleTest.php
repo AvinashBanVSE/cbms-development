@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Unit\DataGovernance;
 
+use App\Application\DataGovernance\BackupResidualWorkRegistration;
 use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupResidualEvidence;
 use App\Domain\DataGovernance\BackupResidualLifecycle;
 use App\Domain\DataGovernance\BackupResidualOutcome;
+use App\Domain\DataGovernance\BackupResidualPlan;
+use App\Domain\DataGovernance\ControlledGovernanceWorkState;
+use App\Domain\DataGovernance\GovernanceWorkKind;
+use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -120,6 +125,120 @@ final class BackupResidualLifecycleTest extends TestCase
         self::assertContains('backup_residual_pending', $values);
         self::assertContains('partially_disposed', $values);
         self::assertContains('verified_disposed_within_defined_scope', $values);
+    }
+
+    public function test_pending_residual_uses_the_common_disposal_work_contract(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $plan = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+        $scope = new GovernanceWorkScope('scope', 'application');
+        $work = BackupResidualWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, $scope, 'authority:disposal-review-1',
+        );
+
+        self::assertSame(GovernanceWorkKind::PermanentDisposal, $work->kind);
+        self::assertSame(ControlledGovernanceWorkState::Pending, $work->initialState());
+        self::assertSame($operation, $work->logicalOperationId);
+        self::assertSame($scope, $work->sourceScope);
+        self::assertNull($work->targetScope);
+        self::assertSame($backup->cutoff, $work->sourceCutoff);
+        self::assertContains('backup:'.$backup->backupId->value, $work->versionReferences);
+        self::assertContains('manifest:'.$backup->fingerprint(), $work->versionReferences);
+        self::assertContains('suppression_marker:suppression:marker-1', $work->versionReferences);
+        self::assertContains('lawful_deadline:deadline:decision-1', $work->versionReferences);
+        self::assertContains('sanitization_path:sanitization:path-1', $work->versionReferences);
+        self::assertContains('residual_audit:audit:residual-1', $work->versionReferences);
+    }
+
+    public function test_pending_residual_registration_rejects_mismatched_scope(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $plan = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+
+        foreach ([new GovernanceWorkScope('scope', 'other'), new GovernanceWorkScope('tenant', 'application')] as $scope) {
+            try {
+                BackupResidualWorkRegistration::preparePending(
+                    CanonicalIdentifier::generate(), $plan, $scope, 'authority:disposal-review-1',
+                );
+                self::fail('A residual work item for another scope was prepared.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup residual work registration is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_completed_disposal_outcome_cannot_be_registered_as_a_pending_residual(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $pending = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+        $completed = new BackupResidualPlan(
+            $pending->operationId,
+            $pending->backupId,
+            $pending->backupManifestFingerprint,
+            $pending->backupScopeReference,
+            $pending->backupCutoff,
+            $pending->suppressionMarkerEvidenceReference,
+            $pending->lawfulDeadlineEvidenceReference,
+            $pending->authorizedSanitizationPathEvidenceReference,
+            $pending->residualAuditEvidenceReference,
+            BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
+            true,
+            true,
+            false,
+            false,
+            true,
+            true,
+            true,
+        );
+
+        try {
+            BackupResidualWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $completed, new GovernanceWorkScope('scope', 'application'),
+                'authority:disposal-review-1',
+            );
+            self::fail('Verified disposal was re-registered as pending residual work.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup residual work registration is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_pending_registration_requires_external_verification_to_remain_outstanding(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $backup = $this->backup();
+        $pending = BackupResidualLifecycle::recordPendingResidual($operation, $backup, $this->evidence($operation, $backup));
+        $inconsistent = new BackupResidualPlan(
+            $pending->operationId,
+            $pending->backupId,
+            $pending->backupManifestFingerprint,
+            $pending->backupScopeReference,
+            $pending->backupCutoff,
+            $pending->suppressionMarkerEvidenceReference,
+            $pending->lawfulDeadlineEvidenceReference,
+            $pending->authorizedSanitizationPathEvidenceReference,
+            $pending->residualAuditEvidenceReference,
+            $pending->outcome,
+            $pending->normalAccessSuppressed,
+            $pending->backupReusePrevented,
+            $pending->backupResidualPending,
+            false,
+            false,
+            false,
+            $pending->commonDisposalGovernanceRequired,
+        );
+
+        try {
+            BackupResidualWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $inconsistent, new GovernanceWorkScope('scope', 'application'),
+                'authority:disposal-review-1',
+            );
+            self::fail('Residual work was registered without external verification remaining outstanding.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup residual work registration is unavailable.', $exception->getMessage());
+        }
     }
 
     /** @param array<string, bool|null> $gateOverrides

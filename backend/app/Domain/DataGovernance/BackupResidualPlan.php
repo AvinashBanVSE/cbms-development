@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 
 /** Truthful pending-residual record; no backup deletion or disposal completion occurs. */
 final readonly class BackupResidualPlan
@@ -14,6 +15,7 @@ final readonly class BackupResidualPlan
         public CanonicalIdentifier $backupId,
         public string $backupManifestFingerprint,
         public string $backupScopeReference,
+        public DateTimeImmutable $backupCutoff,
         public string $suppressionMarkerEvidenceReference,
         public string $lawfulDeadlineEvidenceReference,
         public string $authorizedSanitizationPathEvidenceReference,

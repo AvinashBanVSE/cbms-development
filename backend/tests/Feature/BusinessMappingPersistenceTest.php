@@ -551,6 +551,32 @@ final class BusinessMappingPersistenceTest extends TestCase
                 ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
         }
 
+        $omittedMappingRestoration = new BusinessLifecycleRestorationPlan(
+            $restoration->snapshot,
+            $restoration->parentTransition,
+            $restoration->transitions,
+            $restoration->preservedEntries,
+            [],
+            $restoration->snapshot->mappings,
+            $restoration->actorReference,
+            $restoration->reason,
+            $restoration->approvalReference,
+            $restoration->effectiveAt,
+        );
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($omittedMappingRestoration));
+            self::fail('Restoration omitted a Mapping that still matched the original cascade.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Restoration omits a Mapping that still matches its cascade transition.',
+                $exception->getMessage(),
+            );
+            self::assertSame('Deactivated', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+            self::assertSame(0, DB::table('business_lifecycle_cascade_restorations')
+                ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
+        }
+
         DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 

@@ -129,6 +129,20 @@ final class BusinessLifecycleRestorationWriter
                 }
                 $mappingTransitions[$id] = $transition;
             }
+            foreach ($mappingEntries as $id => $entry) {
+                $row = $mappings[$id];
+                if ($entry->changedByOperation && $entry->appliedVersion !== null && $entry->appliedOperationId !== null &&
+                    $this->string($row, 'state') === $entry->appliedState->value &&
+                    $this->integer($row, 'version') === $entry->appliedVersion &&
+                    $this->string($row, 'distributor_id') === $entry->distributorId->value &&
+                    $this->string($row, 'shop_id') === $entry->shopId->value &&
+                    $this->timestampKey($row->expires_at ?? null) === $entry->expiresAt->format('U.u') &&
+                    $this->string($row, 'lifecycle_operation_id') === $entry->appliedOperationId->value &&
+                    $this->string($row, 'parent_causation_operation_id') === $snapshot->operationId->value &&
+                    ! isset($mappingTransitions[$id])) {
+                    throw new InvalidArgumentException('Restoration omits a Mapping that still matches its cascade transition.');
+                }
+            }
 
             $recorded = DB::selectOne('SELECT clock_timestamp() AS recorded_at');
             if (! $recorded instanceof stdClass || ! is_string($recorded->recorded_at ?? null)) {
