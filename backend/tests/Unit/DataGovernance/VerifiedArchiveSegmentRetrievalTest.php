@@ -143,7 +143,7 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
 
         return $manifest->withVerification(new ArchiveManifestVerification(
             CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
-            true, true, true, true, true, true,
+            true, true, true, true, true, true, 'audit:archive-verification-1',
         ));
     }
 

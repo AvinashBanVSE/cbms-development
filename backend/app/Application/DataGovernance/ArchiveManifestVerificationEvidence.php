@@ -18,6 +18,7 @@ final readonly class ArchiveManifestVerificationEvidence
         public ?bool $encryptionAndKeyRecoverable,
         public ?bool $schemaCompatible,
         public ?bool $dependenciesResolved,
+        public ?string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function passesFor(ArchiveManifest $manifest, CanonicalIdentifier $verificationId): bool
@@ -28,6 +29,8 @@ final readonly class ArchiveManifestVerificationEvidence
             && $this->sourceInventoryComplete === true
             && $this->encryptionAndKeyRecoverable === true
             && $this->schemaCompatible === true
-            && $this->dependenciesResolved === true;
+            && $this->dependenciesResolved === true
+            && $this->mandatoryAuditEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
     }
 }
