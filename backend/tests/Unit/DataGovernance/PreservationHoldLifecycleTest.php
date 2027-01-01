@@ -240,6 +240,8 @@ final class PreservationHoldLifecycleTest extends TestCase
             $this->evidence($holdId, $version, overlappingHoldsReviewed: false),
             $this->evidence($holdId, $version, reason: null),
             $this->evidence($holdId, $version, reason: '   '),
+            $this->evidence($holdId, $version, reason: "release\r\nforged-event"),
+            $this->evidence($holdId, $version, reason: "release\0reason"),
         ];
 
         foreach ($incomplete as $evidence) {

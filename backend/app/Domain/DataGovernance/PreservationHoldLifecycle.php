@@ -102,7 +102,8 @@ final class PreservationHoldLifecycle
             || $evidence->approvalSatisfied !== true
             || $evidence->overlappingHoldsReviewed !== true
             || ! is_string($evidence->reason)
-            || trim($evidence->reason) === '') {
+            || trim($evidence->reason) === ''
+            || preg_match('/[\x00-\x1F\x7F]/', $evidence->reason) === 1) {
             throw new InvalidArgumentException('Preservation hold release is not eligible.');
         }
 
