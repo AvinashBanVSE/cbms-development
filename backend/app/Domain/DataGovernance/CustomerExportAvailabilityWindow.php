@@ -24,6 +24,7 @@ final readonly class CustomerExportAvailabilityWindow
         DateTimeImmutable $actuallyAvailableAt,
     ): self {
         if (! $manifest->isVerified()
+            || ! $manifest->isCompleteForAuthorizedScope()
             || $manifest->verification === null
             || $actuallyAvailableAt < $manifest->verification->verifiedAt) {
             throw new InvalidArgumentException('Customer export availability is not eligible.');
@@ -43,6 +44,7 @@ final readonly class CustomerExportAvailabilityWindow
         OffboardingDownloadWindow $window,
     ): self {
         if (! $manifest->isVerified()
+            || ! $manifest->isCompleteForAuthorizedScope()
             || $manifest->verification === null
             || $window->packageId->value !== $manifest->packageId->value
             || $window->packageReadyAt < $manifest->verification->verifiedAt) {

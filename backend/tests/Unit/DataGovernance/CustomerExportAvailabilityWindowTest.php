@@ -90,6 +90,36 @@ final class CustomerExportAvailabilityWindowTest extends TestCase
         }
     }
 
+    public function test_verified_but_incomplete_package_cannot_open_routine_or_offboarding_availability(): void
+    {
+        $manifest = $this->incompleteVerifiedManifest();
+        self::assertTrue($manifest->isVerified());
+        self::assertFalse($manifest->isCompleteForAuthorizedScope());
+
+        try {
+            CustomerExportAvailabilityWindow::routine($manifest, new DateTimeImmutable('2026-02-05T00:00:00Z'));
+            self::fail('An incomplete verified export opened routine availability.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export availability is not eligible.', $exception->getMessage());
+        }
+
+        $readyAt = new DateTimeImmutable('2026-02-04T00:00:00Z');
+        $offboarding = OffboardingDownloadWindow::open(
+            $manifest->packageId,
+            $readyAt,
+            $readyAt->modify('+1 day'),
+            true,
+            true,
+            true,
+        );
+        try {
+            CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
+            self::fail('An incomplete verified export opened offboarding availability.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export availability is not eligible.', $exception->getMessage());
+        }
+    }
+
     public function test_window_cannot_be_reused_for_changed_manifest_contents_with_the_same_package_id(): void
     {
         $manifest = $this->verifiedManifest();
@@ -126,6 +156,34 @@ final class CustomerExportAvailabilityWindowTest extends TestCase
     private function verifiedManifest(): CustomerExportManifest
     {
         $manifest = $this->unverifiedManifest();
+
+        return $manifest->withVerification(new CustomerExportManifestVerification(
+            CanonicalIdentifier::generate(),
+            $manifest->fingerprint(),
+            new DateTimeImmutable('2026-02-03T00:00:00Z'),
+            true,
+        ));
+    }
+
+    private function incompleteVerifiedManifest(): CustomerExportManifest
+    {
+        $source = $this->unverifiedManifest();
+        $manifest = new CustomerExportManifest(
+            $source->packageId,
+            $source->operationId,
+            $source->requestSelectionFingerprint,
+            $source->authorizedContext,
+            $source->scopeReference,
+            $source->schemaVersion,
+            $source->selectedTypeIds,
+            $source->includedCounts,
+            $source->intentionallyOmittedReferences,
+            ['extractor:required-records-failed'],
+            $source->sourceCutoff,
+            $source->generatedAt,
+            $source->files,
+            $source->provenanceReferences,
+        );
 
         return $manifest->withVerification(new CustomerExportManifestVerification(
             CanonicalIdentifier::generate(),
