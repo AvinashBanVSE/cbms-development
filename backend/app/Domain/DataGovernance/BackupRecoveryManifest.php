@@ -11,7 +11,7 @@ use InvalidArgumentException;
 /** Provider-neutral, secret-free identity and qualification record for one backup. */
 final readonly class BackupRecoveryManifest
 {
-    /** @param list<string> $dependencyChain */
+    /** @param array<array-key, mixed> $dependencyChain */
     public function __construct(
         public CanonicalIdentifier $backupId,
         public string $scopeReference,
@@ -35,9 +35,7 @@ final readonly class BackupRecoveryManifest
             || trim($holdAndEvidenceReference) === ''
             || $createdAt < $cutoff
             || ($expiresAt !== null && $expiresAt <= $createdAt)
-            || $dependencyChain === []
-            || count(array_unique($dependencyChain)) !== count($dependencyChain)
-            || array_filter($dependencyChain, static fn (string $dependency): bool => trim($dependency) === '') !== []) {
+            || ! self::hasValidDependencyChain($dependencyChain)) {
             throw new InvalidArgumentException('Backup recovery manifest identity is incomplete.');
         }
 
@@ -93,5 +91,23 @@ final readonly class BackupRecoveryManifest
         return $this->evidence->passes()
             && $this->verification !== null
             && $this->verification->passedFor($this->fingerprint());
+    }
+
+    /** @param array<array-key, mixed> $dependencyChain */
+    private static function hasValidDependencyChain(array $dependencyChain): bool
+    {
+        if ($dependencyChain === [] || ! array_is_list($dependencyChain)) {
+            return false;
+        }
+
+        $seen = [];
+        foreach ($dependencyChain as $dependency) {
+            if (! is_string($dependency) || trim($dependency) === '' || isset($seen[$dependency])) {
+                return false;
+            }
+            $seen[$dependency] = true;
+        }
+
+        return true;
     }
 }

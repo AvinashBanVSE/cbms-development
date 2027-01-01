@@ -119,7 +119,9 @@ final class BackupRecoveryManifestTest extends TestCase
         foreach ([['', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1']],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', []],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', ' ']],
-            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 'base:1']]] as [$scope, $format, $key, $digest, $location, $hold, $dependencies]) {
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 'base:1']],
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 2]],
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1' => 'increment:2']]] as [$scope, $format, $key, $digest, $location, $hold, $dependencies]) {
             try {
                 new BackupRecoveryManifest(
                     CanonicalIdentifier::generate(), $scope, new DateTimeImmutable('2026-01-01T00:00:00Z'),
