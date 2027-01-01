@@ -89,6 +89,8 @@ use App\Application\Installation\RequestAttributeProtectedConsoleOwnerRecovery;
 use App\Application\Installation\RequestAttributeProtectedConsoleSessionRevocation;
 use App\Application\Installation\RequestAttributeProtectedInstallationContext;
 use App\Application\Installation\RequestAttributeProtectedOwnerHandover;
+use App\Application\Provisioning\CreationPrerequisites;
+use App\Application\Provisioning\FailClosedCreationPrerequisites;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialSetupDefinitions;
 use App\Application\Security\CredentialSetupPolicyResolver;
@@ -174,6 +176,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(RecoveryNoticeDispatchAdmission::class, DatabaseRecoveryNoticeDispatchAdmission::class);
         $this->app->bind(CommercialLedgerPostingContractVerifier::class,
             DatabaseCommercialLedgerPostingContractVerifier::class);
+        $this->app->bind(CreationPrerequisites::class, FailClosedCreationPrerequisites::class);
         $this->app->singleton(CommercialPaymentAllocationLedgerPostingService::class);
         $this->app->singleton(CommercialPaymentReversalLedgerPostingService::class);
         $this->app->bind(CommercialLedgerPeriodGovernanceEvidenceVerifier::class,
