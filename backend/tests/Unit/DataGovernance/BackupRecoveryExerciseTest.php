@@ -98,6 +98,18 @@ final class BackupRecoveryExerciseTest extends TestCase
         }
     }
 
+    public function test_objective_scope_and_approval_reference_reject_control_or_malformed_text(): void
+    {
+        $source = $this->verifiedManifest();
+        foreach ([
+            new BackupRecoveryObjectives("scope:\napplication", 3600, 28800, 'approval:objectives', true, true),
+            new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, "approval:\0objectives", true, true),
+            new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, "approval:\xFFobjectives", true, true),
+        ] as $objectives) {
+            self::assertFalse($objectives->passesFor($objectives->scopeReference));
+        }
+    }
+
     private function record(
         BackupRecoveryManifest $source,
         int $rpo,
