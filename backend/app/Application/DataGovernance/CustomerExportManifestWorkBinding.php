@@ -22,6 +22,7 @@ final class CustomerExportManifestWorkBinding
             'schema:'.$request->schemaVersion,
             'scope:'.hash('sha256', $request->scopeReference),
             'selection:'.$request->selectionFingerprint,
+            'request_audit:'.$request->auditEvidenceReference,
         ];
 
         if ($work->kind !== GovernanceWorkKind::ScopedExport

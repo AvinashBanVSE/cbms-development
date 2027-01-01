@@ -142,6 +142,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
                 $manifest->authorizedContext, $manifest->scopeReference, $manifest->schemaVersion,
                 ['account.identity'], $manifest->sourceCutoff,
             ),
+            'audit:export-request-1',
         );
 
         try {
@@ -343,6 +344,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             $manifest->operationId, $manifest->authorizedContext, $manifest->scopeReference,
             $manifest->schemaVersion, $manifest->selectedTypeIds, $manifest->sourceCutoff,
             $manifest->requestSelectionFingerprint,
+            'audit:export-request-1',
         );
     }
 

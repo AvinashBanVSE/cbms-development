@@ -39,6 +39,7 @@ final class CustomerExportManifestTest extends TestCase
             $verified->selectedTypeIds,
             $verified->sourceCutoff,
             $verified->requestSelectionFingerprint,
+            'audit:export-request-1',
         );
         self::assertTrue($verified->correspondsToRequest($request));
         self::assertFalse($verified->correspondsToRequest(new CustomerExportRequestPlan(
@@ -48,6 +49,7 @@ final class CustomerExportManifestTest extends TestCase
                 $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
                 ['account.identity'], $request->sourceCutoff,
             ),
+            $request->auditEvidenceReference,
         )));
         self::assertFalse($verified->isCompleteForAuthorizedScope());
         $file = $verified->files[0] ?? null;

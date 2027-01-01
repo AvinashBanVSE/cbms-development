@@ -35,6 +35,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
         self::assertSame($scope, $work->sourceScope);
         self::assertSame($sourceCutoff, $work->sourceCutoff);
         self::assertSame($plan->selectionFingerprint, $work->selectionFingerprint);
+        self::assertContains('request_audit:'.$plan->auditEvidenceReference, $work->versionReferences);
     }
 
     public function test_any_unresolved_or_misbinding_request_gate_denies_planning(): void
@@ -65,6 +66,18 @@ final class CustomerExportRequestLifecycleTest extends TestCase
             }
         }
 
+        foreach ([null, 'unsafe audit reference'] as $auditReference) {
+            try {
+                CustomerExportRequestLifecycle::plan(
+                    $operation, 'organization', $scope->key(), 'json_v1', $types, $cutoff,
+                    $this->evidence($operation, $scope, $cutoff, auditEvidenceReference: $auditReference),
+                );
+                self::fail('Export request without safe mandatory audit evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Customer export request is not eligible.', $exception->getMessage());
+            }
+        }
+
         $wrongOperation = CanonicalIdentifier::generate();
         try {
             CustomerExportRequestLifecycle::plan(
@@ -72,6 +85,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
                 new CustomerExportRequestEvidence(
                     $wrongOperation, 'organization', $scope->key(), 'json_v1', $fingerprint,
                     true, true, true, true, true, true, true, true, true,
+                    'audit:export-request-1',
                 ),
             );
             self::fail('Export evidence bound to another operation was accepted.');
@@ -88,6 +102,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
                 new CustomerExportRequestEvidence(
                     $operation, 'organization', $scope->key(), 'json_v1', $wrongSelectionFingerprint,
                     true, true, true, true, true, true, true, true, true,
+                    'audit:export-request-1',
                 ),
             );
             self::fail('Export evidence bound to another selection was accepted.');
@@ -142,6 +157,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
         GovernanceWorkScope $scope,
         DateTimeImmutable $cutoff,
         ?array $values = null,
+        ?string $auditEvidenceReference = 'audit:export-request-1',
     ): CustomerExportRequestEvidence {
         $fingerprint = CustomerExportRequestLifecycle::selectionFingerprint(
             'organization', $scope->key(), 'json_v1', ['account.identity', 'business.records'], $cutoff,
@@ -154,6 +170,7 @@ final class CustomerExportRequestLifecycleTest extends TestCase
             $gate('classificationAndDisclosureReviewed'), $gate('selectedTypesRegistered'),
             $gate('dependencyInventoryComplete'), $gate('retentionAndLegalRestrictionsChecked'),
             $gate('consistentCutoffAvailable'), $gate('sizeAndProcessingReviewComplete'), $gate('auditAvailable'),
+            $auditEvidenceReference,
         );
     }
 }

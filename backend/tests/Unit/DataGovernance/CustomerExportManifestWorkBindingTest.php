@@ -27,6 +27,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
 
         CustomerExportManifestWorkBinding::assertCompletes($work, $request, $this->manifest($request));
         self::assertContains('selection:'.$request->selectionFingerprint, $work->versionReferences);
+        self::assertContains('request_audit:'.$request->auditEvidenceReference, $work->versionReferences);
     }
 
     public function test_unverified_incomplete_or_mismatched_export_cannot_complete_work(): void
@@ -41,6 +42,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
                 $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
                 ['business.other'], $request->sourceCutoff,
             ),
+            $request->auditEvidenceReference,
         );
 
         foreach ([$incomplete, $unverified, $this->manifest($otherRequest)] as $manifest) {
@@ -70,6 +72,27 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
         }
     }
 
+    public function test_manifest_cannot_complete_work_without_the_request_audit_reference(): void
+    {
+        [$request, $work] = $this->registeredWork();
+        $referencesWithoutAudit = array_values(array_filter(
+            $work->versionReferences,
+            static fn (string $reference): bool => $reference !== 'request_audit:'.$request->auditEvidenceReference,
+        ));
+        $workWithoutAudit = new ControlledGovernanceWork(
+            $work->workId, $work->logicalOperationId, $work->kind, $work->sourceScope, $work->targetScope,
+            $work->selectionFingerprint, $work->authorityEvidenceReference, $referencesWithoutAudit,
+            $work->sourceCutoff, $work->dueAt, $work->expiresAt,
+        );
+
+        try {
+            CustomerExportManifestWorkBinding::assertCompletes($workWithoutAudit, $request, $this->manifest($request));
+            self::fail('Export manifest completed work without its request audit reference.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export manifest cannot complete unrelated or incomplete work.', $exception->getMessage());
+        }
+    }
+
     /** @return array{CustomerExportRequestPlan, ControlledGovernanceWork} */
     private function registeredWork(): array
     {
@@ -81,6 +104,7 @@ final class CustomerExportManifestWorkBindingTest extends TestCase
             CustomerExportRequestLifecycle::selectionFingerprint(
                 'organization', 'organization:customer-1', 'json_v1', $types, $cutoff,
             ),
+            'audit:export-request-1',
         );
         $work = CustomerExportWorkRegistration::preparePending(
             CanonicalIdentifier::generate(), $request,

@@ -36,6 +36,7 @@ final class CustomerExportWorkRegistration
                 'schema:'.$plan->schemaVersion,
                 'scope:'.hash('sha256', $plan->scopeReference),
                 'selection:'.$plan->selectionFingerprint,
+                'request_audit:'.$plan->auditEvidenceReference,
             ],
             $plan->sourceCutoff,
             null,
