@@ -83,4 +83,42 @@ final class CommercialEntitlementCompositionTest extends TestCase
             }
         }
     }
+
+    public function test_versioned_configured_values_preserve_zero_unlimited_and_controlled_strings(): void
+    {
+        $zero = CommercialEntitlementDefinition::fromArray([
+            'value_type' => 'integer', 'unit' => 'seat', 'context' => 'customer',
+            'composition' => Rule::Maximum->value,
+            'configured_value' => ['state' => 'finite', 'value' => 0],
+        ]);
+        self::assertSame(0, $zero->configuredValue);
+        self::assertSame($zero->toArray(), CommercialEntitlementDefinition::fromArray($zero->toArray())->toArray());
+
+        $unlimited = CommercialEntitlementDefinition::fromArray([
+            'value_type' => 'integer', 'unit' => 'seat', 'context' => 'customer',
+            'composition' => Rule::Maximum->value,
+            'configured_value' => ['state' => 'unlimited'],
+        ]);
+        self::assertSame(Limit::Unlimited, $unlimited->configuredValue);
+
+        $controlled = CommercialEntitlementDefinition::fromArray([
+            'value_type' => 'string', 'unit' => 'tier', 'context' => 'customer',
+            'composition' => Rule::Exclusive->value,
+            'controlled_values' => ['basic', 'pro'],
+            'configured_value' => ['state' => 'finite', 'value' => 'pro'],
+        ]);
+        self::assertSame('pro', $controlled->configuredValue);
+        $this->expectException(InvalidArgumentException::class);
+        CommercialEntitlementDefinition::fromArray([
+            'value_type' => 'string', 'unit' => 'tier', 'context' => 'customer',
+            'composition' => Rule::Exclusive->value,
+            'controlled_values' => ['basic', 'pro'],
+            'configured_value' => ['state' => 'finite', 'value' => 'unlisted'],
+        ]);
+    }
+
+    public function test_eligible_entitlement_without_a_configured_value_remains_missing(): void
+    {
+        self::assertSame(Limit::Missing, $this->eligible('integer', Rule::Maximum)->configuredValue());
+    }
 }
