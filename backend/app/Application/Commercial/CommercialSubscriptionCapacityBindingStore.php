@@ -191,6 +191,7 @@ final readonly class CommercialSubscriptionCapacityBindingStore
                 || $binding->productReference !== $subscription->productReference
                 || $binding->productVersion !== $subscription->productVersion
                 || ! in_array($binding->capacityReference, $product->capacityReferences, true)
+                || $binding->capacityVersion !== $this->productCapacityVersion($subscription, $binding->capacityReference)
                 || isset($expected[$binding->capacityReference])) {
                 throw new InvalidArgumentException('Commercial subscription Capacity binding is unavailable.');
             }
@@ -207,6 +208,7 @@ final readonly class CommercialSubscriptionCapacityBindingStore
         CommercialSubscriptionDefinition $subscription,
         string $capacityReference,
     ): CommercialCapacityVersionBinding {
+        $capacityVersion = $this->productCapacityVersion($subscription, $capacityReference);
         $catalogue = DB::table('commercial_catalogues')
             ->where('record_type', CommercialCatalogueRecordType::Capacity->value)
             ->where('stable_reference', $capacityReference)
@@ -216,8 +218,9 @@ final readonly class CommercialSubscriptionCapacityBindingStore
         }
         $version = DB::table('commercial_catalogue_versions')
             ->where('catalogue_id', $catalogue->id)
+            ->where('version', $capacityVersion)
             ->where('state', CommercialCatalogueVersionState::Published->value)
-            ->orderByDesc('version')->sharedLock()->first(['version', 'definition']);
+            ->sharedLock()->first(['version', 'definition']);
         if ($version === null || ! is_string($version->definition)) {
             throw new InvalidArgumentException('Commercial subscription Capacity binding is unavailable.');
         }
@@ -232,6 +235,27 @@ final readonly class CommercialSubscriptionCapacityBindingStore
             $definition->reservationReference,
             hash('sha256', $version->definition),
         );
+    }
+
+    private function productCapacityVersion(
+        CommercialSubscriptionDefinition $subscription,
+        string $capacityReference,
+    ): int {
+        $version = DB::table('commercial_catalogues as products')
+            ->join('commercial_catalogue_versions as product_versions', 'product_versions.catalogue_id', '=', 'products.id')
+            ->join('commercial_product_capacity_bindings as bindings',
+                'bindings.product_version_id', '=', 'product_versions.id')
+            ->where('products.record_type', CommercialCatalogueRecordType::Product->value)
+            ->where('products.stable_reference', $subscription->productReference)
+            ->where('product_versions.version', $subscription->productVersion)
+            ->where('product_versions.state', CommercialCatalogueVersionState::Published->value)
+            ->where('bindings.capacity_reference', $capacityReference)
+            ->sharedLock()->value('bindings.capacity_version');
+        if ($version === null) {
+            throw new InvalidArgumentException('Commercial Product Capacity version binding is unavailable.');
+        }
+
+        return $this->integerValue($version, 'Commercial Product Capacity version');
     }
 
     private function loadDefinition(CommercialCapacityVersionBinding $binding): CommercialCapacityDefinition

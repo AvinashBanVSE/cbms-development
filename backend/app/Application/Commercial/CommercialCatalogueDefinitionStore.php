@@ -284,6 +284,7 @@ final class CommercialCatalogueDefinitionStore
                 $this->persistProductModuleBindings($rowId, $product);
                 $this->persistProductModuleClosureBindings($rowId, $product);
                 $this->persistProductEntitlementBindings($rowId, $product);
+                $this->persistProductCapacityBindings($rowId, $product);
             }
             $this->history($catalogueId, $rowId, $next, 'version_'.$target->value, $from,
                 $target, $actor, $reason, $after);
@@ -673,6 +674,29 @@ final class CommercialCatalogueDefinitionStore
         }
     }
 
+    private function persistProductCapacityBindings(
+        string $productVersionId,
+        CommercialProductDefinition $product,
+    ): void {
+        foreach ($product->capacityReferences as $reference) {
+            $version = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')->sharedLock()->first(['versions.version']);
+            if ($version === null) {
+                throw new InvalidArgumentException('Commercial Product Capacity has no exact Published version.');
+            }
+            DB::table('commercial_product_capacity_bindings')->insert([
+                'product_version_id' => $productVersionId,
+                'capacity_reference' => $reference,
+                'capacity_version' => $this->integerValue($version->version),
+                'created_at' => now(),
+            ]);
+        }
+    }
+
     private function persistProductModuleBindings(string $productVersionId, CommercialProductDefinition $product): void
     {
         foreach ($product->moduleReferences as $reference) {
@@ -742,14 +766,25 @@ final class CommercialCatalogueDefinitionStore
                 ->where('catalogues.stable_reference', $binding['product_reference'])
                 ->where('versions.version', $binding['product_version'])
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                ->sharedLock()->value('versions.definition');
-            if (! is_string($encoded)) {
+                ->sharedLock()->first(['versions.id', 'versions.definition']);
+            if ($encoded === null || ! is_string($encoded->definition)) {
                 throw new InvalidArgumentException('Commercial add-on Product compatibility has no exact Published version.');
             }
-            $product = CommercialProductDefinition::fromArray($this->decode($encoded));
+            $product = CommercialProductDefinition::fromArray($this->decode($encoded->definition));
             if (! in_array($product->family, $addon->eligibleFamilies, true)
                 || ! in_array($addon->type->value, $product->allowedAddonTypes, true)) {
                 throw new InvalidArgumentException('Commercial add-on Product compatibility is unavailable.');
+            }
+            foreach ($addon->capacityBindings as $capacityBinding) {
+                $productCapacityVersion = DB::table('commercial_product_capacity_bindings')
+                    ->where('product_version_id', $encoded->id)
+                    ->where('capacity_reference', $capacityBinding['capacity_reference'])
+                    ->sharedLock()->value('capacity_version');
+                if (! in_array($capacityBinding['capacity_reference'], $product->capacityReferences, true)
+                    || $productCapacityVersion === null
+                    || $this->integerValue($productCapacityVersion) !== $capacityBinding['capacity_version']) {
+                    throw new InvalidArgumentException('Commercial add-on Capacity is unavailable for its compatible Product version.');
+                }
             }
         }
         foreach ($addon->entitlementBindings as $binding) {

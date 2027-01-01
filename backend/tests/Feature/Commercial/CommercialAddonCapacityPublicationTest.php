@@ -116,17 +116,48 @@ final class CommercialAddonCapacityPublicationTest extends TestCase implements A
             'publish exact versioned capacity Add-on');
         self::assertSame('published', DB::table('commercial_catalogue_versions')
             ->where('id', $valid->value)->value('state'));
+
+        $productWithoutCapacity = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Product, 'customer.basic-plan', 1,
+            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+                'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => ['capacity'], 'restriction_references' => [], 'override_references' => []],
+        ), $actor, 'register Product without the bound Capacity');
+        $catalogue->transitionVersion($productWithoutCapacity, 1, CommercialCatalogueVersionState::Published, $actor,
+            'publish Product without the bound Capacity');
+
+        $incompatible = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.seats.incompatible-product', 1,
+            $this->addonDefinition([[
+                'capacity_reference' => 'capacity.seats', 'capacity_version' => 1,
+                'measurement_unit' => 'seat', 'composition' => 'additive', 'per_unit_contribution' => 2,
+            ]], productReference: 'customer.basic-plan'),
+        ), $actor, 'register Add-on against Product without Capacity');
+        try {
+            $catalogue->transitionVersion($incompatible, 1, CommercialCatalogueVersionState::Published, $actor,
+                'reject Add-on Capacity not bound by Product');
+            self::fail('An Add-on published a Capacity contribution absent from its compatible Product version.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('capacity is unavailable for its compatible product version',
+                strtolower($exception->getMessage()));
+        }
+        self::assertSame('draft', DB::table('commercial_catalogue_versions')
+            ->where('id', $incompatible->value)->value('state'));
     }
 
     /** @param list<array{capacity_reference:string,capacity_version:int,measurement_unit:string,composition:string,per_unit_contribution:int}> $contributions
      * @return array<string,mixed>
      */
-    private function addonDefinition(array $contributions, string $type = 'capacity'): array
+    private function addonDefinition(
+        array $contributions,
+        string $type = 'capacity',
+        string $productReference = 'customer.seat-plan',
+    ): array
     {
         return [
             'addon_type' => $type,
             'eligible_families' => ['customer'],
-            'compatible_products' => [['product_reference' => 'customer.seat-plan', 'product_version' => 1]],
+            'compatible_products' => [['product_reference' => $productReference, 'product_version' => 1]],
             'entitlement_bindings' => [],
             'capacity_bindings' => [['capacity_reference' => 'capacity.seats', 'capacity_version' => 1]],
             'capacity_contributions' => $contributions,
