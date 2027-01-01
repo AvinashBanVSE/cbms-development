@@ -64,7 +64,8 @@ final class ArchiveManifestTest extends TestCase
         try {
             new ArchiveManifest(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
-                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'json_v1', 'adapter_v1', 'key:archive:v1',
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
+                'json_v1', 'adapter_v1', 'key:archive:v1',
                 [$segment, $segment],
             );
             self::fail('Duplicate archive segment identity was accepted.');
@@ -89,10 +90,25 @@ final class ArchiveManifestTest extends TestCase
         try {
             new ArchiveManifest(
                 $archiveId, $archiveId, 'business', 'organization',
-                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'json_v1', 'adapter_v1', 'key:archive:v1',
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
+                'json_v1', 'adapter_v1', 'key:archive:v1',
                 [$this->segment()],
             );
             self::fail('Archive and job identity were conflated.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_generation_cannot_precede_the_declared_source_cutoff(): void
+    {
+        try {
+            new ArchiveManifest(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
+                new DateTimeImmutable('2026-01-02T00:00:00Z'), new DateTimeImmutable('2026-01-01T00:00:00Z'),
+                'json_v1', 'adapter_v1', 'key:archive:v1', [$this->segment()],
+            );
+            self::fail('An archive was generated before its source cutoff.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Archive manifest unavailable.', $exception->getMessage());
         }
@@ -103,7 +119,8 @@ final class ArchiveManifestTest extends TestCase
         try {
             new ArchiveManifest(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
-                new DateTimeImmutable('2026-01-01T00:00:00Z'), 'json_v1', 'adapter_v1', 'key:archive:v1',
+                new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
+                'json_v1', 'adapter_v1', 'key:archive:v1',
                 [$this->segment()], ['hold:hold-1', 'hold:hold-1'],
             );
             self::fail('Duplicate preservation reference was accepted.');
@@ -122,6 +139,7 @@ final class ArchiveManifestTest extends TestCase
             'business',
             'organization',
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            new DateTimeImmutable('2026-01-02T00:00:00Z'),
             'json_v1',
             'adapter_v1',
             'key:archive:v1',

@@ -25,6 +25,7 @@ final readonly class ArchiveManifest
         public string $scope,
         public string $sourceContext,
         public DateTimeImmutable $sourceCutoff,
+        public DateTimeImmutable $generatedAt,
         public string $formatVersion,
         public string $adapterVersion,
         public string $encryptionKeyReference,
@@ -32,7 +33,7 @@ final readonly class ArchiveManifest
         public array $preservationReferences = [],
         public ?ArchiveManifestVerification $verification = null,
     ) {
-        if ($archiveId->value === $operationId->value
+        if ($archiveId->value === $operationId->value || $generatedAt < $sourceCutoff
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $scope) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $sourceContext) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{0,49}$/D', $formatVersion) !== 1
@@ -87,6 +88,7 @@ final readonly class ArchiveManifest
             $this->scope,
             $this->sourceContext,
             $this->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
+            $this->generatedAt->format('Y-m-d\TH:i:s.uP'),
             $this->formatVersion,
             $this->adapterVersion,
             $this->encryptionKeyReference,
@@ -107,6 +109,7 @@ final readonly class ArchiveManifest
             $this->scope,
             $this->sourceContext,
             $this->sourceCutoff,
+            $this->generatedAt,
             $this->formatVersion,
             $this->adapterVersion,
             $this->encryptionKeyReference,
