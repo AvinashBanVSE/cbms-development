@@ -16,6 +16,8 @@ final class PermanentRecordDisposalEligibility
      * @param  array<string, bool|null>  $disposalEvidence
      * @param  list<string>  $currentPolicyVersionReferences
      * @param  list<string>  $revalidationEvidenceReferences
+     * @param  list<string>  $copyInventoryReferences
+     * @param  list<string>  $dependencyReferences
      */
     public static function prepare(
         CanonicalIdentifier $operationId,
@@ -25,7 +27,10 @@ final class PermanentRecordDisposalEligibility
         RecordPurpose $purpose,
         string $reasonReference,
         DateTimeImmutable $sourceCutoff,
-        string $copyInventoryFingerprint,
+        array $copyInventoryReferences,
+        array $dependencyReferences,
+        int $estimatedRecordCount,
+        int $estimatedBytes,
         array $currentPolicyVersionReferences,
         array $revalidationEvidenceReferences,
         string $mandatoryAuditEvidenceReference,
@@ -40,7 +45,10 @@ final class PermanentRecordDisposalEligibility
             $purpose,
             $reasonReference,
             $sourceCutoff,
-            $copyInventoryFingerprint,
+            $copyInventoryReferences,
+            $dependencyReferences,
+            $estimatedRecordCount,
+            $estimatedBytes,
             $currentPolicyVersionReferences,
             $revalidationEvidenceReferences,
             $mandatoryAuditEvidenceReference,
