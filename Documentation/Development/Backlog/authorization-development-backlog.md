@@ -19563,7 +19563,7 @@ The candidate source gates H002–H011 through current Main Portal Session autho
 
 The existing Codex Cloud runtime investigation is recorded above and remains the reason local qualification is unavailable for this candidate. Do not repeat it without materially new evidence; use the existing exact-source GitHub Backend workflow.
 
-**Current amendment state:** the existing Persistent Goal remains ACTIVE. The Owner-approved Backend scope now includes GF-05B and GF-05C in addition to GF-04D, GF-05A, GF-06A–GF-06E and GF-07A–GF-07F. Continue the earliest eligible package under the Roadmap; do not treat pending independent acceptance as a universal implementation blocker. Provider, runtime, serving and acceptance boundaries remain fail-closed.
+**Current amendment state:** the existing Persistent Goal remains ACTIVE. The Owner-approved Backend source-development objective covers all 44 packages, GF-01A through GF-10D. Exclusive ownership is D GF-01A–GF-05C (`development/codex-d`), C GF-06A–GF-06E (`development/codex-c`), A GF-07A–GF-07F (`development/codex-a`) plus shared integration coordination, E GF-08A–GF-09D (`development/codex-e`), and F GF-10A–GF-10D (`development/codex-f`); B remains independent read-only review. Continue eligible source work under the Roadmap and preserve qualification, acceptance, publication and deployment gates. Provider, runtime and serving boundaries remain fail-closed.
 
 ### Package status at handover
 
