@@ -7,12 +7,14 @@ namespace Tests\Feature;
 use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleOrganizationClosureWriter;
+use App\Application\BusinessIdentity\BusinessLifecycleProviderWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessLifecycleOrganizationClosurePlan;
+use App\Domain\BusinessIdentity\BusinessLifecycleProviderPolicy;
 use App\Domain\BusinessIdentity\BusinessLifecycleRestorationPlan;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingAction;
@@ -38,7 +40,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         return CanonicalIdentifier::generate()->value;
     }
 
-    private function organization(): string
+    private function organization(?string $provider = null): string
     {
         $legal = $this->id();
         DB::table('business_legal_identities')->insert([
@@ -74,13 +76,55 @@ final class BusinessMappingPersistenceTest extends TestCase
         ]);
         DB::table('service_provider_relationships')->insert([
             'organization_id' => $organization,
-            'provider_kind' => 'main',
-            'sub_portal_id' => null,
+            'provider_kind' => $provider === null ? 'main' : 'sub',
+            'sub_portal_id' => $provider,
             'version' => 1,
             'effective_at' => now(),
         ]);
 
         return $organization;
+    }
+
+    private function provider(): string
+    {
+        $legal = $this->id();
+        DB::table('business_legal_identities')->insert([
+            'id' => $legal,
+            'legal_name' => 'Mapping test provider identity',
+            'legal_form' => 'Company',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $professional = $this->id();
+        DB::table('business_professional_identities')->insert([
+            'id' => $professional,
+            'trading_name' => 'Mapping test provider',
+            'legal_identity_id' => $legal,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $provider = $this->id();
+        DB::table('business_entities')->insert([
+            'id' => $provider,
+            'kind' => 'provider',
+            'parent_organization_id' => null,
+            'professional_identity_id' => $professional,
+            'state' => 'Draft',
+            'version' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('business_entities')->where('id', $provider)->update([
+            'state' => 'Active',
+            'version' => 2,
+            'lifecycle_operation_id' => $this->id(),
+            'lifecycle_actor' => 'test:authorized-lifecycle-actor',
+            'lifecycle_reason' => 'Mapping fixture Provider activation',
+            'lifecycle_effective_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $provider;
     }
 
     private function unit(string $kind, string $parent): string
@@ -665,6 +709,44 @@ final class BusinessMappingPersistenceTest extends TestCase
             self::assertSame(1, DB::table('business_lifecycle_history')
                 ->where('operation_id', $plan->transition->operationId->value)->count());
         }
+    }
+
+    public function test_provider_suspension_changes_only_the_provider_and_keeps_customer_organizations_independent(): void
+    {
+        $providerId = $this->provider();
+        $organizationId = $this->organization($providerId);
+        $this->activateOrganization($organizationId);
+        $unitId = $this->unit('distributor', $organizationId);
+        $providerRow = DB::table('business_entities')->where('id', $providerId)->first();
+        self::assertNotNull($providerRow);
+        $provider = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($providerId),
+            BusinessKind::Provider,
+            BusinessState::Active,
+            2,
+            null,
+            CanonicalIdentifier::fromString($providerRow->lifecycle_operation_id),
+        );
+        $plan = BusinessLifecycleProviderPolicy::transition(
+            $provider,
+            BusinessState::Suspended,
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Authorized independent Provider suspension',
+            'test:approved-provider-suspension',
+            new DateTimeImmutable('2026-12-31T14:00:00Z'),
+        );
+
+        DB::transaction(fn () => (new BusinessLifecycleProviderWriter)->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Suspended', DB::table('business_entities')->where('id', $providerId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $organizationId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $unitId)->value('state'));
+        self::assertSame('sub', DB::table('service_provider_relationships')->where('organization_id', $organizationId)
+            ->value('provider_kind'));
+        self::assertSame($providerId, DB::table('service_provider_relationships')->where('organization_id', $organizationId)
+            ->value('sub_portal_id'));
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
