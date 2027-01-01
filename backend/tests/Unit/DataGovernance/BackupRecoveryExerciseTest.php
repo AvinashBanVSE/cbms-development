@@ -45,7 +45,7 @@ final class BackupRecoveryExerciseTest extends TestCase
             CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
             new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
-            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true),
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true),
         );
         try {
             $this->record($manifest, 0, 0, 3600, 28800, true, true, true, true, true, true);
@@ -96,7 +96,7 @@ final class BackupRecoveryExerciseTest extends TestCase
             CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
             new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
-            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true),
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true),
         );
 
         return $manifest->withVerification(new BackupRecoveryManifestVerification(

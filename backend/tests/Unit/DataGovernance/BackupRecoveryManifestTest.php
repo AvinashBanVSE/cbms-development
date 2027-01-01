@@ -79,7 +79,8 @@ final class BackupRecoveryManifestTest extends TestCase
         $fields = [
             'databaseAndObjectMetadataCovered', 'configurationReferencesCovered', 'auditIntegrityCovered',
             'keyRecoveryQualified', 'manifestIntegrityVerified', 'registeredRecoveryCapabilityQualified',
-            'holdsAndEvidenceMetadataPreserved', 'expiryAndHoldRulesResolved',
+            'holdsAndEvidenceMetadataPreserved', 'expiryAndHoldRulesResolved', 'independentFailureDomainQualified',
+            'separateAdministrativeBoundaryQualified', 'approvedRecoveryRegionQualified',
         ];
         foreach ($fields as $failed) {
             $values = array_fill_keys($fields, true);
@@ -127,6 +128,6 @@ final class BackupRecoveryManifestTest extends TestCase
 
     private function evidence(): BackupRecoveryManifestEvidence
     {
-        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true);
+        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true);
     }
 }
