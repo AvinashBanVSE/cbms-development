@@ -60,13 +60,21 @@ final class InstallationOwnerRecords
             ->where('mode', $plan->credentialMode)
             ->whereNull('closed_at')
             ->where('failures', '<', 5)
-            ->where('expires_at', '>', now())
             ->lockForUpdate()->first();
-        if ($row === null) {
+        if ($row === null || ! self::isUnexpired($row)) {
             throw new InvalidArgumentException('Protected setup unavailable.');
         }
 
         return $row;
+    }
+
+    /** Check expiry after the caller has acquired its setup-row lock. */
+    public static function isUnexpired(object $row): bool
+    {
+        $id = DatabaseRow::string($row, 'id');
+
+        return DB::table('installation_owner_setups')->where('id', $id)
+            ->whereRaw('expires_at > clock_timestamp()')->exists();
     }
 
     /** @return array<string,mixed> */

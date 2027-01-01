@@ -154,6 +154,29 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertCount(2, $channel->deliveries);
     }
 
+    public function test_expired_owner_setup_cannot_issue_or_verify_installation_otp(): void
+    {
+        $plan = $this->plan();
+        $this->ownerSetup($this->channel())->begin($plan);
+        $setupId = $this->setupId($plan);
+        DB::table('installation_owner_setups')->where('id', $setupId)->update(['expires_at' => now()->subSecond()]);
+        $otp = new DeliveredOtp(new SecretVerifier);
+
+        foreach ([
+            fn () => $otp->issueInstallation($plan->target, 'installation.email', $setupId),
+            fn () => $otp->verifyInstallation($plan->target, 'installation.email', '000000', $setupId),
+        ] as $attempt) {
+            try {
+                $attempt();
+                self::fail('An expired owner setup accepted an installation OTP operation.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Installation proof unavailable.', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(0, DB::table('installation_otp_channels')->where('user_id', $plan->target->value)->count());
+    }
+
     public function test_expired_temporary_credential_is_not_sent_by_delivery_resume(): void
     {
         $channel = $this->channel();

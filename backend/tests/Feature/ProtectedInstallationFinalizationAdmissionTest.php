@@ -821,6 +821,30 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $writer->commit($plan, $reconciliation, $admission, 'missing-owner-setup-write');
     }
 
+    public function test_writer_rejects_expired_owner_setup_before_acquiring_credentials(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'expired-owner-setup',
+        );
+        $this->insertCredentialSetup($plan);
+        DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->update(['expires_at' => now()->subSecond()]);
+        $credentials = $this->createMock(ProtectedInstallationCredentialMaterialProvider::class);
+        $credentials->expects(self::never())->method('material');
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $credentials,
+        );
+
+        $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
+        $writer->commit($plan, $reconciliation, $admission, 'expired-owner-setup-write');
+    }
+
     public function test_credential_material_must_bind_to_the_exact_installation_plan(): void
     {
         [$plan, $reconciliation] = $this->stagedPlan();

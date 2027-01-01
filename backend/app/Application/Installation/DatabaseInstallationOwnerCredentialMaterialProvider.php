@@ -37,7 +37,7 @@ final class DatabaseInstallationOwnerCredentialMaterialProvider implements Prote
             ->where('mode', $plan->credentialMode)
             ->whereNull('closed_at')
             ->whereNull('consumed_at')
-            ->where('expires_at', '>', now())
+            ->whereRaw('expires_at > clock_timestamp()')
             ->first([
                 'email_verified_at', 'temporary_verified_at', 'otp_verified_at',
                 'password_ciphertext', 'password_established_at',

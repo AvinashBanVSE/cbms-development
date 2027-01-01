@@ -117,9 +117,8 @@ final class ProtectedInstallationFinalizationWriter
                         ->where('fingerprint', $plan->inputFingerprint)
                         ->where('mode', $plan->credentialMode)
                         ->whereNull('closed_at')->whereNull('consumed_at')
-                        ->where('expires_at', '>', now())
                         ->lockForUpdate()->first();
-                    if ($ownerSetup === null) {
+                    if ($ownerSetup === null || ! InstallationOwnerRecords::isUnexpired($ownerSetup)) {
                         throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
                     }
                     // The writer must not commit from a proof-only setup row.

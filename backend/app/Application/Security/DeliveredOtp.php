@@ -37,9 +37,7 @@ final class DeliveredOtp
             if (! $installation) {
                 SecurityAccounts::lock($account);
             } elseif (! in_array($purpose, ['installation.email', 'installation.setup'], true)
-                || ! DB::table('installation_owner_setups')->where('target_id', $account->value)
-                    ->where('id', $binding)->whereNull('closed_at')->where('expires_at', '>', now())
-                    ->lockForUpdate()->first()) {
+                || ! $this->lockCurrentInstallationSetup($account, $binding)) {
                 throw new InvalidArgumentException('Installation proof unavailable.');
             }
             DB::table($prefix.'otp_channels')->insertOrIgnore(['user_id' => $account->value, 'purpose' => $purpose]);
@@ -100,9 +98,7 @@ final class DeliveredOtp
             if (! $installation) {
                 SecurityAccounts::lock($account);
             } elseif (! in_array($purpose, ['installation.email', 'installation.setup'], true)
-                || ! DB::table('installation_owner_setups')->where('target_id', $account->value)
-                    ->where('id', $binding)->whereNull('closed_at')->where('expires_at', '>', now())
-                    ->lockForUpdate()->first()) {
+                || ! $this->lockCurrentInstallationSetup($account, $binding)) {
                 throw new InvalidArgumentException('Installation proof unavailable.');
             }
             DB::table($prefix.'otp_channels')->where('user_id', $account->value)->where('purpose', $purpose)
@@ -126,5 +122,17 @@ final class DeliveredOtp
 
             return $valid;
         }, 3);
+    }
+
+    private function lockCurrentInstallationSetup(CanonicalIdentifier $target, string $setup): bool
+    {
+        $row = DB::table('installation_owner_setups')->where('target_id', $target->value)
+            ->where('id', $setup)->whereNull('closed_at')->lockForUpdate()->first(['id']);
+        if ($row === null) {
+            return false;
+        }
+
+        return DB::table('installation_owner_setups')->where('id', $setup)
+            ->whereRaw('expires_at > clock_timestamp()')->exists();
     }
 }
