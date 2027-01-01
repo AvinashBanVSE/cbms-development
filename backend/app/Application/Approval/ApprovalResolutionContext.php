@@ -46,12 +46,36 @@ final readonly class ApprovalResolutionContext
         bool $protectedOwner = false,
         string $governingEntity = '',
     ): self {
-        if ($actorReference === '' || $accountContext === '' || $businessContext === '' || $operation === '' || $targetReference === '') {
+        foreach ([$actorReference, $accountContext, $businessContext, $operation, $targetReference] as $reference) {
+            if (! self::validReference($reference)) {
+                throw new \InvalidArgumentException('Invalid verified approval context.');
+            }
+        }
+        if (($governingEntity !== '' && ! self::validReference($governingEntity))
+            || ! self::validReferences($roleReferences) || ! self::validReferences($beneficiaryReferences)) {
             throw new \InvalidArgumentException('Invalid verified approval context.');
         }
 
         return new self($actorReference, $accountContext, $businessContext, $operation, $targetReference,
             array_values(array_unique($roleReferences)), array_values(array_unique($beneficiaryReferences)),
             $facts, $protectedOwner, $governingEntity);
+    }
+
+    private static function validReference(string $reference): bool
+    {
+        return $reference !== '' && mb_check_encoding($reference, 'UTF-8')
+            && preg_match('/[\x00-\x1F\x7F]/', $reference) !== 1;
+    }
+
+    /** @param array<array-key, mixed> $references */
+    private static function validReferences(array $references): bool
+    {
+        foreach ($references as $reference) {
+            if (! is_string($reference) || ! self::validReference($reference)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
