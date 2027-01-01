@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use InvalidArgumentException;
+
 /**
  * Verified facts supplied by the owning policy, preservation and dependency readers.
  * Null means that the current fact is missing, stale or unresolved.
@@ -21,7 +23,12 @@ final readonly class RetentionEvaluationEvidence
         public ?bool $retentionComplete,
         public ?bool $purposeEnded,
         public ?bool $dependenciesResolved,
-    ) {}
+    ) {
+        if (preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $contextReference) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $recordTypeId) !== 1) {
+            throw new InvalidArgumentException('Retention evaluation evidence is unavailable.');
+        }
+    }
 
     public function appliesTo(string $contextReference, string $recordTypeId): bool
     {
