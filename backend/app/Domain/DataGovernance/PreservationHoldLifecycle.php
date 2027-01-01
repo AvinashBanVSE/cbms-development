@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /**
@@ -15,6 +16,52 @@ use InvalidArgumentException;
  */
 final class PreservationHoldLifecycle
 {
+    /** Group 13 13.05.R13, R23: linked append-only scope amendment with current review. */
+    public static function planScopeAmendment(
+        CanonicalIdentifier $amendmentId,
+        CanonicalIdentifier $holdId,
+        int $expectedHoldVersion,
+        PreservationHoldScope $previousScope,
+        PreservationHoldScope $newScope,
+        PreservationHoldScopeChange $change,
+        string $reasonReference,
+        DateTimeImmutable $effectiveAt,
+        PreservationHoldAmendmentEvidence $evidence,
+    ): PreservationHoldAmendmentPlan {
+        if ($amendmentId->value === $holdId->value || $expectedHoldVersion < 1
+            || self::sameScope($previousScope, $newScope)
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reasonReference) !== 1
+            || $evidence->currentAuthorityVerified !== true || $evidence->activeHoldVerified !== true
+            || $evidence->affectedRecordsReviewed !== true
+            || ($evidence->approvalRequired && $evidence->applicableApprovalSatisfied !== true)
+            || $evidence->scopeContextAuthorized !== true
+            || $evidence->changeClassificationVerified !== true
+            || ($change === PreservationHoldScopeChange::Broadening && $evidence->broadeningBoundedAndJustified !== true)
+            || $evidence->mandatoryAuditAvailable !== true) {
+            throw new InvalidArgumentException('Preservation hold scope amendment is not eligible.');
+        }
+
+        return new PreservationHoldAmendmentPlan(
+            $amendmentId,
+            $holdId,
+            $expectedHoldVersion,
+            $previousScope,
+            $newScope,
+            $change,
+            $reasonReference,
+            $effectiveAt,
+        );
+    }
+
+    private static function sameScope(PreservationHoldScope $left, PreservationHoldScope $right): bool
+    {
+        return $left->kind === $right->kind
+            && $left->context === $right->context
+            && $left->stableReference === $right->stableReference
+            && $left->coverageMode === $right->coverageMode
+            && $left->dynamicCoverageContractReference === $right->dynamicCoverageContractReference;
+    }
+
     public static function planRelease(
         CanonicalIdentifier $holdId,
         int $expectedVersion,
