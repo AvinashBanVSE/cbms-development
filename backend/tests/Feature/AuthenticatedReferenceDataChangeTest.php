@@ -124,6 +124,60 @@ final class AuthenticatedReferenceDataChangeTest extends TestCase
             ->where('dataset', 'india.pin')->count());
     }
 
+    public function test_activation_authority_denial_keeps_the_batch_staged_and_does_not_publish_a_version(): void
+    {
+        $main = $this->mainPortal();
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $actor = TrustedContext::fromVerifiedFacts($account, $account, 'main', $main, 'configuration');
+        $grantCalls = 0;
+        $authorization = $this->createMock(CentralAuthorization::class);
+        $authorization->expects(self::exactly(2))->method('businessGrant')
+            ->willReturnCallback(function () use (&$grantCalls): EffectiveGrant {
+                ++$grantCalls;
+                if ($grantCalls === 1) {
+                    return new EffectiveGrant('direct', 'configuration-grant-fixture');
+                }
+
+                throw new InvalidArgumentException('Configuration authority unavailable.');
+            });
+        $safeguards = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor,
+                array $before, array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+                ++$this->calls;
+            }
+        };
+        $operations = new ReferenceDataAdministrationOperations($authorization, $safeguards);
+        $batch = $operations->stageCsv($actor, $session, 'synthetic-session-secret', 'india.pin', 1,
+            'official.pin.release-1', "code,label\n000001,Synthetic PIN\n", 'stage reviewed PIN source');
+
+        try {
+            $operations->activate($actor, $session, 'synthetic-session-secret',
+                CanonicalIdentifier::fromString($batch), CanonicalIdentifier::generate(),
+                'activate reviewed PIN source');
+            self::fail('Reference-data activation succeeded without current configuration authority.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Configuration authority unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(2, $grantCalls);
+        self::assertSame(1, $safeguards->calls);
+        self::assertDatabaseHas('platform_reference_data_import_batches', [
+            'id' => $batch,
+            'dataset' => 'india.pin',
+            'version' => 1,
+            'state' => 'staged',
+        ]);
+        self::assertSame(0, DB::table('platform_reference_data_activations')->count());
+        self::assertSame(0, DB::table('platform_reference_data_active_versions')
+            ->where('dataset', 'india.pin')->count());
+    }
+
     private function mainPortal(): CanonicalIdentifier
     {
         $portal = CanonicalIdentifier::generate();
