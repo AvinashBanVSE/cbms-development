@@ -27,11 +27,12 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
+        $access = $this->access($reference);
         $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
             $manifest,
             $file->fileId,
-            $this->access($reference),
-            $this->evidence(),
+            $access,
+            $this->evidence($manifest, $access),
         );
 
         self::assertSame($reference, $content->reference);
@@ -48,11 +49,19 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             $file->contentLength, $file->sha256);
         $retrieval = new VerifiedCustomerExportFileRetrieval($reader);
 
-        foreach ([[$this->manifest(['record:failed']), $this->evidence(), $reference],
-            [$this->manifest([]), new CustomerExportDownloadEvidence(null, true, true, true, true), $reference],
-            [$this->manifest([]), $this->evidence(), ObjectStorageReference::fromStrings('exports', 'other-object')]] as [$manifest, $evidence, $reference]) {
+        $incomplete = $this->manifest(['record:failed']);
+        $incompleteAccess = $this->access($reference);
+        $unauthorizedManifest = $this->manifest([]);
+        $wrongObjectManifest = $this->manifest([]);
+        $wrongPackageManifest = $this->manifest([]);
+        $wrongObject = ObjectStorageReference::fromStrings('exports', 'other-object');
+        $wrongObjectAccess = $this->access($wrongObject);
+        foreach ([[$incomplete, $this->evidence($incomplete, $incompleteAccess), $incompleteAccess],
+            [$unauthorizedManifest, $this->evidence($unauthorizedManifest, $incompleteAccess, null), $incompleteAccess],
+            [$wrongObjectManifest, $this->evidence($wrongObjectManifest, $wrongObjectAccess), $wrongObjectAccess],
+            [$wrongPackageManifest, $this->evidence($unauthorizedManifest, $incompleteAccess), $incompleteAccess]] as [$manifest, $evidence, $access]) {
             try {
-                $retrieval->retrieve($manifest, $file->fileId, $this->access($reference), $evidence);
+                $retrieval->retrieve($manifest, $file->fileId, $access, $evidence);
                 self::fail('Unauthorized or incomplete export file was retrieved.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Customer export download is unavailable.', $exception->getMessage());
@@ -69,10 +78,11 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         $reference = $file->objectReferenceForAuthorizedRetrieval();
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion + 1,
             $file->contentLength, $file->sha256);
+        $access = $this->access($reference);
 
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
-                $manifest, $file->fileId, $this->access($reference), $this->evidence(),
+                $manifest, $file->fileId, $access, $this->evidence($manifest, $access),
             );
             self::fail('Mismatched export object version was returned.');
         } catch (InvalidArgumentException $exception) {
@@ -100,9 +110,15 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         ));
     }
 
-    private function evidence(): CustomerExportDownloadEvidence
-    {
-        return new CustomerExportDownloadEvidence(true, true, true, true, true);
+    private function evidence(
+        CustomerExportManifest $manifest,
+        ObjectStorageAccessRequest $access,
+        ?bool $authority = true,
+    ): CustomerExportDownloadEvidence {
+        return new CustomerExportDownloadEvidence(
+            $manifest->packageId, $access->actor, $access->context, $manifest->scopeReference,
+            $authority, true, true, true, true,
+        );
     }
 
     private function access(ObjectStorageReference $reference): ObjectStorageAccessRequest

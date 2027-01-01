@@ -19,7 +19,8 @@ final class CustomerExportManifestDisclosureTest extends TestCase
 {
     public function test_fresh_authority_yields_safe_metadata_without_storage_locator(): void
     {
-        $view = CustomerExportManifestDisclosure::fromVerifiedManifest($this->manifest(), $this->evidence());
+        $manifest = $this->manifest();
+        $view = CustomerExportManifestDisclosure::fromVerifiedManifest($manifest, $this->evidence($manifest));
 
         self::assertSame('organization:customer-1', $view->scopeReference);
         self::assertSame(['business.records' => 1], $view->includedCounts);
@@ -30,10 +31,14 @@ final class CustomerExportManifestDisclosureTest extends TestCase
 
     public function test_stale_metadata_authority_or_unverified_manifest_is_not_disclosed(): void
     {
-        $evidence = new CustomerExportManifestDisclosureEvidence(null, true, true, true, true, true);
-        foreach ([[$this->manifest(), $evidence], [$this->unverifiedManifest(), $this->evidence()]] as [$manifest, $facts]) {
+        $manifest = $this->manifest();
+        $evidence = $this->evidence($manifest, null);
+        $unverified = $this->unverifiedManifest();
+        $differentPackage = $this->manifest();
+        foreach ([[$manifest, $evidence], [$unverified, $this->evidence($unverified)],
+            [$differentPackage, $this->evidence($manifest)]] as [$targetManifest, $facts]) {
             try {
-                CustomerExportManifestDisclosure::fromVerifiedManifest($manifest, $facts);
+                CustomerExportManifestDisclosure::fromVerifiedManifest($targetManifest, $facts);
                 self::fail('Unverified or unauthorized export manifest was disclosed.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Customer export manifest disclosure is unavailable.', $exception->getMessage());
@@ -63,8 +68,11 @@ final class CustomerExportManifestDisclosureTest extends TestCase
         );
     }
 
-    private function evidence(): CustomerExportManifestDisclosureEvidence
+    private function evidence(CustomerExportManifest $manifest, ?bool $authority = true): CustomerExportManifestDisclosureEvidence
     {
-        return new CustomerExportManifestDisclosureEvidence(true, true, true, true, true, true);
+        return new CustomerExportManifestDisclosureEvidence(
+            $manifest->packageId, $manifest->authorizedContext, $manifest->scopeReference,
+            $authority, true, true, true, true, true,
+        );
     }
 }
