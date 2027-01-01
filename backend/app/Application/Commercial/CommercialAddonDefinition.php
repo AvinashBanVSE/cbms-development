@@ -147,6 +147,9 @@ final readonly class CommercialAddonDefinition
                     $parsedContributions), true)) {
                 throw new InvalidArgumentException('Commercial Add-on capacity contribution binding is unavailable.');
             }
+            if ($parsed->perUnitContribution > intdiv(PHP_INT_MAX, $maximumQuantity)) {
+                throw new InvalidArgumentException('Commercial Add-on capacity contribution exceeds its quantity range.');
+            }
             $parsedContributions[] = $parsed;
         }
         if ($hasCapacityContributions && count($parsedContributions) !== count($capacityBindings)) {

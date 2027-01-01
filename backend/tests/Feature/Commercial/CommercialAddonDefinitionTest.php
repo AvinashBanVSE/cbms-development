@@ -97,6 +97,39 @@ final class CommercialAddonDefinitionTest extends TestCase
         self::assertSame('user', $definition->toArray()['capacity_contributions'][0]['measurement_unit']);
     }
 
+    public function test_capacity_contribution_fits_the_published_maximum_quantity(): void
+    {
+        $base = [
+            'addon_type' => 'capacity',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [],
+            'capacity_bindings' => [['capacity_reference' => 'capacity.users', 'capacity_version' => 3]],
+            'independent_service_eligible' => false,
+            'minimum_quantity' => 1,
+            'maximum_quantity' => 4,
+            'stackable' => true,
+        ];
+        $contribution = static fn (int $perUnit): array => [[
+            'capacity_reference' => 'capacity.users', 'capacity_version' => 3,
+            'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => $perUnit,
+        ]];
+
+        try {
+            CommercialAddonDefinition::fromArray([...$base,
+                'capacity_contributions' => $contribution(intdiv(PHP_INT_MAX, 4) + 1)]);
+            self::fail('A capacity contribution that overflows at the published maximum quantity was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial Add-on capacity contribution exceeds its quantity range.',
+                $exception->getMessage());
+        }
+
+        $boundary = CommercialAddonDefinition::fromArray([...$base,
+            'capacity_contributions' => $contribution(intdiv(PHP_INT_MAX, 4))]);
+        self::assertSame(intdiv(PHP_INT_MAX, 4),
+            $boundary->contributionForCapacity('capacity.users', 3)?->perUnitContribution);
+    }
+
     public function test_legacy_capacity_addon_without_contribution_keeps_its_historical_definition(): void
     {
         $definition = CommercialAddonDefinition::fromArray([

@@ -388,6 +388,54 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $alteredAttempt->value)->count());
     }
 
+    public function test_new_capacity_addon_purchase_rejects_unpublished_contribution_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $catalogueId = DB::table('commercial_catalogues')->where('stable_reference', 'addon.capacity.users')
+            ->value('id');
+        self::assertIsString($catalogueId);
+        $encoded = DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)
+            ->where('version', 1)->value('definition');
+        self::assertIsString($encoded);
+        $published = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($published);
+        unset($published['capacity_contributions']);
+        DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)->where('version', 1)
+            ->update(['definition' => json_encode($published, JSON_THROW_ON_ERROR)]);
+
+        $legacyDefinition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.capacity.users', 1, 'addon:purchase:legacy-capacity-replay', $subscription, null,
+            ['terms_reference' => 'legacy.capacity.terms.v1', 'quantity' => 1],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+        $legacyPurchase = $addons->createPending($legacyDefinition, $actor, 'preserve historical capacity terms');
+        self::assertSame($legacyPurchase->value,
+            $addons->createPending($legacyDefinition, $actor, 'replay historical capacity terms')->value);
+
+        $definition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.capacity.users', 1, 'addon:purchase:unpublished-contribution', $subscription, null,
+            ['terms_reference' => 'legacy.capacity.terms.v1', 'quantity' => 1,
+                'capacity_contributions' => [[
+                    'capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1,
+                    'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 99,
+                ]]],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        try {
+            $addons->createPending($definition, $actor, 'reject an unpublished capacity contribution');
+            self::fail('A new purchased Add-on accepted a capacity contribution absent from its published version.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Accepted Add-on capacity terms have no published contribution.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_purchased_addons')->count());
+    }
+
     public function test_capacity_addon_cancellation_preserves_capacity_until_accepted_term_end(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
