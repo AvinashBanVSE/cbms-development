@@ -30,6 +30,7 @@ final readonly class PreservationHoldCreationEvidence
         public ?bool $registeredDynamicCoverageVerified,
         public ?bool $reviewDateVerified,
         public ?bool $mandatoryAuditAvailable,
+        public string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function permitsEffectiveHoldFor(
@@ -58,7 +59,13 @@ final readonly class PreservationHoldCreationEvidence
             && ($scope->coverageMode !== PreservationHoldCoverageMode::RegisteredDynamic
                 || $this->registeredDynamicCoverageVerified === true)
             && $this->reviewDateVerified === true
-            && $this->mandatoryAuditAvailable === true;
+            && $this->mandatoryAuditAvailable === true
+            && self::isSafeRequiredReference($this->mandatoryAuditEvidenceReference);
+    }
+
+    private static function isSafeRequiredReference(string $reference): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) === 1;
     }
 
     private static function sameScope(PreservationHoldScope $left, PreservationHoldScope $right): bool

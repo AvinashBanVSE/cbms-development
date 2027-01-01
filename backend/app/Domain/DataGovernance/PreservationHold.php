@@ -20,6 +20,7 @@ final readonly class PreservationHold
         public PreservationHoldScope $scope,
         public DateTimeImmutable $effectiveAt,
         public DateTimeImmutable $reviewAt,
+        public string $mandatoryAuditEvidenceReference,
         public PreservationHoldState $state,
     ) {}
 
@@ -66,6 +67,7 @@ final readonly class PreservationHold
             $scope,
             $effectiveAt,
             $reviewAt,
+            $evidence->mandatoryAuditEvidenceReference,
             PreservationHoldState::Active,
         );
     }

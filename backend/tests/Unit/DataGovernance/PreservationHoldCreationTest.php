@@ -34,6 +34,7 @@ final class PreservationHoldCreationTest extends TestCase
         self::assertSame(PreservationHoldState::Active, $hold->state);
         self::assertSame($scope, $hold->scope);
         self::assertSame('case:case-1', $hold->caseReference);
+        self::assertSame('audit:hold-create-1', $hold->mandatoryAuditEvidenceReference);
     }
 
     public function test_registered_dynamic_scope_requires_its_exact_coverage_contract(): void
@@ -99,6 +100,18 @@ final class PreservationHoldCreationTest extends TestCase
         }
     }
 
+    public function test_missing_or_malformed_mandatory_audit_reference_blocks_hold_creation(): void
+    {
+        foreach (['', "audit:\nunsafe", "audit:\xFFunsafe"] as $reference) {
+            try {
+                $this->establish($this->fixedScope(), [], auditReference: $reference);
+                self::fail('Missing or malformed mandatory hold audit reference was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Preservation hold is not eligible to become effective.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_review_date_must_follow_effective_time_and_scope_rejects_unregistered_dynamic_mode(): void
     {
         $scope = $this->fixedScope();
@@ -143,7 +156,11 @@ final class PreservationHoldCreationTest extends TestCase
     }
 
     /** @param array<string, mixed> $overrides */
-    private function establish(PreservationHoldScope $scope, array $overrides = []): PreservationHold
+    private function establish(
+        PreservationHoldScope $scope,
+        array $overrides = [],
+        string $auditReference = 'audit:hold-create-1',
+    ): PreservationHold
     {
         $holdId = CanonicalIdentifier::generate();
         $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
@@ -152,7 +169,7 @@ final class PreservationHoldCreationTest extends TestCase
         return PreservationHold::establish(
             $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
             $scope, $effectiveAt, $reviewAt,
-            $this->evidence($holdId, $scope, $effectiveAt, $reviewAt, $overrides),
+            $this->evidence($holdId, $scope, $effectiveAt, $reviewAt, $overrides, auditReference: $auditReference),
         );
     }
 
@@ -178,6 +195,7 @@ final class PreservationHoldCreationTest extends TestCase
         ?bool $dynamicCoverage = true,
         ?bool $reviewDate = true,
         ?bool $audit = true,
+        string $auditReference = 'audit:hold-create-1',
     ): PreservationHoldCreationEvidence {
         $values = [
             'actorAuthorityVerified' => true,
@@ -202,6 +220,7 @@ final class PreservationHoldCreationTest extends TestCase
             $values['crossContextAuthorizationRequired'], $values['crossContextAuthorityVerified'],
             $values['scopeIsBroad'], $values['broadScopeJustifiedAndBounded'],
             $values['registeredDynamicCoverageVerified'], $values['reviewDateVerified'], $values['mandatoryAuditAvailable'],
+            $auditReference,
         );
     }
 }
