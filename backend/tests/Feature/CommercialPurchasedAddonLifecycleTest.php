@@ -494,6 +494,22 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $secondAttempt->value)->count());
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+
+        $addons->transition($addon, 3, CommercialAddonState::Active, $actor,
+            'restore Capacity Add-on within its accepted term');
+        $restoredAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $restoredAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $restoredAttempt->value, 'fingerprint' => hash('sha256', $restoredAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        $restoredAllocation = $reservations->reserve(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $restoredAttempt->value, 60,
+        );
+        self::assertSame('active', $addons->snapshot($addon)['state']);
+        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $restoredAllocation)->value('state'));
+        self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
     }
 
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
