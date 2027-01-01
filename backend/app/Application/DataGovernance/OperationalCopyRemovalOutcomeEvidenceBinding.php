@@ -26,6 +26,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             'storage_object:'.$plan->targetReference->key(),
             'storage_object_version:'.$plan->expectedTargetVersion,
             'object_kind:'.$plan->targetKind->value,
+            ...$plan->revalidationEvidenceReferences,
         ];
         if ($plan->retentionPolicyCode !== null) {
             $requiredReferences[] = 'retention_policy:'.$plan->retentionPolicyCode;
@@ -60,6 +61,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             || $outcome->retentionPolicyCode !== $plan->retentionPolicyCode
             || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
             || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $plan->mandatoryAuditEvidenceReference)
+            || $outcome->revalidatedEvidenceReferences !== $plan->revalidationEvidenceReferences
             || $outcome->revalidatedTargetVersion !== $plan->expectedTargetVersion
             || $outcome->currentAuthorityVerified !== true
             || $outcome->targetVersionCurrent !== true

@@ -26,6 +26,8 @@ final readonly class OperationalCopyRemovalOutcomeEvidence
         public ?string $retentionPolicyCode,
         public string $disposalEvidenceFingerprint,
         public string $mandatoryAuditEvidenceReference,
+        /** @var list<string> */
+        public array $revalidatedEvidenceReferences,
         public int $revalidatedTargetVersion,
         public ?bool $currentAuthorityVerified,
         public ?bool $targetVersionCurrent,
@@ -45,8 +47,32 @@ final readonly class OperationalCopyRemovalOutcomeEvidence
                 && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $retentionPolicyCode) !== 1)
             || preg_match('/^[a-f0-9]{64}$/D', $disposalEvidenceFingerprint) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $mandatoryAuditEvidenceReference) !== 1
+            || ! self::hasCanonicalRevalidationReferences($revalidatedEvidenceReferences)
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1) {
             throw new InvalidArgumentException('Operational copy removal outcome evidence is unavailable.');
         }
+    }
+
+    /** @param array<array-key, mixed> $references */
+    private static function hasCanonicalRevalidationReferences(array $references): bool
+    {
+        if (! array_is_list($references) || $references === []) {
+            return false;
+        }
+
+        foreach ($references as $reference) {
+            if (! is_string($reference)
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
+                return false;
+            }
+        }
+
+        $sorted = $references;
+        sort($sorted, SORT_STRING);
+        if ($sorted !== $references || count(array_unique($references)) !== count($references)) {
+            return false;
+        }
+
+        return true;
     }
 }

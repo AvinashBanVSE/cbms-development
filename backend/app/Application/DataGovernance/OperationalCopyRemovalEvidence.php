@@ -18,6 +18,7 @@ final readonly class OperationalCopyRemovalEvidence
 {
     /**
      * @param  array<string, bool|null>  $disposalEvidence
+     * @param  list<string>  $revalidationEvidenceReferences
      */
     public function __construct(
         public CanonicalIdentifier $operationId,
@@ -33,6 +34,7 @@ final readonly class OperationalCopyRemovalEvidence
         public string $purposeCode,
         public ?string $policyCode,
         public string $mandatoryAuditEvidenceReference,
+        public array $revalidationEvidenceReferences,
         public array $disposalEvidence,
     ) {}
 
@@ -60,6 +62,30 @@ final readonly class OperationalCopyRemovalEvidence
             && $this->offboardingWindowFingerprint === $offboardingDownloadWindow?->fingerprint()
             && $this->purposeCode === $purpose->code
             && $this->policyCode === $purpose->policyCode
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1
+            && self::hasCanonicalRevalidationReferences($this->revalidationEvidenceReferences);
+    }
+
+    /** @param array<array-key, mixed> $references */
+    private static function hasCanonicalRevalidationReferences(array $references): bool
+    {
+        if (! array_is_list($references) || $references === []) {
+            return false;
+        }
+
+        foreach ($references as $reference) {
+            if (! is_string($reference)
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
+                return false;
+            }
+        }
+
+        $sorted = $references;
+        sort($sorted, SORT_STRING);
+        if ($sorted !== $references || count(array_unique($references)) !== count($references)) {
+            return false;
+        }
+
+        return true;
     }
 }
