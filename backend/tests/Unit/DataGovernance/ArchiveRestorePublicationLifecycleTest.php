@@ -127,6 +127,32 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
         );
     }
 
+    private function requestWithSourceMetadata(
+        ArchiveRestorePlan $request,
+        string $sourceScope,
+        string $sourceContext,
+        DateTimeImmutable $sourceCutoff,
+    ): ArchiveRestorePlan {
+        return new ArchiveRestorePlan(
+            $request->operationId,
+            $request->archiveId,
+            $request->sourceArchiveVersion,
+            $request->sourceManifestFingerprint,
+            $sourceScope,
+            $sourceContext,
+            $sourceCutoff,
+            $request->destinationContext,
+            $request->mode,
+            $request->purpose,
+            $request->targetIdentity,
+            $request->expectedTargetState,
+            $request->expectedTargetVersion,
+            true,
+            true,
+            true,
+        );
+    }
+
     public function test_evidence_cannot_be_reused_after_target_or_staging_boundary_changes(): void
     {
         $request = $this->request();
@@ -203,8 +229,17 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             true,
             true,
         );
+        $changedSourceScope = $this->requestWithSourceMetadata($request, 'another-scope', $request->sourceContext, $request->sourceCutoff);
+        $changedSourceContext = $this->requestWithSourceMetadata($request, $request->sourceScope, 'another-context', $request->sourceCutoff);
+        $changedSourceCutoff = $this->requestWithSourceMetadata(
+            $request,
+            $request->sourceScope,
+            $request->sourceContext,
+            new DateTimeImmutable('2026-01-02T00:00:00Z'),
+        );
 
-        foreach ([$changedTarget, $unsafeStaging, $changedVersion, $changedMode] as $changedRequest) {
+        foreach ([$changedTarget, $unsafeStaging, $changedVersion, $changedMode, $changedSourceScope,
+            $changedSourceContext, $changedSourceCutoff] as $changedRequest) {
             try {
                 ArchiveRestorePublicationLifecycle::plan($changedRequest, $evidence);
                 self::fail('Publication evidence was reused after its target or staging boundary changed.');
@@ -246,6 +281,9 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->archiveId,
             $request->sourceArchiveVersion,
             $request->sourceManifestFingerprint,
+            $request->sourceScope,
+            $request->sourceContext,
+            $request->sourceCutoff,
             $request->destinationContext,
             $request->mode,
             $request->purpose,
