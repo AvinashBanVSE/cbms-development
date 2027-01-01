@@ -17,7 +17,11 @@ final readonly class ApprovalConditionParameter
         public array $operators,
         public array $enumValues = [],
     ) {
-        if ($operators === [] || count(array_unique($operators, SORT_REGULAR)) !== count($operators)) {
+        if (! array_is_list($operators) || $operators === []
+            || array_filter($operators, static fn (mixed $operator): bool => ! $operator instanceof ApprovalConditionOperator) !== []
+            || count(array_unique($operators, SORT_REGULAR)) !== count($operators)
+            || ! array_is_list($enumValues)
+            || array_filter($enumValues, static fn (mixed $value): bool => ! is_string($value)) !== []) {
             throw new InvalidArgumentException('Invalid registered approval condition parameter.');
         }
         foreach ($operators as $operator) {

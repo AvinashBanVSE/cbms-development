@@ -31,7 +31,7 @@ final readonly class SessionAdministrationCommand
         new SessionAdministrationIntent($operation, $account, $targets, $reason);
         if ($targets === [] || ($operation->bulk() && $preview === null) || $requestKey === ''
             || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES || preg_match('//u', $requestKey) !== 1
-            || str_contains($requestKey, "\0")) {
+            || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1) {
             throw new InvalidArgumentException('Invalid session administration command.');
         }
         $this->targets = $targets;

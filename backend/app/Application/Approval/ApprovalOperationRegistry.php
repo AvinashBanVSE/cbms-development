@@ -31,7 +31,7 @@ final class ApprovalOperationRegistry
         }
         $parameters = $operation->conditionParameters();
         foreach ($parameters as $key => $definition) {
-            if ($key === '') {
+            if (! is_string($key) || trim($key) === '' || ! $definition instanceof ApprovalConditionParameter) {
                 throw new InvalidArgumentException('Invalid registered approval condition parameter.');
             }
         }

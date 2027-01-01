@@ -412,7 +412,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
 
     private function validateReference(string $value, int $maxLength): void
     {
-        if (trim($value) === '' || strlen($value) > $maxLength) {
+        if (trim($value) === '' || strlen($value) > $maxLength
+            || ! mb_check_encoding($value, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new InvalidArgumentException('Installation reference is unavailable.');
         }
     }

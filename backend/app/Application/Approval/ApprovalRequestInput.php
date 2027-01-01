@@ -19,7 +19,12 @@ final readonly class ApprovalRequestInput
         public CarbonImmutable $validUntil,
         public string $creatorReference,
     ) {
-        if (preg_match('/^[a-f0-9]{64}$/D', $requestKey) !== 1 || $validUntil->lessThanOrEqualTo($validFrom) || $creatorReference === '') {
+        if (preg_match('/^[a-f0-9]{64}$/D', $requestKey) !== 1
+            || $validUntil->lessThanOrEqualTo($validFrom)
+            || trim($creatorReference) === ''
+            || strlen($creatorReference) > 150
+            || ! mb_check_encoding($creatorReference, 'UTF-8')
+            || preg_match('/[\x00-\x1F\x7F]/', $creatorReference) === 1) {
             throw new InvalidArgumentException('Invalid approval request input.');
         }
     }

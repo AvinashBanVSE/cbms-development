@@ -21,6 +21,7 @@ final readonly class ApprovalStage
         public int $policyVersion = 0,
     ) {
         if ($key === '' || $ordinal < 0 || $requiredCount < 1
+            || ! array_is_list($reviewerSelectors)
             || ! in_array($mode, ['single', 'multiple', 'parallel', 'sequential', 'one_of_two', 'all_eligible', 'count'], true)
             || ! in_array($reviewerConstraint, ['distinct_per_stage', 'distinct_across_request', 'same_across_stages'], true)
             || ($mode === 'single' && $requiredCount !== 1)
@@ -29,7 +30,9 @@ final readonly class ApprovalStage
         }
         $seen = [];
         foreach ($reviewerSelectors as $selector) {
-            if (! in_array($selector['kind'], ['user', 'role'], true) || $selector['reference'] === '') {
+            if (! is_array($selector) || ! isset($selector['kind'], $selector['reference'])
+                || ! is_string($selector['kind']) || ! is_string($selector['reference'])
+                || ! in_array($selector['kind'], ['user', 'role'], true) || $selector['reference'] === '') {
                 throw new InvalidArgumentException('Invalid reviewer selector.');
             }
             $identity = $selector['kind'].':'.$selector['reference'];
