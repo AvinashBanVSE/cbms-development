@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\DataGovernance;
+
+use App\Domain\DataGovernance\BackupRecoveryExercise;
+use App\Domain\DataGovernance\BackupRecoveryManifest;
+use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
+use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class BackupRecoveryExerciseTest extends TestCase
+{
+    public function test_measured_exercise_uses_supplied_objectives_and_preserves_actual_source_binding(): void
+    {
+        $source = $this->verifiedManifest();
+        $exercise = $this->record($source, 1800, 14400, 3600, 28800, true, true, true, true, true, true);
+
+        self::assertSame($source->backupId, $exercise->backupId);
+        self::assertSame($source->fingerprint(), $exercise->manifestFingerprint);
+        self::assertSame($source->scopeReference, $exercise->scopeReference);
+        self::assertTrue($exercise->meetsApprovedObjectives());
+        self::assertTrue($exercise->isReadinessEvidence());
+    }
+
+    public function test_over_objective_or_unresolved_safety_results_do_not_prove_readiness(): void
+    {
+        $source = $this->verifiedManifest();
+        $over = $this->record($source, 3601, 28800, 3600, 28800, true, true, true, true, true, true);
+        $unknown = $this->record($source, 1200, 8000, 3600, 28800, true, null, true, true, true, true);
+
+        self::assertFalse($over->meetsApprovedObjectives());
+        self::assertFalse($over->isReadinessEvidence());
+        self::assertTrue($unknown->meetsApprovedObjectives());
+        self::assertFalse($unknown->isReadinessEvidence());
+    }
+
+    public function test_unqualified_source_cannot_support_a_recovery_exercise_record(): void
+    {
+        $manifest = new BackupRecoveryManifest(
+            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
+            new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true),
+        );
+        try {
+            $this->record($manifest, 0, 0, 3600, 28800, true, true, true, true, true, true);
+            self::fail('Exercise over an unqualified backup was recorded as evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery exercise source is not qualified.', $exception->getMessage());
+        }
+    }
+
+    private function record(
+        BackupRecoveryManifest $source,
+        int $rpo,
+        int $rto,
+        int $approvedRpo,
+        int $approvedRto,
+        ?bool $integrity,
+        ?bool $continuity,
+        ?bool $history,
+        ?bool $fences,
+        ?bool $sideEffects,
+        ?bool $recorded,
+    ): BackupRecoveryExercise {
+        return BackupRecoveryExercise::record(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
+            new DateTimeImmutable('2026-02-01T00:00:00Z'), $rpo, $rto, $approvedRpo, $approvedRto,
+            $integrity, $continuity, $history, $fences, $sideEffects, $recorded,
+        );
+    }
+
+    private function verifiedManifest(): BackupRecoveryManifest
+    {
+        $manifest = new BackupRecoveryManifest(
+            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
+            new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true),
+        );
+
+        return $manifest->withVerification(new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        ));
+    }
+}
