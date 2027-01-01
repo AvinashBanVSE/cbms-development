@@ -224,6 +224,40 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         }
     }
 
+    public function test_rejects_reversal_event_for_a_different_payment_than_the_original_journal(): void
+    {
+        [$actor, $invoice, $firstAttempt] = $this->successfulPaymentFixture();
+        $allocations = new CommercialPaymentAllocationStore($this);
+        $originalAllocation = $allocations->allocate($firstAttempt, $invoice, 750, $actor,
+            'allocate original journal payment');
+
+        $payments = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $secondAttempt = $payments->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 750, 'INR', 'payment:ledger-verifier-second',
+        ), $actor, 'initiate second payment');
+        $payments->recordOutcome($secondAttempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:ledger-verifier-second', 750, 'INR',
+            'evidence:ledger-verifier-second',
+        ), $actor, 'record second payment outcome');
+        $secondAllocation = $allocations->allocate($secondAttempt, $invoice, 750, $actor,
+            'allocate second payment');
+
+        $original = $this->postOriginalJournal($actor, $originalAllocation->value);
+        $refund = $this->refund($actor, $secondAllocation->value, 750, 'refund:ledger-different-payment');
+        $ledger = new CommercialLedgerStore($this, new AcceptingCommercialLedgerPostingContractVerifier);
+
+        try {
+            (new CommercialPaymentReversalLedgerPostingService($ledger))->postReversal(
+                $original, $refund, $actor, 'reject cross-payment ledger reversal',
+            );
+            self::fail('A reversal event for another Payment reversed an unrelated original journal.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment reversal ledger evidence is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, DB::table('commercial_ledger_journals')->where('journal_kind', 'reversal')->count());
+    }
+
     public function test_verifies_exact_reversal_after_successful_full_chargeback_evidence(): void
     {
         [$actor, $allocation] = $this->allocatedPayment();

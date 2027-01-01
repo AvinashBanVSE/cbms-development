@@ -23,7 +23,7 @@ final readonly class CommercialPaymentReversalLedgerPostingService
     ): CanonicalIdentifier {
         $original = DB::table('commercial_ledger_journals')->where('id', $originalJournal->value)
             ->where('journal_kind', 'original')->where('state', 'posted')
-            ->first(['context_reference', 'currency_code']);
+            ->first(['context_reference', 'currency_code', 'source_event_reference']);
         if ($original === null) {
             throw new InvalidArgumentException('Commercial payment reversal ledger source is unavailable.');
         }
@@ -35,7 +35,18 @@ final readonly class CommercialPaymentReversalLedgerPostingService
         if (! $event instanceof \stdClass) {
             throw new InvalidArgumentException('Commercial payment reversal ledger evidence is unavailable.');
         }
-        $this->verifyEventPayload($this->stringValue($event->payload), $execution);
+        $eventPayload = $this->verifyEventPayload($this->stringValue($event->payload), $execution);
+        $context = $this->stringValue($original->context_reference);
+        $currency = $this->stringValue($original->currency_code);
+        $allocation = DB::table('commercial_payment_allocations as allocations')
+            ->join('commercial_invoices as invoices', 'invoices.id', '=', 'allocations.invoice_id')
+            ->where('allocations.id', $this->stringValue($original->source_event_reference))
+            ->where('allocations.payment_id', $eventPayload['payment_id'])
+            ->where('invoices.commercial_account_reference', $context)
+            ->where('invoices.currency', $currency)->exists();
+        if (! $allocation) {
+            throw new InvalidArgumentException('Commercial payment reversal ledger evidence is unavailable.');
+        }
         try {
             $eventAt = CarbonImmutable::parse($this->stringValue($event->created_at));
         } catch (\Throwable $exception) {
@@ -43,8 +54,6 @@ final readonly class CommercialPaymentReversalLedgerPostingService
                 previous: $exception);
         }
 
-        $context = $this->stringValue($original->context_reference);
-        $currency = $this->stringValue($original->currency_code);
         $periods = DB::table('commercial_ledger_periods')->where('context_reference', $context)
             ->where('starts_at', '<=', CommercialInstant::encode($eventAt))
             ->where('ends_at', '>', CommercialInstant::encode($eventAt))
@@ -94,7 +103,8 @@ final readonly class CommercialPaymentReversalLedgerPostingService
         ), $actor, $reason);
     }
 
-    private function verifyEventPayload(string $payload, CanonicalIdentifier $execution): void
+    /** @return array{payment_id:string,execution_id:string,execution_kind:string} */
+    private function verifyEventPayload(string $payload, CanonicalIdentifier $execution): array
     {
         try {
             $decoded = json_decode($payload, true, 512, JSON_THROW_ON_ERROR);
@@ -108,6 +118,12 @@ final readonly class CommercialPaymentReversalLedgerPostingService
             || ! is_string($decoded['payment_id'] ?? null)) {
             throw new InvalidArgumentException('Commercial payment reversal ledger evidence is unavailable.');
         }
+
+        return [
+            'payment_id' => $decoded['payment_id'],
+            'execution_id' => $decoded['execution_id'],
+            'execution_kind' => $decoded['execution_kind'],
+        ];
     }
 
     private function stringValue(mixed $value): string
