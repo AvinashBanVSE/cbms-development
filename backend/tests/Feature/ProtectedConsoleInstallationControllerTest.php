@@ -142,7 +142,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             'generation' => 2,
             'operator_reference' => 'qualified-operator',
         ])->assertJsonMissingPath('secret')
-            ->assertJsonMissingPath('verifier_key');
+            ->assertJsonMissingPath('verifier_key')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_verify_route_fails_closed_without_trusted_ingress(): void
@@ -753,7 +756,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
 
         $this->getJson('/api/v1/protected-console/'.$target->value.'/installation/status')
             ->assertOk()->assertJsonPath('state', 'preparing')
-            ->assertJsonMissingPath('secret')->assertJsonMissingPath('verifier_reference');
+            ->assertJsonMissingPath('secret')->assertJsonMissingPath('verifier_reference')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_owner_setup_begin_route_delegates_to_the_private_channel_without_returning_a_session(): void

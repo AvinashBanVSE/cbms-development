@@ -88,7 +88,7 @@ final class ProtectedConsoleInstallationController extends Controller
             'secret_id' => $verification->secretId,
             'generation' => $verification->generation,
             'operator_reference' => $verification->operatorReference,
-        ]);
+        ])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function status(Request $request, string $target): JsonResponse
@@ -108,7 +108,7 @@ final class ProtectedConsoleInstallationController extends Controller
             'expires_at' => $status->expiresAt?->toIso8601String(),
             'wrong_attempts' => $status->wrongAttempts,
             'blocked_until' => $status->blockedUntil?->toIso8601String(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function abort(Request $request, string $target): JsonResponse
