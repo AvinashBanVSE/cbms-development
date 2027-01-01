@@ -44,6 +44,15 @@ final class CommercialCapacityCompositionTest extends TestCase
         ]));
     }
 
+    public function test_multiple_replacement_addons_fail_closed(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        CommercialCapacityComposition::effectiveLimit(10, [
+            ['composition' => Composition::Replacement, 'per_unit' => 4, 'quantity' => 1],
+            ['composition' => Composition::Replacement, 'per_unit' => 6, 'quantity' => 1],
+        ]);
+    }
+
     public function test_exclusive_conflict_mixed_rules_and_overflow_fail_closed(): void
     {
         foreach ([
