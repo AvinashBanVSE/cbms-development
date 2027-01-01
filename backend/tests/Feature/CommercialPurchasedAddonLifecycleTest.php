@@ -1183,6 +1183,53 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         ), $actor, 'accept current capacity Add-on quantity');
         $addons->transition($current, 1, CommercialAddonState::Active, $actor,
             'activate current capacity Add-on quantity');
+        $currentTerms = $addons->snapshot($current)['accepted_terms'] ?? null;
+        self::assertIsArray($currentTerms);
+        $currentContributions = $currentTerms['capacity_contributions'] ?? null;
+        self::assertIsArray($currentContributions);
+        self::assertCount(1, $currentContributions);
+        self::assertIsArray($currentContributions[0]);
+        self::assertSame(3, $currentContributions[0]['per_unit_contribution'] ?? null);
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $nextAddonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType,
+            'addon.capacity.users',
+            2,
+            [
+                'addon_type' => 'capacity',
+                'eligible_families' => ['customer'],
+                'compatible_products' => [[
+                    'product_reference' => 'customer.base.addon-test',
+                    'product_version' => 1,
+                ]],
+                'entitlement_bindings' => [],
+                'capacity_bindings' => [[
+                    'capacity_reference' => 'capacity.addon-test',
+                    'capacity_version' => 1,
+                ]],
+                'capacity_contributions' => [[
+                    'capacity_reference' => 'capacity.addon-test',
+                    'capacity_version' => 1,
+                    'measurement_unit' => 'user',
+                    'composition' => 'additive',
+                    'per_unit_contribution' => 2,
+                ]],
+                'independent_service_eligible' => false,
+                'minimum_quantity' => 1,
+                'maximum_quantity' => 4,
+                'stackable' => true,
+            ],
+        ), $actor, 'register next versioned capacity Add-on contribution');
+        $catalogue->transitionVersion($nextAddonVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish next versioned capacity Add-on contribution');
+        $pinnedTerms = $addons->snapshot($current)['accepted_terms'] ?? null;
+        self::assertIsArray($pinnedTerms);
+        $pinnedContributions = $pinnedTerms['capacity_contributions'] ?? null;
+        self::assertIsArray($pinnedContributions);
+        self::assertCount(1, $pinnedContributions);
+        self::assertIsArray($pinnedContributions[0]);
+        self::assertSame(3, $pinnedContributions[0]['per_unit_contribution'] ?? null);
 
         [$capacityBinding] = (new CommercialSubscriptionCapacityBindingStore)->forSubscription(
             $subscription, 'customer.base.addon-test', 1, 'capacity.addon-test',
@@ -1203,7 +1250,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             $current,
             new CommercialPurchasedAddonDefinition(
                 CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
-                'addon.capacity.users', 1, 'addon:capacity:quantity-one-renewal', $baseRenewal, null,
+                'addon.capacity.users', 2, 'addon:capacity:quantity-one-renewal', $baseRenewal, null,
                 ['terms_reference' => 'approved.capacity.terms.v2', 'quantity' => 1],
                 new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
                 new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
@@ -1219,7 +1266,9 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertIsArray($capacityContributions);
         self::assertCount(1, $capacityContributions);
         self::assertIsArray($capacityContributions[0]);
-        self::assertSame(3, $capacityContributions[0]['per_unit_contribution'] ?? null);
+        self::assertSame(2, $capacityContributions[0]['per_unit_contribution'] ?? null);
+        self::assertSame(2, DB::table('commercial_purchased_addons')->where('id', $reduced->value)
+            ->value('addon_version'));
 
         $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
         CommercialSubscriptionTestSupport::activate($subscriptions, $baseRenewal, 1, $actor,
