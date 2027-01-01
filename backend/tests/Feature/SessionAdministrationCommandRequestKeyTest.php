@@ -29,6 +29,7 @@ final class SessionAdministrationCommandRequestKeyTest extends TestCase
         self::assertSame(150, strlen($multibyte->requestKey));
 
         foreach ([
+            '   ',
             str_repeat('k', 151), str_repeat('é', 76), "invalid-\xff-utf8",
             "line\nkey", "line\rkey", "tab\tkey", "delete\x7fkey", "nul\0key",
         ] as $requestKey) {

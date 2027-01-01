@@ -23,7 +23,9 @@ final readonly class RecoveryCommand
         public AdministrativeRecoveryPurpose $purpose,
         public string $reason,
     ) {
-        if ($version < 1 || $generation < 1 || trim($reason) !== $reason || $reason === '' || mb_strlen($reason) > 500) {
+        if ($version < 1 || $generation < 1 || ! mb_check_encoding($reason, 'UTF-8')
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || trim($reason) !== $reason || $reason === '' || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Recovery unavailable.');
         }
         $this->operation = 'accounts.recover';
