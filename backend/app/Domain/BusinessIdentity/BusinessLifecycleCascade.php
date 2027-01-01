@@ -165,15 +165,29 @@ final class BusinessLifecycleCascade
         ?string $actorReference = null,
         ?string $reason = null,
         ?DateTimeImmutable $effectiveAt = null,
+        ?string $approvalReference = null,
     ): BusinessLifecycleRestorationPlan {
         if ($parent->kind !== BusinessKind::Organization ||
             $parent->id->value !== $snapshot->parentOrganizationId->value ||
-            $parent->state !== BusinessState::Active ||
-            $parent->lastLifecycleOperationId?->value !== $restoreOperationId->value ||
-            $parent->version <= $snapshot->parentAppliedVersion ||
-            $restoreOperationId->value === $snapshot->operationId->value) {
-            throw new InvalidArgumentException('Lifecycle restoration does not match an active exact Parent operation.');
+            $parent->state !== $snapshot->parentAppliedState ||
+            $parent->lastLifecycleOperationId?->value !== $snapshot->operationId->value ||
+            $parent->version !== $snapshot->parentAppliedVersion ||
+            ! $parent->state->permits(BusinessState::Active) ||
+            $restoreOperationId->value === $snapshot->operationId->value ||
+            $actorReference === null || trim($actorReference) === '' ||
+            $reason === null || trim($reason) === '' || $effectiveAt === null) {
+            throw new InvalidArgumentException('Lifecycle restoration does not match the exact current Parent operation.');
         }
+
+        $parentTransition = new BusinessLifecycleTransition(
+            $parent->id,
+            $parent->kind,
+            $parent->state,
+            BusinessState::Active,
+            $parent->version,
+            $restoreOperationId,
+            $snapshot->operationId,
+        );
 
         $currentById = [];
         foreach ($currentChildren as $child) {
@@ -211,6 +225,10 @@ final class BusinessLifecycleCascade
                 $snapshot->operationId,
             );
         }
+        $restoredChildStates = [];
+        foreach ($transitions as $transition) {
+            $restoredChildStates[$transition->businessId->value] = $transition->to;
+        }
 
         $mappingById = [];
         foreach ($currentMappings as $mapping) {
@@ -236,6 +254,10 @@ final class BusinessLifecycleCascade
             $mapping = $mappingById[$entry->mappingId->value] ?? null;
             $distributor = $endpointById[$entry->distributorId->value] ?? null;
             $shop = $endpointById[$entry->shopId->value] ?? null;
+            $distributorState = $distributor === null
+                ? null
+                : ($restoredChildStates[$distributor->id->value] ?? $distributor->state);
+            $shopState = $shop === null ? null : ($restoredChildStates[$shop->id->value] ?? $shop->state);
             if ($mapping === null || $distributor === null || $shop === null || $entry->appliedVersion === null ||
                 $entry->appliedOperationId === null || $mapping->state !== $entry->appliedState ||
                 $mapping->version !== $entry->appliedVersion ||
@@ -245,10 +267,8 @@ final class BusinessLifecycleCascade
                 $mapping->pair->shopId->value !== $entry->shopId->value ||
                 $mapping->expiresAt != $entry->expiresAt ||
                 $distributor->kind !== BusinessKind::Distributor || $shop->kind !== BusinessKind::Shop ||
-                $distributor->state !== BusinessState::Active || $shop->state !== BusinessState::Active ||
-                ! $distributor->mappingEligible || ! $shop->mappingEligible ||
-                $actorReference === null || trim($actorReference) === '' ||
-                $reason === null || trim($reason) === '' || $effectiveAt === null) {
+                $distributorState !== BusinessState::Active || $shopState !== BusinessState::Active ||
+                ! $distributor->mappingEligible || ! $shop->mappingEligible) {
                 $preservedMappings[] = $entry;
 
                 continue;
@@ -266,7 +286,18 @@ final class BusinessLifecycleCascade
             );
         }
 
-        return new BusinessLifecycleRestorationPlan($snapshot, $transitions, $preserved, $mappingTransitions, $preservedMappings);
+        return new BusinessLifecycleRestorationPlan(
+            $snapshot,
+            $parentTransition,
+            $transitions,
+            $preserved,
+            $mappingTransitions,
+            $preservedMappings,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
     }
 
     private static function cascadedState(BusinessState $child, BusinessState $parent): BusinessState

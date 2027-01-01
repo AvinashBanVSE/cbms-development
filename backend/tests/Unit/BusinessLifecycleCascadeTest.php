@@ -195,7 +195,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
         );
         $restoreOperation = $this->id();
         $restoration = BusinessLifecycleCascade::restoreChildren(
-            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Deactivated,
+                $parent->version + 1, null, $operation),
             [
                 new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
                     $cascade->snapshot->children[0]->appliedOperationId, $operation),
@@ -206,21 +207,25 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $restoreOperation,
             [$currentMapping],
             [
-                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
-                new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Active, true, 6),
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, true, 5),
+                new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Deactivated, true, 6),
             ],
             'actor:authorized-user',
             'Authorized exact restoration',
             new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $restoration->parentTransition->to);
+        self::assertSame($restoreOperation->value, $restoration->parentTransition->operationId->value);
+        self::assertSame($operation->value, $restoration->parentTransition->parentCausationOperationId?->value);
         self::assertCount(1, $restoration->mappingTransitions);
         self::assertSame(BusinessMappingState::Active, $restoration->mappingTransitions[0]->to);
         self::assertSame($operation->value, $restoration->mappingTransitions[0]->parentCausationOperationId?->value);
 
-        $inactiveEndpoint = new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Suspended, true, 6);
+        $inactiveEndpoint = new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Deactivated, false, 6);
         $preserved = BusinessLifecycleCascade::restoreChildren(
-            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Deactivated,
+                $parent->version + 1, null, $operation),
             [
                 new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
                     $cascade->snapshot->children[0]->appliedOperationId, $operation),
@@ -231,7 +236,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $restoreOperation,
             [$currentMapping],
             [
-                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, true, 5),
                 $inactiveEndpoint,
             ],
             'actor:authorized-user',
@@ -260,14 +265,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
             new DateTimeImmutable('2026-12-31T12:00:00Z'),
         );
         $restoreOperation = $this->id();
-        $restoredParent = new BusinessLifecycleEntityVersion(
-            $parent->id,
-            BusinessKind::Organization,
-            BusinessState::Active,
-            $parent->version + 2,
-            null,
-            $restoreOperation,
-        );
+        $restoredParent = new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization,
+            BusinessState::Deactivated, $parent->version + 1, null, $operation);
         $currentActive = new BusinessLifecycleEntityVersion(
             $active->id,
             $active->kind,
@@ -292,8 +291,13 @@ final class BusinessLifecycleCascadeTest extends TestCase
             [$currentActive, $independentlyRestricted],
             $cascade->snapshot,
             $restoreOperation,
+            actorReference: 'actor:authorized-user',
+            reason: 'Authorized exact restoration',
+            effectiveAt: new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $plan->parentTransition->to);
+        self::assertSame($operation->value, $plan->parentTransition->parentCausationOperationId?->value);
         self::assertCount(1, $plan->transitions);
         self::assertSame(BusinessState::Active, $plan->transitions[0]->to);
         self::assertSame($active->id->value, $plan->transitions[0]->businessId->value);
@@ -322,10 +326,10 @@ final class BusinessLifecycleCascadeTest extends TestCase
             new BusinessLifecycleEntityVersion(
                 $parent->id,
                 BusinessKind::Organization,
-                BusinessState::Active,
-                $parent->version + 2,
+                BusinessState::Deactivated,
+                $parent->version + 1,
                 null,
-                $restoreOperation,
+                $operation,
             ),
             [new BusinessLifecycleEntityVersion(
                 $suspended->id,
@@ -338,8 +342,12 @@ final class BusinessLifecycleCascadeTest extends TestCase
             )],
             $cascade->snapshot,
             $restoreOperation,
+            actorReference: 'actor:authorized-user',
+            reason: 'Authorized exact restoration',
+            effectiveAt: new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $plan->parentTransition->to);
         self::assertCount(1, $plan->transitions);
         self::assertSame(BusinessState::Suspended, $plan->transitions[0]->to);
     }
