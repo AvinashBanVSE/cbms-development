@@ -99,6 +99,20 @@ final class PreservationHoldCreationTest extends TestCase
         }
     }
 
+    public function test_review_deadline_cannot_exceed_the_initial_ninety_day_interval(): void
+    {
+        try {
+            PreservationHold::establish(
+                CanonicalIdentifier::generate(), 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in',
+                $this->fixedScope(), new DateTimeImmutable('2026-01-01T00:00:00Z'),
+                new DateTimeImmutable('2026-04-02T00:00:00Z'), $this->evidence(),
+            );
+            self::fail('A review deadline beyond the initial ninety-day interval was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Preservation hold is not eligible to become effective.', $exception->getMessage());
+        }
+    }
+
     private function establish(PreservationHoldScope $scope, PreservationHoldCreationEvidence $evidence): PreservationHold
     {
         return PreservationHold::establish(
