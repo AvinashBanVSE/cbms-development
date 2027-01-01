@@ -108,7 +108,7 @@ Use `AvinashBanVSE/cbms-development` in `cbms-development`. Keep integrated appl
 - Codex C owns GF-06A through GF-06E on `development/codex-c`.
 - Codex A owns GF-07A through GF-07F on `development/codex-a` and coordinates shared governance and integration.
 - Codex E owns GF-08A through GF-09D on `development/codex-e`.
-- Codex F owns GF-10A through GF-10D on `development/codex-f`, initialized from integrated checkpoint `5e13eac68ea1db96558f016f3558d99c3ffc6090`. Existing GF-10 work on Codex E's branch is preserved at its exact synchronized commit and source references for a coordinated handoff; ownership changes do not authorize deletion or rewriting of that work.
+- Codex F owns GF-10A through GF-10D on `development/codex-f`, synchronized from integrated checkpoint `45bd6ad6bf4b9045b29cd59a37167693745eb026` at the current ownership amendment. Existing GF-10 work on Codex E's branch is preserved at its exact synchronized commit and source references for a coordinated handoff; ownership changes do not authorize deletion or rewriting of that work.
 - Codex B remains reserved for independent read-only requirement mapping, gap, duplication and conflict reports unless explicitly authorized otherwise.
 - Each developer works only in its assigned package scope and branch. A is the designated shared-file writer; shared contracts, infrastructure, routes, central configuration, governance and cross-package changes have one coordinated writer at a time. Developers preserve source and test traceability in the existing Status Register under its established writer rules.
 
