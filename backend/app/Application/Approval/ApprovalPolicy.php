@@ -48,6 +48,12 @@ final readonly class ApprovalPolicy
                 && (! is_string($targetBoundary['target']) || $targetBoundary['target'] === ''))) {
             throw new InvalidArgumentException('Approval policy target boundary is unavailable.');
         }
+        if (! array_is_list($conditions)
+            || array_filter($conditions, static fn (mixed $condition): bool => ! $condition instanceof ApprovalCondition) !== []
+            || ! array_is_list($stages)
+            || array_filter($stages, static fn (mixed $stage): bool => ! $stage instanceof ApprovalStage) !== []) {
+            throw new InvalidArgumentException('Invalid approval policy structure.');
+        }
         if ($stages === [] && $this->isRequired()) {
             throw new InvalidArgumentException('Approval Required policy needs a stage.');
         }
