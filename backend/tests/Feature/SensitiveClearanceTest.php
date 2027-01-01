@@ -172,8 +172,13 @@ final class SensitiveClearanceTest extends TestCase implements DataProtectionCha
         self::assertSame('credential_store', $renamedRegistry->getByIdentity($original->identity)->resource);
         $identities = array_map(static fn (DataElement $element): string => $element->identity, $registry->all());
         self::assertCount(count($identities), array_unique($identities));
-        self::assertCount(2, $registry->get('clearance_history_projection', 'event')->baselineHistory);
+        $safeProjection = $registry->get('clearance_history_projection', 'event');
+        self::assertCount(1, $safeProjection->baselineHistory);
+        self::assertSame('normal', $safeProjection->baselineHistory[0]['classification']);
         self::assertCount(1, $registry->get('authority_history_projection', 'action')->baselineHistory);
+        $ownSessionMarker = $registry->get('own_session_projection', 'current');
+        self::assertCount(1, $ownSessionMarker->baselineHistory);
+        self::assertSame('normal', $ownSessionMarker->baselineHistory[0]['classification']);
         foreach ($registry->all() as $element) {
             self::assertContains($element->baseline, ['normal', 'sensitive']);
             self::assertNotSame('', $element->identity);
