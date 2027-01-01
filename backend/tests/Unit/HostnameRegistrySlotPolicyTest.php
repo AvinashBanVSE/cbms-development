@@ -118,6 +118,23 @@ final class HostnameRegistrySlotPolicyTest extends TestCase
             self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
+        $selfId = $this->id();
+        try {
+            new HostnameMappingRegistration(
+                $selfId,
+                $owner,
+                NormalizedHostname::fromInput('self-replacement.example'),
+                HostnameMappingSlot::ReplacementCandidate,
+                HostnameMappingState::Ready,
+                1,
+                false,
+                $selfId,
+            );
+            self::fail('A replacement candidate was allowed to replace itself.');
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
+        }
+
         $primary = $this->registration($owner, 'primary.example');
         $candidate = $this->registration(
             $owner,

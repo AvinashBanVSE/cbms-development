@@ -22,7 +22,8 @@ final readonly class HostnameMappingRegistration
     ) {
         if ($generation < 1 ||
             ($slot === HostnameMappingSlot::ReplacementCandidate &&
-                ($state === HostnameMappingState::Active || $replacesMappingId === null)) ||
+                ($state === HostnameMappingState::Active || $replacesMappingId === null ||
+                    $replacesMappingId->value === $id->value)) ||
             ($slot === HostnameMappingSlot::Primary && $replacesMappingId !== null)) {
             throw new InvalidArgumentException('Hostname mapping slot or generation is invalid.');
         }
