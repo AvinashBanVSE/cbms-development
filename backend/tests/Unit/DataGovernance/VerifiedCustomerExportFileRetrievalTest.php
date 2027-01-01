@@ -65,13 +65,18 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
 
         $incomplete = $this->manifest(['record:failed']);
         $incompleteAccess = $this->access($reference);
+        try {
+            $this->availability($incomplete);
+            self::fail('An incomplete export created a file download availability window.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export availability is not eligible.', $exception->getMessage());
+        }
         $unauthorizedManifest = $this->manifest([]);
         $wrongObjectManifest = $this->manifest([]);
         $wrongPackageManifest = $this->manifest([]);
         $wrongObject = ObjectStorageReference::fromStrings('exports', 'other-object');
         $wrongObjectAccess = $this->access($wrongObject);
-        foreach ([[$incomplete, $this->evidence($incomplete, $incompleteAccess), $incompleteAccess],
-            [$unauthorizedManifest, $this->evidence($unauthorizedManifest, $incompleteAccess, null), $incompleteAccess],
+        foreach ([[$unauthorizedManifest, $this->evidence($unauthorizedManifest, $incompleteAccess, null), $incompleteAccess],
             [$wrongObjectManifest, $this->evidence($wrongObjectManifest, $wrongObjectAccess), $wrongObjectAccess],
             [$wrongPackageManifest, $this->evidence($unauthorizedManifest, $incompleteAccess), $incompleteAccess]] as [$manifest, $evidence, $access]) {
             try {
