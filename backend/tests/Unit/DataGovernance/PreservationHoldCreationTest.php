@@ -35,6 +35,8 @@ final class PreservationHoldCreationTest extends TestCase
         self::assertSame($scope, $hold->scope);
         self::assertSame('case:case-1', $hold->caseReference);
         self::assertSame('audit:hold-create-1', $hold->mandatoryAuditEvidenceReference);
+        self::assertSame('approval:hold-create-1', $hold->ordinaryApprovalReference);
+        self::assertNull($hold->urgentProtectiveContractReference);
     }
 
     public function test_registered_dynamic_scope_requires_its_exact_coverage_contract(): void
@@ -59,6 +61,8 @@ final class PreservationHoldCreationTest extends TestCase
             ['ordinaryApprovalSatisfied' => false, 'urgentProtectiveContractVerified' => true],
         );
         self::assertSame(PreservationHoldState::Active, $hold->state);
+        self::assertNull($hold->ordinaryApprovalReference);
+        self::assertSame('protective:hold-fast-path-1', $hold->urgentProtectiveContractReference);
     }
 
     public function test_missing_authority_purpose_scope_approval_or_audit_fails_closed(): void
@@ -67,6 +71,8 @@ final class PreservationHoldCreationTest extends TestCase
             ['actorAuthorityVerified' => null],
             ['lawfulPurposeVerified' => false],
             ['ordinaryApprovalSatisfied' => false, 'urgentProtectiveContractVerified' => false],
+            ['ordinaryApprovalReference' => null],
+            ['urgentProtectiveContractReference' => 'protective:unexpected'],
             ['crossContextAuthorizationRequired' => true, 'crossContextAuthorityVerified' => false],
             ['scopeIsBroad' => true, 'broadScopeJustifiedAndBounded' => null],
             ['reviewDateVerified' => null],
@@ -160,8 +166,7 @@ final class PreservationHoldCreationTest extends TestCase
         PreservationHoldScope $scope,
         array $overrides = [],
         string $auditReference = 'audit:hold-create-1',
-    ): PreservationHold
-    {
+    ): PreservationHold {
         $holdId = CanonicalIdentifier::generate();
         $effectiveAt = new DateTimeImmutable('2026-01-01T00:00:00Z');
         $reviewAt = new DateTimeImmutable('2026-04-01T00:00:00Z');
@@ -209,8 +214,20 @@ final class PreservationHoldCreationTest extends TestCase
             'registeredDynamicCoverageVerified' => $dynamicCoverage,
             'reviewDateVerified' => $reviewDate,
             'mandatoryAuditAvailable' => $audit,
+            'ordinaryApprovalReference' => $ordinaryApproval === true ? 'approval:hold-create-1' : null,
+            'urgentProtectiveContractReference' => $urgentProtection === true ? 'protective:hold-fast-path-1' : null,
         ];
         $values = array_replace($values, $overrides);
+        if (! array_key_exists('ordinaryApprovalReference', $overrides)) {
+            $values['ordinaryApprovalReference'] = $values['ordinaryApprovalSatisfied'] === true
+                ? 'approval:hold-create-1'
+                : null;
+        }
+        if (! array_key_exists('urgentProtectiveContractReference', $overrides)) {
+            $values['urgentProtectiveContractReference'] = $values['urgentProtectiveContractVerified'] === true
+                ? 'protective:hold-fast-path-1'
+                : null;
+        }
 
         return new PreservationHoldCreationEvidence(
             $holdId, 'case:case-1', 'reason:dispute', 'purpose:preservation', 'jurisdiction:in', $scope,
@@ -221,6 +238,7 @@ final class PreservationHoldCreationTest extends TestCase
             $values['scopeIsBroad'], $values['broadScopeJustifiedAndBounded'],
             $values['registeredDynamicCoverageVerified'], $values['reviewDateVerified'], $values['mandatoryAuditAvailable'],
             $auditReference,
+            $values['ordinaryApprovalReference'], $values['urgentProtectiveContractReference'],
         );
     }
 }
