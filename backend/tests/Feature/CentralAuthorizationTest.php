@@ -227,6 +227,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
@@ -3232,6 +3233,35 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
             }
         }
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+    }
+
+    public function test_account_setup_activation_applies_the_current_context_mandatory_mfa_policy(): void
+    {
+        $organization = $this->business('organization');
+        $account = $this->pendingAccount($organization, designate: false);
+        DB::table('user_masters')->where('id', $account->value)->update(['email_verified' => true]);
+        DB::table('credential_identities')->where('user_id', $account->value)->update([
+            'password_hash' => 'nonfunctional fixture verifier', 'established_at' => now(),
+        ]);
+        app()->instance(MandatoryMfaPolicyResolver::class, new class($organization->id) implements MandatoryMfaPolicyResolver
+        {
+            public function __construct(private readonly CanonicalIdentifier $requiredScope) {}
+
+            public function mandatoryMfa(CanonicalIdentifier $scope): bool
+            {
+                return $scope->value === $this->requiredScope->value;
+            }
+        });
+        $lifecycle = new AccountLifecycle($this->evaluator, $this);
+
+        $this->deny(fn () => $lifecycle->activateAfterSetup($account, 1, 'Fixture activation without required MFA'));
+        $this->assertDatabaseHas('user_masters', ['id' => $account->value, 'state' => 'Pending Verification', 'version' => 1]);
+        DB::table('totp_authenticators')->insert([
+            'user_id' => $account->value, 'encrypted_secret' => 'isolated nonfunctional fixture', 'enrolled_at' => now(),
+        ]);
+
+        self::assertSame(2, $lifecycle->activateAfterSetup($account, 1, 'Fixture activation with required MFA'));
+        $this->assertDatabaseHas('user_masters', ['id' => $account->value, 'state' => 'Active', 'version' => 2]);
     }
 
     public function test_lifecycle_rolls_back_on_safeguard_failure_and_preserves_a_required_designation(): void

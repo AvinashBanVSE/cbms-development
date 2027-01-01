@@ -7,6 +7,7 @@ namespace App\Application\AccountIdentity;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Authorization\CentralAuthorization;
 use App\Application\Execution\TrustedContext;
+use App\Application\Security\MandatoryMfaPolicyResolver;
 use App\Application\Security\SecurityAccounts;
 use App\Application\Security\SessionPolicy;
 use App\Domain\AccountIdentity\AccountState;
@@ -54,9 +55,12 @@ final readonly class AccountLifecycle
         return DB::transaction(function () use ($account, $version, $reason): int {
             SecurityChangeFence::acquire();
             $subject = SecurityAccounts::lock($account);
+            $scope = CanonicalIdentifier::fromString(SecurityAccounts::binding($account->value)['business']);
+            $mandatoryMfa = $this->policy->mandatoryMfa
+                || app(MandatoryMfaPolicyResolver::class)->mandatoryMfa($scope);
             if (! $subject->email_verified || SecurityAccounts::isProtected($account->value)
                 || ! DB::table('credential_identities')->where('user_id', $account->value)->whereNotNull('password_hash')->exists()
-                || ($this->policy->mandatoryMfa && ! DB::table('totp_authenticators')->where('user_id', $account->value)->exists())) {
+                || ($mandatoryMfa && ! DB::table('totp_authenticators')->where('user_id', $account->value)->exists())) {
                 throw new InvalidArgumentException('Account transition unavailable.');
             }
 
