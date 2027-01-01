@@ -611,6 +611,16 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor, 'activate extendable Trial');
         $originalUntil = DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until');
 
+        try {
+            $store->extendTrial($subscription, 2, 3601, $actor, 'reject extension over accepted duration');
+            self::fail('A Trial extension exceeded its accepted per-extension duration.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Accepted Trial extension policy is unavailable.', $exception->getMessage());
+        }
+        self::assertSame($originalUntil,
+            DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until'));
+        self::assertSame(2, (int) DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('revision'));
+
         self::assertSame(3, $store->extendTrial($subscription, 2, 3600, $actor, 'extend within accepted limits'));
         self::assertGreaterThan($originalUntil,
             DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('effective_until'));
