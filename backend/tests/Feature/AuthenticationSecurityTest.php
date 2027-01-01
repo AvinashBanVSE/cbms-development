@@ -1309,8 +1309,9 @@ final class AuthenticationSecurityTest extends TestCase
         )), 'Mobile activation evidence is unavailable.');
 
         self::assertSame(0, DB::table('user_mobile_activations')->where('user_id', $account->value)->count());
-        self::assertSame(1, DB::table('credential_identities')->where('user_id', $account->value)
-            ->value('user_activation_generation'));
+        $this->assertDatabaseHas('credential_identities', [
+            'user_id' => $account->value, 'user_activation_generation' => 1,
+        ]);
     }
 
     public function test_combined_recovery_requires_new_password_and_reenrollment_before_normal_access(): void
