@@ -6,7 +6,7 @@ namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
 
-/** Resolved evidence from the owning identity, commercial, data and access contracts. */
+/** Resolved owning-contract evidence, including Group 15 SUP.R041-R042 continuity. */
 final readonly class ServiceProviderMigrationEvidence
 {
     public function __construct(
@@ -27,6 +27,11 @@ final readonly class ServiceProviderMigrationEvidence
         public ?bool $destinationProviderEligible,
         public ?bool $hostBrandAndRoutingRevalidated,
         public ?bool $formerProviderAccessFenced,
+        public ?bool $supportTicketIdentityConversationAndSlaHistoryPreserved,
+        public ?bool $eligibleSupportTicketsAndHandoverScopeVerified,
+        public ?bool $providerResponsibilityIntervalsPreserved,
+        public ?bool $supportPendingWorkRevalidated,
+        public ?bool $restrictedSupportDataExcludedFromHandover,
     ) {}
 
     public function isReadyFor(
@@ -57,6 +62,11 @@ final readonly class ServiceProviderMigrationEvidence
             && $this->pendingOperationsReconciled === true
             && $this->destinationProviderEligible === true
             && $this->hostBrandAndRoutingRevalidated === true
-            && $this->formerProviderAccessFenced === true;
+            && $this->formerProviderAccessFenced === true
+            && $this->supportTicketIdentityConversationAndSlaHistoryPreserved === true
+            && $this->eligibleSupportTicketsAndHandoverScopeVerified === true
+            && $this->providerResponsibilityIntervalsPreserved === true
+            && $this->supportPendingWorkRevalidated === true
+            && $this->restrictedSupportDataExcludedFromHandover === true;
     }
 }
