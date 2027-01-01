@@ -89,6 +89,7 @@ final readonly class AuthorizedSupportTicketOperations
                     'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
                     'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
                     'requester_reference' => $requesterReference,
+                    'requester_eligibility_evidence_reference' => $routing->requesterEligibilityEvidenceReference,
                     'account_context_reference' => $accountContextReference,
                     'scope_reference' => $scopeReference,
                     'affected_entity_reference' => $affectedEntityReference,
@@ -105,6 +106,7 @@ final readonly class AuthorizedSupportTicketOperations
                     $accountContextReference, $scopeReference, $affectedEntityReference,
                     $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
                     $reportedImpact, $reportedUrgency, $routing->providerRelationshipVersion,
+                    $routing->requesterEligibilityEvidenceReference,
                 );
                 SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,

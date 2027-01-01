@@ -61,8 +61,10 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         );
 
         self::assertSame($requester->value, $evidence->requesterReference);
+        self::assertStringStartsWith('notification-eligibility.sha256:',
+            $evidence->requesterEligibilityEvidenceReference);
         self::assertSame($organization->value, $evidence->accountContextReference);
-        self::assertSame($organization->value, $evidence->scopeReference);
+        self::assertSame($unit->value, $evidence->scopeReference);
         self::assertSame($unit->value, $evidence->affectedEntityReference);
         self::assertSame($provider->value, $evidence->providerReference);
         self::assertSame(3, $evidence->providerRelationshipVersion);
