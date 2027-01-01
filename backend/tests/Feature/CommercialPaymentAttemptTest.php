@@ -509,6 +509,15 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 
         self::assertSame(2, DB::table('commercial_payment_attempt_history')->where('attempt_id', $attempt->value)->count());
         self::assertSame('successful', $store->snapshot($attempt)['state']);
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_SUCCESSFUL)
+            ->whereRaw("payload->>'attempt_id' = ?", [$attempt->value])->delete();
+        try {
+            $store->recordOutcome($attempt, 1, $evidence, $actor, 'reject replay with missing payment event');
+            self::fail('A successful payment replay concealed its missing durable event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Successful commercial payment event is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_rejects_mismatched_outcome_evidence_and_conflicting_idempotency(): void
