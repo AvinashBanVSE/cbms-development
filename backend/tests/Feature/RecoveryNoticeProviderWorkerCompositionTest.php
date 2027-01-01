@@ -21,12 +21,18 @@ use App\Application\Communication\ProviderEmailEvidenceState;
 use App\Application\Communication\ProviderRouteSelectionCandidate;
 use App\Application\Communication\RecoveryNoticeAttemptLedger;
 use App\Application\Communication\RecoveryNoticeAttemptState;
+use App\Application\Communication\RecoveryNoticeIntent;
+use App\Application\Communication\RecoveryNoticeIntentResolver;
+use App\Application\Communication\RecoveryNoticePurposeContract;
+use App\Application\Communication\RecoveryNoticeSystemPrincipal;
+use App\Application\Communication\RenderedMessage;
 use App\Application\Communication\RecoveryNoticeProviderSender;
 use App\Application\Communication\RecoveryNoticeProviderAccess;
 use App\Application\Communication\RecoveryNoticeProviderWorker;
 use App\Application\Communication\ZohoCpaasDataCenter;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use LogicException;
 use Tests\TestCase;
 
@@ -153,6 +159,84 @@ final class RecoveryNoticeProviderWorkerCompositionTest extends TestCase
             CanonicalIdentifier::generate(),
             CanonicalIdentifier::generate(),
         );
+    }
+
+    public function test_worker_cancels_still_prepared_attempt_when_preflight_fails_before_dispatch(): void
+    {
+        $attempt = CanonicalIdentifier::generate();
+        $route = new ProviderRouteSelectionCandidate(
+            CanonicalIdentifier::generate(), ProviderChannel::Email, RecoveryNoticePurposeContract::PURPOSE,
+            'customer', CanonicalIdentifier::generate(), 1, 1, CanonicalIdentifier::generate(), 1,
+            'credential.recovery.test', 1,
+        );
+        $resolver = new class($route) extends RecoveryNoticeIntentResolver
+        {
+            public function __construct(private ProviderRouteSelectionCandidate $route)
+            {
+                parent::__construct(new ProviderAdapterRegistry);
+            }
+
+            /** @return array{intent:RecoveryNoticeIntent,route:ProviderRouteSelectionCandidate} */
+            public function resolveWithEligibleRoute(CanonicalIdentifier $intentId, CanonicalIdentifier $expectedAccount): array
+            {
+                $message = new RenderedMessage(RecoveryNoticePurposeContract::IDENTITY,
+                    RecoveryNoticePurposeContract::VERSION, RecoveryNoticePurposeContract::CHANNEL,
+                    RecoveryNoticePurposeContract::PURPOSE, RecoveryNoticePurposeContract::LANGUAGE,
+                    'plain_text', RecoveryNoticePurposeContract::CONTENT);
+                $principal = RecoveryNoticeSystemPrincipal::fromValidatedIntent(
+                    RecoveryNoticePurposeContract::SOURCE_EVENT, 'customer', $this->route->contextId,
+                    RecoveryNoticePurposeContract::VERSION, RecoveryNoticePurposeContract::PURPOSE,
+                    $intentId, $expectedAccount,
+                );
+
+                return ['intent' => new RecoveryNoticeIntent($intentId->value, $expectedAccount->value,
+                    CanonicalIdentifier::generate()->value, $intentId->value, $message, $principal), 'route' => $this->route];
+            }
+        };
+        $ledger = new class extends RecoveryNoticeAttemptLedger
+        {
+            public int $cancelled = 0;
+
+            public ?string $cancellationReason = null;
+
+            public function cancelPreparedIfOpen(CanonicalIdentifier $attempt, string $reason = 'dispatch_not_started'): bool
+            {
+                $this->cancelled++;
+                $this->cancellationReason = $reason;
+
+                return true;
+            }
+        };
+        $access = new class implements RecoveryNoticeProviderAccess
+        {
+            public function sender(ProviderRouteSelectionCandidate $route): RecoveryNoticeProviderSender
+            {
+                throw new InvalidArgumentException('Sender evidence unavailable.');
+            }
+
+            public function evidence(CanonicalIdentifier $attempt, string $connectionId, int $version): array
+            {
+                throw new LogicException('Evidence access is not part of dispatch preflight.');
+            }
+        };
+        $credentials = new class implements ProviderEmailCredentialResolver
+        {
+            public function resolve(ProviderEmailConnection $connection): ProviderEmailCredential
+            {
+                throw new LogicException('Credential resolution must not follow failed sender evidence.');
+            }
+        };
+        $worker = new RecoveryNoticeProviderWorker($ledger, new ProviderAdapterRegistry, $credentials, $access, $resolver);
+
+        try {
+            $worker->dispatch($attempt, CanonicalIdentifier::generate(), CanonicalIdentifier::generate());
+            self::fail('A failed sender preflight was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Sender evidence unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $ledger->cancelled);
+        self::assertSame('dispatch_not_started', $ledger->cancellationReason);
     }
 
     public function test_worker_reconcile_requires_a_persisted_evidence_attempt(): void
