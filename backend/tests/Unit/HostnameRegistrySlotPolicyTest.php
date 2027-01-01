@@ -161,6 +161,21 @@ final class HostnameRegistrySlotPolicyTest extends TestCase
         );
         HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$primary], $candidate);
 
+        $duplicateHostCandidate = $this->registration(
+            $owner,
+            'primary.example',
+            HostnameMappingSlot::ReplacementCandidate,
+            HostnameMappingState::Ready,
+            false,
+            $primary->id,
+        );
+        try {
+            HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$primary], $duplicateHostCandidate);
+            self::fail('A replacement candidate reused the current primary hostname.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('distinct hostname', $exception->getMessage());
+        }
+
         $suspendedPrimary = $this->registration(
             $owner,
             'primary.example',
