@@ -343,6 +343,11 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertNotNull($capacity->initialCommercialReceipt);
         $acceptanceBinding = $capacity->initialCommercialReceipt->acceptanceBinding;
         (new DatabaseCommercialInitialOfferAcceptanceEvidenceVerifier)->verifyAcceptance($acceptanceBinding);
+        (new CommercialInitialOfferAcceptanceStore($this))->record(
+            $acceptanceBinding, 'establish configured onboarding Trial',
+        );
+        self::assertSame(1, DB::table('commercial_initial_offer_acceptances')
+            ->where('attempt_reference', $attempt)->count());
         self::assertDatabaseHas('commercial_initial_offer_acceptances', [
             'attempt_reference' => $attempt,
             'acceptance_reference' => 'acceptance:creation:atomic',
