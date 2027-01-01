@@ -33,6 +33,10 @@ final class CustomerExportRequestLifecycle
         if (! $evidence->passesFor($operationId, $authorizedContext, $scopeReference, $schemaVersion, $fingerprint)) {
             throw new InvalidArgumentException('Customer export request is not eligible.');
         }
+        $authorityEvidenceReference = $evidence->authorityEvidenceReference;
+        if ($authorityEvidenceReference === null) {
+            throw new InvalidArgumentException('Customer export request is not eligible.');
+        }
 
         return new CustomerExportRequestPlan(
             $operationId,
@@ -42,6 +46,7 @@ final class CustomerExportRequestLifecycle
             $selected,
             $sourceCutoff,
             $fingerprint,
+            $authorityEvidenceReference,
             $evidence->auditEvidenceReference,
         );
     }

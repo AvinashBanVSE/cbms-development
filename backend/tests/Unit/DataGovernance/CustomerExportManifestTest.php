@@ -39,6 +39,7 @@ final class CustomerExportManifestTest extends TestCase
             $verified->selectedTypeIds,
             $verified->sourceCutoff,
             $verified->requestSelectionFingerprint,
+            'export_authority:proof-1',
             'audit:export-request-1',
         );
         self::assertTrue($verified->correspondsToRequest($request));
@@ -49,6 +50,7 @@ final class CustomerExportManifestTest extends TestCase
                 $request->authorizedContext, $request->scopeReference, $request->schemaVersion,
                 ['account.identity'], $request->sourceCutoff,
             ),
+            $request->authorityEvidenceReference,
             $request->auditEvidenceReference,
         )));
         self::assertFalse($verified->isCompleteForAuthorizedScope());

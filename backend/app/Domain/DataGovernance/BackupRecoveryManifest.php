@@ -27,12 +27,12 @@ final readonly class BackupRecoveryManifest
         public BackupRecoveryManifestEvidence $evidence,
         public ?BackupRecoveryManifestVerification $verification = null,
     ) {
-        if (! self::isSafeRequiredText($scopeReference)
-            || ! self::isSafeRequiredText($formatVersion)
-            || ! self::isSafeRequiredText($keyReference)
-            || ! self::isSafeRequiredText($integrityDigest)
-            || ! self::isSafeRequiredText($locationReference)
-            || ! self::isSafeRequiredText($holdAndEvidenceReference)
+        if (! self::isSafeReference($scopeReference)
+            || ! self::isSafeReference($formatVersion)
+            || ! self::isSafeReference($keyReference)
+            || ! self::isSafeReference($integrityDigest)
+            || ! self::isSafeReference($locationReference)
+            || ! self::isSafeReference($holdAndEvidenceReference)
             || $createdAt < $cutoff
             || ($expiresAt !== null && $expiresAt <= $createdAt)
             || ! self::hasValidDependencyChain($dependencyChain)) {
@@ -93,9 +93,9 @@ final readonly class BackupRecoveryManifest
             && $this->verification->passedFor($this->fingerprint());
     }
 
-    private static function isSafeRequiredText(string $value): bool
+    private static function isSafeReference(string $value): bool
     {
-        return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
+        return preg_match('/^[a-z][a-z0-9_.-]{1,99}:[A-Za-z0-9][A-Za-z0-9_.:@-]{0,149}$/D', $value) === 1;
     }
 
     /** @param array<array-key, mixed> $dependencyChain */
@@ -107,7 +107,7 @@ final readonly class BackupRecoveryManifest
 
         $seen = [];
         foreach ($dependencyChain as $dependency) {
-            if (! is_string($dependency) || ! self::isSafeRequiredText($dependency) || isset($seen[$dependency])) {
+            if (! is_string($dependency) || ! self::isSafeReference($dependency) || isset($seen[$dependency])) {
                 return false;
             }
             $seen[$dependency] = true;

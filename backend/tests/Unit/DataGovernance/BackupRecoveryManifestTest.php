@@ -117,6 +117,8 @@ final class BackupRecoveryManifestTest extends TestCase
     public function test_manifest_rejects_missing_identity_or_dependency_references(): void
     {
         foreach ([['', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1']],
+            ['scope:application', 'format:v2', 'key:v2', 'sha256:manifest-digest', 'https://storage.example/object?token=secret', 'evidence:backup', ['base:1']],
+            ['scope:application', 'format:v2', 'key:v2', 'sha256:manifest-digest', 'location:object', 'evidence:backup', ['https://storage.example/increment?token=secret']],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', []],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', ' ']],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 'base:1']],
