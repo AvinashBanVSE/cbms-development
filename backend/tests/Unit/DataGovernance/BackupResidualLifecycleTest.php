@@ -8,6 +8,7 @@ use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupResidualEvidence;
 use App\Domain\DataGovernance\BackupResidualLifecycle;
+use App\Domain\DataGovernance\BackupResidualOutcome;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +29,7 @@ final class BackupResidualLifecycleTest extends TestCase
         self::assertSame($backup->backupId, $plan->backupId);
         self::assertSame($backup->fingerprint(), $plan->backupManifestFingerprint);
         self::assertSame($backup->scopeReference, $plan->backupScopeReference);
+        self::assertSame(BackupResidualOutcome::BACKUP_RESIDUAL_PENDING, $plan->outcome);
         self::assertTrue($plan->normalAccessSuppressed);
         self::assertTrue($plan->backupReusePrevented);
         self::assertTrue($plan->backupResidualPending);
@@ -105,6 +107,19 @@ final class BackupResidualLifecycleTest extends TestCase
                 self::assertSame('Backup residual evidence is not eligible for recording.', $exception->getMessage());
             }
         }
+    }
+
+    public function test_group_13_residual_and_disposal_outcomes_have_distinct_values(): void
+    {
+        $values = array_map(static fn (BackupResidualOutcome $outcome): string => $outcome->value, BackupResidualOutcome::cases());
+
+        self::assertCount(count(array_unique($values)), $values);
+        self::assertContains('operationally_removed', $values);
+        self::assertContains('access_suppressed', $values);
+        self::assertContains('awaiting_external_verification', $values);
+        self::assertContains('backup_residual_pending', $values);
+        self::assertContains('partially_disposed', $values);
+        self::assertContains('verified_disposed_within_defined_scope', $values);
     }
 
     /** @param array<string, bool|null> $gateOverrides

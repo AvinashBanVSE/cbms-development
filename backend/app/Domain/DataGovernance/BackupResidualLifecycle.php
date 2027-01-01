@@ -29,6 +29,7 @@ final class BackupResidualLifecycle
             $evidence->lawfulDeadlineEvidenceReference,
             $evidence->authorizedSanitizationPathEvidenceReference,
             $evidence->residualAuditEvidenceReference,
+            BackupResidualOutcome::BACKUP_RESIDUAL_PENDING,
             true,
             true,
             true,
