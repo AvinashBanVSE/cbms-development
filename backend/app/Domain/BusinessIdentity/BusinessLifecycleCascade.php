@@ -16,6 +16,68 @@ use InvalidArgumentException;
 final class BusinessLifecycleCascade
 {
     /**
+     * Plan closure of one Distributor or Shop without changing its Parent or any counterparty.
+     * Pending requests retain their independent decision and expiry lifecycle.
+     *
+     * @param  list<mixed>  $mappings
+     */
+    public static function closeUnit(
+        BusinessLifecycleEntityVersion $unit,
+        array $mappings,
+        CanonicalIdentifier $operationId,
+        string $actorReference,
+        string $reason,
+        ?string $approvalReference,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessLifecycleClosurePlan {
+        if (! $unit->kind->isUnit() || ! $unit->state->permits(BusinessState::Closed)) {
+            throw new InvalidArgumentException('Business unit closure is not permitted.');
+        }
+        self::requireOperationEvidence($actorReference, $reason, $operationId);
+
+        $transition = new BusinessLifecycleTransition(
+            $unit->id,
+            $unit->kind,
+            $unit->state,
+            BusinessState::Closed,
+            $unit->version,
+            $operationId,
+        );
+        $seen = [];
+        $mappingTransitions = [];
+        foreach ($mappings as $mapping) {
+            if (! $mapping instanceof BusinessMappingRecord || isset($seen[$mapping->id->value]) ||
+                ($mapping->pair->distributorId->value !== $unit->id->value &&
+                    $mapping->pair->shopId->value !== $unit->id->value)) {
+                throw new InvalidArgumentException('Closure mapping set is invalid or unrelated to the exact unit.');
+            }
+            $seen[$mapping->id->value] = true;
+            if ($mapping->state !== BusinessMappingState::Active) {
+                continue;
+            }
+            $mappingTransitions[] = new BusinessMappingTransitionPlan(
+                $mapping->id,
+                BusinessMappingState::Active,
+                BusinessMappingState::Deactivated,
+                $mapping->version,
+                CanonicalIdentifier::generate(),
+                $actorReference,
+                $reason,
+                $effectiveAt,
+            );
+        }
+
+        return new BusinessLifecycleClosurePlan(
+            $transition,
+            $mappingTransitions,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
+    }
+
+    /**
      * @param  list<mixed>  $children
      * @param  list<mixed>  $mappings
      */

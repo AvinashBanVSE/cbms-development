@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
+use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
@@ -471,6 +472,52 @@ final class BusinessMappingPersistenceTest extends TestCase
             self::assertSame(0, DB::table('business_lifecycle_cascade_snapshots')
                 ->where('operation_id', $plan->snapshot->operationId->value)->count());
         }
+    }
+
+    public function test_unit_closure_deactivates_active_mapping_atomically_without_closing_parent_or_counterparty(): void
+    {
+        [$distributorId, $shopId] = $this->activePair();
+        $mappingId = $this->insertMapping($distributorId, $shopId, $distributorId, $shopId);
+        $mappingOperationId = $this->id();
+        DB::table('business_mappings')->where('id', $mappingId)->update([
+            'state' => 'Active',
+            'version' => 2,
+            'lifecycle_operation_id' => $mappingOperationId,
+            'lifecycle_actor' => 'test:authorized-recipient',
+            'lifecycle_reason' => 'Recipient accepted',
+            'lifecycle_effective_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $entityRow = DB::table('business_entities')->where('id', $distributorId)->first();
+        $mappingRow = DB::table('business_mappings')->where('id', $mappingId)->first();
+        self::assertNotNull($entityRow);
+        self::assertNotNull($mappingRow);
+        $unit = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor, BusinessState::Active, 2,
+            CanonicalIdentifier::fromString($entityRow->parent_organization_id),
+            CanonicalIdentifier::fromString($entityRow->lifecycle_operation_id),
+        );
+        $mapping = new BusinessMappingRecord(
+            CanonicalIdentifier::fromString($mappingId),
+            BusinessMappingPair::from(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                CanonicalIdentifier::fromString($shopId), BusinessKind::Shop),
+            CanonicalIdentifier::fromString($distributorId), CanonicalIdentifier::fromString($shopId),
+            BusinessMappingState::Active, new DateTimeImmutable($mappingRow->expires_at), 2,
+            CanonicalIdentifier::fromString($mappingOperationId),
+        );
+        $plan = BusinessLifecycleCascade::closeUnit(
+            $unit, [$mapping], CanonicalIdentifier::generate(), 'test:authorized-lifecycle-actor',
+            'Authorized Distributor closure', 'test:approved-closure', new DateTimeImmutable('2026-12-31T12:00:00Z'),
+        );
+
+        DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $shopId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $entityRow->parent_organization_id)->value('state'));
+        self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertNull(DB::table('business_mappings')->where('id', $mappingId)->value('parent_causation_operation_id'));
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
