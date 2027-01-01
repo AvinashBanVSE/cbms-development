@@ -12,6 +12,7 @@ use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
+use App\Domain\BusinessIdentity\BusinessLifecycleOrganizationClosurePlan;
 use App\Domain\BusinessIdentity\BusinessLifecycleRestorationPlan;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Domain\BusinessRelationships\BusinessMappingAction;
@@ -611,6 +612,39 @@ final class BusinessMappingPersistenceTest extends TestCase
             new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        $incomplete = new BusinessLifecycleOrganizationClosurePlan(
+            $plan->transition,
+            [
+                $children[0],
+                new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($shopId), BusinessKind::Shop,
+                    BusinessState::Active, 2, CanonicalIdentifier::fromString($parentId),
+                    CanonicalIdentifier::fromString($childOperations[$shopId])),
+            ],
+            $plan->actorReference,
+            $plan->reason,
+            $plan->approvalReference,
+            $plan->effectiveAt,
+        );
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($incomplete));
+            self::fail('An Organization closure plan with an open child was accepted.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
+        }
+
+        try {
+            DB::transaction(function () use ($plan): void {
+                (new BusinessLifecycleOrganizationClosureWriter)->apply($plan);
+                throw new RuntimeException('Simulated failure after Organization closure.');
+            });
+            self::fail('Organization closure transaction failure was swallowed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after Organization closure.', $exception->getMessage());
+        }
+        self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        self::assertSame(0, DB::table('business_lifecycle_history')->where('operation_id', $plan->transition->operationId->value)->count());
+
         DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($plan));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
@@ -623,6 +657,14 @@ final class BusinessMappingPersistenceTest extends TestCase
             ->value('lifecycle_operation_id'));
         self::assertSame($childOperations[$shopId], DB::table('business_entities')->where('id', $shopId)
             ->value('lifecycle_operation_id'));
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleOrganizationClosureWriter)->apply($plan));
+            self::fail('A stale Organization closure was accepted twice.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame(1, DB::table('business_lifecycle_history')
+                ->where('operation_id', $plan->transition->operationId->value)->count());
+        }
     }
 
     public function test_opposite_request_direction_cannot_bypass_live_pair_uniqueness(): void
