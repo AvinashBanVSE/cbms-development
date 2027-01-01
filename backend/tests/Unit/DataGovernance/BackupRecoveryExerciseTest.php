@@ -84,6 +84,18 @@ final class BackupRecoveryExerciseTest extends TestCase
         }
     }
 
+    public function test_exercise_cannot_use_an_expired_backup_manifest(): void
+    {
+        $source = $this->verifiedManifestWithExpiry(new DateTimeImmutable('2026-02-01T00:00:00Z'));
+
+        try {
+            $this->record($source, 1800, 14400, 3600, 28800, true, true, true, true, true, true);
+            self::fail('A recovery exercise over an expired backup was recorded as evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup recovery exercise source is not qualified.', $exception->getMessage());
+        }
+    }
+
     public function test_objectives_must_be_reviewed_approved_and_bound_to_source_scope(): void
     {
         $source = $this->verifiedManifest();
@@ -201,6 +213,20 @@ final class BackupRecoveryExerciseTest extends TestCase
             CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
             ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
             new DateTimeImmutable('2026-01-02T00:00:00Z'), null, 'hold-evidence:ref',
+            new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true),
+        );
+
+        return $manifest->withVerification(new BackupRecoveryManifestVerification(
+            CanonicalIdentifier::generate(), $manifest->fingerprint(), new DateTimeImmutable('2026-01-03T00:00:00Z'), true,
+        ));
+    }
+
+    private function verifiedManifestWithExpiry(DateTimeImmutable $expiresAt): BackupRecoveryManifest
+    {
+        $manifest = new BackupRecoveryManifest(
+            CanonicalIdentifier::generate(), 'scope:application', new DateTimeImmutable('2026-01-01T00:00:00Z'),
+            ['base:1'], 'format:v2', 'key:v2', 'sha256:digest', 'location:registered',
+            new DateTimeImmutable('2026-01-02T00:00:00Z'), $expiresAt, 'hold-evidence:ref',
             new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true),
         );
 
