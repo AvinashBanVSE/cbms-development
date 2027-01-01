@@ -61,15 +61,6 @@ final readonly class PermanentRecordDisposalPlan
             $currentPolicyVersionReferences,
             $revalidationEvidenceReferences,
         ] as $references) {
-            if (! array_is_list($references) || count(array_unique($references)) !== count($references)) {
-                throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
-            }
-            foreach ($references as $reference) {
-                if (! is_string($reference)
-                    || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
-                    throw new InvalidArgumentException('Permanent record disposal plan references are unavailable.');
-                }
-            }
             $sorted = $references;
             sort($sorted, SORT_STRING);
             if ($sorted !== $references) {
@@ -117,7 +108,8 @@ final readonly class PermanentRecordDisposalPlan
                 throw new InvalidArgumentException('Permanent record disposal is not eligible.');
             }
         }
-        if (! in_array($scope->context, $purpose->contexts, true)
+        if ($purpose->policyCode === null
+            || ! in_array($scope->context, $purpose->contexts, true)
             || ! DisposalEligibility::eligible($purpose, $disposalEvidence)) {
             throw new InvalidArgumentException('Permanent record disposal is not eligible.');
         }
@@ -198,6 +190,27 @@ final readonly class PermanentRecordDisposalPlan
             $this->mandatoryAuditEvidenceReference,
             $this->disposalEvidenceFingerprint,
             $this->evaluatedAt->format('Y-m-d\\TH:i:s.uP'),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    /** Stable immutable selection identity, excluding refreshed evaluation evidence and timestamps. */
+    public function selectionFingerprint(): string
+    {
+        return hash('sha256', json_encode([
+            $this->operationId->value,
+            $this->scope->key(),
+            $this->targetReference,
+            $this->expectedTargetVersion,
+            $this->recordPurposeCode,
+            $this->policyCode,
+            $this->reasonReference,
+            $this->sourceCutoff->format('Y-m-d\\TH:i:s.uP'),
+            $this->copyInventoryFingerprint,
+            $this->copyInventoryReferences,
+            $this->dependencyReferences,
+            $this->estimatedRecordCount,
+            $this->estimatedBytes,
+            $this->currentPolicyVersionReferences,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

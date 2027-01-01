@@ -22,7 +22,7 @@ final class PermanentRecordDisposalWorkRegistration
             GovernanceWorkKind::PermanentDisposal,
             $plan->scope,
             null,
-            $plan->fingerprint(),
+            $plan->selectionFingerprint(),
             $authorityEvidenceReference,
             [
                 'record_purpose:'.$plan->recordPurposeCode,
