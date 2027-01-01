@@ -278,6 +278,27 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             'expires_at' => now()->addDay(),
             'created_at' => now(),
         ]);
+        $existingSubjectAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $existingSubjectAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $existingSubjectAttempt->value,
+            'fingerprint' => hash('sha256', $existingSubjectAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        DB::table('capacity_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'pool_key' => 'users.addon-test.pool',
+            'subject_key' => 'organization:addon-test',
+            'attempt_id' => $existingSubjectAttempt->value,
+            'state' => 'consumed',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+        ]);
         $attempt = CanonicalIdentifier::generate();
         DB::table('execution_attempts')->insert([
             'id' => $attempt->value,
@@ -298,6 +319,7 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
 
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->where('subject_key', 'organization:addon-test')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
     }
 
