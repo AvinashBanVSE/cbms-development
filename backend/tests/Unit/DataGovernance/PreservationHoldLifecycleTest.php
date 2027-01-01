@@ -25,9 +25,10 @@ final class PreservationHoldLifecycleTest extends TestCase
     {
         $reviewId = CanonicalIdentifier::generate();
         $holdId = CanonicalIdentifier::generate();
+        $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
         $plan = PreservationHoldLifecycle::planReview(
-            $reviewId, $holdId, 4, new \DateTimeImmutable('2026-03-01T00:00:00Z'),
-            new PreservationHoldReviewEvidence(true, true, true, true, true, true),
+            $reviewId, $holdId, 4, $reviewedAt,
+            $this->reviewEvidence($reviewId, $holdId, 4, $reviewedAt, true, true, true, true, true, true),
         );
 
         self::assertSame($reviewId, $plan->reviewId);
@@ -37,10 +38,12 @@ final class PreservationHoldLifecycleTest extends TestCase
 
     public function test_missing_or_unresolved_review_facts_escalate_without_releasing_hold(): void
     {
+        $reviewId = CanonicalIdentifier::generate();
+        $holdId = CanonicalIdentifier::generate();
+        $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
         $plan = PreservationHoldLifecycle::planReview(
-            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2,
-            new \DateTimeImmutable('2026-03-01T00:00:00Z'),
-            new PreservationHoldReviewEvidence(true, true, null, false, true, true),
+            $reviewId, $holdId, 2, $reviewedAt,
+            $this->reviewEvidence($reviewId, $holdId, 2, $reviewedAt, true, true, null, false, true, true),
         );
 
         self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
@@ -48,15 +51,37 @@ final class PreservationHoldLifecycleTest extends TestCase
 
     public function test_review_before_due_date_is_not_accepted_as_required_review(): void
     {
+        $reviewId = CanonicalIdentifier::generate();
+        $holdId = CanonicalIdentifier::generate();
+        $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
         try {
             PreservationHoldLifecycle::planReview(
-                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1,
-                new \DateTimeImmutable('2026-03-01T00:00:00Z'),
-                new PreservationHoldReviewEvidence(true, true, true, true, false, true),
+                $reviewId, $holdId, 1, $reviewedAt,
+                $this->reviewEvidence($reviewId, $holdId, 1, $reviewedAt, true, true, true, true, false, true),
             );
             self::fail('A not-due review was accepted as an effective review operation.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Preservation hold review is not eligible.', $exception->getMessage());
+        }
+    }
+
+    public function test_review_evidence_cannot_be_reused_for_another_review_or_hold_version(): void
+    {
+        $reviewId = CanonicalIdentifier::generate();
+        $holdId = CanonicalIdentifier::generate();
+        $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
+        $evidence = $this->reviewEvidence($reviewId, $holdId, 4, $reviewedAt, true, true, true, true, true, true);
+
+        foreach ([
+            [CanonicalIdentifier::generate(), $holdId, 4, $reviewedAt],
+            [$reviewId, $holdId, 5, $reviewedAt],
+        ] as [$attemptReviewId, $attemptHoldId, $version, $at]) {
+            try {
+                PreservationHoldLifecycle::planReview($attemptReviewId, $attemptHoldId, $version, $at, $evidence);
+                self::fail('Evidence for another preservation hold review was reused.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
         }
     }
 
@@ -245,6 +270,24 @@ final class PreservationHoldLifecycleTest extends TestCase
             $approvalSatisfied,
             $overlappingHoldsReviewed,
             $reason,
+        );
+    }
+
+    private function reviewEvidence(
+        CanonicalIdentifier $reviewId,
+        CanonicalIdentifier $holdId,
+        int $version,
+        \DateTimeImmutable $reviewedAt,
+        ?bool $holdActive,
+        ?bool $reviewerAuthority,
+        ?bool $lawfulPurpose,
+        ?bool $scopeReviewed,
+        ?bool $reviewDue,
+        ?bool $auditAvailable,
+    ): PreservationHoldReviewEvidence {
+        return new PreservationHoldReviewEvidence(
+            $reviewId, $holdId, $version, $reviewedAt,
+            $holdActive, $reviewerAuthority, $lawfulPurpose, $scopeReviewed, $reviewDue, $auditAvailable,
         );
     }
 }

@@ -24,7 +24,9 @@ final class PreservationHoldLifecycle
         DateTimeImmutable $reviewedAt,
         PreservationHoldReviewEvidence $evidence,
     ): PreservationHoldReviewPlan {
-        if ($reviewId->value === $holdId->value || $expectedHoldVersion < 1 || $evidence->reviewIsDue === false) {
+        if ($reviewId->value === $holdId->value || $expectedHoldVersion < 1
+            || ! $evidence->appliesTo($reviewId, $holdId, $expectedHoldVersion, $reviewedAt)
+            || $evidence->reviewIsDue === false) {
             throw new InvalidArgumentException('Preservation hold review is not eligible.');
         }
 
