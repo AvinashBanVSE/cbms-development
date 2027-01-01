@@ -27,8 +27,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
         string $accountContextReference,
         string $scopeReference,
         string $affectedEntityReference,
-    ): SupportTicketRoutingEvidence
-    {
+    ): SupportTicketRoutingEvidence {
         if (DB::transactionLevel() < 1) {
             throw new InvalidArgumentException('Support ticket routing requires its owning transaction.');
         }

@@ -13,6 +13,7 @@ use App\Application\Support\SupportParticipantLedger;
 use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportTicketLedger;
 use App\Shared\Identity\CanonicalIdentifier;
+use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -52,7 +53,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
             $ticket, $account->value, 'customer', $organization->value, 'support.ticket',
         ));
         self::assertStringStartsWith('support-membership.sha256:', $membership->membershipEvidenceReference);
-        \App\Shared\Security\SecurityChangeFence::assertHeld();
+        SecurityChangeFence::assertHeld();
     }
 
     public function test_current_customer_unit_association_is_bound_to_the_exact_unit_scope(): void
@@ -101,6 +102,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         $guard = new class implements AuthorityChangeGuard
         {
             public int $calls = 0;
+
             /** @var list<string> */
             public array $participants = [];
 
@@ -114,7 +116,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
                     throw new InvalidArgumentException('Support participant authority binding unavailable.');
                 }
                 $this->participants[] = $after['participant_reference'];
-                \App\Shared\Security\SecurityChangeFence::assertHeld();
+                SecurityChangeFence::assertHeld();
             }
         };
         $participant = CanonicalIdentifier::generate();
@@ -141,7 +143,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         $fenceObservedAtParticipantQuery = false;
         DB::listen(static function (QueryExecuted $query) use (&$observingParticipantQuery, &$fenceObservedAtParticipantQuery): void {
             if ($observingParticipantQuery && str_contains($query->sql, 'support_ticket_participants')) {
-                \App\Shared\Security\SecurityChangeFence::assertHeld();
+                SecurityChangeFence::assertHeld();
                 $fenceObservedAtParticipantQuery = true;
             }
         });
@@ -162,6 +164,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
         $guard = new class implements AuthorityChangeGuard
         {
             public int $calls = 0;
+
             /** @var list<string> */
             public array $scopes = [];
 
@@ -175,7 +178,7 @@ final class DatabaseSupportParticipantMembershipResolverTest extends TestCase
                     throw new InvalidArgumentException('Support unit participant authority binding unavailable.');
                 }
                 $this->scopes[] = $after['scope_reference'];
-                \App\Shared\Security\SecurityChangeFence::assertHeld();
+                SecurityChangeFence::assertHeld();
             }
         };
         $participant = CanonicalIdentifier::generate();

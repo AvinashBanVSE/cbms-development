@@ -605,8 +605,7 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
         string $accountContextReference,
         string $scopeReference,
         string $affectedEntityReference,
-    ): SupportTicketRoutingEvidence
-    {
+    ): SupportTicketRoutingEvidence {
         preg_match('/([0-9]+)$/D', $affectedEntityReference, $matches);
         $provider = $this->providerOverride ?? 'provider-'.($matches[1] ?? 'fixture');
 
