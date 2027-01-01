@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\DataGovernance;
 
 use App\Application\DataGovernance\ArchiveSegmentContentReader;
+use App\Application\DataGovernance\ArchiveSegmentRetrievalEvidence;
 use App\Application\DataGovernance\VerifiedArchiveSegmentRetrieval;
+use App\Application\DataGovernance\VerifiedArchiveSegmentRetrievalResult;
 use App\Application\Storage\ObjectStorageAccessRequest;
 use App\Application\Storage\ObjectStorageLogicalReference;
 use App\Application\Storage\ObjectStorageReference;
@@ -25,11 +27,19 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         $manifest = $this->verifiedManifest();
         $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
         $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
-        $content = (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
-            $manifest, 'segment:records-1', $this->access($reference), 'authorized archive read',
+        $access = $this->access($reference);
+        $operationId = CanonicalIdentifier::generate();
+        $result = (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
+            $manifest, 'segment:records-1', $access, 'authorized archive read', $operationId,
+            $this->evidence($manifest, 'segment:records-1', $access, $operationId),
         );
 
         self::assertSame(1, $reader->calls);
+        self::assertInstanceOf(VerifiedArchiveSegmentRetrievalResult::class, $result);
+        self::assertSame($operationId, $result->evidence->retrievalOperationId);
+        self::assertSame($manifest->fingerprint(), $result->evidence->manifestFingerprint);
+        self::assertSame('audit:archive-read-1', $result->evidence->mandatoryAuditEvidenceReference);
+        $content = $result->content;
         self::assertSame(hash('sha256', 'archive-data'), $content->sha256);
         self::assertSame('archive-data', stream_get_contents($content->stream));
         fclose($content->stream);
@@ -41,18 +51,26 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
         $retrieval = new VerifiedArchiveSegmentRetrieval($reader);
         $manifest = $this->manifest();
+        $access = $this->access($reference);
+        $operationId = CanonicalIdentifier::generate();
 
         try {
-            $retrieval->retrieve($manifest, 'segment:records-1', $this->access($reference), 'reason');
+            $retrieval->retrieve(
+                $manifest, 'segment:records-1', $access, 'reason', $operationId,
+                $this->evidence($manifest, 'segment:records-1', $access, $operationId),
+            );
             self::fail('An unverified archive was retrieved.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Verified archive retrieval is unavailable.', $exception->getMessage());
         }
 
         $verified = $this->verifiedManifest();
+        $otherAccess = $this->access(ObjectStorageReference::fromStrings('archive', 'other-object'));
+        $operationId = CanonicalIdentifier::generate();
         try {
             $retrieval->retrieve(
-                $verified, 'segment:records-1', $this->access(ObjectStorageReference::fromStrings('archive', 'other-object')), 'reason',
+                $verified, 'segment:records-1', $otherAccess, 'reason', $operationId,
+                $this->evidence($verified, 'segment:records-1', $otherAccess, $operationId),
             );
             self::fail('An unrelated object reference was retrieved.');
         } catch (InvalidArgumentException $exception) {
@@ -67,20 +85,55 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
 
         try {
+            $manifest = $this->verifiedManifest();
+            $access = new ObjectStorageAccessRequest(
+                $reference,
+                CanonicalIdentifier::generate(),
+                CanonicalIdentifier::generate(),
+                'customer_export',
+            );
+            $operationId = CanonicalIdentifier::generate();
             (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
-                $this->verifiedManifest(),
-                'segment:records-1',
-                new ObjectStorageAccessRequest(
-                    $reference,
-                    CanonicalIdentifier::generate(),
-                    CanonicalIdentifier::generate(),
-                    'customer_export',
-                ),
-                'reason',
+                $manifest, 'segment:records-1', $access, 'reason', $operationId,
+                $this->evidence($manifest, 'segment:records-1', $access, $operationId),
             );
             self::fail('Archive content was retrieved under a non-archive purpose.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Verified archive retrieval is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $reader->calls);
+    }
+
+    public function test_retrieval_requires_current_exact_authorization_and_audit_evidence(): void
+    {
+        $manifest = $this->verifiedManifest();
+        $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $access = $this->access($reference);
+        $operationId = CanonicalIdentifier::generate();
+        $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
+        $retrieval = new VerifiedArchiveSegmentRetrieval($reader);
+
+        foreach ([
+            $this->evidence($manifest, 'segment:records-1', $access, $operationId, authorizedReadSucceeded: null),
+            $this->evidence($manifest, 'segment:records-1', $access, $operationId, auditReference: null),
+            $this->evidence($manifest, 'segment:records-1', $access, $operationId, auditReference: 'unsafe reference'),
+            $this->evidence(
+                $manifest, 'segment:records-1', $access, CanonicalIdentifier::generate(),
+            ),
+            $this->evidence(
+                $manifest, 'segment:records-1', $access, $operationId,
+                retrievedAt: new DateTimeImmutable('2026-01-02T00:00:00Z'),
+            ),
+        ] as $evidence) {
+            try {
+                $retrieval->retrieve(
+                    $manifest, 'segment:records-1', $access, 'reason', $operationId, $evidence,
+                );
+                self::fail('Unbound archive retrieval authorization or audit evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Verified archive retrieval evidence is unavailable.', $exception->getMessage());
+            }
         }
 
         self::assertSame(0, $reader->calls);
@@ -97,8 +150,12 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
         ] as $invalidContent) {
             $reader = new FakeArchiveSegmentContentReader($invalidContent);
             try {
+                $access = $this->access($reference);
+                $operationId = CanonicalIdentifier::generate();
+                $manifest = $this->verifiedManifest();
                 (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
-                    $manifest, 'segment:records-1', $this->access($reference), 'reason',
+                    $manifest, 'segment:records-1', $access, 'reason', $operationId,
+                    $this->evidence($manifest, 'segment:records-1', $access, $operationId),
                 );
                 self::fail('Mismatched archive segment content was returned.');
             } catch (InvalidArgumentException $exception) {
@@ -112,9 +169,13 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
     {
         $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
         $reader = new FakeArchiveSegmentContentReader($this->content($reference, 1, 'archive-data'));
+        $manifest = $this->verifiedManifest();
+        $access = $this->access($reference);
+        $operationId = CanonicalIdentifier::generate();
         try {
             (new VerifiedArchiveSegmentRetrieval($reader))->retrieve(
-                $this->verifiedManifest(), 'segment:missing', $this->access($reference), 'reason',
+                $manifest, 'segment:missing', $access, 'reason', $operationId,
+                $this->evidence($manifest, 'segment:missing', $access, $operationId),
             );
             self::fail('Missing manifest segment was retrieved.');
         } catch (InvalidArgumentException $exception) {
@@ -151,6 +212,28 @@ final class VerifiedArchiveSegmentRetrievalTest extends TestCase
     {
         return new ObjectStorageAccessRequest(
             $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'archive_read',
+        );
+    }
+
+    private function evidence(
+        ArchiveManifest $manifest,
+        string $segmentId,
+        ObjectStorageAccessRequest $access,
+        CanonicalIdentifier $operationId,
+        ?bool $authorizedReadSucceeded = true,
+        ?string $auditReference = 'audit:archive-read-1',
+        ?DateTimeImmutable $retrievedAt = null,
+    ): ArchiveSegmentRetrievalEvidence {
+        return new ArchiveSegmentRetrievalEvidence(
+            $operationId,
+            $manifest->archiveId,
+            $manifest->fingerprint(),
+            $segmentId,
+            $access->actor,
+            $access->context,
+            $retrievedAt ?? new DateTimeImmutable('2026-01-04T00:00:00Z'),
+            $authorizedReadSucceeded,
+            $auditReference,
         );
     }
 
