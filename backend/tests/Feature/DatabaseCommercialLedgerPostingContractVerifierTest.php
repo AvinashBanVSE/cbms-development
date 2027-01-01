@@ -7,6 +7,10 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialChargebackExecutionDefinition;
+use App\Application\Commercial\CommercialChargebackExecutionOutcomeEvidence;
+use App\Application\Commercial\CommercialChargebackExecutionState;
+use App\Application\Commercial\CommercialChargebackExecutionStore;
 use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialInvoiceDefinition;
 use App\Application\Commercial\CommercialInvoiceResponsibilityContext;
@@ -151,6 +155,35 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         }
     }
 
+    public function test_verifies_exact_reversal_after_successful_full_chargeback_evidence(): void
+    {
+        [$actor, $allocation] = $this->allocatedPayment();
+        $this->registerMapping($actor);
+        $original = $this->postOriginalJournal($actor, $allocation->value);
+        $chargeback = $this->chargeback($actor, $allocation->value, 1500, 'chargeback:ledger-reversal-full');
+        $event = DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$chargeback->value])->first(['created_at']);
+        self::assertNotNull($event);
+        self::assertIsString($event->created_at);
+        $eventAt = CarbonImmutable::parse($event->created_at);
+        $correction = new CommercialLedgerCorrectionDefinition($original, new CommercialLedgerPostingDefinition(
+            'commercial-account:ledger-verifier', 'period:ledger-verifier', 'INR', $chargeback->value,
+            'posting:ledger-verifier:chargeback-reversal', $eventAt, $eventAt, [
+                ['line_reference' => 'payment-allocation.reversal-debit',
+                    'account_reference' => 'ledger:receivable:verifier', 'side' => 'debit', 'amount_minor' => 1500],
+                ['line_reference' => 'payment-allocation.reversal-credit',
+                    'account_reference' => 'ledger:cash:verifier', 'side' => 'credit', 'amount_minor' => 1500],
+            ],
+        ), 'reversal');
+
+        $posted = (new CommercialLedgerStore($this, new DatabaseCommercialLedgerPostingContractVerifier))
+            ->postCorrection($correction, $actor, 'post evidenced full chargeback reversal');
+
+        self::assertSame($original->value, DB::table('commercial_ledger_journals')->where('id', $posted->value)
+            ->value('linked_journal_id'));
+    }
+
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function allocatedPayment(): array
     {
@@ -228,6 +261,29 @@ final class DatabaseCommercialLedgerPostingContractVerifierTest extends TestCase
         ), $actor, 'record ledger verifier refund');
 
         return $refund;
+    }
+
+    private function chargeback(
+        CanonicalIdentifier $actor,
+        string $allocation,
+        int $amount,
+        string $key,
+    ): CanonicalIdentifier {
+        $attemptReference = DB::table('commercial_payment_allocations')->where('id', $allocation)
+            ->value('payment_attempt_id');
+        self::assertIsString($attemptReference);
+        $chargebacks = new CommercialChargebackExecutionStore(
+            $this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier,
+        );
+        $chargeback = $chargebacks->initiate(new CommercialChargebackExecutionDefinition(
+            'main-portal:direct', CanonicalIdentifier::fromString($attemptReference), $amount, 'INR', $key,
+        ), $actor, 'initiate ledger verifier chargeback');
+        $chargebacks->process($chargeback, 1, $actor, 'process ledger verifier chargeback');
+        $chargebacks->recordOutcome($chargeback, 2, new CommercialChargebackExecutionOutcomeEvidence(
+            CommercialChargebackExecutionState::Successful, 'provider:'.$key, $amount, 'INR', 'evidence:'.$key,
+        ), $actor, 'record ledger verifier chargeback');
+
+        return $chargeback;
     }
 
     private function posting(
