@@ -15,10 +15,11 @@ use PHPUnit\Framework\TestCase;
 
 final class CommercialEntitlementCompositionTest extends TestCase
 {
-    private function eligible(string $type, Rule $rule, State $state = State::Effective): CommercialEntitlementEligibility
+    private function eligible(string $type, Rule $rule, State $state = State::Effective,
+        array $controlledValues = []): CommercialEntitlementEligibility
     {
         return new CommercialEntitlementEligibility('feature.test', $state,
-            new CommercialEntitlementDefinition($type, 'unit', 'customer', $rule),
+            new CommercialEntitlementDefinition($type, 'unit', 'customer', $rule, controlledValues: $controlledValues),
             CanonicalIdentifier::generate(), [], 'isolated composition fixture');
     }
 
@@ -27,7 +28,8 @@ final class CommercialEntitlementCompositionTest extends TestCase
         self::assertSame('0.3', $this->eligible('decimal', Rule::Additive)->compose(['base' => '0.1', 'addon' => '0.2']));
         self::assertSame(8, $this->eligible('integer', Rule::Maximum)->compose(['base' => 8, 'addon' => 3]));
         self::assertTrue($this->eligible('boolean', Rule::Boolean)->compose(['base' => true, 'addon' => true]));
-        self::assertSame('basic', $this->eligible('string', Rule::Exclusive)->compose(['base' => 'basic'], ['basic']));
+        self::assertSame('basic', $this->eligible('string', Rule::Exclusive,
+            controlledValues: ['basic'])->compose(['base' => 'basic'], ['basic']));
         self::assertSame(0, $this->eligible('integer', Rule::Replacement)
             ->compose(['override' => 0, 'base' => 5], [], 'override'));
     }
@@ -62,6 +64,21 @@ final class CommercialEntitlementCompositionTest extends TestCase
                 self::assertStringContainsString('entitlement', $error->getMessage());
             }
         }
+    }
+
+    public function test_caller_cannot_expand_the_published_controlled_string_values(): void
+    {
+        $eligibility = $this->eligible('string', Rule::Exclusive, controlledValues: ['basic']);
+
+        try {
+            $eligibility->compose(['base' => 'unpublished'], ['unpublished']);
+            self::fail('Caller-supplied values expanded the published controlled String catalogue.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial entitlement controlled values are unavailable.', $exception->getMessage());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $eligibility->compose(['base' => 'unpublished']);
     }
 
     public function test_catalogue_definition_rejects_composition_rules_incompatible_with_value_type(): void
