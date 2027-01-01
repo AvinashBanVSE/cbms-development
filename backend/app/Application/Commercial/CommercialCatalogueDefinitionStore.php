@@ -751,6 +751,11 @@ final class CommercialCatalogueDefinitionStore
                 || ! in_array($addon->type->value, $product->allowedAddonTypes, true)) {
                 throw new InvalidArgumentException('Commercial add-on Product compatibility is unavailable.');
             }
+            foreach ($addon->capacityBindings as $capacityBinding) {
+                if (! in_array($capacityBinding['capacity_reference'], $product->capacityReferences, true)) {
+                    throw new InvalidArgumentException('Commercial add-on Capacity is unavailable for its compatible Product version.');
+                }
+            }
         }
         foreach ($addon->entitlementBindings as $binding) {
             $encoded = DB::table('commercial_catalogues as catalogues')
