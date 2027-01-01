@@ -171,6 +171,16 @@ final class CommercialChargebackExecutionTest extends TestCase implements Author
         self::assertIsArray($reversals);
         self::assertSame([['type' => 'chargeback', 'reference' => $chargeback->value, 'amount_minor' => 1500]],
             $reversals);
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::CHARGEBACK_SUCCESSFUL)
+            ->whereRaw("payload->>'chargeback_execution_id' = ?", [$chargeback->value])->delete();
+        try {
+            $chargebacks->recordOutcome($chargeback, 1, $evidence, $actor,
+                'reject chargeback replay with missing outcome event');
+            self::fail('A successful chargeback replay concealed its missing outcome event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Successful commercial chargeback event is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_confirmed_chargeback_and_refund_combine_before_full_payment_reversal(): void

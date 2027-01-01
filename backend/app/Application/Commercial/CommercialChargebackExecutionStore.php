@@ -305,14 +305,14 @@ final readonly class CommercialChargebackExecutionStore
                 throw new InvalidArgumentException('Commercial chargeback outcome replay conflicts.');
             }
             if ($evidence->outcome === CommercialChargebackExecutionState::Successful) {
-                $this->assertChargebackSuccessEventIfPresent($chargeback);
+                $this->assertChargebackSuccessEvent($chargeback);
             }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
     }
 
-    private function assertChargebackSuccessEventIfPresent(CanonicalIdentifier $chargeback): void
+    private function assertChargebackSuccessEvent(CanonicalIdentifier $chargeback): void
     {
         $record = DB::table('commercial_chargeback_executions')->where('id', $chargeback->value)->first();
         if ($record === null) {
@@ -329,24 +329,25 @@ final readonly class CommercialChargebackExecutionStore
             throw new InvalidArgumentException('Successful commercial chargeback event is ambiguous.');
         }
         $event = $events->first();
-        if ($events->count() === 1 && $event !== null) {
-            $payload = json_decode($this->stringValue($event->payload,
-                'Successful commercial chargeback event payload'), true, 512, JSON_THROW_ON_ERROR);
-            if ($payload !== [
-                'chargeback_execution_id' => $chargeback->value,
-                'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
-                    'Commercial chargeback payment identity'),
-            ]) {
-                throw new InvalidArgumentException('Successful commercial chargeback event conflicts.');
-            }
+        if ($event === null) {
+            throw new InvalidArgumentException('Successful commercial chargeback event is unavailable.');
         }
-        $this->assertPaymentReversedEventIfPresent(
+        $payload = json_decode($this->stringValue($event->payload,
+            'Successful commercial chargeback event payload'), true, 512, JSON_THROW_ON_ERROR);
+        if ($payload !== [
+            'chargeback_execution_id' => $chargeback->value,
+            'payment_id' => $this->stringValue($this->rowValue($payment, 'id'),
+                'Commercial chargeback payment identity'),
+        ]) {
+            throw new InvalidArgumentException('Successful commercial chargeback event conflicts.');
+        }
+        $this->assertPaymentReversedEvent(
             $this->stringValue($this->rowValue($payment, 'id'), 'Commercial chargeback payment identity'),
             $chargeback,
         );
     }
 
-    private function assertPaymentReversedEventIfPresent(string $paymentId, CanonicalIdentifier $chargeback): void
+    private function assertPaymentReversedEvent(string $paymentId, CanonicalIdentifier $chargeback): void
     {
         $events = DB::table('durable_outbox')->where('owner', 'commercial')
             ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
@@ -355,16 +356,17 @@ final readonly class CommercialChargebackExecutionStore
             throw new InvalidArgumentException('Commercial payment reversal event is ambiguous.');
         }
         $event = $events->first();
-        if ($events->count() === 1 && $event !== null) {
-            $payload = json_decode($this->stringValue($event->payload,
-                'Commercial payment reversal event payload'), true, 512, JSON_THROW_ON_ERROR);
-            if ($payload !== [
-                'payment_id' => $paymentId,
-                'execution_id' => $chargeback->value,
-                'execution_kind' => 'chargeback',
-            ]) {
-                throw new InvalidArgumentException('Commercial payment reversal event conflicts.');
-            }
+        if ($event === null) {
+            throw new InvalidArgumentException('Commercial payment reversal event is unavailable.');
+        }
+        $payload = json_decode($this->stringValue($event->payload,
+            'Commercial payment reversal event payload'), true, 512, JSON_THROW_ON_ERROR);
+        if ($payload !== [
+            'payment_id' => $paymentId,
+            'execution_id' => $chargeback->value,
+            'execution_kind' => 'chargeback',
+        ]) {
+            throw new InvalidArgumentException('Commercial payment reversal event conflicts.');
         }
     }
 

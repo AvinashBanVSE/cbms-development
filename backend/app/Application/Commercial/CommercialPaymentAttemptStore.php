@@ -151,7 +151,7 @@ final readonly class CommercialPaymentAttemptStore
                 }
                 if ($this->isExactRecordedOutcome($row, $expectedRevision, $evidence)) {
                     if ($evidence->outcome === CommercialPaymentAttemptState::Successful) {
-                        $this->assertPaymentSuccessEventIfPresent($attempt);
+                        $this->assertPaymentSuccessEvent($attempt);
                     }
 
                     return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
@@ -297,14 +297,14 @@ final readonly class CommercialPaymentAttemptStore
                 throw new InvalidArgumentException('Commercial payment outcome replay conflicts.');
             }
             if ($evidence->outcome === CommercialPaymentAttemptState::Successful) {
-                $this->assertPaymentSuccessEventIfPresent($attempt);
+                $this->assertPaymentSuccessEvent($attempt);
             }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
     }
 
-    private function assertPaymentSuccessEventIfPresent(CanonicalIdentifier $attempt): void
+    private function assertPaymentSuccessEvent(CanonicalIdentifier $attempt): void
     {
         $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
         if ($payment === null) {
@@ -317,17 +317,18 @@ final readonly class CommercialPaymentAttemptStore
             throw new InvalidArgumentException('Successful commercial payment event is ambiguous.');
         }
         $event = $events->first();
-        if ($events->count() === 1 && $event !== null) {
-            $payload = json_decode($this->stringValue($event->payload,
-                'Successful commercial payment event payload'), true, 512, JSON_THROW_ON_ERROR);
-            if ($payload !== [
-                'payment_id' => $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity'),
-                'attempt_id' => $attempt->value,
-                'invoice_id' => $this->stringValue($this->rowValue($payment, 'invoice_id'),
-                    'Commercial payment invoice'),
-            ]) {
-                throw new InvalidArgumentException('Successful commercial payment event conflicts.');
-            }
+        if ($event === null) {
+            throw new InvalidArgumentException('Successful commercial payment event is unavailable.');
+        }
+        $payload = json_decode($this->stringValue($event->payload,
+            'Successful commercial payment event payload'), true, 512, JSON_THROW_ON_ERROR);
+        if ($payload !== [
+            'payment_id' => $this->stringValue($this->rowValue($payment, 'id'), 'Commercial payment identity'),
+            'attempt_id' => $attempt->value,
+            'invoice_id' => $this->stringValue($this->rowValue($payment, 'invoice_id'),
+                'Commercial payment invoice'),
+        ]) {
+            throw new InvalidArgumentException('Successful commercial payment event conflicts.');
         }
     }
 

@@ -113,6 +113,15 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
             ->whereRaw("payload->>'payout_id' = ?", [$payout->value])->count());
         self::assertSame(CommercialPayoutState::Successful->value, $payouts->snapshot($payout)['state']);
         self::assertSame(3, DB::table('commercial_payout_history')->where('payout_id', $payout->value)->count());
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYOUT_SUCCESSFUL)
+            ->whereRaw("payload->>'payout_id' = ?", [$payout->value])->delete();
+        try {
+            $payouts->recordOutcome($payout, 2, $evidence, $actor, 'reject payout replay with missing event');
+            self::fail('A successful payout replay concealed its missing durable event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Successful commercial payout event is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_equal_totals_cannot_redirect_payout_or_reuse_provider_execution(): void

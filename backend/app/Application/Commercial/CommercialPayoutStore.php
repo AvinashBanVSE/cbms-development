@@ -308,14 +308,14 @@ final readonly class CommercialPayoutStore
                 throw new InvalidArgumentException('Commercial payout outcome replay conflicts.');
             }
             if ($evidence->outcome === CommercialPayoutState::Successful) {
-                $this->assertPayoutSuccessEventIfPresent($payout);
+                $this->assertPayoutSuccessEvent($payout);
             }
 
             return $this->authorizeRecordedOutcomeReplay($row, $expectedRevision, $evidence, $actor, $reason);
         }, 3);
     }
 
-    private function assertPayoutSuccessEventIfPresent(CanonicalIdentifier $payout): void
+    private function assertPayoutSuccessEvent(CanonicalIdentifier $payout): void
     {
         $events = DB::table('durable_outbox')->where('owner', 'commercial')
             ->where('event', CommercialEventContracts::PAYOUT_SUCCESSFUL)
@@ -324,12 +324,13 @@ final readonly class CommercialPayoutStore
             throw new InvalidArgumentException('Successful commercial payout event is ambiguous.');
         }
         $event = $events->first();
-        if ($events->count() === 1 && $event !== null) {
-            $payload = json_decode($this->stringValue($event->payload,
-                'Successful commercial payout event payload'), true, 512, JSON_THROW_ON_ERROR);
-            if ($payload !== ['payout_id' => $payout->value]) {
-                throw new InvalidArgumentException('Successful commercial payout event conflicts.');
-            }
+        if ($event === null) {
+            throw new InvalidArgumentException('Successful commercial payout event is unavailable.');
+        }
+        $payload = json_decode($this->stringValue($event->payload,
+            'Successful commercial payout event payload'), true, 512, JSON_THROW_ON_ERROR);
+        if ($payload !== ['payout_id' => $payout->value]) {
+            throw new InvalidArgumentException('Successful commercial payout event conflicts.');
         }
     }
 
