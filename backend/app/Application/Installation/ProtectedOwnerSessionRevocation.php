@@ -30,6 +30,10 @@ final readonly class ProtectedOwnerSessionRevocation
     /** Return the durable execution outcome key, preserving idempotent replay semantics. */
     public function revoke(CanonicalIdentifier $target, string $requestKey, string $reason): string
     {
+        if (preg_match('//u', $requestKey) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1
+            || preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
+            throw new InvalidArgumentException('Protected session revocation unavailable.');
+        }
         $requestKey = trim($requestKey);
         $reason = trim($reason);
         if ($requestKey === '' || mb_strlen($requestKey) > 150 || $reason === '' || mb_strlen($reason) > 500) {

@@ -109,6 +109,23 @@ final class ProviderConfigurationPersistenceTest extends TestCase implements Aut
             ->where('id', $route->value)->update(['updated_at' => now()]));
     }
 
+    public function test_provider_configuration_rejects_malformed_or_control_bearing_audit_reasons_before_persistence(): void
+    {
+        $owner = $this->mainOwner();
+        $actor = CanonicalIdentifier::generate();
+        $store = new ProviderConfigurationStore($this, $this->adapters());
+
+        foreach (["invalid\xFFreason", "invalid\nreason", "invalid\x7Freason"] as $reason) {
+            $this->expectInvalid(fn () => $store->registerDraft(
+                $this->providerDefinition($owner), $actor, $reason,
+            ));
+        }
+
+        self::assertSame(0, DB::table('communication_provider_configurations')->count());
+        self::assertSame(0, DB::table('communication_provider_configuration_history')->count());
+        self::assertSame([], $this->operations);
+    }
+
     public function test_unregistered_adapters_wrong_relationships_and_unsafe_details_are_denied(): void
     {
         $owner = $this->mainOwner();
