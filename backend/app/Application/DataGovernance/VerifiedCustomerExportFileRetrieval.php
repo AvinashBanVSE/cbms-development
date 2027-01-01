@@ -50,16 +50,16 @@ final readonly class VerifiedCustomerExportFileRetrieval
         }
 
         $content = $this->content->read($access, 'customer export file download');
-        if ($content->reference->key() !== $file->objectReferenceForAuthorizedRetrieval()->key()
-            || $content->version !== $file->objectVersion
-            || $content->contentLength !== $file->contentLength
-            || ! hash_equals($file->sha256, $content->sha256)) {
-            if (is_resource($content->stream)) {
-                fclose($content->stream);
-            }
-            throw new InvalidArgumentException('Customer export file integrity mismatch.');
+        try {
+            return ArchiveStoredContentVerifier::verify(
+                $content,
+                $file->objectReferenceForAuthorizedRetrieval(),
+                $file->objectVersion,
+                $file->contentLength,
+                $file->sha256,
+            );
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('Customer export file integrity mismatch.', 0, $exception);
         }
-
-        return $content;
     }
 }

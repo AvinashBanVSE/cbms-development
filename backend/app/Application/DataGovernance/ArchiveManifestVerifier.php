@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace App\Application\DataGovernance;
 
-use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Domain\DataGovernance\ArchiveManifest;
 use App\Domain\DataGovernance\ArchiveManifestSegment;
 use App\Domain\DataGovernance\ArchiveManifestVerification;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
-use Throwable;
 
 /**
  * Verifies source evidence and reads every exact segment through current storage authority.
@@ -59,8 +57,17 @@ final readonly class ArchiveManifestVerifier
         foreach ($manifest->segments as $segment) {
             $request = $requestBySegment[$segment->segmentId];
             $content = $this->content->read($request->access, 'archive manifest verification');
-            if (! $this->matchesSegmentBytes($content, $segment)) {
-                throw new InvalidArgumentException('Archive manifest object verification failed.');
+            try {
+                $verifiedContent = ArchiveStoredContentVerifier::verify(
+                    $content,
+                    $segment->storageObjectReference,
+                    $segment->storageObjectVersion,
+                    $segment->contentLength,
+                    $segment->sha256,
+                );
+                fclose($verifiedContent->stream);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('Archive manifest object verification failed.', 0, $exception);
             }
         }
 
@@ -75,46 +82,5 @@ final readonly class ArchiveManifestVerifier
             $evidence->dependenciesResolved === true,
             true,
         ));
-    }
-
-    private function matchesSegmentBytes(ObjectStorageRetrievedContent $content, ArchiveManifestSegment $segment): bool
-    {
-        try {
-            if ($content->reference->key() !== $segment->storageObjectReference->key()
-                || $content->version !== $segment->storageObjectVersion
-                || $content->contentLength !== $segment->contentLength) {
-                return false;
-            }
-
-            $hash = hash_init('sha256');
-            $length = 0;
-            while (! feof($content->stream)) {
-                $chunk = fread($content->stream, 65536);
-                if ($chunk === false || ($chunk === '' && ! feof($content->stream))) {
-                    return false;
-                }
-                if ($chunk === '') {
-                    break;
-                }
-                $chunkLength = strlen($chunk);
-                if ($chunkLength > $segment->contentLength - $length) {
-                    return false;
-                }
-                $length += $chunkLength;
-                hash_update($hash, $chunk);
-            }
-
-            $digest = hash_final($hash);
-
-            return $length === $segment->contentLength
-                && hash_equals($segment->sha256, $digest)
-                && hash_equals($segment->sha256, $content->sha256);
-        } catch (Throwable) {
-            return false;
-        } finally {
-            if (is_resource($content->stream)) {
-                fclose($content->stream);
-            }
-        }
     }
 }
