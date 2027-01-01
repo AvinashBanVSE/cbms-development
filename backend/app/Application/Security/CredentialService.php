@@ -123,7 +123,7 @@ final class CredentialService
             }
             $this->proofs->close($account->value);
             if ($recovery !== null) {
-                SecurityAccounts::fenceUserActivations($account->value);
+                SecurityAccounts::fenceUserActivations($account->value, $flow);
                 $recovery->recordPasswordRecovery($account, $flow);
             }
             if ($purpose !== null) {

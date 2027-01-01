@@ -28,7 +28,10 @@ final class ProtectedConsoleOperationPrerequisitesControllerTest extends TestCas
         $this->app->instance(MainPortalOperationalOverviewContract::class, $overview);
 
         $this->getJson('/api/v1/protected-console/'.$target->value.'/operations/accounts.recover/prerequisites')
-            ->assertOk()->assertJsonPath('operation', 'accounts.recover')->assertJsonPath('state', 'satisfied');
+            ->assertOk()->assertJsonPath('operation', 'accounts.recover')->assertJsonPath('state', 'satisfied')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_prerequisite_route_fails_closed_without_a_prequalified_console_edge(): void

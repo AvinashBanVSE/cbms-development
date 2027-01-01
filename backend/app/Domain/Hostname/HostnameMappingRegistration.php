@@ -18,8 +18,13 @@ final readonly class HostnameMappingRegistration
         public HostnameMappingState $state,
         public int $generation,
         public bool $wasEverActive,
+        public ?CanonicalIdentifier $replacesMappingId = null,
     ) {
-        if ($generation < 1 || ($slot === HostnameMappingSlot::ReplacementCandidate && $state === HostnameMappingState::Active)) {
+        if ($generation < 1 || ($state === HostnameMappingState::Active && ! $wasEverActive) ||
+            ($slot === HostnameMappingSlot::ReplacementCandidate &&
+                ($state === HostnameMappingState::Active || $replacesMappingId === null ||
+                    $replacesMappingId->value === $id->value)) ||
+            ($slot === HostnameMappingSlot::Primary && $replacesMappingId !== null)) {
             throw new InvalidArgumentException('Hostname mapping slot or generation is invalid.');
         }
     }

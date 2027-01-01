@@ -46,7 +46,10 @@ final class MainPortalSessionControllerTest extends TestCase
             'account' => $account->value, 'identity' => $identity->value, 'user_code' => 'AB1234',
             'identifier_kind' => 'email', 'identifier' => 'owner@example.test', 'password' => 'secret',
             'mfa_code' => '123456', 'request_restricted_admission' => true,
-        ])->assertOk()->assertJson(['secret' => 'session-secret']);
+        ])->assertOk()->assertJson(['secret' => 'session-secret'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_restricted_admission_routes_list_and_complete_only_through_the_gateway(): void
@@ -76,11 +79,17 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/restricted-admission/options', [
             'account' => $account->value, 'flow' => $flow->value, 'secret' => 'restricted-flow-secret',
-        ])->assertOk()->assertExactJson(['sessions' => [['id' => $selected->value, 'client' => 'web']]]);
+        ])->assertOk()->assertExactJson(['sessions' => [['id' => $selected->value, 'client' => 'web']]])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/restricted-admission/complete', [
             'account' => $account->value, 'flow' => $flow->value,
             'secret' => 'restricted-flow-secret', 'selected_session' => $selected->value,
-        ])->assertOk()->assertJsonPath('secret', 'session-secret');
+        ])->assertOk()->assertJsonPath('secret', 'session-secret')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_logout_and_own_session_routes_use_the_same_gateway_boundary(): void
@@ -107,10 +116,16 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['status' => 'revoked']);
+        ])->assertOk()->assertExactJson(['status' => 'revoked'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/own', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['sessions' => [['id' => $session->value, 'client' => 'web', 'current' => true]]]);
+        ])->assertOk()->assertExactJson(['sessions' => [['id' => $session->value, 'client' => 'web', 'current' => true]]])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_security_activity_route_uses_the_authenticated_account_projection(): void
@@ -142,7 +157,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/security-activity', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret', 'limit' => 2,
-        ])->assertOk()->assertExactJson(['activity' => $activity]);
+        ])->assertOk()->assertExactJson(['activity' => $activity])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_protected_owner_route_delegates_to_existing_owner_session_boundary(): void
@@ -166,7 +184,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/owner', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['status' => 'owner_verified']);
+        ])->assertOk()->assertExactJson(['status' => 'owner_verified'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_login_route_rejects_requests_without_a_verified_ingress_before_gateway(): void
@@ -213,18 +234,26 @@ final class MainPortalSessionControllerTest extends TestCase
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout-all', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321',
-        ])->assertOk()->assertExactJson(['status' => 'logged_out_all']);
+        ])->assertOk()->assertExactJson(['status' => 'logged_out_all'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout-others', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321',
-        ])->assertOk()->assertExactJson(['status' => 'logged_out_others']);
+        ])->assertOk()->assertExactJson(['status' => 'logged_out_others'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/revoke-own', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321', 'sessions' => [$revoked->value],
         ])->assertOk()->assertExactJson([
             'status' => 'revoked',
             'outcomes' => [['session' => $revoked->value, 'outcome' => 'revoked']],
-        ]);
+        ])->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_suspicious_session_route_requires_confirmation_and_delegates_safe_revocation(): void
@@ -253,7 +282,10 @@ final class MainPortalSessionControllerTest extends TestCase
             'account' => $account->value, 'session' => $current->value,
             'suspicious_session' => $suspicious->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321', 'confirm' => true,
-        ])->assertOk()->assertExactJson(['status' => 'reported', 'revocation' => 'revoked']);
+        ])->assertOk()->assertExactJson(['status' => 'reported', 'revocation' => 'revoked'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
 
         $gateway->expects(self::never())->method('reportSuspicious');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/report-suspicious', [

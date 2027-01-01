@@ -13,9 +13,12 @@ use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
-use App\Application\Support\SupportTicketLedger;
+use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketImpact;
+use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketPriority;
+use App\Application\Support\SupportTicketRoutingEvidence;
+use App\Application\Support\SupportTicketRoutingResolver;
 use App\Application\Support\SupportTicketState;
 use App\Application\Support\SupportTicketTriageAssessment;
 use App\Application\Support\SupportTicketUrgency;
@@ -29,6 +32,51 @@ use Tests\TestCase;
 final class AuthorizedSupportTicketOperationsTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_provider_own_ticket_preserves_origin_and_routes_to_main_portal_without_relationship_generation(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public array $after = [];
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                SecurityChangeFence::assertHeld();
+                if ($operation === 'support_tickets.create') {
+                    $this->after = $after;
+                }
+            }
+        };
+        $originProvider = 'provider-origin';
+        $mainPortal = 'main-portal-provider-desk';
+        $operations = $this->operations($guard,
+            new SyntheticSupportTicketRoutingResolver($mainPortal, $originProvider, null, SupportTicketContext::Provider));
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        $operations->create(
+            $ticket, 'TKT-000030', 'service_request', 'Provider service request', 'Request review of a provider issue.',
+            'provider-requester', $originProvider, $originProvider, $originProvider,
+            $originProvider, $mainPortal, 'provider-own-ticket-30', $actor, 'route provider-owned ticket',
+        );
+
+        self::assertSame($originProvider, DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('original_provider_reference'));
+        self::assertSame($mainPortal, DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('current_provider_reference'));
+        self::assertSame('provider', DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('support_context_kind'));
+        self::assertNull(DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('provider_relationship_version'));
+        $history = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 1)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('provider', $history['support_context_kind']);
+        self::assertSame($originProvider, $guard->after['original_provider_reference']);
+        self::assertSame($mainPortal, $guard->after['current_provider_reference']);
+        self::assertSame('provider', $guard->after['support_context_kind']);
+        self::assertNull($guard->after['provider_relationship_version']);
+    }
 
     public function test_support_triage_uses_the_normative_matrix_and_persists_authorized_history(): void
     {
@@ -66,10 +114,21 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             SupportTicketImpact::High, SupportTicketUrgency::Low,
         );
         self::assertSame('p3', DB::table('support_tickets')->where('id', $ticket->value)->value('priority'));
+        self::assertSame(4, (int) DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('provider_relationship_version'));
+        self::assertSame('support-requester-eligibility.fixture', DB::table('support_tickets')
+            ->where('id', $ticket->value)->value('requester_eligibility_evidence_reference'));
+        $submitted = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 1)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(4, $submitted['provider_relationship_version']);
+        self::assertSame('support-requester-eligibility.fixture', $submitted['requester_eligibility_evidence_reference']);
         self::assertSame('low', DB::table('support_tickets')->where('id', $ticket->value)->value('urgency'));
         self::assertSame(2, $operations->assessTriage(
             $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
         ));
+        $triageHistory = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 2)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('support-requester-eligibility.fixture', $triageHistory['requester_eligibility_evidence_reference']);
         self::assertSame(2, $operations->assessTriage(
             $ticket, 1, SupportTicketImpact::High, SupportTicketUrgency::Medium, $actor, 'assess reported impact',
         ));
@@ -145,12 +204,45 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         self::assertSame(2, DB::table('support_ticket_history')->where('ticket_id', $securityTicket->value)->count());
     }
 
+    public function test_ticket_creation_rejects_caller_selected_provider_before_authorization_or_write(): void
+    {
+        $guard = new class implements AuthorityChangeGuard
+        {
+            public int $calls = 0;
+
+            public function verify(string $operation, ?CanonicalIdentifier $actor, array $before,
+                array $after, string $reason): void
+            {
+                $this->calls++;
+            }
+        };
+        $operations = $this->operations($guard, new SyntheticSupportTicketRoutingResolver('provider-current'));
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        try {
+            $operations->create(
+                $ticket, 'TKT-ROUTE-01', 'question', 'Question', 'Please advise.',
+                'requester-route', 'account-route', 'organization-route', 'unit-route',
+                'provider-forged', 'provider-forged', 'support-ticket-route-key', $actor,
+                'reject caller selected provider',
+            );
+            self::fail('Ticket creation accepted caller-selected provider routing.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket routing evidence is unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $guard->calls);
+        self::assertFalse(DB::table('support_tickets')->where('id', $ticket->value)->exists());
+    }
+
     public function test_authorized_operations_pass_exact_support_record_binding_to_the_guard(): void
     {
         $guard = new class implements AuthorityChangeGuard
         {
             /** @var array<int,array{operation:string,before:array<string,mixed>,after:array<string,mixed>}> */
             public array $calls = [];
+
             /** @var list<int> */
             public array $transactionLevels = [];
 
@@ -325,8 +417,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         $closed = CanonicalIdentifier::generate();
 
         foreach (
-            [[$cancelled, 'TKT-000021'], [$rejected, 'TKT-000022'], [$closed, 'TKT-000023']]
-            as [$ticket, $reference]
+            [[$cancelled, 'TKT-000021'], [$rejected, 'TKT-000022'], [$closed, 'TKT-000023']] as [$ticket, $reference]
         ) {
             $operations->create(
                 $ticket, $reference, 'question', 'Terminal ticket', 'Details.',
@@ -382,8 +473,10 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         }
     }
 
-    private function operations(AuthorityChangeGuard $guard): AuthorizedSupportTicketOperations
-    {
+    private function operations(
+        AuthorityChangeGuard $guard,
+        ?SupportTicketRoutingResolver $routing = null,
+    ): AuthorizedSupportTicketOperations {
         $events = new EventRegistry;
         SupportNotificationExecutionContracts::register($events);
 
@@ -391,6 +484,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             new SupportTicketLedger,
             $guard,
             new ExecutionTransaction($events),
+            routing: $routing ?? new SyntheticSupportTicketRoutingResolver,
         );
     }
 
@@ -550,5 +644,32 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             'assignment-eligibility.fixture',
             'test-assignment-'.$ticket->value, $actor, 'synthetic eligible Support assignment',
         ));
+    }
+}
+
+/** Synthetic routing facts are confined to operation-level tests. */
+final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutingResolver
+{
+    public function __construct(
+        private readonly ?string $providerOverride = null,
+        private readonly ?string $originalProviderOverride = null,
+        private readonly ?int $providerRelationshipVersion = 4,
+        private readonly SupportTicketContext $ticketContext = SupportTicketContext::Customer,
+    ) {}
+
+    public function resolve(
+        string $requesterReference,
+        string $accountContextReference,
+        string $scopeReference,
+        string $affectedEntityReference,
+    ): SupportTicketRoutingEvidence {
+        preg_match('/([0-9]+)$/D', $affectedEntityReference, $matches);
+        $provider = $this->providerOverride ?? 'provider-'.($matches[1] ?? 'fixture');
+
+        return new SupportTicketRoutingEvidence(
+            $requesterReference, 'support-requester-eligibility.fixture', $accountContextReference,
+            $scopeReference, $affectedEntityReference, $provider,
+            $this->providerRelationshipVersion, $this->originalProviderOverride ?? $provider, $this->ticketContext,
+        );
     }
 }

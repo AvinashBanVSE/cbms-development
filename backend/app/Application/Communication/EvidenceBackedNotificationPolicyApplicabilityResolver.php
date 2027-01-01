@@ -22,6 +22,16 @@ final readonly class EvidenceBackedNotificationPolicyApplicabilityResolver imple
             throw new InvalidArgumentException('Notification policy applicability context is unavailable.');
         }
 
+        // Self is scoped to the policy's exact persisted owner. It does not
+        // follow parent/child relationships or infer membership from a role.
+        if (($policy->configuration->applicability['mode'] ?? null) === 'self') {
+            if ($policy->owner === null) {
+                throw new InvalidArgumentException('Notification policy applicability authority is unavailable.');
+            }
+
+            return $policy->owner->type === $context && $policy->owner->id->value === $contextReference;
+        }
+
         // Selected Entities and Current Snapshot are immutable exact target
         // lists in the effective policy configuration. Neither expands through
         // hierarchy or later membership changes, so exact identity comparison

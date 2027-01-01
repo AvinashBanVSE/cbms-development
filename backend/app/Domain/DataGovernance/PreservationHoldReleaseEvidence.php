@@ -13,7 +13,9 @@ final readonly class PreservationHoldReleaseEvidence
         public CanonicalIdentifier $holdId,
         public int $expectedVersion,
         public ?bool $releaseAuthorityVerified,
+        public bool $approvalRequired,
         public ?bool $approvalSatisfied,
+        public ?bool $impactedRecordsReviewed,
         public ?bool $overlappingHoldsReviewed,
         public ?string $reason,
     ) {}

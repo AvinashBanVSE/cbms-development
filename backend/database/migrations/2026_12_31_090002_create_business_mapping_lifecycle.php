@@ -42,7 +42,7 @@ CREATE INDEX e08d_business_mapping_recipient_pending_expiry
 
 CREATE TABLE business_mapping_history (
     operation_id uuid PRIMARY KEY,
-    mapping_id uuid NOT NULL REFERENCES business_mappings(id) ON DELETE RESTRICT,
+    mapping_id uuid NOT NULL,
     prior_state varchar(20),
     next_state varchar(20) NOT NULL,
     version bigint NOT NULL,
@@ -51,6 +51,8 @@ CREATE TABLE business_mapping_history (
     effective_at timestamptz(6) NOT NULL,
     recorded_at timestamptz(6) NOT NULL,
     snapshot jsonb NOT NULL,
+    CONSTRAINT e08d_business_mapping_history_mapping_fk FOREIGN KEY (mapping_id)
+        REFERENCES business_mappings(id) ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT e08d_business_mapping_history_revision UNIQUE (mapping_id, version),
     CONSTRAINT e08d_business_mapping_history_shape CHECK (
         (prior_state IS NULL OR prior_state IN ('Pending', 'Active', 'Rejected', 'Withdrawn', 'Expired', 'Deactivated', 'Terminated')) AND

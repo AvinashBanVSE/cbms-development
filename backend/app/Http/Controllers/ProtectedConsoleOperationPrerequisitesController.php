@@ -17,6 +17,6 @@ final class ProtectedConsoleOperationPrerequisitesController extends Controller
     {
         return response()->json($this->overview->readRegisteredOperationPrerequisites(
             CanonicalIdentifier::fromString($target), $operation,
-        ));
+        ))->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }

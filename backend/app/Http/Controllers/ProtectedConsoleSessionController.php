@@ -30,6 +30,6 @@ final class ProtectedConsoleSessionController extends Controller
 
         return response()->json([
             'attempt' => $this->revocation->revoke(CanonicalIdentifier::fromString($target), $requestKey, $reason),
-        ]);
+        ])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }

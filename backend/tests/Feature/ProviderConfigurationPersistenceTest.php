@@ -166,6 +166,45 @@ final class ProviderConfigurationPersistenceTest extends TestCase implements Aut
         self::assertSame(2, DB::table('communication_provider_configuration_history')->count());
     }
 
+    public function test_normalized_protected_key_names_are_rejected_but_typed_credential_references_are_allowed(): void
+    {
+        $protected = [
+            ['apiKey' => 'not-a-secret-value'],
+            ['APIKey' => 'not-a-secret-value'],
+            ['passwordHash' => 'not-a-secret-value'],
+            ['nested' => [['secretReference' => 'not-a-secret-value']]],
+            ['private-key' => 'not-a-secret-value'],
+            ['authHeader' => 'not-a-secret-value'],
+        ];
+
+        foreach ($protected as $details) {
+            $this->expectInvalid(fn () => ProviderConfigurationDraft::validateSafeDetails($details));
+            self::assertTrue((bool) DB::scalar('SELECT cbms_provider_configuration_contains_protected_key(?::jsonb)',
+                [json_encode($details, JSON_THROW_ON_ERROR)]));
+        }
+
+        $typedReferences = ['credential_reference' => 'vault:email:one', 'credential_generation' => 1];
+        ProviderConfigurationDraft::validateSafeDetails($typedReferences);
+        self::assertFalse((bool) DB::scalar('SELECT cbms_provider_configuration_contains_protected_key(?::jsonb)',
+            [json_encode($typedReferences, JSON_THROW_ON_ERROR)]));
+
+        $owner = $this->mainOwner();
+        $configuration = (new ProviderConfigurationStore($this, $this->adapters()))
+            ->registerDraft($this->providerDefinition($owner), CanonicalIdentifier::generate(), 'register adapter');
+        $this->expectQueryFailure(fn () => DB::table('communication_provider_configuration_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'configuration_id' => $configuration->value,
+            'version' => 2,
+            'action' => 'draft_edited',
+            'from_state' => 'draft',
+            'to_state' => 'draft',
+            'actor_reference' => CanonicalIdentifier::generate()->value,
+            'reason' => 'reject normalized nested secret key',
+            'snapshot' => json_encode(['nested' => ['passwordHash' => 'never persist']], JSON_THROW_ON_ERROR),
+            'recorded_at' => now(),
+        ]));
+    }
+
     public function test_provider_definition_persists_exact_registration_non_applicability(): void
     {
         $owner = $this->mainOwner();

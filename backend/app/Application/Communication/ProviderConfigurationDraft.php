@@ -133,22 +133,49 @@ final readonly class ProviderConfigurationDraft
     /** @param array<array-key,mixed> $value */
     private static function assertSafeValue(array $value): void
     {
-        foreach ($value as $item) {
+        foreach ($value as $key => $item) {
+            if (is_string($key)) {
+                // Keep the application boundary consistent with PostgreSQL's persisted
+                // guard: normalized ASCII lookalikes must not hide protected key names.
+                if (! mb_check_encoding($key, 'UTF-8') || strlen($key) !== mb_strlen($key, 'UTF-8')) {
+                    throw new InvalidArgumentException('Invalid provider configuration detail key.');
+                }
+                if (self::containsProtectedKey($key)) {
+                    throw new InvalidArgumentException('Protected provider material is not accepted in configuration metadata.');
+                }
+            }
             if (is_array($item)) {
                 self::assertSafeValue($item);
             } elseif (! is_string($item) && ! is_int($item) && ! is_bool($item) && $item !== null) {
                 throw new InvalidArgumentException('Invalid provider configuration detail.');
-            } elseif (is_string($item) && preg_match('/[a-z][a-z0-9+.-]*:\/\//i', $item) === 1) {
-                throw new InvalidArgumentException('Provider endpoints are not accepted in configuration metadata.');
+            } elseif (is_string($item)) {
+                if (! mb_check_encoding($item, 'UTF-8')) {
+                    throw new InvalidArgumentException('Invalid provider configuration detail.');
+                }
+                if (preg_match('/[a-z][a-z0-9+.-]*:\/\//i', $item) === 1) {
+                    throw new InvalidArgumentException('Provider endpoints are not accepted in configuration metadata.');
+                }
             }
         }
-        foreach (array_keys($value) as $key) {
-            if (is_string($key) && in_array(strtolower($key), [
-                'access_key', 'api_key', 'authorization', 'bearer', 'client_secret', 'credential',
-                'endpoint', 'password', 'private_key', 'secret', 'token', 'webhook',
-            ], true)) {
-                throw new InvalidArgumentException('Protected provider material is not accepted in configuration metadata.');
+    }
+
+    private static function containsProtectedKey(string $key): bool
+    {
+        $compact = preg_replace('/[^a-zA-Z0-9]+/', '', strtolower($key));
+        if (! is_string($compact)) {
+            return true;
+        }
+        if (in_array($key, ['credential_reference', 'credential_generation'], true)) {
+            return false;
+        }
+
+        foreach (['auth', 'bearer', 'credential', 'endpoint', 'password', 'secret', 'token', 'webhook',
+            'apikey', 'accesskey', 'privatekey'] as $protected) {
+            if (str_contains($compact, $protected)) {
+                return true;
             }
         }
+
+        return false;
     }
 }

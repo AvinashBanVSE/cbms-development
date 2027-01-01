@@ -83,6 +83,15 @@ final class NotificationWorkerClaimCoordinator
                 $query->whereNull('occurrences.valid_until')->orWhere('occurrences.valid_until', '>', $now);
             })
             ->whereColumn('intents.policy_version_id', 'occurrences.policy_version_id')
+            // Digest occurrences require collection membership and per-item
+            // disclosure revalidation; the ordinary intent planner must not
+            // claim them as one-delivery-per-event work.
+            ->whereNotExists(static function ($query): void {
+                $query->select(DB::raw('1'))
+                    ->from('communication_notification_policy_versions as policy_versions')
+                    ->whereColumn('policy_versions.id', 'intents.policy_version_id')
+                    ->whereRaw("policy_versions.configuration->>'timing' = ?", ['digest']);
+            })
             ->whereNotExists(static function ($query): void {
                 $query->select(DB::raw('1'))
                     ->from('communication_notification_intents as other_intents')

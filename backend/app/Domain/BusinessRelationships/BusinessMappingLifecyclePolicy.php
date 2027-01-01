@@ -32,7 +32,8 @@ final class BusinessMappingLifecyclePolicy
         );
         if ($initiator->state !== BusinessState::Active || $recipient->state !== BusinessState::Active ||
             ! $initiator->mappingEligible || ! $recipient->mappingEligible || $expiresAt <= $now ||
-            trim($actorReference) === '' || trim($reason) === '' ||
+            trim($actorReference) === '' || mb_strlen($actorReference, 'UTF-8') > 150 ||
+            trim($reason) === '' || mb_strlen($reason, 'UTF-8') > 500 ||
             BusinessMappingLifecyclePolicy::blocksNewRequest($existingPairStates)) {
             throw new InvalidArgumentException('Mapping request is unavailable for the exact current pair.');
         }
@@ -66,7 +67,7 @@ final class BusinessMappingLifecyclePolicy
         ?CanonicalIdentifier $parentCausationOperationId = null,
     ): BusinessMappingTransitionPlan {
         self::assertExactEndpoints($mapping, $distributor, $shop);
-        if (trim($reason) === '' || $operationId->value === '') {
+        if (trim($reason) === '' || mb_strlen($reason, 'UTF-8') > 500 || $operationId->value === '') {
             throw new InvalidArgumentException('Mapping transition evidence is incomplete.');
         }
 

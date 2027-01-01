@@ -55,7 +55,10 @@ final class MainPortalSessionAdministrationControllerTest extends TestCase
             ->assertJsonMissingPath('secret')
             ->assertJsonMissingPath('reason')
             ->assertJsonMissingPath('password')
-            ->assertJsonMissingPath('mfa_code');
+            ->assertJsonMissingPath('mfa_code')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_view_other_route_binds_exact_selection_and_returns_only_bounded_projection(): void
@@ -99,7 +102,10 @@ final class MainPortalSessionAdministrationControllerTest extends TestCase
         ])->assertOk()->assertExactJson(['sessions' => $projection])
             ->assertJsonMissingPath('secret')
             ->assertJsonMissingPath('password')
-            ->assertJsonMissingPath('mfa_code');
+            ->assertJsonMissingPath('mfa_code')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_revoke_other_route_binds_the_registered_operation_and_returns_bounded_outcomes(): void
@@ -165,7 +171,10 @@ final class MainPortalSessionAdministrationControllerTest extends TestCase
             ]],
         ])->assertJsonMissingPath('secret')
             ->assertJsonMissingPath('password')
-            ->assertJsonMissingPath('mfa_code');
+            ->assertJsonMissingPath('mfa_code')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_bulk_revoke_route_requires_preview_and_binds_the_bulk_operation(): void
@@ -214,7 +223,9 @@ final class MainPortalSessionAdministrationControllerTest extends TestCase
         ])->assertOk()->assertExactJson([
             'attempt' => $result->attempt->value,
             'outcomes' => [],
-        ]);
+        ])->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_route_rejects_incomplete_proof_before_resolving_ingress_or_gateway(): void

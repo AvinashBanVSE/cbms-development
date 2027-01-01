@@ -29,7 +29,10 @@ final class ProtectedConsoleStatusControllerTest extends TestCase
         $this->app->instance(MainPortalOperationalOverviewContract::class, $overview);
 
         $this->getJson('/api/v1/protected-console/'.$target->value.'/status')
-            ->assertOk()->assertJsonPath('installation', 'installed');
+            ->assertOk()->assertJsonPath('installation', 'installed')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_status_route_fails_closed_without_a_prequalified_console_edge(): void

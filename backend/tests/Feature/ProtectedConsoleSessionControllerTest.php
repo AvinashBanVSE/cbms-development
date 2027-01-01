@@ -27,7 +27,10 @@ final class ProtectedConsoleSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/protected-console/'.$target->value.'/sessions/emergency-revoke', [
             'request_key' => 'console-request-01', 'reason' => 'Owner selected emergency revocation',
-        ])->assertOk()->assertExactJson(['attempt' => 'attempt-01']);
+        ])->assertOk()->assertExactJson(['attempt' => 'attempt-01'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_request_attribute_adapter_requires_exact_prequalified_console_authority_and_operation(): void

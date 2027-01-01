@@ -16,6 +16,119 @@ use InvalidArgumentException;
 final class BusinessLifecycleCascade
 {
     /**
+     * Plan closure of one Distributor or Shop without changing its Parent or any counterparty.
+     * Pending requests retain their independent decision and expiry lifecycle.
+     *
+     * @param  list<mixed>  $mappings
+     */
+    public static function closeUnit(
+        BusinessLifecycleEntityVersion $unit,
+        array $mappings,
+        CanonicalIdentifier $operationId,
+        string $actorReference,
+        string $reason,
+        ?string $approvalReference,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessLifecycleClosurePlan {
+        if (! $unit->kind->isUnit() || ! $unit->state->permits(BusinessState::Closed)) {
+            throw new InvalidArgumentException('Business unit closure is not permitted.');
+        }
+        $parentOrganizationId = $unit->parentOrganizationId ?? throw new InvalidArgumentException(
+            'Business unit closure requires its exact structural Parent.',
+        );
+        self::requireOperationEvidence($actorReference, $reason, $operationId);
+
+        $transition = new BusinessLifecycleTransition(
+            $unit->id,
+            $unit->kind,
+            $unit->state,
+            BusinessState::Closed,
+            $unit->version,
+            $operationId,
+        );
+        $seen = [];
+        $mappingTransitions = [];
+        foreach ($mappings as $mapping) {
+            if (! $mapping instanceof BusinessMappingRecord || isset($seen[$mapping->id->value]) ||
+                ($mapping->pair->distributorId->value !== $unit->id->value &&
+                    $mapping->pair->shopId->value !== $unit->id->value)) {
+                throw new InvalidArgumentException('Closure mapping set is invalid or unrelated to the exact unit.');
+            }
+            $seen[$mapping->id->value] = true;
+            if ($mapping->state !== BusinessMappingState::Active) {
+                continue;
+            }
+            $mappingTransitions[] = new BusinessMappingTransitionPlan(
+                $mapping->id,
+                BusinessMappingState::Active,
+                BusinessMappingState::Deactivated,
+                $mapping->version,
+                CanonicalIdentifier::generate(),
+                $actorReference,
+                $reason,
+                $effectiveAt,
+            );
+        }
+
+        return new BusinessLifecycleClosurePlan(
+            $transition,
+            $parentOrganizationId,
+            $mappingTransitions,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
+    }
+
+    /**
+     * Build the exact Organization closure precondition. Every current direct child must already be Closed
+     * by its own operation; this plan never cascades child closure or changes mappings.
+     *
+     * @param  list<mixed>  $children
+     */
+    public static function closeOrganization(
+        BusinessLifecycleEntityVersion $parent,
+        array $children,
+        CanonicalIdentifier $operationId,
+        string $actorReference,
+        string $reason,
+        ?string $approvalReference,
+        DateTimeImmutable $effectiveAt,
+    ): BusinessLifecycleOrganizationClosurePlan {
+        if ($parent->kind !== BusinessKind::Organization || ! $parent->state->permits(BusinessState::Closed)) {
+            throw new InvalidArgumentException('Organization closure is not permitted.');
+        }
+        self::requireOperationEvidence($actorReference, $reason, $operationId);
+
+        $seen = [];
+        foreach ($children as $child) {
+            if (! $child instanceof BusinessLifecycleEntityVersion || ! $child->kind->isUnit() ||
+                $child->parentOrganizationId?->value !== $parent->id->value || $child->state !== BusinessState::Closed ||
+                isset($seen[$child->id->value])) {
+                throw new InvalidArgumentException('Organization closure requires unique individually Closed direct children.');
+            }
+            $seen[$child->id->value] = true;
+        }
+
+        return new BusinessLifecycleOrganizationClosurePlan(
+            new BusinessLifecycleTransition(
+                $parent->id,
+                BusinessKind::Organization,
+                $parent->state,
+                BusinessState::Closed,
+                $parent->version,
+                $operationId,
+            ),
+            $children,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
+    }
+
+    /**
      * @param  list<mixed>  $children
      * @param  list<mixed>  $mappings
      */
@@ -165,15 +278,29 @@ final class BusinessLifecycleCascade
         ?string $actorReference = null,
         ?string $reason = null,
         ?DateTimeImmutable $effectiveAt = null,
+        ?string $approvalReference = null,
     ): BusinessLifecycleRestorationPlan {
         if ($parent->kind !== BusinessKind::Organization ||
             $parent->id->value !== $snapshot->parentOrganizationId->value ||
-            $parent->state !== BusinessState::Active ||
-            $parent->lastLifecycleOperationId?->value !== $restoreOperationId->value ||
-            $parent->version <= $snapshot->parentAppliedVersion ||
-            $restoreOperationId->value === $snapshot->operationId->value) {
-            throw new InvalidArgumentException('Lifecycle restoration does not match an active exact Parent operation.');
+            $parent->state !== $snapshot->parentAppliedState ||
+            $parent->lastLifecycleOperationId?->value !== $snapshot->operationId->value ||
+            $parent->version !== $snapshot->parentAppliedVersion ||
+            ! $parent->state->permits(BusinessState::Active) ||
+            $restoreOperationId->value === $snapshot->operationId->value ||
+            $actorReference === null || trim($actorReference) === '' ||
+            $reason === null || trim($reason) === '' || $effectiveAt === null) {
+            throw new InvalidArgumentException('Lifecycle restoration does not match the exact current Parent operation.');
         }
+
+        $parentTransition = new BusinessLifecycleTransition(
+            $parent->id,
+            $parent->kind,
+            $parent->state,
+            BusinessState::Active,
+            $parent->version,
+            $restoreOperationId,
+            $snapshot->operationId,
+        );
 
         $currentById = [];
         foreach ($currentChildren as $child) {
@@ -211,6 +338,10 @@ final class BusinessLifecycleCascade
                 $snapshot->operationId,
             );
         }
+        $restoredChildStates = [];
+        foreach ($transitions as $transition) {
+            $restoredChildStates[$transition->businessId->value] = $transition->to;
+        }
 
         $mappingById = [];
         foreach ($currentMappings as $mapping) {
@@ -236,6 +367,10 @@ final class BusinessLifecycleCascade
             $mapping = $mappingById[$entry->mappingId->value] ?? null;
             $distributor = $endpointById[$entry->distributorId->value] ?? null;
             $shop = $endpointById[$entry->shopId->value] ?? null;
+            $distributorState = $distributor === null
+                ? null
+                : ($restoredChildStates[$distributor->id->value] ?? $distributor->state);
+            $shopState = $shop === null ? null : ($restoredChildStates[$shop->id->value] ?? $shop->state);
             if ($mapping === null || $distributor === null || $shop === null || $entry->appliedVersion === null ||
                 $entry->appliedOperationId === null || $mapping->state !== $entry->appliedState ||
                 $mapping->version !== $entry->appliedVersion ||
@@ -245,10 +380,8 @@ final class BusinessLifecycleCascade
                 $mapping->pair->shopId->value !== $entry->shopId->value ||
                 $mapping->expiresAt != $entry->expiresAt ||
                 $distributor->kind !== BusinessKind::Distributor || $shop->kind !== BusinessKind::Shop ||
-                $distributor->state !== BusinessState::Active || $shop->state !== BusinessState::Active ||
-                ! $distributor->mappingEligible || ! $shop->mappingEligible ||
-                $actorReference === null || trim($actorReference) === '' ||
-                $reason === null || trim($reason) === '' || $effectiveAt === null) {
+                $distributorState !== BusinessState::Active || $shopState !== BusinessState::Active ||
+                ! $distributor->mappingEligible || ! $shop->mappingEligible) {
                 $preservedMappings[] = $entry;
 
                 continue;
@@ -266,7 +399,18 @@ final class BusinessLifecycleCascade
             );
         }
 
-        return new BusinessLifecycleRestorationPlan($snapshot, $transitions, $preserved, $mappingTransitions, $preservedMappings);
+        return new BusinessLifecycleRestorationPlan(
+            $snapshot,
+            $parentTransition,
+            $transitions,
+            $preserved,
+            $mappingTransitions,
+            $preservedMappings,
+            $actorReference,
+            $reason,
+            $approvalReference,
+            $effectiveAt,
+        );
     }
 
     private static function cascadedState(BusinessState $child, BusinessState $parent): BusinessState

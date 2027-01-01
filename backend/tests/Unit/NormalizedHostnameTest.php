@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use App\Domain\Hostname\NormalizedHostname;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class NormalizedHostnameTest extends TestCase
 {
@@ -38,12 +39,16 @@ final class NormalizedHostnameTest extends TestCase
             '127.0.0.1',
             '[2001:db8::1]',
             "example.\ncom",
+            "\0example.com",
+            "example.com\0",
+            "\nexample.com",
+            "example.com\r",
         ] as $input) {
             try {
                 NormalizedHostname::fromInput($input);
                 self::fail('Invalid hostname input was accepted.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
     }
@@ -54,8 +59,8 @@ final class NormalizedHostnameTest extends TestCase
             try {
                 NormalizedHostname::fromInput($input);
                 self::fail('Malformed hostname input was accepted.');
-            } catch (InvalidArgumentException) {
-                self::assertTrue(true);
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
             }
         }
     }

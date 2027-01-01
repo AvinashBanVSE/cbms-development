@@ -50,6 +50,8 @@ use App\Application\Authorization\RoleGovernance;
 use App\Application\Authorization\RoleOwner;
 use App\Application\Authorization\RoleTemplates;
 use App\Application\Authorization\TemplateSelection;
+use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
+use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
@@ -165,11 +167,13 @@ use App\Application\Security\AdministrativeRecovery;
 use App\Application\Security\AdministrativeRecoveryEffects;
 use App\Application\Security\AdministrativeRecoveryPurpose;
 use App\Application\Security\AdministrativeSessionOperations;
+use App\Application\Security\AuthorizedMobileActivationOperations;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialService;
 use App\Application\Security\DatabaseSessionAdministrationSafeguards;
 use App\Application\Security\DeliveredOtp;
 use App\Application\Security\MandatoryMfaPolicyResolver;
+use App\Application\Security\MobileActivationWriter;
 use App\Application\Security\PasswordPolicy;
 use App\Application\Security\PasswordPolicyResolver;
 use App\Application\Security\RecoveryCommand;
@@ -204,6 +208,9 @@ use App\Application\Security\TotpChallengePolicyResolver;
 use App\Domain\AccountIdentity\AccountState;
 use App\Domain\AccountIdentity\AssociationAction;
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
+use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
+use App\Domain\BusinessIdentity\BusinessState;
 use App\Shared\Configuration\TypedConfiguration;
 use App\Shared\DataGovernance\ClearanceBoundary;
 use App\Shared\DataGovernance\ClearanceContext;
@@ -222,6 +229,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Support\AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier;
 use Tests\TestCase;
 
@@ -3229,6 +3237,77 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
     }
 
+    public function test_account_setup_activation_applies_the_current_context_mandatory_mfa_policy(): void
+    {
+        $organization = $this->business('organization');
+        $account = $this->pendingAccount($organization, designate: false);
+        DB::table('user_masters')->where('id', $account->value)->update(['email_verified' => true]);
+        DB::table('credential_identities')->where('user_id', $account->value)->update([
+            'password_hash' => 'nonfunctional fixture verifier', 'established_at' => now(),
+        ]);
+        app()->instance(MandatoryMfaPolicyResolver::class, new class($organization->id) implements MandatoryMfaPolicyResolver
+        {
+            public function __construct(private readonly CanonicalIdentifier $requiredScope) {}
+
+            public function mandatoryMfa(CanonicalIdentifier $scope): bool
+            {
+                return $scope->value === $this->requiredScope->value;
+            }
+        });
+        $lifecycle = new AccountLifecycle($this->evaluator, $this);
+
+        $this->deny(fn () => $lifecycle->activateAfterSetup($account, 1, 'Fixture activation without required MFA'));
+        $this->assertDatabaseHas('user_masters', ['id' => $account->value, 'state' => 'Pending Verification', 'version' => 1]);
+        DB::table('totp_authenticators')->insert([
+            'user_id' => $account->value, 'encrypted_secret' => 'isolated nonfunctional fixture', 'enrolled_at' => now(),
+        ]);
+
+        self::assertSame(2, $lifecycle->activateAfterSetup($account, 1, 'Fixture activation with required MFA'));
+        $this->assertDatabaseHas('user_masters', ['id' => $account->value, 'state' => 'Active', 'version' => 2]);
+    }
+
+    public function test_mobile_activation_listing_replacement_and_revocation_use_central_permission_and_scope(): void
+    {
+        $organization = $this->business('organization');
+        [$actor, $session] = $this->account($organization);
+        $this->scopeRow($actor, $organization, 'Self');
+        $this->grant($actor, 'devices.activate');
+        $this->grant($actor, 'devices.view');
+        $this->grant($actor, 'devices.replace');
+        $this->grant($actor, 'devices.revoke');
+        $operations = new AuthorizedMobileActivationOperations($this->evaluator, new MobileActivationWriter);
+        $firstOperation = CanonicalIdentifier::generate();
+        $at = CarbonImmutable::now();
+
+        $first = $operations->activate($actor, $session, self::SECRET, 'mobile-installation-one',
+            $firstOperation, 'Activate first Mobile installation', $at);
+        self::assertSame([$first->id->value], array_map(
+            static fn ($activation): string => $activation->id->value,
+            $operations->listCurrent($actor, $session, self::SECRET),
+        ));
+
+        $replacementOperation = CanonicalIdentifier::generate();
+        $replacement = $operations->activate($actor, $session, self::SECRET, 'mobile-installation-two',
+            $replacementOperation, 'Replace Mobile installation', $at->addSecond());
+        self::assertNotSame($first->id->value, $replacement->id->value);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $first->id->value, 'state' => 'Revoked', 'action' => 'Revoked',
+        ]);
+        $this->assertDatabaseHas('user_mobile_activations', [
+            'id' => $replacement->id->value, 'state' => 'Active', 'action' => 'Replaced',
+            'prior_activation_id' => $first->id->value,
+        ]);
+        self::assertSame([$replacement->id->value], array_map(
+            static fn ($activation): string => $activation->id->value,
+            $operations->listCurrent($actor, $session, self::SECRET),
+        ));
+
+        $operations->revoke($actor, $session, self::SECRET, $replacement->id,
+            CanonicalIdentifier::generate(), 'Revoke Mobile installation', $at->addSeconds(2));
+        self::assertSame([], $operations->listCurrent($actor, $session, self::SECRET));
+        self::assertSame(4, DB::table('user_mobile_activation_history')->where('user_id', $actor->account->value)->count());
+    }
+
     public function test_lifecycle_rolls_back_on_safeguard_failure_and_preserves_a_required_designation(): void
     {
         $organization = $this->business('organization');
@@ -5609,30 +5688,44 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
         [, $root, $session] = $this->policyRoot();
         $owner = $this->business('organization');
         $unrelated = $this->business('organization');
+        $unit = $this->business('distributor', $owner);
         $elements = FoundationDataElements::registry();
         $writer = new SensitiveClearanceGovernance($elements);
         $authority = new AuthenticatedDataProtectionChange($this->evaluator,
             new ClearanceManagementCeilings($this->evaluator), $elements, $root, $session, self::SECRET, $this);
-        $issue = function (RoleOwner $organization) use ($writer, $authority, $root): CanonicalIdentifier {
+        $issue = function (RoleOwner $organization, RoleOwner $business) use ($writer, $authority, $root): CanonicalIdentifier {
             [$subject] = $this->account($organization);
             $grant = CanonicalIdentifier::generate();
 
             return $writer->grant($organization, new SensitiveClearanceGrant($grant->value, 'user', $subject->account->value,
-                $organization->id->value, 'normal_sessions', 'sessions.view_other', 'state', $subject->account->value,
+                $business->id->value, 'normal_sessions', 'sessions.view_other', 'state', $subject->account->value,
                 'Active', new \DateTimeImmutable('-1 minute'), null), $root->account, 'Scoped grant', $authority);
         };
-        $affected = $issue($owner);
-        $unaffected = $issue($unrelated);
-        $operation = CanonicalIdentifier::generate()->value;
-        $reconcile = fn () => ClearanceDependencyLifecycle::businessClosed($owner->id, 3, $operation);
-        $this->deny($reconcile);
-        DB::table('business_entities')->where('id', $owner->id->value)->update([
-            'state' => 'Closed', 'version' => 3, 'lifecycle_operation_id' => $operation, 'lifecycle_actor' => 'Fixture',
-            'lifecycle_reason' => 'Close exact Business', 'lifecycle_effective_at' => now(),
-        ]);
-        $reconcile();
+        $affected = $issue($owner, $unit);
+        $unaffected = $issue($unrelated, $unrelated);
+        $unitRow = DB::table('business_entities')->where('id', $unit->id->value)->first();
+        self::assertNotNull($unitRow);
+        $unitVersion = new BusinessLifecycleEntityVersion(
+            $unit->id,
+            BusinessKind::Distributor,
+            BusinessState::Active,
+            2,
+            $owner->id,
+            CanonicalIdentifier::fromString($unitRow->lifecycle_operation_id),
+        );
+        $closure = BusinessLifecycleCascade::closeUnit(
+            $unitVersion,
+            [],
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Close exact Business unit',
+            null,
+            new \DateTimeImmutable,
+        );
+        DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($closure));
         self::assertDatabaseHas('sensitive_clearance_grants', ['id' => $affected->value, 'state' => 'Terminated', 'version' => 2]);
         self::assertDatabaseHas('sensitive_clearance_grants', ['id' => $unaffected->value, 'state' => 'Active', 'version' => 1]);
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $unit->id->value)->value('state'));
         DB::statement('SET CONSTRAINTS clearance_transition_history_required IMMEDIATE');
     }
 

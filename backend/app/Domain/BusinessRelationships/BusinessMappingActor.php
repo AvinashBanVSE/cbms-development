@@ -14,7 +14,7 @@ final readonly class BusinessMappingActor
         public ?CanonicalIdentifier $businessId,
         public string $actorReference,
     ) {
-        if (trim($actorReference) === '') {
+        if (trim($actorReference) === '' || mb_strlen($actorReference, 'UTF-8') > 150) {
             throw new InvalidArgumentException('Mapping actor evidence is incomplete.');
         }
     }

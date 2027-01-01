@@ -57,7 +57,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->integer($data, 'lifetime_minutes', 15),
         );
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $issued->target->value,
             'secret_id' => $issued->secretId,
             'generation' => $issued->generation,
@@ -83,7 +83,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->optionalString($data, 'request_key'),
         );
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $verification->target->value,
             'secret_id' => $verification->secretId,
             'generation' => $verification->generation,
@@ -100,7 +100,7 @@ final class ProtectedConsoleInstallationController extends Controller
         $this->context->operatorReference();
         $status = $this->attempts->status(CanonicalIdentifier::fromString($target));
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $status->target->value,
             'state' => $status->state,
             'generation' => $status->generation,
@@ -125,7 +125,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'request_key'),
         );
 
-        return response()->json(['status' => 'aborted']);
+        return $this->noStoreJson(['status' => 'aborted']);
     }
 
     public function reconcileExpired(Request $request, string $target): JsonResponse
@@ -142,14 +142,14 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'request_key'),
         );
 
-        return response()->json(['status' => 'reconciled']);
+        return $this->noStoreJson(['status' => 'reconciled']);
     }
 
     public function stage(Request $request, string $target): JsonResponse
     {
         [$plan] = $this->prepareStage($request, $target);
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $plan->target->value,
             'secret_id' => $plan->secretId,
             'generation' => $plan->generation,
@@ -167,7 +167,7 @@ final class ProtectedConsoleInstallationController extends Controller
         [$plan, $verification] = $this->prepareStage($request, $target);
         $reconciliation = $this->staging->reconcile($plan, $verification);
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $reconciliation->target->value,
             'secret_id' => $reconciliation->secretId,
             'generation' => $reconciliation->generation,
@@ -183,7 +183,7 @@ final class ProtectedConsoleInstallationController extends Controller
         [$plan] = $this->prepareStage($request, $target);
         $this->ownerSetup->beginForOwnerChannel($plan);
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $plan->target->value,
             'generation' => $plan->generation,
             'credential_mode' => $plan->credentialMode,
@@ -197,7 +197,7 @@ final class ProtectedConsoleInstallationController extends Controller
         [$plan] = $this->prepareStage($request, $target);
         $this->ownerSetup->resumeForOwnerChannel($plan);
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $plan->target->value,
             'generation' => $plan->generation,
             'status' => 'resumed',
@@ -215,7 +215,7 @@ final class ProtectedConsoleInstallationController extends Controller
         $purpose = $this->string($data, 'purpose');
         $this->ownerSetup->reconcileDelivery($plan, $purpose);
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $plan->target->value,
             'generation' => $plan->generation,
             'purpose' => $purpose,
@@ -231,7 +231,7 @@ final class ProtectedConsoleInstallationController extends Controller
         [$plan] = $this->prepareStage($request, $target);
         $status = $this->ownerSetup->status($plan, $this->string($data, 'session'));
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $status->target->value,
             'generation' => $status->generation,
             'mode' => $status->mode,
@@ -257,7 +257,7 @@ final class ProtectedConsoleInstallationController extends Controller
         [$plan] = $this->prepareStage($request, $target);
         $this->ownerSetup->sendOtp($plan, $this->string($data, 'session'), $this->string($data, 'purpose'));
 
-        return response()->json([
+        return $this->noStoreJson([
             'status' => 'accepted',
             'purpose' => $this->string($data, 'purpose'),
             'serving' => false,
@@ -280,7 +280,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'value'),
         );
 
-        return response()->json(['verified' => $verified, 'serving' => false]);
+        return $this->noStoreJson(['verified' => $verified, 'serving' => false]);
     }
 
     /** Establish the permanent credential and privately resume TOTP delivery. */
@@ -297,7 +297,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'password'),
         );
 
-        return response()->json(['status' => 'accepted', 'serving' => false]);
+        return $this->noStoreJson(['status' => 'accepted', 'serving' => false]);
     }
 
     /** Verify the mandatory TOTP enrollment without returning the seed. */
@@ -316,7 +316,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'code'),
         );
 
-        return response()->json(['verified' => $verified, 'serving' => false]);
+        return $this->noStoreJson(['verified' => $verified, 'serving' => false]);
     }
 
     /**
@@ -339,7 +339,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $this->string($data, 'request_key'),
         );
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $admission->target->value,
             'secret_id' => $admission->secretId,
             'generation' => $admission->generation,
@@ -369,7 +369,7 @@ final class ProtectedConsoleInstallationController extends Controller
             $plan, $reconciliation, $admission, $this->string($data, 'request_key'),
         );
 
-        return response()->json([
+        return $this->noStoreJson([
             'target' => $committed->target->value,
             'portal' => $committed->portal->value,
             'owner_account' => $committed->account->value,
@@ -436,6 +436,13 @@ final class ProtectedConsoleInstallationController extends Controller
                 }
             },
         ];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function noStoreJson(array $payload): JsonResponse
+    {
+        return response()->json($payload)
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     private function requirePlatformIngress(Request $request): CanonicalIngress

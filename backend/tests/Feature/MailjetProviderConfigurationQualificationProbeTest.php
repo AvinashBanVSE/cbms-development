@@ -87,6 +87,26 @@ final class MailjetProviderConfigurationQualificationProbeTest extends TestCase
         self::assertCount(1, Http::recorded());
     }
 
+    public function test_large_profile_response_is_streamed_and_only_status_is_used(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['https://api.mailjet.com/v3.1/REST/myprofile' => Http::response(str_repeat('x', 2_000_000), 200)]);
+        $probe = new MailjetProviderConfigurationQualificationProbe(app(Factory::class),
+            new class implements ProviderEmailCredentialResolver
+            {
+                public function resolve(ProviderEmailConnection $connection): ProviderEmailCredential
+                {
+                    return ProviderEmailCredential::mailjet($connection->credentialReference,
+                        $connection->credentialGeneration, 'synthetic-key', 'synthetic-secret');
+                }
+            });
+
+        $observation = $probe->inspect($this->request());
+
+        self::assertSame('qualified', $observation->result->value);
+        self::assertCount(1, Http::recorded());
+    }
+
     private function request(): ProviderConfigurationQualificationRequest
     {
         return new ProviderConfigurationQualificationRequest(

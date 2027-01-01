@@ -17,9 +17,14 @@ final readonly class BusinessLifecycleRestorationPlan
      */
     public function __construct(
         public BusinessLifecycleOperationSnapshot $snapshot,
+        public BusinessLifecycleTransition $parentTransition,
         public array $transitions,
         public array $preservedEntries,
-        public array $mappingTransitions = [],
-        public array $preservedMappings = [],
+        public array $mappingTransitions,
+        public array $preservedMappings,
+        public string $actorReference,
+        public string $reason,
+        public ?string $approvalReference,
+        public \DateTimeImmutable $effectiveAt,
     ) {}
 }

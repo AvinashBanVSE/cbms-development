@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
+use App\Domain\DataGovernance\OffboardingWindowCompletionEvidence;
+use App\Domain\DataGovernance\OffboardingWindowOutcome;
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class OffboardingDownloadWindowTest extends TestCase
+{
+    public function test_window_starts_at_actual_authorized_availability_and_uses_thirty_calendar_days(): void
+    {
+        $readyAt = new DateTimeImmutable('2026-02-01T10:00:00+05:30');
+        $availableAt = new DateTimeImmutable('2026-02-03T14:15:00+05:30');
+        $window = OffboardingDownloadWindow::open(
+            CanonicalIdentifier::generate(), $readyAt, $availableAt, true, true, true,
+        );
+
+        self::assertSame($readyAt, $window->packageReadyAt);
+        self::assertSame($availableAt, $window->availableAt);
+        self::assertSame('2026-03-05T14:15:00+05:30', $window->closesAt->format('Y-m-d\TH:i:sP'));
+    }
+
+    public function test_window_cannot_open_before_verified_package_readiness_or_authorized_availability(): void
+    {
+        $readyAt = new DateTimeImmutable('2026-02-03T00:00:00Z');
+        foreach ([[false, true, true], [true, false, true], [true, true, false]] as [$verified, $authority, $available]) {
+            try {
+                OffboardingDownloadWindow::open(
+                    CanonicalIdentifier::generate(), $readyAt, $readyAt,
+                    $verified, $authority, $available,
+                );
+                self::fail('The offboarding window opened without all required gates.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Offboarding download window is not eligible to open.', $exception->getMessage());
+            }
+        }
+
+        try {
+            OffboardingDownloadWindow::open(
+                CanonicalIdentifier::generate(), $readyAt, $readyAt->modify('-1 second'), true, true, true,
+            );
+            self::fail('The offboarding window opened before package readiness.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Offboarding download window is not eligible to open.', $exception->getMessage());
+        }
+    }
+
+    public function test_elapsed_time_does_not_complete_window_when_access_was_unavailable(): void
+    {
+        $window = $this->window();
+        $outcome = $window->evaluate(
+            $window->closesAt->modify('+1 day'),
+            new OffboardingWindowCompletionEvidence(true, false),
+        );
+
+        self::assertSame(OffboardingWindowOutcome::AccessUnavailable, $outcome);
+    }
+
+    public function test_unverified_package_blocks_completion_and_deadline_is_inclusive(): void
+    {
+        $window = $this->window();
+        self::assertSame(
+            OffboardingWindowOutcome::PackageUnverified,
+            $window->evaluate($window->closesAt, new OffboardingWindowCompletionEvidence(false, true)),
+        );
+        self::assertSame(
+            OffboardingWindowOutcome::NotElapsed,
+            $window->evaluate($window->closesAt->modify('-1 second'), new OffboardingWindowCompletionEvidence(true, true)),
+        );
+        self::assertSame(
+            OffboardingWindowOutcome::CompletedForFurtherEvaluation,
+            $window->evaluate($window->closesAt, new OffboardingWindowCompletionEvidence(true, true)),
+        );
+    }
+
+    private function window(): OffboardingDownloadWindow
+    {
+        $readyAt = new DateTimeImmutable('2026-02-01T00:00:00Z');
+
+        return OffboardingDownloadWindow::open(
+            CanonicalIdentifier::generate(), $readyAt, $readyAt, true, true, true,
+        );
+    }
+}

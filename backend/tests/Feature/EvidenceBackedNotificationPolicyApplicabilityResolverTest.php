@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\RoleOwner;
 use App\Application\Communication\EvidenceBackedNotificationPolicyApplicabilityResolver;
 use App\Application\Communication\NotificationEventDefinitionContract;
 use App\Application\Communication\NotificationEventOccurrence;
@@ -202,6 +203,63 @@ final class EvidenceBackedNotificationPolicyApplicabilityResolverTest extends Te
                 $occurrence->actorReference);
             self::assertFalse($resolver->isApplicable($configured, $outOfScope));
         }
+    }
+
+    public function test_self_applicability_matches_only_the_exact_policy_owner(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $owner = CanonicalIdentifier::generate();
+        $context = ['type' => 'provider', 'reference' => $owner->value];
+        $occurrence = new NotificationEventOccurrence($occurrence->id, $occurrence->definitionId,
+            $occurrence->definitionRevision, $occurrence->code, $occurrence->source, $occurrence->producer,
+            $occurrence->purpose, $occurrence->definition, $context, $occurrence->payload,
+            $occurrence->occurredAt, $occurrence->outcome, $occurrence->relatedRecordReference,
+            $occurrence->actorReference);
+        $configuration = $policy->configuration;
+        $configuration = new NotificationPolicyConfiguration($configuration->eventDefinition,
+            $configuration->eventDefinitionRevision, $configuration->purpose, ['mode' => 'self'],
+            $configuration->governanceMode, $configuration->recipientCapability, $configuration->condition,
+            $configuration->channelCatalogue, $configuration->messageTemplate, $configuration->timing,
+            $configuration->maximumDeliveryRetries);
+        $ownedPolicy = new NotificationPolicyRuntimeSelection($policy->policyId, $policy->versionId,
+            $configuration, $policy->eventDefinition, $policy->policyRevision,
+            $policy->policyVersionRevision, $policy->effectiveGeneration, new RoleOwner('provider', $owner));
+        $resolver = new EvidenceBackedNotificationPolicyApplicabilityResolver;
+
+        self::assertTrue($resolver->isApplicable($ownedPolicy, $occurrence));
+
+        $otherOwnerOccurrence = new NotificationEventOccurrence($occurrence->id, $occurrence->definitionId,
+            $occurrence->definitionRevision, $occurrence->code, $occurrence->source, $occurrence->producer,
+            $occurrence->purpose, $occurrence->definition, ['type' => 'provider',
+                'reference' => CanonicalIdentifier::generate()->value], $occurrence->payload,
+            $occurrence->occurredAt, $occurrence->outcome, $occurrence->relatedRecordReference,
+            $occurrence->actorReference);
+        $childContextOccurrence = new NotificationEventOccurrence($occurrence->id, $occurrence->definitionId,
+            $occurrence->definitionRevision, $occurrence->code, $occurrence->source, $occurrence->producer,
+            $occurrence->purpose, $occurrence->definition, ['type' => 'organization',
+                'reference' => $owner->value], $occurrence->payload,
+            $occurrence->occurredAt, $occurrence->outcome, $occurrence->relatedRecordReference,
+            $occurrence->actorReference);
+
+        self::assertFalse($resolver->isApplicable($ownedPolicy, $otherOwnerOccurrence));
+        self::assertFalse($resolver->isApplicable($ownedPolicy, $childContextOccurrence));
+    }
+
+    public function test_self_applicability_fails_closed_without_persisted_policy_owner(): void
+    {
+        [$policy, $occurrence] = $this->fixtures();
+        $configuration = $policy->configuration;
+        $configuration = new NotificationPolicyConfiguration($configuration->eventDefinition,
+            $configuration->eventDefinitionRevision, $configuration->purpose, ['mode' => 'self'],
+            $configuration->governanceMode, $configuration->recipientCapability, $configuration->condition,
+            $configuration->channelCatalogue, $configuration->messageTemplate, $configuration->timing,
+            $configuration->maximumDeliveryRetries);
+        $ownerlessPolicy = new NotificationPolicyRuntimeSelection($policy->policyId, $policy->versionId,
+            $configuration, $policy->eventDefinition, $policy->policyRevision,
+            $policy->policyVersionRevision, $policy->effectiveGeneration);
+
+        $this->expectExceptionMessage('Notification policy applicability authority is unavailable.');
+        (new EvidenceBackedNotificationPolicyApplicabilityResolver)->isApplicable($ownerlessPolicy, $occurrence);
     }
 
     /** @return array{NotificationPolicyRuntimeSelection,NotificationEventOccurrence} */

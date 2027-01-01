@@ -15,6 +15,7 @@ final class ProtectedConsoleStatusController extends Controller
 
     public function show(string $target): JsonResponse
     {
-        return response()->json($this->overview->read(CanonicalIdentifier::fromString($target)));
+        return response()->json($this->overview->read(CanonicalIdentifier::fromString($target)))
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }

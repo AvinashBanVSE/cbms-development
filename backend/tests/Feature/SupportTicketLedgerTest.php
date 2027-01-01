@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketState;
@@ -42,8 +43,47 @@ final class SupportTicketLedgerTest extends TestCase
             self::assertSame('submitted', DatabaseRow::string($row, 'state'));
             self::assertSame('organization-1', DatabaseRow::string($row, 'scope_reference'));
             self::assertSame('shop-1', DatabaseRow::string($row, 'affected_entity_reference'));
+            self::assertSame(SupportTicketContext::Customer->value,
+                DatabaseRow::string($row, 'support_context_kind'));
             self::assertSame(1, DatabaseRow::integer($row, 'revision'));
             self::assertSame(1, DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->count());
+            $snapshot = json_decode((string) DB::table('support_ticket_history')
+                ->where('ticket_id', $ticket->value)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(SupportTicketContext::Customer->value, $snapshot['support_context_kind']);
+        });
+    }
+
+    public function test_ticket_context_is_immutable_across_idempotent_replay_and_history(): void
+    {
+        $ledger = new SupportTicketLedger;
+        $ticket = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use ($ledger, $ticket, $actor): void {
+            $arguments = [
+                $ticket, 'TKT-CONTEXT-1', 'question', 'Provider question', 'Request provider assistance.',
+                'provider-requester', 'provider-account', 'provider-scope', 'provider-entity',
+                'provider-owner', 'main-portal', 'support-context-key-1', $actor, 'record provider context',
+            ];
+            $ledger->materializeSubmitted(...[...$arguments, null, null, null, null,
+                SupportTicketContext::Provider]);
+            $ledger->materializeSubmitted(...[...$arguments, null, null, null, null,
+                SupportTicketContext::Provider]);
+            $ledger->transition($ticket, 1, SupportTicketState::InProgress, $actor, 'start provider ticket');
+
+            self::assertSame(SupportTicketContext::Provider->value,
+                DB::table('support_tickets')->where('id', $ticket->value)->value('support_context_kind'));
+            foreach (DB::table('support_ticket_history')->where('ticket_id', $ticket->value)->orderBy('revision')->get() as $history) {
+                $snapshot = json_decode((string) $history->snapshot, true, flags: JSON_THROW_ON_ERROR);
+                self::assertSame(SupportTicketContext::Provider->value, $snapshot['support_context_kind']);
+            }
+
+            try {
+                $ledger->materializeSubmitted(...$arguments);
+                self::fail('A replay rebound a provider ticket to customer context.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Support ticket idempotency binding conflicts.', $exception->getMessage());
+            }
         });
     }
 

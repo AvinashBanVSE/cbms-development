@@ -20,26 +20,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
 {
     public function test_assembler_composes_bound_non_secret_readiness_evidence(): void
     {
-        $target = CanonicalIdentifier::generate();
-        $owner = CanonicalIdentifier::generate();
-        $account = CanonicalIdentifier::generate();
-        $unboundPlan = new InstallationStagingPlan(
-            $target, 'secret-one', 2, 'operator-one',
-            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 3),
-            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
-            [$owner], $account, 'owner@example.test', 'both_required', str_repeat('0', 64),
-        );
-        $plan = new InstallationStagingPlan(
-            $target, $unboundPlan->secretId, $unboundPlan->generation, $unboundPlan->operatorReference,
-            $unboundPlan->ingress, $unboundPlan->operatorAuthorization, $unboundPlan->legalName,
-            $unboundPlan->legalForm, $unboundPlan->professionalName,
-            $unboundPlan->professionalAssociationReference, $unboundPlan->owners,
-            $unboundPlan->accountSubject, $unboundPlan->email, $unboundPlan->credentialMode,
-            $unboundPlan->computedFingerprint(),
-        );
-        $reconciliation = new InstallationStagingReconciliation(
-            $target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
-        );
+        [$plan, $reconciliation] = $this->stagedPlan(2, 3);
+        $target = $plan->target;
         $databaseValidUntil = CarbonImmutable::now()->addMinutes(10);
         $components = [
             $this->component($plan, 'database.reference', $databaseValidUntil),
@@ -49,9 +31,9 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $this->component($plan, 'email.reference'),
             $this->component($plan, 'credential.reference'),
             $this->component($plan, 'mfa.reference'),
-            $this->component($plan, 'provider.reference'),
-            $this->component($plan, 'sender.reference'),
-            $this->component($plan, 'configuration.reference'),
+            $this->component($plan, 'provider.reference', purpose: 'installation.owner'),
+            $this->component($plan, 'sender.reference', purpose: 'installation.owner'),
+            $this->component($plan, 'configuration.reference', purpose: 'installation.owner'),
             $this->component($plan, 'recovery.reference'),
             $this->component($plan, 'audit.reference'),
         ];
@@ -93,6 +75,29 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         );
     }
 
+    public function test_component_rejects_malformed_utf8_in_evidence_references_and_secret_identity(): void
+    {
+        foreach ([
+            ['reference' => "database\xC3\x28reference"],
+            ['secretId' => "secret\xC3\x28id"],
+        ] as $override) {
+            try {
+                new ProtectedInstallationReadinessEvidenceComponent(
+                    InstallationReadinessEvidenceState::Verified,
+                    $override['reference'] ?? 'database.reference',
+                    CanonicalIdentifier::generate(),
+                    $override['secretId'] ?? 'secret-one',
+                    1,
+                    str_repeat('a', 64),
+                    CarbonImmutable::now()->addHour(),
+                );
+                self::fail('Malformed UTF-8 in installation readiness identity was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness component is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_readiness_evidence_rejects_control_characters_in_identity_mode_and_source_references(): void
     {
         foreach ([
@@ -103,6 +108,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             ['providerRouteReference' => "route\rreference"],
             ['senderReference' => "sender\x7freference"],
             ['configurationReference' => "configuration\nreference"],
+            ['providerRouteReference' => "route\xC3\x28reference"],
         ] as $override) {
             try {
                 $this->readinessEvidence($override);
@@ -115,15 +121,9 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
 
     public function test_assembler_rejects_a_plan_reconciliation_mismatch_before_composition(): void
     {
-        $plan = new InstallationStagingPlan(
-            CanonicalIdentifier::generate(), 'secret-one', 1, 'operator-one',
-            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
-            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
-            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
-            'both_required', str_repeat('a', 64),
-        );
+        [$plan] = $this->stagedPlan();
         $reconciliation = new InstallationStagingReconciliation(
-            CanonicalIdentifier::generate(), 'secret-one', 1, $plan->inputFingerprint,
+            CanonicalIdentifier::generate(), $plan->secretId, $plan->generation, $plan->inputFingerprint,
             CarbonImmutable::now(),
         );
 
@@ -131,7 +131,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         $component = new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified, 'evidence.reference',
             $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
-            CarbonImmutable::now()->addHour(),
+            CarbonImmutable::now()->addHour(), 'installation',
         );
         (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
             $plan,
@@ -145,21 +145,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
 
     public function test_assembler_rejects_a_malformed_provider_purpose(): void
     {
-        $plan = new InstallationStagingPlan(
-            CanonicalIdentifier::generate(), 'secret-one', 1, 'operator-one',
-            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
-            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
-            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
-            'both_required', str_repeat('a', 64),
-        );
-        $reconciliation = new InstallationStagingReconciliation(
-            $plan->target, 'secret-one', 1, $plan->inputFingerprint, CarbonImmutable::now(),
-        );
-        $component = new ProtectedInstallationReadinessEvidenceComponent(
-            InstallationReadinessEvidenceState::Verified, 'evidence.reference',
-            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
-            CarbonImmutable::now()->addHour(),
-        );
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference', purpose: 'installation.owner');
 
         $this->expectException(InvalidArgumentException::class);
         (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
@@ -172,24 +159,74 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         );
     }
 
+    public function test_assembler_rejects_provider_purpose_not_bound_to_route_evidence(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference');
+        $providerRoute = $this->component($plan, 'qualified-route.reference', purpose: 'installation.recovery');
+
+        $this->expectException(InvalidArgumentException::class);
+        (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+            $plan,
+            $reconciliation,
+            $component, $component, $component, $component, $component, $component,
+            $component, $providerRoute, $component, $component, $component, $component,
+            CarbonImmutable::now()->addMinute(),
+            'installation.owner',
+        );
+    }
+
+    public function test_assembler_rejects_sender_or_configuration_evidence_for_another_purpose(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference', purpose: 'installation.owner');
+        foreach (['sender', 'configuration'] as $mismatchedDimension) {
+            $mismatched = $this->component($plan, 'mismatched.reference', purpose: 'installation.recovery');
+            $sender = $mismatchedDimension === 'sender' ? $mismatched : $component;
+            $configuration = $mismatchedDimension === 'configuration' ? $mismatched : $component;
+
+            try {
+                (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+                    $plan, $reconciliation, $component, $component, $component, $component,
+                    $component, $component, $component, $component, $sender, $configuration,
+                    $component, $component, CarbonImmutable::now()->addMinute(), 'installation.owner',
+                );
+                self::fail('Purpose mismatched communication evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence binding is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_assembler_rejects_sender_or_configuration_evidence_without_purpose(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference', purpose: 'installation.owner');
+        $unbound = $this->component($plan, 'unbound.reference');
+        foreach ([[$unbound, $component], [$component, $unbound]] as [$sender, $configuration]) {
+            try {
+                (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+                    $plan, $reconciliation, $component, $component, $component, $component,
+                    $component, $component, $component, $component, $sender, $configuration,
+                    $component, $component, CarbonImmutable::now()->addMinute(), 'installation.owner',
+                );
+                self::fail('Purpose-unbound communication evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence binding is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_assembler_rejects_evidence_bound_to_another_installation_generation(): void
     {
         $target = CanonicalIdentifier::generate();
-        $plan = new InstallationStagingPlan(
-            $target, 'secret-one', 2, 'operator-one',
-            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
-            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
-            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
-            'both_required', str_repeat('a', 64),
-        );
-        $reconciliation = new InstallationStagingReconciliation($target, 'secret-one', 2,
-            $plan->inputFingerprint, CarbonImmutable::now());
+        [$plan, $reconciliation] = $this->stagedPlan(2, 1, $target);
         $stale = new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified, 'evidence.reference',
             $target, 'secret-one', 1, $plan->inputFingerprint,
             CarbonImmutable::now()->addHour(),
         );
-        $current = $this->component($plan, 'evidence.reference');
+        $current = $this->component($plan, 'evidence.reference', purpose: 'installation');
 
         $this->expectException(InvalidArgumentException::class);
         (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
@@ -203,12 +240,38 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         InstallationStagingPlan $plan,
         string $reference,
         ?CarbonImmutable $validUntil = null,
+        ?string $purpose = null,
     ): ProtectedInstallationReadinessEvidenceComponent {
         return new ProtectedInstallationReadinessEvidenceComponent(
             InstallationReadinessEvidenceState::Verified, $reference,
             $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint,
-            $validUntil ?? CarbonImmutable::now()->addHour(),
+            $validUntil ?? CarbonImmutable::now()->addHour(), $purpose,
         );
+    }
+
+    /** @return array{InstallationStagingPlan, InstallationStagingReconciliation} */
+    private function stagedPlan(
+        int $generation = 1,
+        int $ingressGeneration = 1,
+        ?CanonicalIdentifier $target = null,
+    ): array {
+        $draft = new InstallationStagingPlan(
+            $target ?? CanonicalIdentifier::generate(), 'secret-one', $generation, 'operator-one',
+            CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', $ingressGeneration),
+            'authorization', 'Legal', 'Private Limited', 'Trading', 'Association',
+            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
+            'both_required', str_repeat('0', 64),
+        );
+        $plan = new InstallationStagingPlan(
+            $draft->target, $draft->secretId, $draft->generation, $draft->operatorReference,
+            $draft->ingress, $draft->operatorAuthorization, $draft->legalName, $draft->legalForm,
+            $draft->professionalName, $draft->professionalAssociationReference, $draft->owners,
+            $draft->accountSubject, $draft->email, $draft->credentialMode, $draft->computedFingerprint(),
+        );
+
+        return [$plan, new InstallationStagingReconciliation(
+            $plan->target, $plan->secretId, $plan->generation, $plan->inputFingerprint, CarbonImmutable::now(),
+        )];
     }
 
     /** @param array<string,string> $override */

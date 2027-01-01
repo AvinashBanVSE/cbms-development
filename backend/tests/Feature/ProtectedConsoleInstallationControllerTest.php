@@ -58,7 +58,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             ->assertJsonPath('secret_id', $issued->secretId)
             ->assertJsonPath('generation', 2)
             ->assertJsonPath('secret', 'one-time-installation-secret')
-            ->assertJsonMissingPath('verifier_key');
+            ->assertJsonMissingPath('verifier_key')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_begin_route_fails_closed_without_trusted_ingress_before_issuing_a_secret(): void
@@ -139,7 +142,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             'generation' => 2,
             'operator_reference' => 'qualified-operator',
         ])->assertJsonMissingPath('secret')
-            ->assertJsonMissingPath('verifier_key');
+            ->assertJsonMissingPath('verifier_key')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_verify_route_fails_closed_without_trusted_ingress(): void
@@ -179,7 +185,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.$target->value.'/installation/abort', [
             'request_key' => 'abort-request-01',
             'reason' => 'Cancel stale installation attempt',
-        ])->assertOk()->assertExactJson(['status' => 'aborted']);
+        ])->assertOk()->assertExactJson(['status' => 'aborted'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_reconcile_expired_route_delegates_the_protected_operator_context_and_returns_bounded_status(): void
@@ -204,7 +213,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.$target->value.'/installation/reconcile-expired', [
             'request_key' => 'reconcile-request-01',
             'reason' => 'Reconcile expired installation attempt',
-        ])->assertOk()->assertExactJson(['status' => 'reconciled']);
+        ])->assertOk()->assertExactJson(['status' => 'reconciled'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_verify_route_rejects_a_missing_secret_before_reaching_the_installation_boundary(): void
@@ -368,7 +380,9 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         ])->assertOk()->assertExactJson([
             'target' => $target->value, 'secret_id' => $plan->secretId, 'generation' => 2,
             'input_fingerprint' => $plan->inputFingerprint, 'serving' => false,
-        ]);
+        ])->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_stage_and_reconcile_route_uses_the_existing_read_only_reconciliation_boundary(): void
@@ -479,7 +493,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         ]);
         $this->postJson($path.'status', [...$base, 'session' => 'private-session'])
             ->assertOk()->assertJsonPath('email_verified', true)->assertJsonPath('serving', false)
-            ->assertJsonMissingPath('session')->assertJsonMissingPath('password')->assertJsonMissingPath('totp_seed');
+            ->assertJsonMissingPath('session')->assertJsonMissingPath('password')->assertJsonMissingPath('totp_seed')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson($path.'send-otp', [...$base, 'session' => 'private-session', 'purpose' => 'installation.email'])
             ->assertOk()->assertExactJson(['status' => 'accepted', 'purpose' => 'installation.email', 'serving' => false]);
         $this->postJson($path.'prove', [...$base, 'session' => 'private-session', 'purpose' => 'installation.email', 'value' => '123456'])
@@ -662,6 +679,9 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             'serving' => false,
         ], $response->getData(true));
         self::assertArrayNotHasKey('user_code', $response->getData(true));
+        self::assertSame('no-store, private', $response->headers->get('Cache-Control'));
+        self::assertSame('no-cache', $response->headers->get('Pragma'));
+        self::assertSame('0', $response->headers->get('Expires'));
     }
 
     public function test_failed_finalization_admission_never_reaches_the_atomic_writer(): void
@@ -750,7 +770,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
 
         $this->getJson('/api/v1/protected-console/'.$target->value.'/installation/status')
             ->assertOk()->assertJsonPath('state', 'preparing')
-            ->assertJsonMissingPath('secret')->assertJsonMissingPath('verifier_reference');
+            ->assertJsonMissingPath('secret')->assertJsonMissingPath('verifier_reference')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_owner_setup_begin_route_delegates_to_the_private_channel_without_returning_a_session(): void

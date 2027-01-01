@@ -35,6 +35,7 @@ final readonly class MailjetProviderConfigurationQualificationProbe implements P
                 ->baseUrl($request->emailConnection->settings->apiBaseUrl())
                 ->acceptJson()
                 ->withoutRedirecting()
+                ->withOptions(['stream' => true])
                 ->connectTimeout(3)
                 ->timeout($request->emailConnection->settings->timeoutSeconds)
                 ->withBasicAuth($credential->username() ?? '', $credential->secret())

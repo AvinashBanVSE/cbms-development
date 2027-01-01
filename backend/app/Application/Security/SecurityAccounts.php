@@ -87,15 +87,48 @@ final class SecurityAccounts
     }
 
     /** Called under the shared account lock, independently of Tenant Desktop Activation. */
-    public static function fenceUserActivations(string $account): void
+    public static function fenceUserActivations(string $account, CanonicalIdentifier $operationId): void
     {
-        DB::table('credential_identities')->where('user_id', $account)->increment('user_activation_generation');
+        /** @var object{user_activation_generation: int}|null $credential */
+        $credential = DB::table('credential_identities')->where('user_id', $account)->lockForUpdate()->first(['user_activation_generation']);
+        if ($credential === null || $credential->user_activation_generation >= PHP_INT_MAX) {
+            throw new InvalidArgumentException('Security operation rejected.');
+        }
+        $changed = DB::table('credential_identities')->where('user_id', $account)
+            ->where('user_activation_generation', $credential->user_activation_generation)
+            ->update(['user_activation_generation' => $credential->user_activation_generation + 1]);
+        if ($changed !== 1) {
+            throw new InvalidArgumentException('Security operation rejected.');
+        }
+        /** @var object{id: string}|null $activation */
+        $activation = DB::table('user_mobile_activations')->where('user_id', $account)->where('state', 'Active')
+            ->lockForUpdate()->first(['id']);
+        if ($activation !== null) {
+            $at = now();
+            $changed = DB::table('user_mobile_activations')->where('id', $activation->id)->where('state', 'Active')->update([
+                'state' => 'Revoked', 'action' => 'Revoked', 'event_id' => CanonicalIdentifier::generate()->value,
+                'operation_id' => $operationId->value, 'prior_activation_id' => null,
+                'actor_reference' => 'system:security-recovery',
+                'reason' => 'User-bound Mobile activation fenced by credential recovery',
+                'effective_at' => $at, 'revoked_at' => $at, 'updated_at' => $at,
+            ]);
+            if ($changed !== 1) {
+                throw new InvalidArgumentException('Security operation rejected.');
+            }
+        }
     }
 
     public static function activationCurrent(string $account, SessionBinding $binding): bool
     {
-        return $binding->client !== 'mobile' || $binding->userActivationGeneration === DB::table('credential_identities')
-            ->where('user_id', $account)->value('user_activation_generation');
+        if ($binding->client !== 'mobile') {
+            return true;
+        }
+        $generation = DB::table('credential_identities')->where('user_id', $account)->value('user_activation_generation');
+        $activation = DB::table('user_mobile_activations')->where('user_id', $account)->where('state', 'Active')
+            ->where('instance_key', $binding->instance)->where('generation', $binding->instanceGeneration)->value('generation');
+
+        return is_numeric($generation) && is_numeric($activation) && (int) $generation === $binding->userActivationGeneration
+            && (int) $activation === $binding->instanceGeneration;
     }
 
     /** Serialize this with admission and keep the earliest effective terminal outcome. */

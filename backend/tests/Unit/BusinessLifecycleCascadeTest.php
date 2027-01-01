@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class BusinessLifecycleCascadeTest extends TestCase
 {
@@ -75,6 +76,114 @@ final class BusinessLifecycleCascadeTest extends TestCase
         self::assertNotNull($plan->snapshot->children[0]->appliedOperationId);
         self::assertNotSame($operation->value, $plan->snapshot->children[0]->appliedOperationId->value);
         self::assertSame($operation->value, $plan->transitions[1]->parentCausationOperationId?->value);
+    }
+
+    #[Test]
+    public function unit_closure_deactivates_only_active_mappings_and_leaves_pending_requests_independent(): void
+    {
+        $parent = $this->parent();
+        $distributor = $this->child($parent->id, BusinessState::Active, 4, null, BusinessKind::Distributor);
+        $shop = $this->child($parent->id, BusinessState::Active, 5, null, BusinessKind::Shop);
+        $pair = BusinessMappingPair::from($distributor->id, BusinessKind::Distributor, $shop->id, BusinessKind::Shop);
+        $expiry = new DateTimeImmutable('2027-01-07T12:00:00Z');
+        $active = new BusinessMappingRecord($this->id(), $pair, $distributor->id, $shop->id,
+            BusinessMappingState::Active, $expiry, 7);
+        $pending = new BusinessMappingRecord($this->id(), $pair, $shop->id, $distributor->id,
+            BusinessMappingState::Pending, $expiry, 3);
+        $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+
+        $plan = BusinessLifecycleCascade::closeUnit(
+            $distributor,
+            [$active, $pending],
+            $this->id(),
+            'actor:authorized-user',
+            'Authorized unit closure',
+            'approval:configured-policy',
+            $at,
+        );
+
+        self::assertSame(BusinessState::Closed, $plan->transition->to);
+        self::assertSame($parent->id->value, $plan->parentOrganizationId->value);
+        self::assertSame($distributor->version, $plan->transition->expectedVersion);
+        self::assertCount(1, $plan->mappingTransitions);
+        self::assertSame($active->id->value, $plan->mappingTransitions[0]->mappingId->value);
+        self::assertSame(BusinessMappingState::Deactivated, $plan->mappingTransitions[0]->to);
+        self::assertNull($plan->mappingTransitions[0]->parentCausationOperationId);
+        self::assertSame($at, $plan->mappingTransitions[0]->effectiveAt);
+    }
+
+    #[Test]
+    public function unit_closure_rejects_parent_scope_and_unrelated_mapping_rows(): void
+    {
+        $parent = $this->parent();
+        $child = $this->child($parent->id, BusinessState::Active);
+        $otherChild = $this->child($parent->id, BusinessState::Active, 1, null, BusinessKind::Distributor);
+        $otherShopId = $this->id();
+        $unrelated = new BusinessMappingRecord(
+            $this->id(),
+            BusinessMappingPair::from($otherChild->id, BusinessKind::Distributor, $otherShopId, BusinessKind::Shop),
+            $otherChild->id,
+            $otherShopId,
+            BusinessMappingState::Pending,
+            new DateTimeImmutable('2027-01-07T12:00:00Z'),
+            1,
+        );
+
+        try {
+            BusinessLifecycleCascade::closeUnit($parent, [], $this->id(), 'actor:authorized-user', 'Close', null,
+                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            self::fail('An Organization used the independent unit-closure operation.');
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
+        }
+        try {
+            BusinessLifecycleCascade::closeUnit($child, [$unrelated], $this->id(), 'actor:authorized-user', 'Close', null,
+                new DateTimeImmutable('2026-12-31T12:00:00Z'));
+            self::fail('An unrelated Mapping entered a closure plan.');
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
+        }
+    }
+
+    #[Test]
+    public function organization_closure_requires_the_exact_set_of_individually_closed_direct_children(): void
+    {
+        $parent = $this->parent(BusinessState::Active, 8);
+        $closedDistributor = $this->child($parent->id, BusinessState::Closed, 6, null, BusinessKind::Distributor);
+        $closedShop = $this->child($parent->id, BusinessState::Closed, 4);
+        $plan = BusinessLifecycleCascade::closeOrganization(
+            $parent,
+            [$closedDistributor, $closedShop],
+            $this->id(),
+            'actor:authorized-user',
+            'Organization closure after independent child closure',
+            'approval:configured-policy',
+            new DateTimeImmutable('2026-12-31T12:00:00Z'),
+        );
+
+        self::assertSame(BusinessKind::Organization, $plan->transition->kind);
+        self::assertSame(BusinessState::Active, $plan->transition->from);
+        self::assertSame(BusinessState::Closed, $plan->transition->to);
+        self::assertSame(8, $plan->transition->expectedVersion);
+        self::assertCount(2, $plan->children);
+        self::assertSame($closedDistributor->id->value, $plan->children[0]->id->value);
+
+        foreach ([[$closedDistributor, $closedDistributor], [$closedDistributor, $this->child($parent->id, BusinessState::Active)]] as $children) {
+            try {
+                BusinessLifecycleCascade::closeOrganization(
+                    $parent,
+                    $children,
+                    $this->id(),
+                    'actor:authorized-user',
+                    'Invalid Organization closure',
+                    null,
+                    new DateTimeImmutable('2026-12-31T12:00:00Z'),
+                );
+                self::fail('Duplicate or open direct children passed Organization closure preconditions.');
+            } catch (Throwable $exception) {
+                self::assertInstanceOf(InvalidArgumentException::class, $exception);
+            }
+        }
     }
 
     #[Test]
@@ -195,7 +304,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
         );
         $restoreOperation = $this->id();
         $restoration = BusinessLifecycleCascade::restoreChildren(
-            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Deactivated,
+                $parent->version + 1, null, $operation),
             [
                 new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
                     $cascade->snapshot->children[0]->appliedOperationId, $operation),
@@ -206,21 +316,25 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $restoreOperation,
             [$currentMapping],
             [
-                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
-                new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Active, true, 6),
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, true, 5),
+                new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Deactivated, true, 6),
             ],
             'actor:authorized-user',
             'Authorized exact restoration',
             new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $restoration->parentTransition->to);
+        self::assertSame($restoreOperation->value, $restoration->parentTransition->operationId->value);
+        self::assertSame($operation->value, $restoration->parentTransition->parentCausationOperationId?->value);
         self::assertCount(1, $restoration->mappingTransitions);
         self::assertSame(BusinessMappingState::Active, $restoration->mappingTransitions[0]->to);
         self::assertSame($operation->value, $restoration->mappingTransitions[0]->parentCausationOperationId?->value);
 
-        $inactiveEndpoint = new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Suspended, true, 6);
+        $inactiveEndpoint = new BusinessMappingEndpoint($shop->id, BusinessKind::Shop, BusinessState::Deactivated, false, 6);
         $preserved = BusinessLifecycleCascade::restoreChildren(
-            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Active, 6, null, $restoreOperation),
+            new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization, BusinessState::Deactivated,
+                $parent->version + 1, null, $operation),
             [
                 new BusinessLifecycleEntityVersion($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, 4, $parent->id,
                     $cascade->snapshot->children[0]->appliedOperationId, $operation),
@@ -231,7 +345,7 @@ final class BusinessLifecycleCascadeTest extends TestCase
             $restoreOperation,
             [$currentMapping],
             [
-                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Active, true, 5),
+                new BusinessMappingEndpoint($distributor->id, BusinessKind::Distributor, BusinessState::Deactivated, true, 5),
                 $inactiveEndpoint,
             ],
             'actor:authorized-user',
@@ -260,14 +374,8 @@ final class BusinessLifecycleCascadeTest extends TestCase
             new DateTimeImmutable('2026-12-31T12:00:00Z'),
         );
         $restoreOperation = $this->id();
-        $restoredParent = new BusinessLifecycleEntityVersion(
-            $parent->id,
-            BusinessKind::Organization,
-            BusinessState::Active,
-            $parent->version + 2,
-            null,
-            $restoreOperation,
-        );
+        $restoredParent = new BusinessLifecycleEntityVersion($parent->id, BusinessKind::Organization,
+            BusinessState::Deactivated, $parent->version + 1, null, $operation);
         $currentActive = new BusinessLifecycleEntityVersion(
             $active->id,
             $active->kind,
@@ -292,8 +400,13 @@ final class BusinessLifecycleCascadeTest extends TestCase
             [$currentActive, $independentlyRestricted],
             $cascade->snapshot,
             $restoreOperation,
+            actorReference: 'actor:authorized-user',
+            reason: 'Authorized exact restoration',
+            effectiveAt: new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $plan->parentTransition->to);
+        self::assertSame($operation->value, $plan->parentTransition->parentCausationOperationId?->value);
         self::assertCount(1, $plan->transitions);
         self::assertSame(BusinessState::Active, $plan->transitions[0]->to);
         self::assertSame($active->id->value, $plan->transitions[0]->businessId->value);
@@ -322,10 +435,10 @@ final class BusinessLifecycleCascadeTest extends TestCase
             new BusinessLifecycleEntityVersion(
                 $parent->id,
                 BusinessKind::Organization,
-                BusinessState::Active,
-                $parent->version + 2,
+                BusinessState::Deactivated,
+                $parent->version + 1,
                 null,
-                $restoreOperation,
+                $operation,
             ),
             [new BusinessLifecycleEntityVersion(
                 $suspended->id,
@@ -338,8 +451,12 @@ final class BusinessLifecycleCascadeTest extends TestCase
             )],
             $cascade->snapshot,
             $restoreOperation,
+            actorReference: 'actor:authorized-user',
+            reason: 'Authorized exact restoration',
+            effectiveAt: new DateTimeImmutable('2026-12-31T13:00:00Z'),
         );
 
+        self::assertSame(BusinessState::Active, $plan->parentTransition->to);
         self::assertCount(1, $plan->transitions);
         self::assertSame(BusinessState::Suspended, $plan->transitions[0]->to);
     }
@@ -363,23 +480,23 @@ final class BusinessLifecycleCascadeTest extends TestCase
         try {
             BusinessLifecycleCascade::restrictChildren($parent, [$child, $child], ...array_slice($arguments, 2));
             self::fail('Duplicate child identity was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         try {
             BusinessLifecycleCascade::restrictChildren($parent, [$this->child($this->id(), BusinessState::Active)], ...array_slice($arguments, 2));
             self::fail('A child from another Organization was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
         $arguments[4] = '  ';
         try {
             BusinessLifecycleCascade::restrictChildren(...$arguments);
             self::fail('Missing actor evidence was accepted.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
     }
 }
