@@ -16,6 +16,7 @@ use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportManifestVerification;
 use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
 use App\Domain\DataGovernance\CustomerExportRequestPlan;
+use App\Domain\DataGovernance\OffboardingDownloadWindow;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -176,6 +177,35 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         }
 
         self::assertFalse($reader->wasRead);
+    }
+
+    public function test_verified_offboarding_package_remains_available_within_its_thirty_day_window(): void
+    {
+        $manifest = $this->manifest([]);
+        $file = $manifest->files[0];
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
+            $file->contentLength, $file->sha256);
+        $access = $this->access($reference);
+        $readyAt = new DateTimeImmutable('2026-02-03T00:00:00Z');
+        $offboarding = OffboardingDownloadWindow::open(
+            $manifest->packageId, $readyAt, new DateTimeImmutable('2026-02-04T00:00:00Z'),
+            true, true, true,
+        );
+        $availability = CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
+        $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+            $manifest,
+            $availability,
+            new DateTimeImmutable('2026-02-18T00:00:00Z'),
+            $this->request($manifest),
+            $file->fileId,
+            $access,
+            $this->evidence($manifest, $access),
+        );
+
+        self::assertSame($reference, $content->reference);
+        self::assertTrue($reader->wasRead);
+        fclose($content->stream);
     }
 
     private function manifest(array $missing): CustomerExportManifest
