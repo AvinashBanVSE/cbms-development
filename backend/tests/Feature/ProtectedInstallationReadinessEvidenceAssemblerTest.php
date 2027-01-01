@@ -32,8 +32,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $this->component($plan, 'credential.reference'),
             $this->component($plan, 'mfa.reference'),
             $this->component($plan, 'provider.reference', purpose: 'installation.owner'),
-            $this->component($plan, 'sender.reference'),
-            $this->component($plan, 'configuration.reference'),
+            $this->component($plan, 'sender.reference', purpose: 'installation.owner'),
+            $this->component($plan, 'configuration.reference', purpose: 'installation.owner'),
             $this->component($plan, 'recovery.reference'),
             $this->component($plan, 'audit.reference'),
         ];
@@ -150,6 +150,47 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             CarbonImmutable::now()->addMinute(),
             'installation.owner',
         );
+    }
+
+    public function test_assembler_rejects_sender_or_configuration_evidence_for_another_purpose(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference', purpose: 'installation.owner');
+        foreach (['sender', 'configuration'] as $mismatchedDimension) {
+            $mismatched = $this->component($plan, 'mismatched.reference', purpose: 'installation.recovery');
+            $sender = $mismatchedDimension === 'sender' ? $mismatched : $component;
+            $configuration = $mismatchedDimension === 'configuration' ? $mismatched : $component;
+
+            try {
+                (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+                    $plan, $reconciliation, $component, $component, $component, $component,
+                    $component, $component, $component, $component, $sender, $configuration,
+                    $component, $component, CarbonImmutable::now()->addMinute(), 'installation.owner',
+                );
+                self::fail('Purpose mismatched communication evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence binding is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_assembler_rejects_sender_or_configuration_evidence_without_purpose(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $component = $this->component($plan, 'evidence.reference', purpose: 'installation.owner');
+        $unbound = $this->component($plan, 'unbound.reference');
+        foreach ([[$unbound, $component], [$component, $unbound]] as [$sender, $configuration]) {
+            try {
+                (new ProtectedInstallationReadinessEvidenceAssembler)->assemble(
+                    $plan, $reconciliation, $component, $component, $component, $component,
+                    $component, $component, $component, $component, $sender, $configuration,
+                    $component, $component, CarbonImmutable::now()->addMinute(), 'installation.owner',
+                );
+                self::fail('Purpose-unbound communication evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence binding is unavailable.', $exception->getMessage());
+            }
+        }
     }
 
     public function test_assembler_rejects_evidence_bound_to_another_installation_generation(): void
