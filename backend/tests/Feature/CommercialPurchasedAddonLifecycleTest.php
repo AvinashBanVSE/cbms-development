@@ -1184,10 +1184,17 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
                 new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
             ),
         ), $actor, 'accept reduced capacity quantity for next term');
-        $accepted = json_decode(DB::table('commercial_purchased_addons')->where('id', $reduced->value)
-            ->value('accepted_terms'), true, 512, JSON_THROW_ON_ERROR);
+        $acceptedTerms = DB::table('commercial_purchased_addons')->where('id', $reduced->value)
+            ->value('accepted_terms');
+        self::assertIsString($acceptedTerms);
+        $accepted = json_decode($acceptedTerms, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($accepted);
         self::assertSame(1, $accepted['quantity']);
-        self::assertSame(3, $accepted['capacity_contributions'][0]['per_unit_contribution']);
+        $capacityContributions = $accepted['capacity_contributions'] ?? null;
+        self::assertIsArray($capacityContributions);
+        self::assertCount(1, $capacityContributions);
+        self::assertIsArray($capacityContributions[0]);
+        self::assertSame(3, $capacityContributions[0]['per_unit_contribution'] ?? null);
 
         $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
         CommercialSubscriptionTestSupport::activate($subscriptions, $baseRenewal, 1, $actor,
