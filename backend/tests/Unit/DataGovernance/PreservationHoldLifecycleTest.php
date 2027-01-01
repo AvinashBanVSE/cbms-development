@@ -8,6 +8,8 @@ use App\Domain\DataGovernance\PreservationHoldAmendmentEvidence;
 use App\Domain\DataGovernance\PreservationHoldCoverageMode;
 use App\Domain\DataGovernance\PreservationHoldLifecycle;
 use App\Domain\DataGovernance\PreservationHoldReleaseEvidence;
+use App\Domain\DataGovernance\PreservationHoldReviewEvidence;
+use App\Domain\DataGovernance\PreservationHoldReviewOutcome;
 use App\Domain\DataGovernance\PreservationHoldScope;
 use App\Domain\DataGovernance\PreservationHoldScopeChange;
 use App\Domain\DataGovernance\PreservationHoldScopeKind;
@@ -19,6 +21,45 @@ use PHPUnit\Framework\TestCase;
 
 final class PreservationHoldLifecycleTest extends TestCase
 {
+    public function test_successful_review_confirms_active_without_releasing_hold(): void
+    {
+        $reviewId = CanonicalIdentifier::generate();
+        $holdId = CanonicalIdentifier::generate();
+        $plan = PreservationHoldLifecycle::planReview(
+            $reviewId, $holdId, 4, new \DateTimeImmutable('2026-03-01T00:00:00Z'),
+            new PreservationHoldReviewEvidence(true, true, true, true, true, true),
+        );
+
+        self::assertSame($reviewId, $plan->reviewId);
+        self::assertSame($holdId, $plan->holdId);
+        self::assertSame(PreservationHoldReviewOutcome::ConfirmedActive, $plan->outcome);
+    }
+
+    public function test_missing_or_unresolved_review_facts_escalate_without_releasing_hold(): void
+    {
+        $plan = PreservationHoldLifecycle::planReview(
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 2,
+            new \DateTimeImmutable('2026-03-01T00:00:00Z'),
+            new PreservationHoldReviewEvidence(true, true, null, false, true, true),
+        );
+
+        self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
+    }
+
+    public function test_review_before_due_date_is_not_accepted_as_required_review(): void
+    {
+        try {
+            PreservationHoldLifecycle::planReview(
+                CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 1,
+                new \DateTimeImmutable('2026-03-01T00:00:00Z'),
+                new PreservationHoldReviewEvidence(true, true, true, true, false, true),
+            );
+            self::fail('A not-due review was accepted as an effective review operation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Preservation hold review is not eligible.', $exception->getMessage());
+        }
+    }
+
     public function test_scope_change_plan_is_linked_versioned_and_does_not_rewrite_the_hold(): void
     {
         $holdId = CanonicalIdentifier::generate();
