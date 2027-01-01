@@ -118,6 +118,23 @@ final class HostnameRegistrySlotPolicyTest extends TestCase
             self::assertInstanceOf(InvalidArgumentException::class, $exception);
         }
 
+        $selfId = $this->id();
+        try {
+            new HostnameMappingRegistration(
+                $selfId,
+                $owner,
+                NormalizedHostname::fromInput('self-replacement.example'),
+                HostnameMappingSlot::ReplacementCandidate,
+                HostnameMappingState::Ready,
+                1,
+                false,
+                $selfId,
+            );
+            self::fail('A replacement candidate was allowed to replace itself.');
+        } catch (Throwable $exception) {
+            self::assertInstanceOf(InvalidArgumentException::class, $exception);
+        }
+
         $primary = $this->registration($owner, 'primary.example');
         $candidate = $this->registration(
             $owner,
@@ -143,6 +160,21 @@ final class HostnameRegistrySlotPolicyTest extends TestCase
             $primary->id,
         );
         HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$primary], $candidate);
+
+        $duplicateHostCandidate = $this->registration(
+            $owner,
+            'primary.example',
+            HostnameMappingSlot::ReplacementCandidate,
+            HostnameMappingState::Ready,
+            false,
+            $primary->id,
+        );
+        try {
+            HostnameRegistrySlotPolicy::assertCanReserveReplacement($owner, [$primary], $duplicateHostCandidate);
+            self::fail('A replacement candidate reused the current primary hostname.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('distinct hostname', $exception->getMessage());
+        }
 
         $suspendedPrimary = $this->registration(
             $owner,
