@@ -60,6 +60,7 @@ final readonly class BackupRecoveryManifest
             $this->createdAt->format('Y-m-d\\TH:i:s.uP'),
             $this->expiresAt?->format('Y-m-d\\TH:i:s.uP'),
             $this->holdAndEvidenceReference,
+            $this->evidence->fingerprint(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 
