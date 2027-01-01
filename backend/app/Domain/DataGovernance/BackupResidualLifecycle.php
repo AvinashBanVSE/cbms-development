@@ -25,6 +25,7 @@ final class BackupResidualLifecycle
             $backup->backupId,
             $backup->fingerprint(),
             $backup->scopeReference,
+            $backup->cutoff,
             $evidence->suppressionMarkerEvidenceReference,
             $evidence->lawfulDeadlineEvidenceReference,
             $evidence->authorizedSanitizationPathEvidenceReference,
