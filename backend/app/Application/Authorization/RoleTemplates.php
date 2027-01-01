@@ -49,7 +49,7 @@ final class RoleTemplates
     ): TemplateSelection {
         return DB::transaction(function () use ($owner, $name, $permissions, $globalSource, $globalEligibility, $description): TemplateSelection {
             SecurityChangeFence::acquire();
-            if (trim($name) === '' || ($globalEligibility !== null && ($owner->type !== 'main' || $globalSource !== null))) {
+            if (! self::validName($name) || ($globalEligibility !== null && ($owner->type !== 'main' || $globalSource !== null))) {
                 throw new InvalidArgumentException('Template creation is ineligible.');
             }
             if ($globalSource !== null) {
@@ -89,7 +89,7 @@ final class RoleTemplates
         return DB::transaction(function () use ($owner, $current, $name, $permissions, $description, $refreshedGlobal): TemplateSelection {
             SecurityChangeFence::acquire();
             $row = $this->owned($owner, $current);
-            if (trim($name) === '') {
+            if (! self::validName($name)) {
                 throw new InvalidArgumentException('Template name unavailable.');
             }
             $previous = $this->history($current);
@@ -200,6 +200,12 @@ final class RoleTemplates
         $row = DB::table('authorization_templates')->where('id', $id->value)->lockForUpdate()->first();
 
         return $row ?? throw new InvalidArgumentException('Template unavailable.');
+    }
+
+    private static function validName(string $name): bool
+    {
+        return mb_check_encoding($name, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $name) !== 1
+            && trim($name) !== '';
     }
 
     /** @return object{eligible_kind: string, kind: string, source_id: ?string, source_version: ?int} */

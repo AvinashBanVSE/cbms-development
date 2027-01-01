@@ -330,7 +330,8 @@ final class EntityRoles
 
     private function name(string $name): string
     {
-        if (trim($name) === '') {
+        if (! mb_check_encoding($name, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $name) === 1
+            || trim($name) === '') {
             throw new InvalidArgumentException('Role name unavailable.');
         }
 
