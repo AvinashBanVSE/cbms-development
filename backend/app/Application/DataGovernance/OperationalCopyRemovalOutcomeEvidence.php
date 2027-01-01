@@ -25,6 +25,7 @@ final readonly class OperationalCopyRemovalOutcomeEvidence
         public string $recordPurposeCode,
         public ?string $retentionPolicyCode,
         public string $disposalEvidenceFingerprint,
+        public string $mandatoryAuditEvidenceReference,
         public ?bool $removalConfirmed,
         public string $outcomeEvidenceReference,
         public DateTimeImmutable $occurredAt,
@@ -35,6 +36,7 @@ final readonly class OperationalCopyRemovalOutcomeEvidence
             || ($retentionPolicyCode !== null
                 && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $retentionPolicyCode) !== 1)
             || preg_match('/^[a-f0-9]{64}$/D', $disposalEvidenceFingerprint) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $mandatoryAuditEvidenceReference) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $outcomeEvidenceReference) !== 1) {
             throw new InvalidArgumentException('Operational copy removal outcome evidence is unavailable.');
         }

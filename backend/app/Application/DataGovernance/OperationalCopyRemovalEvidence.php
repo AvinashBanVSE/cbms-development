@@ -32,6 +32,7 @@ final readonly class OperationalCopyRemovalEvidence
         public ?string $offboardingWindowFingerprint,
         public string $purposeCode,
         public ?string $policyCode,
+        public string $mandatoryAuditEvidenceReference,
         public array $disposalEvidence,
     ) {}
 
@@ -58,6 +59,7 @@ final readonly class OperationalCopyRemovalEvidence
             && $this->offboardingWindow === $offboardingWindow
             && $this->offboardingWindowFingerprint === $offboardingDownloadWindow?->fingerprint()
             && $this->purposeCode === $purpose->code
-            && $this->policyCode === $purpose->policyCode;
+            && $this->policyCode === $purpose->policyCode
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
     }
 }
