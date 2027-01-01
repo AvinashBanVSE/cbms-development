@@ -25,6 +25,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
 
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
         self::assertSame($plan->operationId, $work->logicalOperationId);
+        self::assertContains($plan->mandatoryAuditEvidenceReference, $work->versionReferences);
     }
 
     public function test_closure_removal_outcome_requires_the_exact_offboarding_window_reference(): void
@@ -42,6 +43,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             $basePlan->recordPurposeCode,
             $basePlan->retentionPolicyCode,
             $basePlan->disposalEvidenceFingerprint,
+            $basePlan->mandatoryAuditEvidenceReference,
             $basePlan->sourceCutoff,
             true,
             $windowFingerprint,
@@ -54,6 +56,14 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
 
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $outcome);
         self::assertContains($requiredWindowReference, $work->versionReferences);
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches(
+                $work, $plan, $this->outcome($plan, ['offboardingWindowStillCompleted' => false]),
+            );
+            self::fail('A no longer completed offboarding window was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
 
         $workWithoutWindow = new ControlledGovernanceWork(
             $work->workId,
@@ -91,6 +101,14 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             ['recordPurposeCode' => 'business.other_purpose'],
             ['retentionPolicyCode' => 'retention.other'],
             ['disposalEvidenceFingerprint' => str_repeat('d', 64)],
+            ['mandatoryAuditEvidenceReference' => 'audit:tampered-copy-removal'],
+            ['revalidatedTargetVersion' => $plan->expectedTargetVersion + 1],
+            ['currentAuthorityVerified' => false],
+            ['targetVersionCurrent' => null],
+            ['retentionAndLawfulPurposeVerified' => false],
+            ['preservationCoverageClear' => null],
+            ['dependenciesClear' => false],
+            ['archiveStillVerified' => false],
             ['removalConfirmed' => false],
             ['removalConfirmed' => null],
         ] as $changes) {
@@ -118,6 +136,29 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         try {
             OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($tamperedWork, $plan, $this->outcome($plan));
             self::fail('Outcome for work with a changed registered copy selection was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
+
+        $withoutAudit = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            $work->selectionFingerprint,
+            $work->authorityEvidenceReference,
+            array_values(array_filter(
+                $work->versionReferences,
+                static fn (mixed $reference): bool => $reference !== $plan->mandatoryAuditEvidenceReference,
+            )),
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($withoutAudit, $plan, $this->outcome($plan));
+            self::fail('Removal work without mandatory audit evidence was accepted.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
         }
@@ -153,6 +194,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             'business.archive_source',
             'retention.business',
             str_repeat('c', 64),
+            'audit:copy-removal-1',
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
             false,
             null,
@@ -177,6 +219,15 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             'recordPurposeCode' => $plan->recordPurposeCode,
             'retentionPolicyCode' => $plan->retentionPolicyCode,
             'disposalEvidenceFingerprint' => $plan->disposalEvidenceFingerprint,
+            'mandatoryAuditEvidenceReference' => $plan->mandatoryAuditEvidenceReference,
+            'revalidatedTargetVersion' => $plan->expectedTargetVersion,
+            'currentAuthorityVerified' => true,
+            'targetVersionCurrent' => true,
+            'retentionAndLawfulPurposeVerified' => true,
+            'preservationCoverageClear' => true,
+            'dependenciesClear' => true,
+            'archiveStillVerified' => true,
+            'offboardingWindowStillCompleted' => $plan->closureRelated ? true : null,
             'removalConfirmed' => true,
             'outcomeEvidenceReference' => 'evidence:copy-removal-1',
             'occurredAt' => new DateTimeImmutable('2026-01-02T00:00:00Z'),

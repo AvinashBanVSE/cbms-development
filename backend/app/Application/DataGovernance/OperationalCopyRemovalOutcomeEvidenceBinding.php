@@ -21,6 +21,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             'archive_manifest:'.$plan->verifiedArchiveFingerprint,
             'record_purpose:'.$plan->recordPurposeCode,
             'disposal_evidence:'.$plan->disposalEvidenceFingerprint,
+            $plan->mandatoryAuditEvidenceReference,
             'logical_record:'.$plan->targetLogicalReference->key(),
             'storage_object:'.$plan->targetReference->key(),
             'storage_object_version:'.$plan->expectedTargetVersion,
@@ -58,6 +59,17 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             || $outcome->recordPurposeCode !== $plan->recordPurposeCode
             || $outcome->retentionPolicyCode !== $plan->retentionPolicyCode
             || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
+            || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $plan->mandatoryAuditEvidenceReference)
+            || $outcome->revalidatedTargetVersion !== $plan->expectedTargetVersion
+            || $outcome->currentAuthorityVerified !== true
+            || $outcome->targetVersionCurrent !== true
+            || $outcome->retentionAndLawfulPurposeVerified !== true
+            || $outcome->preservationCoverageClear !== true
+            || $outcome->dependenciesClear !== true
+            || $outcome->archiveStillVerified !== true
+            || ($plan->closureRelated
+                ? $outcome->offboardingWindowStillCompleted !== true
+                : $outcome->offboardingWindowStillCompleted !== null)
             || $outcome->removalConfirmed !== true
             || $outcome->occurredAt < $plan->sourceCutoff
             || array_filter(

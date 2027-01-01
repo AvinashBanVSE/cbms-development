@@ -190,6 +190,29 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         }
     }
 
+    public function test_operational_copy_removal_requires_safe_mandatory_audit_evidence(): void
+    {
+        $operation = CanonicalIdentifier::generate();
+        $target = ObjectStorageReference::fromStrings('business', 'copy-1');
+        $logicalTarget = $this->logicalTarget();
+        $archive = $this->verifiedArchive();
+        $purpose = $this->purpose();
+        $evidence = $this->evidence(
+            $operation, $target, $logicalTarget, ObjectStorageObjectKind::Original, 1,
+            $archive, false, null, null, $purpose, $this->disposalEvidence(), 'unsafe audit reference',
+        );
+
+        try {
+            OperationalCopyRemovalEligibility::plan(
+                $operation, $target, $logicalTarget, ObjectStorageObjectKind::Original, 1,
+                $purpose, $archive, false, null, null, null, $evidence,
+            );
+            self::fail('Copy removal without safe mandatory audit evidence was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal is not eligible.', $exception->getMessage());
+        }
+    }
+
     public function test_completed_window_evidence_is_bound_to_the_exact_offboarding_window(): void
     {
         $archive = $this->verifiedArchive();
@@ -265,11 +288,12 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         ?OffboardingDownloadWindow $offboardingDownloadWindow,
         RecordPurpose $purpose,
         array $disposalEvidence,
+        string $mandatoryAuditEvidenceReference = 'audit:copy-removal-eligibility-1',
     ): OperationalCopyRemovalEvidence {
         return new OperationalCopyRemovalEvidence(
             $operation, $target, $logicalTarget, $kind, $version, $archive->archiveId, $archive->fingerprint(),
             $closureRelated, $offboardingWindow, $offboardingDownloadWindow?->fingerprint(),
-            $purpose->code, $purpose->policyCode, $disposalEvidence,
+            $purpose->code, $purpose->policyCode, $mandatoryAuditEvidenceReference, $disposalEvidence,
         );
     }
 
