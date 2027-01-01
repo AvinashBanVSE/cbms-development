@@ -36,7 +36,7 @@ final readonly class CustomerExportManifestDisclosure
         CustomerExportManifest $manifest,
         CustomerExportManifestDisclosureEvidence $evidence,
     ): self {
-        if (! $manifest->isVerified() || ! $evidence->passes()) {
+        if (! $manifest->isVerified() || ! $evidence->passesFor($manifest)) {
             throw new InvalidArgumentException('Customer export manifest disclosure is unavailable.');
         }
 

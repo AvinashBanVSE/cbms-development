@@ -21,7 +21,8 @@ final readonly class VerifiedCustomerExportFileRetrieval
         ObjectStorageAccessRequest $access,
         CustomerExportDownloadEvidence $evidence,
     ): ObjectStorageRetrievedContent {
-        if (! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope() || ! $evidence->passes()) {
+        if (! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope()
+            || ! $evidence->passesFor($manifest, $access)) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
 
