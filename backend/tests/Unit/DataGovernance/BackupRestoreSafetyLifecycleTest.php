@@ -97,6 +97,22 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         }
     }
 
+    public function test_control_characters_and_invalid_utf8_in_destination_are_rejected(): void
+    {
+        foreach (["tenant:\noriginal", "tenant:\0original", "tenant:\xFForiginal"] as $context) {
+            $operation = CanonicalIdentifier::generate();
+            $source = $this->verifiedManifest();
+            try {
+                BackupRestoreSafetyLifecycle::plan(
+                    $operation, $source, $context, 1, $this->evidence($operation, $source, $context, 1),
+                );
+                self::fail('Control or malformed text was accepted as restore destination.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup restore is not safe to stage.', $exception->getMessage());
+            }
+        }
+    }
+
     private function unverifiedManifest(): BackupRecoveryManifest
     {
         return new BackupRecoveryManifest(

@@ -18,12 +18,17 @@ final readonly class BackupRecoveryObjectives
 
     public function passesFor(string $scopeReference): bool
     {
-        return trim($this->scopeReference) !== ''
+        return self::isSafeRequiredText($this->scopeReference)
             && $this->scopeReference === $scopeReference
             && $this->approvedRpoSeconds >= 0
             && $this->approvedRtoSeconds >= 0
-            && trim($this->approvalEvidenceReference) !== ''
+            && self::isSafeRequiredText($this->approvalEvidenceReference)
             && $this->serviceCriticalityReviewed === true
             && $this->objectivesApproved === true;
+    }
+
+    private static function isSafeRequiredText(string $value): bool
+    {
+        return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
     }
 }
