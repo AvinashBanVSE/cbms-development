@@ -15,6 +15,7 @@ final readonly class ArchiveProviderMigrationPlan
         public CanonicalIdentifier $archiveId,
         public string $sourceManifestFingerprint,
         public int $expectedArchiveVersion,
+        public int $expectedObjectVersion,
         public ObjectStorageReference $currentObjectReference,
         public ObjectStorageReference $destinationObjectReference,
         public bool $retainCurrentCopyUntilDestinationVerified,

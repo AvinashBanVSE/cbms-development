@@ -18,15 +18,23 @@ final class ArchiveProviderMigrationLifecycle
         CanonicalIdentifier $operationId,
         ArchiveManifest $sourceManifest,
         int $expectedArchiveVersion,
+        int $expectedObjectVersion,
         ObjectStorageReference $currentObjectReference,
         ObjectStorageReference $destinationObjectReference,
         ArchiveProviderMigrationEvidence $evidence,
     ): ArchiveProviderMigrationPlan {
         if (! $sourceManifest->isVerified()
             || $expectedArchiveVersion < 1
-            || ! $sourceManifest->containsStorageObject($currentObjectReference)
+            || ! $sourceManifest->containsStorageObjectVersion($currentObjectReference, $expectedObjectVersion)
             || $currentObjectReference->key() === $destinationObjectReference->key()
-            || ! $evidence->passes()) {
+            || ! $evidence->passesFor(
+                $operationId,
+                $sourceManifest,
+                $expectedArchiveVersion,
+                $expectedObjectVersion,
+                $currentObjectReference,
+                $destinationObjectReference,
+            )) {
             throw new InvalidArgumentException('Archive provider migration is not eligible.');
         }
 
@@ -35,6 +43,7 @@ final class ArchiveProviderMigrationLifecycle
             $sourceManifest->archiveId,
             $sourceManifest->fingerprint(),
             $expectedArchiveVersion,
+            $expectedObjectVersion,
             $currentObjectReference,
             $destinationObjectReference,
             true,

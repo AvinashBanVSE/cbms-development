@@ -147,6 +147,22 @@ final readonly class ArchiveManifest
         return false;
     }
 
+    public function containsStorageObjectVersion(ObjectStorageReference $reference, int $version): bool
+    {
+        if ($version < 1) {
+            return false;
+        }
+        foreach ($this->segments as $segment) {
+            if ($segment instanceof ArchiveManifestSegment
+                && $segment->storageObjectReference->key() === $reference->key()
+                && $segment->storageObjectVersion === $version) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function containsLogicalReference(ObjectStorageLogicalReference $reference): bool
     {
         foreach ($this->segments as $segment) {

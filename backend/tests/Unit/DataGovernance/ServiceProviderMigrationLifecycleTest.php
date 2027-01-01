@@ -49,6 +49,11 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             'destinationProviderEligible',
             'hostBrandAndRoutingRevalidated',
             'formerProviderAccessFenced',
+            'supportTicketIdentityConversationAndSlaHistoryPreserved',
+            'eligibleSupportTicketsAndHandoverScopeVerified',
+            'providerResponsibilityIntervalsPreserved',
+            'supportPendingWorkRevalidated',
+            'restrictedSupportDataExcludedFromHandover',
         ];
 
         foreach ($gates as $gate) {
@@ -138,6 +143,7 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
             $destination ?? CanonicalIdentifier::generate(),
             $version,
             true, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true,
         );
     }
 }
