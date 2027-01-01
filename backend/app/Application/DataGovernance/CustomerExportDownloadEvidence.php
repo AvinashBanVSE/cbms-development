@@ -14,6 +14,7 @@ use App\Shared\Identity\CanonicalIdentifier;
 final readonly class CustomerExportDownloadEvidence
 {
     public function __construct(
+        public CanonicalIdentifier $downloadOperationId,
         public CanonicalIdentifier $packageId,
         public CanonicalIdentifier $recipientId,
         public CanonicalIdentifier $contextId,
@@ -27,14 +28,17 @@ final readonly class CustomerExportDownloadEvidence
         public ?bool $classificationAndDisclosureAllowed,
         public ?bool $packageAvailableAndUnexpired,
         public ?bool $auditAvailable,
+        public ?string $auditEvidenceReference,
     ) {}
 
     public function passesFor(
         CustomerExportManifest $manifest,
         CustomerExportFile $file,
         ObjectStorageAccessRequest $access,
+        CanonicalIdentifier $downloadOperationId,
     ): bool {
-        return $this->packageId->value === $manifest->packageId->value
+        return $this->downloadOperationId->value === $downloadOperationId->value
+            && $this->packageId->value === $manifest->packageId->value
             && $this->recipientId->value === $access->actor->value
             && $this->contextId->value === $access->context->value
             && $this->scopeReference === $manifest->scopeReference
@@ -47,6 +51,8 @@ final readonly class CustomerExportDownloadEvidence
             && $this->scopeAndContextCurrent === true
             && $this->classificationAndDisclosureAllowed === true
             && $this->packageAvailableAndUnexpired === true
-            && $this->auditAvailable === true;
+            && $this->auditAvailable === true
+            && $this->auditEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->auditEvidenceReference) === 1;
     }
 }
