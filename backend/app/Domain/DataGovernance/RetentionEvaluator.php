@@ -13,10 +13,22 @@ namespace App\Domain\DataGovernance;
  */
 final class RetentionEvaluator
 {
-    public static function evaluateWithApplicability(
-        RetentionPolicyResolution $resolution,
+    public static function evaluateForRecord(
+        string $contextReference,
+        string $recordTypeId,
+        array $candidateDefinitions,
         RetentionEvaluationEvidence $evidence,
     ): RetentionEvaluationOutcome {
+        if (! $evidence->appliesTo($contextReference, $recordTypeId)) {
+            return RetentionEvaluationOutcome::Indeterminate;
+        }
+
+        $resolution = RetentionPolicyApplicabilityResolver::resolve(
+            $contextReference,
+            $recordTypeId,
+            $candidateDefinitions,
+        );
+
         return match ($resolution->outcome) {
             RetentionPolicyResolutionOutcome::NoMatch,
             RetentionPolicyResolutionOutcome::Indeterminate => RetentionEvaluationOutcome::Indeterminate,

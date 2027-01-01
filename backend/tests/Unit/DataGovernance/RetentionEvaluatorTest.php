@@ -12,7 +12,6 @@ use App\Domain\DataGovernance\RetentionEvaluator;
 use App\Domain\DataGovernance\RetentionMode;
 use App\Domain\DataGovernance\RetentionPeriod;
 use App\Domain\DataGovernance\RetentionPolicyDefinition;
-use App\Domain\DataGovernance\RetentionPolicyResolution;
 use App\Domain\DataGovernance\RetentionTimeUnit;
 use App\Shared\Identity\CanonicalIdentifier;
 use PHPUnit\Framework\Attributes\Test;
@@ -94,34 +93,47 @@ final class RetentionEvaluatorTest extends TestCase
     {
         self::assertSame(
             RetentionEvaluationOutcome::PolicyConflict,
-            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::conflict(), $this->evidence()),
+            RetentionEvaluator::evaluateForRecord(
+                'context:foundation', 'audit.events', [$this->definition(), $this->definition()], $this->evidence(),
+            ),
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
-            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::noMatch(), $this->evidence()),
+            RetentionEvaluator::evaluateForRecord(
+                'context:missing', 'audit.events', [$this->definition()], $this->evidence('context:missing'),
+            ),
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
-            RetentionEvaluator::evaluateWithApplicability(RetentionPolicyResolution::indeterminate(), $this->evidence()),
+            RetentionEvaluator::evaluateForRecord('malformed', 'audit.events', [], $this->evidence('malformed')),
         );
     }
 
     #[Test]
     public function resolved_applicability_still_requires_all_independent_evaluation_facts(): void
     {
-        $resolution = RetentionPolicyResolution::resolved([$this->definition()]);
-
         self::assertSame(
             RetentionEvaluationOutcome::EligibleForFurtherEvaluation,
-            RetentionEvaluator::evaluateWithApplicability($resolution, $this->evidence()),
+            RetentionEvaluator::evaluateForRecord(
+                'context:foundation', 'audit.events', [$this->definition()], $this->evidence(),
+            ),
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
-            RetentionEvaluator::evaluateWithApplicability($resolution, $this->evidence(dependenciesResolved: null)),
+            RetentionEvaluator::evaluateForRecord(
+                'context:foundation', 'audit.events', [$this->definition()], $this->evidence(dependenciesResolved: null),
+            ),
+        );
+        self::assertSame(
+            RetentionEvaluationOutcome::Indeterminate,
+            RetentionEvaluator::evaluateForRecord(
+                'context:other', 'audit.events', [$this->definition()], $this->evidence(),
+            ),
         );
     }
 
     private function evidence(
+        string $contextReference = 'context:foundation',
         ?bool $policyResolved = true,
         ?bool $policyConflict = false,
         ?PreservationHoldCoverage $holdCoverage = PreservationHoldCoverage::Clear,
@@ -132,6 +144,8 @@ final class RetentionEvaluatorTest extends TestCase
         ?bool $dependenciesResolved = true,
     ): RetentionEvaluationEvidence {
         return new RetentionEvaluationEvidence(
+            $contextReference,
+            'audit.events',
             $policyResolved,
             $policyConflict,
             $holdCoverage,
