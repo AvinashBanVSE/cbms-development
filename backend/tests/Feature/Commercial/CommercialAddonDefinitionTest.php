@@ -97,6 +97,22 @@ final class CommercialAddonDefinitionTest extends TestCase
         self::assertSame('user', $definition->toArray()['capacity_contributions'][0]['measurement_unit']);
     }
 
+    public function test_legacy_capacity_addon_without_contribution_keeps_its_historical_definition(): void
+    {
+        $definition = CommercialAddonDefinition::fromArray([
+            'addon_type' => 'capacity',
+            'eligible_families' => ['customer'],
+            'compatible_products' => [['product_reference' => 'customer.plan', 'product_version' => 1]],
+            'entitlement_bindings' => [],
+            'capacity_bindings' => [['capacity_reference' => 'capacity.users', 'capacity_version' => 1]],
+            'independent_service_eligible' => false,
+        ]);
+
+        self::assertSame([], $definition->capacityContributions);
+        self::assertNull($definition->contributionForCapacity('capacity.users', 1));
+        self::assertArrayNotHasKey('capacity_contributions', $definition->toArray());
+    }
+
     public function test_incomplete_or_unbound_capacity_contribution_is_rejected(): void
     {
         $base = [
