@@ -52,7 +52,7 @@ final class MainPortalSessionAdministrationController extends Controller
             $this->string($data, 'secret'),
             CanonicalIdentifier::fromString($this->string($data, 'target_account')),
             $this->identifiers($data, 'sessions'),
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     public function history(Request $request, string $target): JsonResponse
@@ -74,7 +74,7 @@ final class MainPortalSessionAdministrationController extends Controller
             $this->string($data, 'secret'),
             CanonicalIdentifier::fromString($this->string($data, 'target_account')),
             $this->identifiers($data, 'history'),
-        )]);
+        )])->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     private function revoke(
@@ -128,7 +128,7 @@ final class MainPortalSessionAdministrationController extends Controller
             CanonicalIdentifier::fromString($confirmation),
             new SessionAdministrationProof($password, $mfaCode),
             $preview === null ? null : CanonicalIdentifier::fromString($preview),
-        )));
+        )))->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 
     /**

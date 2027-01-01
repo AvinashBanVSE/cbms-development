@@ -129,6 +129,14 @@ final readonly class RecoveryNoticeProviderWorker
                 || $current['inquiry']->recipientAddress !== $inquiry->recipientAddress) {
                 throw new InvalidArgumentException('Recovery Notice changed during inquiry.');
             }
+            if ($current['state'] === RecoveryNoticeAttemptState::Dispatching->value) {
+                // The worker may have stopped after dispatch admission but before
+                // persisting a transport result. Record the conservative unknown
+                // outcome first so the existing state and database guards remain
+                // authoritative, then apply provider evidence below.
+                $this->ledger->recordSubmission($attempt,
+                    new ProviderEmailSubmissionResult(ProviderEmailSubmissionState::OutcomeUnknown));
+            }
             $this->ledger->reconcile($attempt, $result);
         });
     }

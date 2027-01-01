@@ -25,6 +25,7 @@ final class MainPortalOverviewController extends Controller
             throw new InvalidArgumentException('Protected Main Portal ingress unavailable.');
         }
 
-        return response()->json($this->overview->read(CanonicalIdentifier::fromString($target)));
+        return response()->json($this->overview->read(CanonicalIdentifier::fromString($target)))
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache')->header('Expires', '0');
     }
 }
