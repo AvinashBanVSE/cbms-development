@@ -26,11 +26,12 @@ final class ArchiveManifestVerifierTest extends TestCase
         $manifest = $this->manifest();
         $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
         $reader = new QueueArchiveSegmentContentReader([$this->content($reference, 1, 'archive-data')]);
+        $verificationId = CanonicalIdentifier::generate();
         $verified = (new ArchiveManifestVerifier($reader))->verify(
             $manifest,
             [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference))],
-            new ArchiveManifestVerificationEvidence(true, true, true, true),
-            CanonicalIdentifier::generate(),
+            $this->evidence($manifest, $verificationId),
+            $verificationId,
             new DateTimeImmutable('2026-01-03T00:00:00Z'),
         );
 
@@ -45,11 +46,12 @@ final class ArchiveManifestVerifierTest extends TestCase
         $reader = new QueueArchiveSegmentContentReader([$this->content($reference, 1, 'archive-data')]);
         $verifier = new ArchiveManifestVerifier($reader);
         $request = new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference));
+        $verificationId = CanonicalIdentifier::generate();
 
         try {
             $verifier->verify(
-                $manifest, [$request], new ArchiveManifestVerificationEvidence(true, true, null, true),
-                CanonicalIdentifier::generate(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
+                $manifest, [$request], $this->evidence($manifest, $verificationId, schemaCompatible: null),
+                $verificationId, new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('Unresolved schema compatibility was treated as verification.');
         } catch (InvalidArgumentException $exception) {
@@ -58,8 +60,8 @@ final class ArchiveManifestVerifierTest extends TestCase
 
         try {
             $verifier->verify(
-                $manifest, [$request], new ArchiveManifestVerificationEvidence(true, false, true, true),
-                CanonicalIdentifier::generate(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
+                $manifest, [$request], $this->evidence($manifest, $verificationId, encryptionAndKeyRecoverable: false),
+                $verificationId, new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('Unavailable encryption/key-recovery evidence was treated as verified.');
         } catch (InvalidArgumentException $exception) {
@@ -68,8 +70,8 @@ final class ArchiveManifestVerifierTest extends TestCase
 
         try {
             $verifier->verify(
-                $manifest, [], new ArchiveManifestVerificationEvidence(true, true, true, true),
-                CanonicalIdentifier::generate(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
+                $manifest, [], $this->evidence($manifest, $verificationId),
+                $verificationId, new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('An archive with an unrequested segment was verified.');
         } catch (InvalidArgumentException $exception) {
@@ -82,14 +84,15 @@ final class ArchiveManifestVerifierTest extends TestCase
     {
         $manifest = $this->manifest();
         $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $verificationId = CanonicalIdentifier::generate();
         try {
             (new ArchiveManifestVerifier(new QueueArchiveSegmentContentReader([
                 $this->content($reference, 1, 'archive-data'),
             ])))->verify(
                 $manifest,
                 [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference))],
-                new ArchiveManifestVerificationEvidence(true, true, true, true),
-                CanonicalIdentifier::generate(),
+                $this->evidence($manifest, $verificationId),
+                $verificationId,
                 new DateTimeImmutable('2026-01-01T00:00:00Z'),
             );
             self::fail('Verification was recorded before archive generation.');
@@ -109,11 +112,12 @@ final class ArchiveManifestVerifierTest extends TestCase
                 $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'archive_read',
             ),
         );
+        $verificationId = CanonicalIdentifier::generate();
 
         try {
             (new ArchiveManifestVerifier($reader))->verify(
-                $manifest, [$request], new ArchiveManifestVerificationEvidence(true, true, true, true),
-                CanonicalIdentifier::generate(), new DateTimeImmutable('2026-01-03T00:00:00Z'),
+                $manifest, [$request], $this->evidence($manifest, $verificationId),
+                $verificationId, new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('Archive verification proceeded under a non-verification storage purpose.');
         } catch (InvalidArgumentException $exception) {
@@ -123,17 +127,42 @@ final class ArchiveManifestVerifierTest extends TestCase
         self::assertSame(0, $reader->calls);
     }
 
+    public function test_verification_evidence_is_bound_to_exact_manifest_and_operation(): void
+    {
+        $manifest = $this->manifest();
+        $reference = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $reader = new QueueArchiveSegmentContentReader([$this->content($reference, 1, 'archive-data')]);
+        $verificationId = CanonicalIdentifier::generate();
+        $evidence = $this->evidence($manifest, $verificationId);
+
+        try {
+            (new ArchiveManifestVerifier($reader))->verify(
+                $manifest,
+                [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($reference))],
+                $evidence,
+                CanonicalIdentifier::generate(),
+                new DateTimeImmutable('2026-01-03T00:00:00Z'),
+            );
+            self::fail('Evidence for another archive verification operation was reused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest verification is incomplete.', $exception->getMessage());
+        }
+
+        self::assertSame(0, $reader->calls);
+    }
+
     public function test_wrong_exact_object_or_wrong_bytes_fail_and_close_read_stream(): void
     {
         $manifest = $this->manifest();
         $object = ObjectStorageReference::fromStrings('archive', 'object-1');
+        $verificationId = CanonicalIdentifier::generate();
         $reader = new QueueArchiveSegmentContentReader([
             $this->content(ObjectStorageReference::fromStrings('archive', 'other-object'), 1, 'archive-data'),
         ]);
         try {
             (new ArchiveManifestVerifier($reader))->verify(
                 $manifest, [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($object))],
-                new ArchiveManifestVerificationEvidence(true, true, true, true), CanonicalIdentifier::generate(),
+                $this->evidence($manifest, $verificationId), $verificationId,
                 new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('A different returned storage reference passed manifest verification.');
@@ -144,9 +173,10 @@ final class ArchiveManifestVerifierTest extends TestCase
 
         $mismatch = new QueueArchiveSegmentContentReader([$this->content($object, 1, 'altered-data')]);
         try {
+            $verificationId = CanonicalIdentifier::generate();
             (new ArchiveManifestVerifier($mismatch))->verify(
                 $manifest, [new ArchiveSegmentVerificationRequest('segment:records-1', $this->access($object))],
-                new ArchiveManifestVerificationEvidence(true, true, true, true), CanonicalIdentifier::generate(),
+                $this->evidence($manifest, $verificationId), $verificationId,
                 new DateTimeImmutable('2026-01-03T00:00:00Z'),
             );
             self::fail('Mismatched object content passed manifest verification.');
@@ -174,6 +204,20 @@ final class ArchiveManifestVerifierTest extends TestCase
     {
         return new ObjectStorageAccessRequest(
             $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'archive_verify',
+        );
+    }
+
+    private function evidence(
+        ArchiveManifest $manifest,
+        CanonicalIdentifier $verificationId,
+        ?bool $sourceInventoryComplete = true,
+        ?bool $encryptionAndKeyRecoverable = true,
+        ?bool $schemaCompatible = true,
+        ?bool $dependenciesResolved = true,
+    ): ArchiveManifestVerificationEvidence {
+        return new ArchiveManifestVerificationEvidence(
+            $verificationId, $manifest->archiveId, $manifest->fingerprint(),
+            $sourceInventoryComplete, $encryptionAndKeyRecoverable, $schemaCompatible, $dependenciesResolved,
         );
     }
 
