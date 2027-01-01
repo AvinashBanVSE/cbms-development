@@ -6,6 +6,7 @@ namespace Tests\Unit\DataGovernance;
 
 use App\Application\DataGovernance\ArchiveSegmentContentReader;
 use App\Application\DataGovernance\CustomerExportDownloadEvidence;
+use App\Application\DataGovernance\VerifiedCustomerExportDownloadResult;
 use App\Application\DataGovernance\VerifiedCustomerExportFileRetrieval;
 use App\Application\Storage\ObjectStorageAccessRequest;
 use App\Application\Storage\ObjectStorageReference;
@@ -32,16 +33,22 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
             $file->contentLength, $file->sha256);
         $access = $this->access($reference);
-        $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+        $evidence = $this->evidence($manifest, $access);
+        $result = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
             $manifest,
             $this->availability($manifest),
             new DateTimeImmutable('2026-02-04T00:00:00Z'),
             $this->request($manifest),
             $file->fileId,
             $access,
-            $this->evidence($manifest, $access),
+            $evidence->downloadOperationId,
+            $evidence,
         );
 
+        self::assertInstanceOf(VerifiedCustomerExportDownloadResult::class, $result);
+        self::assertSame($evidence, $result->evidence);
+        self::assertSame('audit:export-download-1', $result->evidence->auditEvidenceReference);
+        $content = $result->content;
         self::assertSame($reference, $content->reference);
         self::assertSame($file->objectVersion, $content->version);
         self::assertTrue($reader->wasRead);
@@ -70,7 +77,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             try {
                 $retrieval->retrieve(
                     $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
-                    $this->request($manifest), $file->fileId, $access, $evidence,
+                    $this->request($manifest), $file->fileId, $access, $evidence->downloadOperationId, $evidence,
                 );
                 self::fail('Unauthorized or incomplete export file was retrieved.');
             } catch (InvalidArgumentException $exception) {
@@ -93,7 +100,8 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
-                $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
+                $this->request($manifest), $file->fileId, $access,
+                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
             );
             self::fail('Mismatched export object version was returned.');
         } catch (InvalidArgumentException $exception) {
@@ -117,7 +125,8 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
-                $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
+                $this->request($manifest), $file->fileId, $access,
+                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
             );
             self::fail('Altered export bytes with matching reported digest were disclosed.');
         } catch (InvalidArgumentException $exception) {
@@ -148,7 +157,8 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
-                $request, $file->fileId, $access, $this->evidence($manifest, $access),
+                $request, $file->fileId, $access,
+                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
             );
             self::fail('Export generated for a different request was retrieved.');
         } catch (InvalidArgumentException $exception) {
@@ -170,9 +180,51 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $this->availability($manifest), new DateTimeImmutable('2026-02-04T00:00:00Z'),
-                $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
+                $this->request($manifest), $file->fileId, $access,
+                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
             );
             self::fail('Customer export content was retrieved for a different purpose.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export download is unavailable.', $exception->getMessage());
+        }
+
+        self::assertFalse($reader->wasRead);
+    }
+
+    public function test_download_requires_exact_operation_and_mandatory_audit_evidence(): void
+    {
+        $manifest = $this->manifest([]);
+        $file = $this->file($manifest);
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
+            $file->contentLength, $file->sha256);
+        $retrieval = new VerifiedCustomerExportFileRetrieval($reader);
+        $access = $this->access($reference);
+        $requestedAt = new DateTimeImmutable('2026-02-04T00:00:00Z');
+        $request = $this->request($manifest);
+
+        foreach ([
+            $this->evidence($manifest, $access, auditEvidenceReference: null),
+            $this->evidence($manifest, $access, auditEvidenceReference: 'unsafe audit reference'),
+        ] as $evidence) {
+            try {
+                $retrieval->retrieve(
+                    $manifest, $this->availability($manifest), $requestedAt, $request,
+                    $file->fileId, $access, $evidence->downloadOperationId, $evidence,
+                );
+                self::fail('Download without safe mandatory audit evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Customer export download is unavailable.', $exception->getMessage());
+            }
+        }
+
+        $evidence = $this->evidence($manifest, $access);
+        try {
+            $retrieval->retrieve(
+                $manifest, $this->availability($manifest), $requestedAt, $request,
+                $file->fileId, $access, CanonicalIdentifier::generate(), $evidence,
+            );
+            self::fail('Download evidence for another operation was reused.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Customer export download is unavailable.', $exception->getMessage());
         }
@@ -230,6 +282,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
                 $this->request($manifest),
                 $secondFile->fileId,
                 $access,
+                $evidenceForFirstFile->downloadOperationId,
                 $evidenceForFirstFile,
             );
             self::fail('Download evidence for another file was reused.');
@@ -253,7 +306,8 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
                 $manifest, $availability, $availability->expiresAt, $this->request($manifest),
-                $file->fileId, $access, $this->evidence($manifest, $access),
+                $file->fileId, $access,
+                ($evidence = $this->evidence($manifest, $access))->downloadOperationId, $evidence,
             );
             self::fail('Expired customer export package was retrieved.');
         } catch (InvalidArgumentException $exception) {
@@ -277,16 +331,20 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             true, true, true,
         );
         $availability = CustomerExportAvailabilityWindow::offboarding($manifest, $offboarding);
-        $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+        $evidence = $this->evidence($manifest, $access);
+        $result = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
             $manifest,
             $availability,
             new DateTimeImmutable('2026-02-18T00:00:00Z'),
             $this->request($manifest),
             $file->fileId,
             $access,
-            $this->evidence($manifest, $access),
+            $evidence->downloadOperationId,
+            $evidence,
         );
 
+        self::assertSame($evidence, $result->evidence);
+        $content = $result->content;
         self::assertSame($reference, $content->reference);
         self::assertTrue($reader->wasRead);
         fclose($content->stream);
@@ -317,14 +375,16 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         CustomerExportManifest $manifest,
         ObjectStorageAccessRequest $access,
         ?bool $authority = true,
+        ?string $auditEvidenceReference = 'audit:export-download-1',
     ): CustomerExportDownloadEvidence {
         $file = $this->file($manifest);
 
         return new CustomerExportDownloadEvidence(
+            CanonicalIdentifier::generate(),
             $manifest->packageId, $access->actor, $access->context, $manifest->scopeReference,
             $manifest->fingerprint(), $file->fileId,
             $file->objectReferenceForAuthorizedRetrieval(), $file->objectVersion,
-            $authority, true, true, true, true,
+            $authority, true, true, true, true, $auditEvidenceReference,
         );
     }
 

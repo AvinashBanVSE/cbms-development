@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Application\DataGovernance;
 
 use App\Application\Storage\ObjectStorageAccessRequest;
-use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Domain\DataGovernance\CustomerExportAvailabilityWindow;
 use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportRequestPlan;
+use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -25,8 +25,9 @@ final readonly class VerifiedCustomerExportFileRetrieval
         CustomerExportRequestPlan $request,
         string $fileId,
         ObjectStorageAccessRequest $access,
+        CanonicalIdentifier $downloadOperationId,
         CustomerExportDownloadEvidence $evidence,
-    ): ObjectStorageRetrievedContent {
+    ): VerifiedCustomerExportDownloadResult {
         if ($access->purpose !== 'customer_export'
             || ! $availability->allows($manifest, $requestedAt)
             || ! $manifest->correspondsToRequest($request)
@@ -45,19 +46,21 @@ final readonly class VerifiedCustomerExportFileRetrieval
                 break;
             }
         }
-        if ($file === null || ! $evidence->passesFor($manifest, $file, $access)) {
+        if ($file === null || ! $evidence->passesFor($manifest, $file, $access, $downloadOperationId)) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
 
         $content = $this->content->read($access, 'customer export file download');
         try {
-            return ArchiveStoredContentVerifier::verify(
+            $verifiedContent = ArchiveStoredContentVerifier::verify(
                 $content,
                 $file->objectReferenceForAuthorizedRetrieval(),
                 $file->objectVersion,
                 $file->contentLength,
                 $file->sha256,
             );
+
+            return new VerifiedCustomerExportDownloadResult($verifiedContent, $evidence);
         } catch (InvalidArgumentException $exception) {
             throw new InvalidArgumentException('Customer export file integrity mismatch.', 0, $exception);
         }
