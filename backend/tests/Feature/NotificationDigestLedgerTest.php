@@ -510,6 +510,64 @@ final class NotificationDigestLedgerTest extends TestCase implements AuthorityCh
         });
     }
 
+    public function test_uncomposed_digest_execution_fails_closed_for_nonempty_collection(): void
+    {
+        $admission = new AllowNotificationDigestItemEligibilityGuard;
+        $digest = new NotificationDigestLedger($admission);
+        $execution = new NotificationDigestExecution(new NotificationTimingLedger, new NotificationDeliveryLedger);
+        $collection = CanonicalIdentifier::generate();
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $policy = CanonicalIdentifier::generate();
+        $delivery = CanonicalIdentifier::generate();
+        $event = CanonicalIdentifier::generate();
+        $eventDefinition = CanonicalIdentifier::generate();
+        $actor = CanonicalIdentifier::generate();
+
+        DB::transaction(function () use (
+            $digest, $execution, $collection, $occurrence, $intent, $policy, $delivery, $event,
+            $eventDefinition, $actor,
+        ): void {
+            DB::table('communication_notification_schedule_occurrences')->insert([
+                'id' => $occurrence->value, 'policy_version_id' => $policy->value,
+                'idempotency_key' => 'digest-default-guard-schedule',
+                'scheduled_for' => CarbonImmutable::now()->subMinute(),
+                'eligible_from' => CarbonImmutable::now()->subMinute(),
+                'valid_until' => CarbonImmutable::now()->addHour(), 'state' => 'processing', 'revision' => 2,
+                'actor_reference' => $actor->value, 'reason' => 'default guard occurrence',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('communication_notification_intents')->insert([
+                'id' => $intent->value, 'occurrence_id' => $occurrence->value,
+                'policy_version_id' => $policy->value, 'purpose' => 'account.security',
+                'idempotency_key' => 'digest-default-guard-intent', 'state' => 'processing', 'revision' => 2,
+                'actor_reference' => $actor->value, 'reason' => 'default guard intent',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $start = CarbonImmutable::now()->subHour();
+            $digest->openCollection(
+                $collection, $occurrence, $intent, $policy, 'recipient-reference', $start,
+                CarbonImmutable::now()->addHour(), 'digest-default-guard-collection', $actor,
+                'open guarded digest', 'eligibility.fixture', 'main', 'portal.fixture',
+            );
+            $this->insertEventOccurrence($event, $eventDefinition, $start, $actor, 'digest.default.guard.item');
+            $digest->addItem($collection, $event, 'digest-default-guard-item',
+                'digest-default-guard-membership', $actor, 'admit guarded digest item');
+            $digest->closeCollection($collection, 1, $actor, 'close guarded digest');
+
+            try {
+                $execution->materializeClosedCollection(
+                    $collection, $delivery, 'email', $this->channelBinding(), CarbonImmutable::now()->addHour(),
+                    $actor, 'reject execution without current disclosure guard',
+                );
+                self::fail('An uncomposed digest execution disclosed an item without current eligibility checks.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Notification digest item eligibility authority is unavailable.', $exception->getMessage());
+            }
+            self::assertFalse(DB::table('communication_notification_deliveries')->where('id', $delivery->value)->exists());
+        });
+    }
+
     public function test_empty_closed_digest_is_skipped_without_creating_delivery_work(): void
     {
         $digest = new NotificationDigestLedger;
