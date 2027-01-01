@@ -38,10 +38,16 @@ final readonly class RetentionPolicyResolution
         }
 
         $verified = [];
+        $definitionIds = [];
         foreach ($definitions as $definition) {
             if (! $definition instanceof RetentionPolicyDefinition) {
                 throw new InvalidArgumentException('Retention policy resolution is unavailable.');
             }
+            if (isset($definitionIds[$definition->definitionId->value])) {
+                return self::conflict();
+            }
+            $definitionIds[$definition->definitionId->value] = true;
+
             $key = $definition->logicalKey();
             if (isset($verified[$key])) {
                 return self::conflict();

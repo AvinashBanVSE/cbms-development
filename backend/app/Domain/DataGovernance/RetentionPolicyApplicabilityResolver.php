@@ -23,10 +23,16 @@ final class RetentionPolicyApplicabilityResolver
         }
 
         $matches = [];
+        $definitionIds = [];
         foreach ($candidates as $candidate) {
             if (! $candidate instanceof RetentionPolicyDefinition) {
                 return RetentionPolicyResolution::indeterminate();
             }
+            if (isset($definitionIds[$candidate->definitionId->value])) {
+                return RetentionPolicyResolution::conflict();
+            }
+            $definitionIds[$candidate->definitionId->value] = true;
+
             if ($candidate->contextReference === $contextReference
                 && in_array($recordTypeId, $candidate->recordTypeIds, true)) {
                 $key = $candidate->logicalKey();

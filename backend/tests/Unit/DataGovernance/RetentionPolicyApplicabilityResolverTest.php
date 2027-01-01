@@ -60,6 +60,27 @@ final class RetentionPolicyApplicabilityResolverTest extends TestCase
         self::assertSame([], $resolution->definitions);
     }
 
+    public function test_duplicate_stable_definition_identity_is_a_conflict_even_under_another_logical_key(): void
+    {
+        $first = $this->definition('foundation', 'audit_events', 'context:foundation', ['audit.events']);
+        $sameIdDifferentPolicy = new RetentionPolicyDefinition(
+            $first->definitionId, 'legal', 'audit_events', 'purpose:legal_preservation', ['audit.events'],
+            'context:foundation', 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
+            RetentionMode::Finite, new RetentionPeriod(3, RetentionTimeUnit::CalendarYears), null,
+            null, null, null, null, ['legal:instrument-1'], 'action:governed_review', ['policy-version:legal-1'],
+        );
+
+        $resolution = RetentionPolicyApplicabilityResolver::resolve(
+            'context:foundation', 'audit.events', [$first, $sameIdDifferentPolicy],
+        );
+        self::assertSame(RetentionPolicyResolutionOutcome::PolicyConflict, $resolution->outcome);
+        self::assertSame([], $resolution->definitions);
+        self::assertSame(
+            RetentionPolicyResolutionOutcome::PolicyConflict,
+            RetentionPolicyResolution::resolved([$first, $sameIdDifferentPolicy])->outcome,
+        );
+    }
+
     public function test_public_resolution_factory_sorts_independent_definitions_and_detects_duplicate_keys(): void
     {
         $second = $this->definition('foundation', 'security_events', 'context:foundation', ['security.events']);
