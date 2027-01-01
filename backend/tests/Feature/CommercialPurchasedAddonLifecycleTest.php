@@ -321,6 +321,35 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
             ->where('subject_key', 'organization:addon-test')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+
+        $outOfBoundsTerms = $accepted;
+        $outOfBoundsTerms['quantity'] = 5;
+        $outOfBoundsEncoded = json_encode($outOfBoundsTerms, JSON_THROW_ON_ERROR);
+        DB::table('commercial_purchased_addons')->where('id', $purchased->value)->update([
+            'accepted_terms' => $outOfBoundsEncoded,
+            'accepted_terms_fingerprint' => hash('sha256', $outOfBoundsEncoded),
+        ]);
+        $rejectedAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $rejectedAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $rejectedAttempt->value,
+            'fingerprint' => hash('sha256', $rejectedAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        try {
+            $reservation->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $rejectedAttempt->value, 60,
+            );
+            self::fail('A purchased Capacity Add-on quantity outside its published maximum was consumed.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Purchased Add-on quantity is outside its published bounds.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $rejectedAttempt->value)->count());
     }
 
     public function test_capacity_addon_cancellation_preserves_capacity_until_accepted_term_end(): void
