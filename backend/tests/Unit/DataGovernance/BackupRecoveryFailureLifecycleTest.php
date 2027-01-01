@@ -58,6 +58,7 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         self::assertTrue($plan->replacementCoverageVerified);
         self::assertSame($replacement->backupId, $plan->replacementBackupId);
         self::assertSame($replacement->fingerprint(), $plan->replacementManifestFingerprint);
+        self::assertSame('evidence:coverage-gap', $plan->replacementCoverageGapEvidenceReference);
         self::assertSame('evidence:replacement-coverage', $plan->replacementCoverageEvidenceReference);
         self::assertSame('evidence:dependency-chain', $plan->replacementDependencyChainEvidenceReference);
         self::assertSame('evidence:hold-review', $plan->replacementHoldReviewEvidenceReference);
@@ -89,6 +90,7 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
             $this->replacementEvidence($failurePlan, $replacement, ['replacementAuditAvailable' => null]),
             $this->replacementEvidence($failurePlan, $replacement, [], 'evidence:other-failure'),
             $this->replacementEvidence($failurePlan, $replacement, [], null, ['replacementCoverageEvidenceReference' => "evidence:\nunsafe"]),
+            $this->replacementEvidence($failurePlan, $replacement, [], null, [], 'evidence:other-gap'),
         ] as $evidence) {
             try {
                 BackupRecoveryFailureLifecycle::recordReplacementCoverage($failurePlan, $replacement, $evidence);
@@ -221,6 +223,7 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
         array $gateOverrides = [],
         ?string $failedAttemptEvidenceReference = null,
         array $referenceOverrides = [],
+        ?string $coverageGapEvidenceReference = null,
     ): BackupRecoveryCoverageReplacementEvidence {
         $gates = array_replace([
             'replacementCoverageVerified' => true,
@@ -231,6 +234,7 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
 
         return new BackupRecoveryCoverageReplacementEvidence(
             $failedAttemptEvidenceReference ?? $failurePlan->failureOutcomeEvidenceReference,
+            $coverageGapEvidenceReference ?? $failurePlan->coverageGapEvidenceReference,
             $failurePlan->priorManifestFingerprint,
             $replacement->fingerprint(),
             $referenceOverrides['replacementCoverageEvidenceReference'] ?? 'evidence:replacement-coverage',
