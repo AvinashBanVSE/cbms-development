@@ -24,7 +24,7 @@ final readonly class AuthorizedSupportResponsibilityOperations
         ?SupportResponsibilityAssignmentEligibilityResolver $assignmentEligibility = null,
     ) {
         $this->assignmentEligibility = $assignmentEligibility
-            ?? new FailClosedSupportResponsibilityAssignmentEligibilityResolver;
+            ?? new DatabaseSupportResponsibilityAssignmentEligibilityResolver;
     }
 
     public function assign(
@@ -79,7 +79,8 @@ final readonly class AuthorizedSupportResponsibilityOperations
 
                 $assigned = $this->ledger->assign(
                     $responsibility, $ticket, $ticketRevision, $assignmentReference,
-                    $deskReference, $queueReference, $agentReference, $idempotencyKey, $actor, $reason,
+                    $deskReference, $queueReference, $agentReference, $eligibility->evidenceReference,
+                    $idempotencyKey, $actor, $reason,
                 );
                 SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,
