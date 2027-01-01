@@ -27,12 +27,12 @@ final readonly class BackupRecoveryManifest
         public BackupRecoveryManifestEvidence $evidence,
         public ?BackupRecoveryManifestVerification $verification = null,
     ) {
-        if (trim($scopeReference) === ''
-            || trim($formatVersion) === ''
-            || trim($keyReference) === ''
-            || trim($integrityDigest) === ''
-            || trim($locationReference) === ''
-            || trim($holdAndEvidenceReference) === ''
+        if (! self::isSafeRequiredText($scopeReference)
+            || ! self::isSafeRequiredText($formatVersion)
+            || ! self::isSafeRequiredText($keyReference)
+            || ! self::isSafeRequiredText($integrityDigest)
+            || ! self::isSafeRequiredText($locationReference)
+            || ! self::isSafeRequiredText($holdAndEvidenceReference)
             || $createdAt < $cutoff
             || ($expiresAt !== null && $expiresAt <= $createdAt)
             || ! self::hasValidDependencyChain($dependencyChain)) {
@@ -93,6 +93,11 @@ final readonly class BackupRecoveryManifest
             && $this->verification->passedFor($this->fingerprint());
     }
 
+    private static function isSafeRequiredText(string $value): bool
+    {
+        return trim($value) !== '' && preg_match('/\p{Cc}/u', $value) === 0;
+    }
+
     /** @param array<array-key, mixed> $dependencyChain */
     private static function hasValidDependencyChain(array $dependencyChain): bool
     {
@@ -102,7 +107,7 @@ final readonly class BackupRecoveryManifest
 
         $seen = [];
         foreach ($dependencyChain as $dependency) {
-            if (! is_string($dependency) || trim($dependency) === '' || isset($seen[$dependency])) {
+            if (! is_string($dependency) || ! self::isSafeRequiredText($dependency) || isset($seen[$dependency])) {
                 return false;
             }
             $seen[$dependency] = true;
