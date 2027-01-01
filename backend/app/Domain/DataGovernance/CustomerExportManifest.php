@@ -22,6 +22,7 @@ final readonly class CustomerExportManifest implements JsonSerializable
     public function __construct(
         public CanonicalIdentifier $packageId,
         public CanonicalIdentifier $operationId,
+        public string $requestSelectionFingerprint,
         public string $authorizedContext,
         public string $scopeReference,
         public string $schemaVersion,
@@ -53,6 +54,18 @@ final readonly class CustomerExportManifest implements JsonSerializable
             if (! is_string($typeId) || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $typeId) !== 1) {
                 throw new InvalidArgumentException('Customer export manifest type inventory is unavailable.');
             }
+        }
+        $canonicalTypes = $selectedTypeIds;
+        sort($canonicalTypes, SORT_STRING);
+        if ($canonicalTypes !== $selectedTypeIds
+            || ! hash_equals($requestSelectionFingerprint, CustomerExportRequestLifecycle::selectionFingerprint(
+                $authorizedContext,
+                $scopeReference,
+                $schemaVersion,
+                $canonicalTypes,
+                $sourceCutoff,
+            ))) {
+            throw new InvalidArgumentException('Customer export manifest selection is not bound to its request.');
         }
         foreach ($includedCounts as $typeId => $count) {
             if (! in_array($typeId, $selectedTypeIds, true) || ! is_int($count) || $count < 0) {
@@ -95,6 +108,7 @@ final readonly class CustomerExportManifest implements JsonSerializable
         return hash('sha256', json_encode([
             $this->packageId->value,
             $this->operationId->value,
+            $this->requestSelectionFingerprint,
             $this->authorizedContext,
             $this->scopeReference,
             $this->schemaVersion,
@@ -118,6 +132,7 @@ final readonly class CustomerExportManifest implements JsonSerializable
         return new self(
             $this->packageId,
             $this->operationId,
+            $this->requestSelectionFingerprint,
             $this->authorizedContext,
             $this->scopeReference,
             $this->schemaVersion,
@@ -136,6 +151,17 @@ final readonly class CustomerExportManifest implements JsonSerializable
     public function isVerified(): bool
     {
         return $this->verification !== null && $this->verification->passedFor($this->fingerprint());
+    }
+
+    public function correspondsToRequest(CustomerExportRequestPlan $request): bool
+    {
+        return $this->operationId->value === $request->operationId->value
+            && $this->requestSelectionFingerprint === $request->selectionFingerprint
+            && $this->authorizedContext === $request->authorizedContext
+            && $this->scopeReference === $request->scopeReference
+            && $this->schemaVersion === $request->schemaVersion
+            && $this->selectedTypeIds === $request->selectedTypeIds
+            && $this->sourceCutoff == $request->sourceCutoff;
     }
 
     public function isCompleteForAuthorizedScope(): bool

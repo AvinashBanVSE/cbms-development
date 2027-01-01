@@ -13,6 +13,7 @@ use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportManifestVerification;
+use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -96,7 +97,11 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
     private function manifest(array $missing): CustomerExportManifest
     {
         $manifest = new CustomerExportManifest(
-            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'organization',
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(),
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                'organization', 'organization:customer-1', 'json_v1', ['business.records'],
+                new DateTimeImmutable('2026-02-01T00:00:00Z'),
+            ), 'organization',
             'organization:customer-1', 'json_v1', ['business.records'], ['business.records' => 1],
             [], $missing, new DateTimeImmutable('2026-02-01T00:00:00Z'),
             new DateTimeImmutable('2026-02-02T00:00:00Z'), [new CustomerExportFile(
