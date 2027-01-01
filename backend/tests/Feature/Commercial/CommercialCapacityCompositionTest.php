@@ -51,6 +51,23 @@ final class CommercialCapacityCompositionTest extends TestCase
         ]);
     }
 
+    public function test_additive_contributions_cannot_overflow_when_combined(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        CommercialCapacityComposition::effectiveLimit(0, [
+            ['composition' => Composition::Additive, 'per_unit' => PHP_INT_MAX, 'quantity' => 1],
+            ['composition' => Composition::Additive, 'per_unit' => 1, 'quantity' => 1],
+        ]);
+    }
+
+    public function test_additive_base_and_addon_cannot_overflow_when_combined(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        CommercialCapacityComposition::effectiveLimit(1, [
+            ['composition' => Composition::Additive, 'per_unit' => PHP_INT_MAX, 'quantity' => 1],
+        ]);
+    }
+
     public function test_malformed_contribution_shapes_fail_with_the_domain_error(): void
     {
         foreach ([
