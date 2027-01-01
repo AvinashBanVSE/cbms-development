@@ -632,6 +632,46 @@ final class CommercialSubscriptionLifecycleTest extends TestCase implements Auth
         $store->extendTrial($subscription, 2, 60, $actor, 'reject Trial extension without accepted policy');
     }
 
+    public function test_trial_extension_cannot_cross_its_accepted_grace_window(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $store] = $this->storeWithActiveProduct();
+        $base = $this->definition();
+        $definition = new CommercialSubscriptionDefinition(
+            $base->family,
+            $base->subjectReference,
+            $base->commercialAccountReference,
+            $base->productReference,
+            $base->productVersion,
+            $base->acceptedTerms + ['trial_extension_policy' => [
+                'maximum_count' => 1,
+                'maximum_seconds_per_extension' => 172800,
+            ]],
+            $base->effectiveFrom,
+            $base->effectiveUntil,
+        );
+        $subscription = $store->createPending($definition, $actor, 'create Trial with accepted Grace boundary');
+        $store->transition($subscription, 1, CommercialSubscriptionState::Trial, $actor,
+            'activate Trial with accepted Grace boundary');
+        $before = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
+
+        try {
+            $store->extendTrial($subscription, 2, 86401, $actor,
+                'reject Trial extension crossing accepted Grace boundary');
+            self::fail('A Trial extension crossed the accepted Grace start.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Trial extension conflicts with the accepted Grace window.', $exception->getMessage());
+        }
+
+        $after = DB::table('commercial_subscriptions')->where('id', $subscription->value)->first();
+        self::assertSame($before->effective_until, $after->effective_until);
+        self::assertSame(2, (int) $after->revision);
+        self::assertSame(2, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->count());
+        self::assertSame(0, DB::table('commercial_subscription_history')->where('subscription_id', $subscription->value)
+            ->whereRaw("snapshot->>'event' = ?", ['trial_extension'])->count());
+    }
+
     public function test_rejects_stale_revision_duplicate_open_base_and_ineligible_product(): void
     {
         [$actor, $store] = $this->storeWithActiveProduct();
