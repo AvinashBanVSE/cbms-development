@@ -8,6 +8,7 @@ use App\Domain\DataGovernance\RetentionPolicyDefinitionEvidence;
 use App\Domain\DataGovernance\RetentionPolicyDefinitionLifecycle;
 use App\Domain\DataGovernance\RetentionPolicyDefinitionState;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +31,12 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
         self::assertSame($definitionId->value, $plan->definitionId->value);
         self::assertSame(3, $plan->expectedVersion);
         self::assertSame(RetentionPolicyDefinitionState::Active, $plan->to);
+        self::assertSame('context:retention-policy', $plan->contextReference);
+        self::assertSame('actor:owner-1', $plan->actorReference);
+        self::assertSame('2026-01-04T00:00:00+00:00', $plan->transitionedAt->format(DATE_ATOM));
+        self::assertSame('reason:policy-definition-transition', $plan->reasonReference);
+        self::assertSame('approval:policy-definition-transition', $plan->authorizationEvidenceReference);
+        self::assertSame('audit:policy-definition-transition', $plan->mandatoryAuditEvidenceReference);
     }
 
     #[Test]
@@ -155,6 +162,13 @@ final class RetentionPolicyDefinitionLifecycleTest extends TestCase
         return new RetentionPolicyDefinitionEvidence(
             $definitionId,
             $version,
+            'context:retention-policy',
+            'actor:owner-1',
+            new DateTimeImmutable('2026-01-04T00:00:00Z'),
+            'reason:policy-definition-transition',
+            CanonicalIdentifier::generate(),
+            'approval:policy-definition-transition',
+            'audit:policy-definition-transition',
             $from,
             $to,
             $existingProtectionMaintained,
