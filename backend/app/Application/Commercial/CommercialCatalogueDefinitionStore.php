@@ -947,7 +947,9 @@ final class CommercialCatalogueDefinitionStore
         (new CommercialProductModuleClosureResolver)->resolveForPublishedProduct(
             CanonicalIdentifier::fromString($this->stringValue($productRow->id, 'Published Product version identity')),
         );
-        (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
+        (new CommercialTrialEntitlementValidator)->assertEligible(
+            $offer->acceptedTerms, $product, $this->stringValue($productRow->id, 'Initial offer Product version identity'),
+        );
 
         $productVersionId = $this->stringValue($productRow->id, 'Initial offer Product version identity');
         $productCapacities = [];

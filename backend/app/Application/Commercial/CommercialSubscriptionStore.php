@@ -216,8 +216,8 @@ final readonly class CommercialSubscriptionStore
                 $this->restorationVerifier->verify($restorationBinding);
             }
             if ($target === CommercialSubscriptionState::Trial) {
-                $product = $this->publishedProduct($row);
-                (new CommercialTrialEntitlementValidator)->assertEligible($acceptedTerms, $product);
+                [$product, $productVersionId] = $this->publishedProduct($row);
+                (new CommercialTrialEntitlementValidator)->assertEligible($acceptedTerms, $product, $productVersionId);
                 // 11.07–08: restoration resumes the same finite Trial, never a new award.
                 if ($from === CommercialSubscriptionState::Suspended) {
                     if ($suspendedFrom !== CommercialSubscriptionState::Trial) {
@@ -1450,7 +1450,8 @@ final readonly class CommercialSubscriptionStore
         return $result;
     }
 
-    private function publishedProduct(object $subscription): CommercialProductDefinition
+    /** @return array{CommercialProductDefinition,string} */
+    private function publishedProduct(object $subscription): array
     {
         $row = DB::table('commercial_catalogue_versions as versions')
             ->join('commercial_catalogues as catalogues', 'catalogues.id', '=', 'versions.catalogue_id')
@@ -1460,7 +1461,7 @@ final readonly class CommercialSubscriptionStore
             ))
             ->where('versions.version', $this->integerValue($this->rowValue($subscription, 'product_version')))
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->select(['versions.definition'])
+            ->select(['versions.id', 'versions.definition'])
             ->first();
         if ($row === null || ! is_string($row->definition)) {
             throw new InvalidArgumentException('Commercial subscription product is unavailable.');
@@ -1480,7 +1481,7 @@ final readonly class CommercialSubscriptionStore
             throw new InvalidArgumentException('Commercial subscription product family is unavailable.');
         }
 
-        return $product;
+        return [$product, $this->stringValue($row->id, 'Commercial Product version identity')];
     }
 
     private function assertCommercialAccount(string $reference): void
