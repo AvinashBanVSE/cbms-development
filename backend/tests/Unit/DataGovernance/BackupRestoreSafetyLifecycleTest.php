@@ -95,7 +95,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
 
     private function manifestEvidence(): BackupRecoveryManifestEvidence
     {
-        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true);
+        return new BackupRecoveryManifestEvidence(true, true, true, true, true, true, true, true, true, true, true, true);
     }
 
     private function evidence(): BackupRestoreSafetyEvidence
