@@ -295,7 +295,7 @@ final class BusinessLifecycleCascade
             $parent->state !== $snapshot->parentAppliedState ||
             $parent->lastLifecycleOperationId?->value !== $snapshot->operationId->value ||
             $parent->version !== $snapshot->parentAppliedVersion ||
-            ! $parent->state->permits(BusinessState::Active) ||
+            ! $parent->state->permits($snapshot->parentPriorState) ||
             $restoreOperationId->value === $snapshot->operationId->value ||
             $actorReference === null || trim($actorReference) === '' ||
             $reason === null || trim($reason) === '' || $effectiveAt === null) {
@@ -306,7 +306,7 @@ final class BusinessLifecycleCascade
             $parent->id,
             $parent->kind,
             $parent->state,
-            BusinessState::Active,
+            $snapshot->parentPriorState,
             $parent->version,
             $restoreOperationId,
             $snapshot->operationId,
