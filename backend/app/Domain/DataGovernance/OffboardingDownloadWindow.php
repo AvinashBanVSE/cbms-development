@@ -47,6 +47,9 @@ final readonly class OffboardingDownloadWindow
         DateTimeImmutable $at,
         OffboardingWindowCompletionEvidence $evidence,
     ): OffboardingWindowOutcome {
+        if (! $evidence->appliesTo($this)) {
+            return OffboardingWindowOutcome::AccessUnavailable;
+        }
         if (! $evidence->packageRemainsVerified) {
             return OffboardingWindowOutcome::PackageUnverified;
         }
