@@ -13,6 +13,7 @@ use App\Application\Commercial\CommercialCatalogueRecordState;
 use App\Application\Commercial\CommercialCatalogueRecordType;
 use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialModuleDefinition;
+use App\Application\Commercial\CommercialProductModuleClosureResolver;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionStore;
@@ -1026,6 +1027,11 @@ final class CommercialCataloguePersistenceTest extends TestCase implements Autho
             'module.closure.root' => 1,
         ], DB::table('commercial_product_module_closure_bindings')->where('product_version_id', $product->value)
             ->orderBy('module_reference')->pluck('module_version', 'module_reference')->all());
+        $resolved = (new CommercialProductModuleClosureResolver)->resolveForPublishedProduct($product);
+        self::assertSame(1, $resolved['module.closure.dependency']['version']);
+        self::assertSame(1, $resolved['module.closure.root']['version']);
+        self::assertSame(['module.closure.dependency'],
+            $resolved['module.closure.root']['definition']->dependencyReferences);
     }
 
     public function test_customer_product_rejects_a_transitive_module_dependency_outside_its_family(): void
