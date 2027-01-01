@@ -4,10 +4,21 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
+
 /** Authorization, scope and audit facts from their existing owning contracts. */
 final readonly class PreservationHoldCreationEvidence
 {
     public function __construct(
+        public CanonicalIdentifier $holdId,
+        public string $caseReference,
+        public string $reasonReference,
+        public string $purposeReference,
+        public string $jurisdictionReference,
+        public PreservationHoldScope $scope,
+        public DateTimeImmutable $effectiveAt,
+        public DateTimeImmutable $reviewAt,
         public ?bool $actorAuthorityVerified,
         public ?bool $lawfulPurposeVerified,
         public ?bool $ordinaryApprovalSatisfied,
@@ -21,9 +32,25 @@ final readonly class PreservationHoldCreationEvidence
         public ?bool $mandatoryAuditAvailable,
     ) {}
 
-    public function permitsEffectiveHold(PreservationHoldScope $scope): bool
-    {
-        return $this->actorAuthorityVerified === true
+    public function permitsEffectiveHoldFor(
+        CanonicalIdentifier $holdId,
+        string $caseReference,
+        string $reasonReference,
+        string $purposeReference,
+        string $jurisdictionReference,
+        PreservationHoldScope $scope,
+        DateTimeImmutable $effectiveAt,
+        DateTimeImmutable $reviewAt,
+    ): bool {
+        return $this->holdId->value === $holdId->value
+            && $this->caseReference === $caseReference
+            && $this->reasonReference === $reasonReference
+            && $this->purposeReference === $purposeReference
+            && $this->jurisdictionReference === $jurisdictionReference
+            && self::sameScope($this->scope, $scope)
+            && $this->effectiveAt == $effectiveAt
+            && $this->reviewAt == $reviewAt
+            && $this->actorAuthorityVerified === true
             && $this->lawfulPurposeVerified === true
             && ($this->ordinaryApprovalSatisfied === true || $this->urgentProtectiveContractVerified === true)
             && (! $this->crossContextAuthorizationRequired || $this->crossContextAuthorityVerified === true)
@@ -32,5 +59,14 @@ final readonly class PreservationHoldCreationEvidence
                 || $this->registeredDynamicCoverageVerified === true)
             && $this->reviewDateVerified === true
             && $this->mandatoryAuditAvailable === true;
+    }
+
+    private static function sameScope(PreservationHoldScope $left, PreservationHoldScope $right): bool
+    {
+        return $left->kind === $right->kind
+            && $left->context === $right->context
+            && $left->stableReference === $right->stableReference
+            && $left->coverageMode === $right->coverageMode
+            && $left->dynamicCoverageContractReference === $right->dynamicCoverageContractReference;
     }
 }

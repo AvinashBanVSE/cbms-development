@@ -44,7 +44,16 @@ final readonly class PreservationHold
             || ! self::validReference($jurisdictionReference)
             || $reviewAt <= $effectiveAt
             || $reviewAt > $effectiveAt->modify('+90 days')
-            || ! $evidence->permitsEffectiveHold($scope)) {
+            || ! $evidence->permitsEffectiveHoldFor(
+                $holdId,
+                $caseReference,
+                $reasonReference,
+                $purposeReference,
+                $jurisdictionReference,
+                $scope,
+                $effectiveAt,
+                $reviewAt,
+            )) {
             throw new InvalidArgumentException('Preservation hold is not eligible to become effective.');
         }
 
