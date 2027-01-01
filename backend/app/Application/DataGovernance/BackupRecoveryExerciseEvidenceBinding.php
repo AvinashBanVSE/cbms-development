@@ -23,11 +23,24 @@ final class BackupRecoveryExerciseEvidenceBinding
             'operational_plan:'.$exercise->operationalPlanId->value,
             'operational_plan_fingerprint:'.$exercise->operationalPlanFingerprint,
         ];
+        $expectedSelectionFingerprint = BackupRecoveryExerciseWorkRegistration::selectionFingerprint(
+            $exercise->operationId,
+            $exercise->backupId,
+            $exercise->manifestFingerprint,
+            $work->sourceCutoff,
+            $work->sourceScope,
+            $exercise->objectivesEvidenceReference,
+            $exercise->approvedRpoSeconds,
+            $exercise->approvedRtoSeconds,
+            $exercise->operationalPlanId,
+            $exercise->operationalPlanFingerprint,
+        );
 
         if ($work->kind !== GovernanceWorkKind::BackupOrDisasterRecovery
             || $work->logicalOperationId->value !== $exercise->operationId->value
             || $work->sourceScope->key() !== $exercise->scopeReference
             || $work->targetScope !== null
+            || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $exercise->performedAt < $work->sourceCutoff
             || array_diff($requiredReferences, $work->versionReferences) !== []) {
             throw new InvalidArgumentException('Backup recovery exercise evidence does not match registered work.');
