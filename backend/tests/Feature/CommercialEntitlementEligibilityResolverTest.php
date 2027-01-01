@@ -122,6 +122,25 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame('Independent Product restriction evaluation is unavailable.', $resolved->reason);
     }
 
+    public function test_unresolved_product_overrides_fail_closed_for_entitlement_eligibility(): void
+    {
+        [, $subscription] = $this->subscriptionWithEntitlement();
+        $catalogueId = DB::table('commercial_catalogues')
+            ->where('stable_reference', 'customer.entitled-plan')->value('id');
+        DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)->update([
+            'definition' => json_encode([
+                'family' => 'customer', 'module_references' => [], 'entitlement_references' => ['feature.portal'],
+                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'restriction_references' => [], 'override_references' => ['commercial.override.pending'],
+            ], JSON_THROW_ON_ERROR),
+        ]);
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::Restricted, $resolved->state);
+        self::assertSame('Authorized Product override evaluation is unavailable.', $resolved->reason);
+    }
+
     public function test_trial_and_grace_entitlements_require_explicit_accepted_term_policy(): void
     {
         [, $subscription] = $this->subscriptionWithEntitlement();
