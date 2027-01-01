@@ -27,6 +27,15 @@ final class BusinessIdentityDetailsTest extends TestCase
         $details->assertEligibleFor(BusinessKind::Organization);
     }
 
+    public function test_distributor_can_have_a_professional_identity_without_own_legal_identity(): void
+    {
+        $details = new BusinessIdentityDetails('Distributor trading identity', null, null);
+
+        $details->assertEligibleFor(BusinessKind::Distributor);
+        self::assertNull($details->legalName);
+        self::assertNull($details->legalForm);
+    }
+
     public function test_shop_can_have_a_professional_identity_without_own_legal_identity(): void
     {
         $details = new BusinessIdentityDetails('Shop trading identity', null, null);
