@@ -28,7 +28,7 @@ final readonly class SessionAdministrationIntent
         $operation->conditionFacts(count($targets));
         $ids = array_map(static fn (SessionAdministrationTarget $target): string => $target->session->value, $targets);
         if (count($ids) !== count(array_unique($ids)) || trim($reason) === '' || strlen($reason) > 150
-            || preg_match('//u', $reason) !== 1 || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Invalid session administration intent.');
         }
         usort($targets, static fn (SessionAdministrationTarget $left, SessionAdministrationTarget $right): int => strcmp($left->session->value, $right->session->value));

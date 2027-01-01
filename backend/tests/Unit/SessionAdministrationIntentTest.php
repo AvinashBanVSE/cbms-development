@@ -33,4 +33,21 @@ final class SessionAdministrationIntentTest extends TestCase
             }
         }
     }
+
+    public function test_audit_reason_rejects_control_bytes_and_malformed_utf8(): void
+    {
+        foreach (["operator\tchange", "operator\x7Fchange", "operator\x00change", "operator\xFFchange"] as $reason) {
+            try {
+                new SessionAdministrationIntent(
+                    SessionAdministrationOperation::RevokeSelected,
+                    CanonicalIdentifier::generate(),
+                    [new SessionAdministrationTarget(CanonicalIdentifier::generate(), 1)],
+                    $reason,
+                );
+                self::fail('Unsafe session administration audit reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid session administration intent.', $exception->getMessage());
+            }
+        }
+    }
 }

@@ -1289,6 +1289,31 @@ final class AuthenticationSecurityTest extends TestCase
         }
     }
 
+    public function test_mobile_activation_rejects_malformed_utf8_evidence_without_mutating_state(): void
+    {
+        [$account] = $this->account();
+        $this->establish($account);
+        $this->transition($account, 'Pending Verification', 'Active', 2);
+        $writer = new MobileActivationWriter;
+        $operation = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('now');
+
+        $this->denied(fn () => DB::transaction(fn () => $writer->activate(
+            $account, "mobile-\xff", $operation, 'security-test', 'Valid activation evidence', $effectiveAt,
+        )), 'Mobile activation evidence is unavailable.');
+        $this->denied(fn () => DB::transaction(fn () => $writer->activate(
+            $account, 'valid-mobile', $operation, "actor-\xff", 'Valid activation evidence', $effectiveAt,
+        )), 'Mobile activation evidence is unavailable.');
+        $this->denied(fn () => DB::transaction(fn () => $writer->activate(
+            $account, 'valid-mobile', $operation, 'security-test', "reason-\xff", $effectiveAt,
+        )), 'Mobile activation evidence is unavailable.');
+
+        self::assertSame(0, DB::table('user_mobile_activations')->where('user_id', $account->value)->count());
+        $this->assertDatabaseHas('credential_identities', [
+            'user_id' => $account->value, 'user_activation_generation' => 1,
+        ]);
+    }
+
     public function test_combined_recovery_requires_new_password_and_reenrollment_before_normal_access(): void
     {
         $this->freezeTime();
