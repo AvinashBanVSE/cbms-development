@@ -231,6 +231,18 @@ final class BusinessMappingPersistenceTest extends TestCase
         self::assertSame(1, $initialHistory->version);
         self::assertNull($initialHistory->prior_state);
         self::assertSame('Pending', $initialHistory->next_state);
+        $initialSnapshot = json_decode($initialHistory->snapshot, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'distributor_id' => $distributor,
+            'shop_id' => $shop,
+            'initiator_id' => $distributor,
+            'recipient_id' => $shop,
+            'state' => 'Pending',
+            'version' => 1,
+        ], array_intersect_key($initialSnapshot, array_flip([
+            'distributor_id', 'shop_id', 'initiator_id', 'recipient_id', 'state', 'version',
+        ])));
+        self::assertArrayHasKey('expires_at', $initialSnapshot);
 
         DB::table('business_mappings')->where('id', $mapping)->update([
             'state' => 'Active',
