@@ -32,9 +32,14 @@ final readonly class ApprovalPolicy
         public array $provenance = [],
         public string $conditionJoiner = 'AND',
     ) {
-        if ($id === '' || $governingEntity === '' || $accountContext === '' || $businessContext === '' || $operation === ''
-            || $version < 1 || $creatorReference === '' || ! in_array($conditionJoiner, ['AND', 'OR'], true)) {
+        if ($id === '' || ! self::validReference($governingEntity) || ! self::validReference($accountContext)
+            || ! self::validReference($businessContext) || ! self::validReference($operation)
+            || $version < 1 || ! self::validReference($creatorReference)
+            || ! in_array($conditionJoiner, ['AND', 'OR'], true)) {
             throw new InvalidArgumentException('Invalid approval policy identity.');
+        }
+        if ($subjectReference !== null && ! self::validReference($subjectReference)) {
+            throw new InvalidArgumentException('Approval policy subject reference is invalid.');
         }
         if ($source === ApprovalPolicySource::ROLE && $subjectReference === null) {
             throw new InvalidArgumentException('Role policy requires a role reference.');
@@ -45,7 +50,7 @@ final readonly class ApprovalPolicy
         $targetBoundaryKeys = array_keys($targetBoundary);
         if (array_diff($targetBoundaryKeys, ['target']) !== []
             || (array_key_exists('target', $targetBoundary)
-                && (! is_string($targetBoundary['target']) || $targetBoundary['target'] === ''))) {
+                && (! is_string($targetBoundary['target']) || ! self::validReference($targetBoundary['target'])))) {
             throw new InvalidArgumentException('Approval policy target boundary is unavailable.');
         }
         if (! array_is_list($conditions)
@@ -109,5 +114,11 @@ final readonly class ApprovalPolicy
     public function specificity(): int
     {
         return count($this->targetBoundary) + ($this->subjectReference === null ? 0 : 1);
+    }
+
+    private static function validReference(string $reference): bool
+    {
+        return trim($reference) !== '' && mb_check_encoding($reference, 'UTF-8')
+            && mb_strlen($reference, 'UTF-8') <= 150 && preg_match('/[\x00-\x1F\x7F]/', $reference) !== 1;
     }
 }

@@ -35,11 +35,34 @@ final class ApprovalPolicyTest extends TestCase
         }
     }
 
-    private function policy(array $conditions, array $stages): ApprovalPolicy
+    public function test_persisted_policy_references_must_fit_schema_and_reject_control_bytes(): void
+    {
+        foreach ([
+            ['governingEntity' => str_repeat('x', 151)],
+            ['accountContext' => "account\nspoofed"],
+            ['businessContext' => "business\xFF"],
+            ['creatorReference' => '   '],
+            ['target' => str_repeat('x', 151)],
+        ] as $override) {
+            try {
+                $this->policy([], [], $override);
+                self::fail('Invalid persisted approval policy reference was accepted.');
+            } catch (InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+
+        $policy = $this->policy([], [], ['governingEntity' => 'Société Exemple']);
+        self::assertSame('Société Exemple', $policy->governingEntity);
+    }
+
+    private function policy(array $conditions, array $stages, array $override = []): ApprovalPolicy
     {
         return new ApprovalPolicy(
-            'policy-1', 'entity-1', 'account-1', 'business-1', ApprovalPolicySource::BUSINESS, null,
-            'operation-1', [], $conditions, $stages, 1, ApprovalPolicyState::ACTIVE, 'creator-1',
+            'policy-1', $override['governingEntity'] ?? 'entity-1', $override['accountContext'] ?? 'account-1',
+            $override['businessContext'] ?? 'business-1', ApprovalPolicySource::BUSINESS, null,
+            'operation-1', isset($override['target']) ? ['target' => $override['target']] : [],
+            $conditions, $stages, 1, ApprovalPolicyState::ACTIVE, $override['creatorReference'] ?? 'creator-1',
         );
     }
 }
