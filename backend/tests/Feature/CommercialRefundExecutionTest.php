@@ -158,6 +158,26 @@ final class CommercialRefundExecutionTest extends TestCase implements AuthorityC
             'replay completed full refund')->value);
         self::assertSame(5, DB::table('commercial_refund_execution_history')
             ->whereIn('refund_execution_id', [$partial->value, $full->value])->count());
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::PAYMENT_REVERSED)
+            ->whereRaw("payload->>'execution_id' = ?", [$full->value])->delete();
+        try {
+            $refunds->recordOutcome($full, 1, $fullEvidence, $actor,
+                'reject refund replay with missing reversal event');
+            self::fail('A successful refund replay concealed its missing reversal event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Commercial payment reversal event is unavailable.', $exception->getMessage());
+        }
+        DB::table('durable_outbox')->where('owner', 'commercial')
+            ->where('event', CommercialEventContracts::REFUND_SUCCESSFUL)
+            ->whereRaw("payload->>'refund_execution_id' = ?", [$full->value])->delete();
+        try {
+            $refunds->recordOutcome($full, 1, $fullEvidence, $actor,
+                'reject refund replay with missing durable event');
+            self::fail('A successful refund replay concealed its missing durable event.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Successful commercial refund event is unavailable.', $exception->getMessage());
+        }
     }
 
     public function test_refund_reservation_idempotency_and_cancellation_prevent_duplicate_effects(): void
