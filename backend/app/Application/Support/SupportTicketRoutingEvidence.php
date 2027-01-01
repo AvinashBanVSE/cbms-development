@@ -16,7 +16,8 @@ final readonly class SupportTicketRoutingEvidence
         public string $scopeReference,
         public string $affectedEntityReference,
         public string $providerReference,
-        public int $providerRelationshipVersion,
+        public ?int $providerRelationshipVersion,
+        public ?string $originalProviderReference = null,
     ) {
         foreach ([
             $requesterReference,
@@ -31,7 +32,11 @@ final readonly class SupportTicketRoutingEvidence
                 throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
             }
         }
-        if ($providerRelationshipVersion < 1) {
+        if (($providerRelationshipVersion !== null && $providerRelationshipVersion < 1)
+            || ($originalProviderReference !== null && ($originalProviderReference === ''
+                || trim($originalProviderReference) !== $originalProviderReference
+                || strlen($originalProviderReference) > 150
+                || preg_match('/[\x00-\x1F\x7F]/', $originalProviderReference) === 1))) {
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
         }
     }

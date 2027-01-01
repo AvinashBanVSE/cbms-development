@@ -12,7 +12,7 @@ use App\Shared\Security\SecurityChangeFence;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
-/** Resolves customer ticket routing from current canonical business and provider records. */
+/** Resolves customer and provider ticket routing from current canonical records. */
 final readonly class DatabaseSupportTicketRoutingResolver implements SupportTicketRoutingResolver
 {
     private NotificationSpecificUserEligibilityReader $requesters;
@@ -47,6 +47,32 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
             throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
         }
         $kind = DatabaseRow::string($entity, 'kind');
+        if ($kind === 'provider') {
+            if ($scope->value !== $affected->value || $accountContext->value !== $affected->value) {
+                throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
+            }
+            $eligibleRequester = $this->requesters->eligibleCandidate(
+                $requester->value, 'provider', $affected->value,
+                'support.ticket', 'current_authorized', null,
+            );
+            $mainPortal = $this->installedMainPortal();
+            if ($eligibleRequester === null || $eligibleRequester->reference !== $requester->value
+                || $eligibleRequester->context !== 'provider'
+                || $eligibleRequester->contextReference !== $affected->value || $mainPortal === null) {
+                throw new InvalidArgumentException('Support ticket routing evidence is unavailable.');
+            }
+
+            return new SupportTicketRoutingEvidence(
+                $requester->value,
+                $eligibleRequester->eligibilityEvidenceReference,
+                $accountContext->value,
+                $scope->value,
+                $affected->value,
+                $mainPortal,
+                null,
+                $affected->value,
+            );
+        }
         $organization = match ($kind) {
             'organization' => $affected->value,
             'distributor', 'shop' => DatabaseRow::nullableString($entity, 'parent_organization_id'),
@@ -91,6 +117,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
             $affected->value,
             $provider,
             DatabaseRow::integer($relationship, 'version'),
+            $provider,
         );
     }
 

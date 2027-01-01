@@ -79,6 +79,38 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         }
     }
 
+    public function test_provider_own_ticket_routes_to_installed_main_portal_without_fabricated_relationship_version(): void
+    {
+        DB::statement('SET CONSTRAINTS ALL DEFERRED');
+        $provider = $this->entity('provider');
+        $this->activate($provider, 'activate provider ticket requester fixture');
+        $requester = $this->activeProviderAccount($provider);
+        $mainPortal = $this->installedMainPortal();
+
+        $evidence = (new DatabaseSupportTicketRoutingResolver)->resolve(
+            $requester->value, $provider->value, $provider->value, $provider->value,
+        );
+
+        self::assertSame($requester->value, $evidence->requesterReference);
+        self::assertStringStartsWith('notification-eligibility.sha256:',
+            $evidence->requesterEligibilityEvidenceReference);
+        self::assertSame($provider->value, $evidence->accountContextReference);
+        self::assertSame($provider->value, $evidence->scopeReference);
+        self::assertSame($provider->value, $evidence->affectedEntityReference);
+        self::assertSame($provider->value, $evidence->originalProviderReference);
+        self::assertSame($mainPortal->value, $evidence->providerReference);
+        self::assertNull($evidence->providerRelationshipVersion);
+
+        try {
+            (new DatabaseSupportTicketRoutingResolver)->resolve(
+                $requester->value, $provider->value, CanonicalIdentifier::generate()->value, $provider->value,
+            );
+            self::fail('A provider ticket accepted a caller-selected unrelated scope.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Support ticket routing evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     private function entity(string $kind, ?string $parent = null): CanonicalIdentifier
     {
         $id = CanonicalIdentifier::generate();
@@ -147,5 +179,62 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         ]);
 
         return $requester;
+    }
+
+    private function activeProviderAccount(CanonicalIdentifier $provider): CanonicalIdentifier
+    {
+        $requester = CanonicalIdentifier::generate();
+        $operation = CanonicalIdentifier::generate();
+        $now = CarbonImmutable::now('UTC');
+        DB::table('user_masters')->insert([
+            'id' => $requester->value, 'email' => $requester->value.'@example.test',
+            'state' => 'Active', 'version' => 2, 'lifecycle_operation_id' => $operation->value,
+            'lifecycle_actor' => 'synthetic-test-owner', 'lifecycle_reason' => 'activate provider requester fixture',
+            'lifecycle_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('provider_account_bindings')->insert([
+            'user_id' => $requester->value, 'provider_id' => $provider->value, 'created_at' => $now,
+        ]);
+        DB::table('user_account_history')->insert([
+            'operation_id' => $operation->value, 'user_id' => $requester->value,
+            'prior_state' => 'Pending Verification', 'next_state' => 'Active', 'version' => 2,
+            'actor_reference' => 'synthetic-test-owner', 'reason' => 'activate provider requester fixture',
+            'effective_at' => $now, 'recorded_at' => $now,
+        ]);
+
+        return $requester;
+    }
+
+    private function installedMainPortal(): CanonicalIdentifier
+    {
+        $portal = CanonicalIdentifier::generate();
+        $target = CanonicalIdentifier::generate();
+        $ownership = CanonicalIdentifier::generate();
+        $owner = CanonicalIdentifier::generate();
+        $now = CarbonImmutable::now('UTC');
+        DB::table('installation_controls')->insert([
+            'target_id' => $target->value, 'state' => 'installed', 'generation' => 1,
+            'operator_reference' => 'fixture:SupportRouting', 'blocked_until' => null,
+            'installed_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('owner_masters')->insert([
+            'id' => $owner->value, 'owner_type' => 'individual', 'official_name' => 'Synthetic Support Owner',
+            'version' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('ownership_sets')->insert([
+            'id' => $ownership->value, 'business_type' => 'main', 'business_id' => $portal->value,
+            'version' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('ownership_links')->insert([
+            'id' => CanonicalIdentifier::generate()->value, 'set_id' => $ownership->value,
+            'owner_id' => $owner->value, 'created_at' => $now,
+        ]);
+        DB::table('main_portal_identity')->insert([
+            'slot' => 1, 'id' => $portal->value, 'target_id' => $target->value,
+            'ownership_set_id' => $ownership->value, 'legal_name' => 'Synthetic Support Portal',
+            'legal_form' => 'test_fixture', 'created_at' => $now,
+        ]);
+
+        return $portal;
     }
 }
