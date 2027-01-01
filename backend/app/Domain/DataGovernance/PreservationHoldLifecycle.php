@@ -99,7 +99,11 @@ final class PreservationHoldLifecycle
         if ($expectedVersion < 1 || $current !== PreservationHoldState::Active
             || ! $evidence->appliesTo($holdId, $expectedVersion)
             || $evidence->releaseAuthorityVerified !== true
-            || ($evidence->approvalRequired && $evidence->approvalSatisfied !== true)
+            || ($evidence->approvalRequired && ($evidence->approvalSatisfied !== true
+                || ! is_string($evidence->approvalReference)
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $evidence->approvalReference) !== 1))
+            || (! $evidence->approvalRequired && ($evidence->approvalSatisfied !== null
+                || $evidence->approvalReference !== null))
             || $evidence->impactedRecordsReviewed !== true
             || $evidence->overlappingHoldsReviewed !== true
             || ! is_string($evidence->reason)
@@ -114,6 +118,7 @@ final class PreservationHoldLifecycle
             PreservationHoldState::Active,
             PreservationHoldState::Released,
             trim($evidence->reason),
+            $evidence->approvalReference,
         );
     }
 }

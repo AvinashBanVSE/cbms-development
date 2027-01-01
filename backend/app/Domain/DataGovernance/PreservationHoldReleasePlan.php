@@ -15,5 +15,6 @@ final readonly class PreservationHoldReleasePlan
         public PreservationHoldState $from,
         public PreservationHoldState $to,
         public string $reason,
+        public ?string $approvalReference,
     ) {}
 }
