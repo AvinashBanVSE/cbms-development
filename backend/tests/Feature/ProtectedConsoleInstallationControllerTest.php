@@ -185,7 +185,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.$target->value.'/installation/abort', [
             'request_key' => 'abort-request-01',
             'reason' => 'Cancel stale installation attempt',
-        ])->assertOk()->assertExactJson(['status' => 'aborted']);
+        ])->assertOk()->assertExactJson(['status' => 'aborted'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_reconcile_expired_route_delegates_the_protected_operator_context_and_returns_bounded_status(): void
@@ -210,7 +213,10 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.$target->value.'/installation/reconcile-expired', [
             'request_key' => 'reconcile-request-01',
             'reason' => 'Reconcile expired installation attempt',
-        ])->assertOk()->assertExactJson(['status' => 'reconciled']);
+        ])->assertOk()->assertExactJson(['status' => 'reconciled'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_verify_route_rejects_a_missing_secret_before_reaching_the_installation_boundary(): void
@@ -374,7 +380,9 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
         ])->assertOk()->assertExactJson([
             'target' => $target->value, 'secret_id' => $plan->secretId, 'generation' => 2,
             'input_fingerprint' => $plan->inputFingerprint, 'serving' => false,
-        ]);
+        ])->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_stage_and_reconcile_route_uses_the_existing_read_only_reconciliation_boundary(): void
@@ -671,6 +679,9 @@ final class ProtectedConsoleInstallationControllerTest extends TestCase
             'serving' => false,
         ], $response->getData(true));
         self::assertArrayNotHasKey('user_code', $response->getData(true));
+        self::assertSame('no-store, private', $response->headers->get('Cache-Control'));
+        self::assertSame('no-cache', $response->headers->get('Pragma'));
+        self::assertSame('0', $response->headers->get('Expires'));
     }
 
     public function test_failed_finalization_admission_never_reaches_the_atomic_writer(): void
