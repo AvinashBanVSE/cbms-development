@@ -79,7 +79,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/restricted-admission/options', [
             'account' => $account->value, 'flow' => $flow->value, 'secret' => 'restricted-flow-secret',
-        ])->assertOk()->assertExactJson(['sessions' => [['id' => $selected->value, 'client' => 'web']]]);
+        ])->assertOk()->assertExactJson(['sessions' => [['id' => $selected->value, 'client' => 'web']]])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/restricted-admission/complete', [
             'account' => $account->value, 'flow' => $flow->value,
             'secret' => 'restricted-flow-secret', 'selected_session' => $selected->value,
@@ -113,7 +116,10 @@ final class MainPortalSessionControllerTest extends TestCase
 
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
-        ])->assertOk()->assertExactJson(['status' => 'revoked']);
+        ])->assertOk()->assertExactJson(['status' => 'revoked'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/own', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
         ])->assertOk()->assertExactJson(['sessions' => [['id' => $session->value, 'client' => 'web', 'current' => true]]])
@@ -228,18 +234,26 @@ final class MainPortalSessionControllerTest extends TestCase
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout-all', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321',
-        ])->assertOk()->assertExactJson(['status' => 'logged_out_all']);
+        ])->assertOk()->assertExactJson(['status' => 'logged_out_all'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/logout-others', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321',
-        ])->assertOk()->assertExactJson(['status' => 'logged_out_others']);
+        ])->assertOk()->assertExactJson(['status' => 'logged_out_others'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/revoke-own', [
             'account' => $account->value, 'session' => $session->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321', 'sessions' => [$revoked->value],
         ])->assertOk()->assertExactJson([
             'status' => 'revoked',
             'outcomes' => [['session' => $revoked->value, 'outcome' => 'revoked']],
-        ]);
+        ])->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_suspicious_session_route_requires_confirmation_and_delegates_safe_revocation(): void
@@ -268,7 +282,10 @@ final class MainPortalSessionControllerTest extends TestCase
             'account' => $account->value, 'session' => $current->value,
             'suspicious_session' => $suspicious->value, 'secret' => 'session-secret',
             'password' => 'password', 'mfa_code' => '654321', 'confirm' => true,
-        ])->assertOk()->assertExactJson(['status' => 'reported', 'revocation' => 'revoked']);
+        ])->assertOk()->assertExactJson(['status' => 'reported', 'revocation' => 'revoked'])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
 
         $gateway->expects(self::never())->method('reportSuspicious');
         $this->postJson('/api/v1/main-portal/'.$target->value.'/session/report-suspicious', [

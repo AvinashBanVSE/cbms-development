@@ -42,7 +42,10 @@ final class ProtectedConsoleOwnerRecoveryControllerTest extends TestCase
         $this->postJson('/api/v1/protected-console/'.$target->value.'/owner-recovery/restore', [
             'account' => $account->value, 'before' => 'Suspended', 'version' => 3,
             'reason' => 'Owner restored protected account',
-        ])->assertOk()->assertExactJson(['version' => 4]);
+        ])->assertOk()->assertExactJson(['version' => 4])
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', '0');
     }
 
     public function test_request_attribute_recovery_adapter_requires_exact_console_authority_and_operation(): void
