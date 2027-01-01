@@ -103,8 +103,8 @@ final class SensitiveClearanceTest extends TestCase implements DataProtectionCha
         try {
             $registry->boundaries('contacts');
             self::fail('A registered Record boundary was skipped.');
-        } catch (InvalidArgumentException) {
-            self::assertTrue(true);
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Current baseline must match its latest development revision.', $exception->getMessage());
         }
         $registry->registerResource('history', 'sensitive', [
             ['version' => 1, 'classification' => 'normal', 'provenance' => 'initial development definition'],
@@ -123,8 +123,28 @@ final class SensitiveClearanceTest extends TestCase implements DataProtectionCha
         ]);
         self::assertSame(2, $element->baselineHistory[1]['version']);
         self::assertSame('sensitive', $element->effective(['normal']));
-        $this->expectException(InvalidArgumentException::class);
-        new DataElement('contacts', 'email', 'normal', baselineHistory: $element->baselineHistory);
+        try {
+            new DataElement('contacts', 'email', 'normal', baselineHistory: $element->baselineHistory);
+            self::fail('The current baseline was allowed to fall below its latest revision.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+        foreach ([
+            [
+                ['version' => 1, 'classification' => 'sensitive', 'provenance' => 'initial sensitive minimum'],
+                ['version' => 2, 'classification' => 'normal', 'provenance' => 'invalid downgrade'],
+            ],
+            [
+                ['version' => '1', 'classification' => 'normal', 'provenance' => 'malformed version'],
+            ],
+        ] as $invalidHistory) {
+            try {
+                new DataElement('contacts', 'email', 'normal', baselineHistory: $invalidHistory);
+                self::fail('A downgraded or malformed baseline history was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid development baseline revision history.', $exception->getMessage());
+            }
+        }
     }
 
     public function test_safe_management_projection_rejects_independent_record_protection(): void
