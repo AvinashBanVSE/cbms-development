@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Configuration\SessionSettings;
+use App\Application\Authorization\CentralAuthorization;
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\TrustedContext;
 use App\Application\Security\AdministrativeRecoveryEffects;
+use App\Application\Security\AuthorizedMobileActivationOperations;
 use App\Application\Security\AdministrativeRecoveryPurpose;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialService;
@@ -237,6 +239,44 @@ final class AuthenticationSecurityTest extends TestCase
         } catch (InvalidArgumentException $error) {
             $this->assertSame($message, $error->getMessage());
         }
+    }
+
+    public function test_mobile_activation_boundary_rejects_cross_account_actor_binding_before_persistence(): void
+    {
+        $operator = CanonicalIdentifier::generate();
+        $target = CanonicalIdentifier::generate();
+        $actor = TrustedContext::fromVerifiedFacts(
+            $operator,
+            $target,
+            'organization',
+            CanonicalIdentifier::generate(),
+            'device-security-test',
+        );
+        $operations = new AuthorizedMobileActivationOperations(app(CentralAuthorization::class));
+        $at = new DateTimeImmutable('2026-12-31T12:00:00+00:00');
+        $this->denied(fn () => $operations->listCurrent(
+            $actor,
+            CanonicalIdentifier::generate(),
+            'proof-secret',
+        ), 'Mobile activation is unavailable.');
+        $this->denied(fn () => $operations->activate(
+            $actor,
+            CanonicalIdentifier::generate(),
+            'proof-secret',
+            'mobile-instance',
+            CanonicalIdentifier::generate(),
+            'Verified test activation',
+            $at,
+        ), 'Mobile activation is unavailable.');
+        $this->denied(fn () => $operations->revoke(
+            $actor,
+            CanonicalIdentifier::generate(),
+            'proof-secret',
+            CanonicalIdentifier::generate(),
+            CanonicalIdentifier::generate(),
+            'Verified test revocation',
+            $at,
+        ), 'Mobile activation is unavailable.');
     }
 
     public function test_setup_requires_exact_current_proof_and_both_factors_then_consumes_it(): void
