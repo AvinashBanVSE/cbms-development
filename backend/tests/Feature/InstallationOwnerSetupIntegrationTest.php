@@ -279,7 +279,10 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
                 string $deliveryReference): InstallationOwnerDeliveryReconciliation
             {
                 return new InstallationOwnerDeliveryReconciliation(
-                    InstallationOwnerDeliveryReconciliationOutcome::NotDelivered, 'provider-check:synthetic-1');
+                    InstallationOwnerDeliveryReconciliationOutcome::NotDelivered, 'provider-check:synthetic-1',
+                    $plan->target, $plan->generation, $plan->inputFingerprint, CanonicalIdentifier::fromString($setup),
+                    $purpose, $deliveryReference,
+                );
             }
         };
         $setup = $this->ownerSetup($channel, $reconciler);
@@ -314,7 +317,10 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
                 string $deliveryReference): InstallationOwnerDeliveryReconciliation
             {
                 return new InstallationOwnerDeliveryReconciliation(
-                    InstallationOwnerDeliveryReconciliationOutcome::Unknown, 'provider-check:synthetic-2');
+                    InstallationOwnerDeliveryReconciliationOutcome::Unknown, 'provider-check:synthetic-2',
+                    $plan->target, $plan->generation, $plan->inputFingerprint, CanonicalIdentifier::fromString($setup),
+                    $purpose, $deliveryReference,
+                );
             }
         };
         $setup = $this->ownerSetup($channel, $reconciler);
@@ -341,7 +347,10 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
                 string $deliveryReference): InstallationOwnerDeliveryReconciliation
             {
                 return new InstallationOwnerDeliveryReconciliation(
-                    InstallationOwnerDeliveryReconciliationOutcome::Delivered, 'provider-check:synthetic-3');
+                    InstallationOwnerDeliveryReconciliationOutcome::Delivered, 'provider-check:synthetic-3',
+                    $plan->target, $plan->generation, $plan->inputFingerprint, CanonicalIdentifier::fromString($setup),
+                    $purpose, $deliveryReference,
+                );
             }
         };
         $setup = $this->ownerSetup($channel, $reconciler);
@@ -377,7 +386,10 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
                     ? InstallationOwnerDeliveryReconciliationOutcome::Unknown
                     : InstallationOwnerDeliveryReconciliationOutcome::Delivered;
 
-                return new InstallationOwnerDeliveryReconciliation($outcome, 'provider-operation:stable-1');
+                return new InstallationOwnerDeliveryReconciliation(
+                    $outcome, 'provider-operation:stable-1', $plan->target, $plan->generation,
+                    $plan->inputFingerprint, CanonicalIdentifier::fromString($setup), $purpose, $deliveryReference,
+                );
             }
         };
         $setup = $this->ownerSetup($channel, $reconciler);
@@ -395,6 +407,47 @@ final class InstallationOwnerSetupIntegrationTest extends TestCase
         self::assertSame('delivered', DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
             ->value('temporary_delivery_state'));
         self::assertCount(1, $channel->deliveries);
+    }
+
+    public function test_reconciliation_rejects_provider_evidence_for_another_purpose_without_unfencing_delivery(): void
+    {
+        $channel = $this->channel();
+        $channel->failPurpose = 'installation.temporary';
+        $plan = $this->plan();
+        $reconciler = new class implements InstallationOwnerDeliveryReconciler
+        {
+            public function reconcile(InstallationStagingPlan $plan, string $setup, string $purpose,
+                string $deliveryReference): InstallationOwnerDeliveryReconciliation
+            {
+                return new InstallationOwnerDeliveryReconciliation(
+                    InstallationOwnerDeliveryReconciliationOutcome::NotDelivered,
+                    'provider-check:wrong-purpose',
+                    $plan->target,
+                    $plan->generation,
+                    $plan->inputFingerprint,
+                    CanonicalIdentifier::fromString($setup),
+                    'installation.email',
+                    $deliveryReference,
+                );
+            }
+        };
+        $setup = $this->ownerSetup($channel, $reconciler);
+        try {
+            $setup->begin($plan);
+            self::fail('Interrupted delivery unexpectedly succeeded.');
+        } catch (InvalidArgumentException) {
+        }
+
+        try {
+            $setup->reconcileDelivery($plan, 'installation.temporary');
+            self::fail('Provider evidence for another purpose was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Owner delivery reconciliation binding unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame('uncertain', DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->value('temporary_delivery_state'));
+        self::assertSame(0, DB::table('installation_owner_delivery_reconciliations')->count());
     }
 
     public function test_delivery_reconciliation_evidence_rejects_row_deletion(): void
