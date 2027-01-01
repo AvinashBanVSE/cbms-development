@@ -44,6 +44,7 @@ final readonly class RetentionPolicyDefinition
             || ! self::validRecordTypeList($recordTypeIds)
             || $recordTypeIds === []
             || ! self::validReferenceList($legalBasisReferences)
+            || $legalBasisReferences === []
             || ! self::validReferenceList($versionReferences)
             || ($anchor === RetentionAnchor::OtherApprovedEvent
                 ? ! is_string($approvedAnchorContractReference)

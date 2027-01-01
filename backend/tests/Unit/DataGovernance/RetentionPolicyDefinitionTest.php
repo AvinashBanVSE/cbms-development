@@ -96,6 +96,7 @@ final class RetentionPolicyDefinitionTest extends TestCase
             ['recordTypeIds' => []],
             ['recordTypeIds' => ['audit.events', 'audit.events']],
             ['recordTypeIds' => ['audit.events' => 'audit.events']],
+            ['legalBasisReferences' => []],
             ['legalBasisReferences' => ['instrument:1', 'instrument:1']],
             ['versionReferences' => ['policy-version:1', 'policy-version:1']],
         ] as $overrides) {
