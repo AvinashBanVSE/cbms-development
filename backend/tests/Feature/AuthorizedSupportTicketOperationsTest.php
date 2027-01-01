@@ -13,11 +13,11 @@ use App\Application\Support\SupportResponsibilityLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
+use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketLedger;
+use App\Application\Support\SupportTicketPriority;
 use App\Application\Support\SupportTicketRoutingEvidence;
 use App\Application\Support\SupportTicketRoutingResolver;
-use App\Application\Support\SupportTicketImpact;
-use App\Application\Support\SupportTicketPriority;
 use App\Application\Support\SupportTicketState;
 use App\Application\Support\SupportTicketTriageAssessment;
 use App\Application\Support\SupportTicketUrgency;
@@ -190,6 +190,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         {
             /** @var array<int,array{operation:string,before:array<string,mixed>,after:array<string,mixed>}> */
             public array $calls = [];
+
             /** @var list<int> */
             public array $transactionLevels = [];
 
@@ -364,8 +365,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         $closed = CanonicalIdentifier::generate();
 
         foreach (
-            [[$cancelled, 'TKT-000021'], [$rejected, 'TKT-000022'], [$closed, 'TKT-000023']]
-            as [$ticket, $reference]
+            [[$cancelled, 'TKT-000021'], [$rejected, 'TKT-000022'], [$closed, 'TKT-000023']] as [$ticket, $reference]
         ) {
             $operations->create(
                 $ticket, $reference, 'question', 'Terminal ticket', 'Details.',
@@ -424,8 +424,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
     private function operations(
         AuthorityChangeGuard $guard,
         ?SupportTicketRoutingResolver $routing = null,
-    ): AuthorizedSupportTicketOperations
-    {
+    ): AuthorizedSupportTicketOperations {
         $events = new EventRegistry;
         SupportNotificationExecutionContracts::register($events);
 

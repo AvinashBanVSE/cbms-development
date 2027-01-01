@@ -184,8 +184,7 @@ final readonly class AuthorizedSupportTicketOperations
                     $ticket, $expectedRevision, $next, $actor, $reason, $customerWaitAction,
                 );
                 $event = match ($next) {
-                    SupportTicketState::AwaitingCustomer =>
-                        SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER,
+                    SupportTicketState::AwaitingCustomer => SupportNotificationExecutionContracts::TICKET_AWAITING_CUSTOMER,
                     SupportTicketState::Resolved => SupportNotificationExecutionContracts::TICKET_RESOLVED,
                     SupportTicketState::Closed => SupportNotificationExecutionContracts::TICKET_CLOSED,
                     SupportTicketState::Cancelled => SupportNotificationExecutionContracts::TICKET_CANCELLED,
