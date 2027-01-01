@@ -15,6 +15,8 @@ final readonly class ServiceProviderMigrationFailureEvidence
         public CanonicalIdentifier $sourceProviderId,
         public CanonicalIdentifier $destinationProviderId,
         public int $expectedRelationshipVersion,
+        public int $actualRelationshipVersion,
+        public CanonicalIdentifier $actualCurrentProviderId,
         public ?bool $outcomeDefinitive,
         public ?bool $outcomeReconciled,
         public ?bool $priorRelationshipPreserved,
@@ -34,6 +36,8 @@ final readonly class ServiceProviderMigrationFailureEvidence
             && $this->sourceProviderId->value === $sourceProviderId->value
             && $this->destinationProviderId->value === $destinationProviderId->value
             && $this->expectedRelationshipVersion === $expectedRelationshipVersion
+            && $this->actualRelationshipVersion === $expectedRelationshipVersion
+            && $this->actualCurrentProviderId->value === $sourceProviderId->value
             && $this->outcomeDefinitive === true
             && $this->outcomeReconciled === true
             && $this->priorRelationshipPreserved === true
