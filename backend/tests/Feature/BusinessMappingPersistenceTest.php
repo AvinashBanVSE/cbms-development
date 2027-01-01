@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
+use App\Application\BusinessIdentity\BusinessLifecycleRestorationWriter;
 use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Domain\BusinessIdentity\BusinessKind;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
@@ -367,6 +368,74 @@ final class BusinessMappingPersistenceTest extends TestCase
         } catch (QueryException) {
             self::assertSame('Authorized parent deactivation', DB::table('business_lifecycle_cascade_snapshots')
                 ->where('operation_id', $plan->snapshot->operationId->value)->value('reason'));
+        }
+
+        $restoredParent = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($parentId), BusinessKind::Organization, BusinessState::Deactivated,
+            3, null, $plan->snapshot->operationId,
+        );
+        $restoredChildren = [
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                BusinessState::Deactivated, 3, CanonicalIdentifier::fromString($parentId),
+                $plan->snapshot->children[0]->appliedOperationId, $plan->snapshot->operationId),
+            new BusinessLifecycleEntityVersion(CanonicalIdentifier::fromString($shopId), BusinessKind::Shop,
+                BusinessState::Deactivated, 3, CanonicalIdentifier::fromString($parentId),
+                $plan->snapshot->children[1]->appliedOperationId, $plan->snapshot->operationId),
+        ];
+        $deactivatedMapping = new BusinessMappingRecord(
+            CanonicalIdentifier::fromString($mappingId), $mapping->pair, $mapping->initiatorId, $mapping->recipientId,
+            BusinessMappingState::Deactivated, $mapping->expiresAt, 3, $plan->snapshot->mappings[0]->appliedOperationId,
+            $plan->snapshot->operationId,
+        );
+        $restoration = BusinessLifecycleCascade::restoreChildren(
+            $restoredParent,
+            $restoredChildren,
+            $plan->snapshot,
+            CanonicalIdentifier::generate(),
+            [$deactivatedMapping],
+            [
+                new BusinessMappingEndpoint(CanonicalIdentifier::fromString($distributorId), BusinessKind::Distributor,
+                    BusinessState::Deactivated, true, 3),
+                new BusinessMappingEndpoint(CanonicalIdentifier::fromString($shopId), BusinessKind::Shop,
+                    BusinessState::Deactivated, true, 3),
+            ],
+            'test:authorized-lifecycle-actor',
+            'Authorized exact lifecycle restoration',
+            new DateTimeImmutable('2026-12-31T13:00:00Z'),
+            'test:approved-restoration',
+        );
+        try {
+            DB::transaction(function () use ($restoration): void {
+                (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration);
+                throw new RuntimeException('Simulated failure after parent restoration.');
+            });
+            self::fail('Restoration transaction failure was swallowed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Simulated failure after parent restoration.', $exception->getMessage());
+        }
+        self::assertSame('Deactivated', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertSame(0, DB::table('business_lifecycle_cascade_restorations')
+            ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
+
+        DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        self::assertSame(['Active', 'Active'], DB::table('business_entities')->whereIn('id', [$distributorId, $shopId])
+            ->orderBy('id')->pluck('state')->all());
+        self::assertSame('Active', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertSame($plan->snapshot->snapshotId->value, DB::table('business_lifecycle_history')
+            ->where('operation_id', $restoration->parentTransition->operationId->value)->value('snapshot_id'));
+        self::assertSame(1, DB::table('business_lifecycle_cascade_restorations')
+            ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
+        try {
+            DB::transaction(fn () => (new BusinessLifecycleRestorationWriter(new BusinessMappingWriter))->apply($restoration));
+            self::fail('A stale restoration operation was accepted a second time.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame('Active', DB::table('business_entities')->where('id', $parentId)->value('state'));
+            self::assertSame(1, DB::table('business_lifecycle_cascade_restorations')
+                ->where('restore_operation_id', $restoration->parentTransition->operationId->value)->count());
         }
     }
 
