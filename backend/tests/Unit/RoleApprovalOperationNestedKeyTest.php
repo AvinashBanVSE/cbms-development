@@ -34,8 +34,8 @@ final class RoleApprovalOperationNestedKeyTest extends TestCase
             try {
                 RoleApprovalOperation::nestedKey($key, $operation);
                 self::fail('An invalid nested authorization request key was accepted.');
-            } catch (ApprovalSecureError) {
-                self::assertTrue(true);
+            } catch (ApprovalSecureError $exception) {
+                self::assertSame('The approval operation is unavailable.', $exception->getMessage());
             }
         }
     }
