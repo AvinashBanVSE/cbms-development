@@ -5,14 +5,87 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Configuration\MainPortalConfigurationGatewayContract;
+use App\Application\Configuration\MainPortalBusinessPresentationSettingsGateway;
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Execution\TrustedIngressProvider;
+use App\Http\Controllers\MainPortalConfigurationController;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Http\Request;
 use Tests\TestCase;
 
 final class MainPortalConfigurationControllerTest extends TestCase
 {
+    public function test_business_presentation_controller_binds_validated_scope_to_main_portal_gateway(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $account = CanonicalIdentifier::generate();
+        $session = CanonicalIdentifier::generate();
+        $scope = CanonicalIdentifier::generate();
+        $requestKey = CanonicalIdentifier::generate();
+        $ingress = CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 4);
+        $ingressProvider = $this->createMock(TrustedIngressProvider::class);
+        $ingressProvider->expects(self::once())->method('resolve')->with(self::isInstanceOf(Request::class))
+            ->willReturn($ingress);
+        $gateway = $this->createMock(MainPortalBusinessPresentationSettingsGateway::class);
+        $gateway->expects(self::once())->method('set')->with(
+            $target, $ingress, $account, $session, 'session-secret', 'provider', $scope,
+            'platform.date_display_format', 'YYYY-MM-DD', 3, $requestKey, 'update provider presentation',
+        )->willReturn(4);
+        $request = Request::create('/configuration/business-presentation', 'POST', [
+            'account' => $account->value,
+            'session' => $session->value,
+            'secret' => 'session-secret',
+            'scope_kind' => 'provider',
+            'scope_id' => $scope->value,
+            'key' => 'platform.date_display_format',
+            'value' => 'YYYY-MM-DD',
+            'expected_revision' => 3,
+            'request_key' => $requestKey->value,
+            'reason' => 'update provider presentation',
+        ]);
+        $request->setContainer($this->app);
+        $request->setRedirector($this->app['redirect']);
+        $controller = new MainPortalConfigurationController(
+            $this->createMock(MainPortalConfigurationGatewayContract::class), $ingressProvider,
+        );
+
+        $response = $controller->businessPresentation($request, $target->value, $gateway);
+
+        self::assertSame(['revision' => 4, 'serving' => false], $response->getData(true));
+    }
+
+    public function test_business_presentation_controller_rejects_unknown_scope_before_gateway(): void
+    {
+        $target = CanonicalIdentifier::generate();
+        $gateway = $this->createMock(MainPortalBusinessPresentationSettingsGateway::class);
+        $gateway->expects(self::never())->method('set');
+        $request = Request::create('/configuration/business-presentation', 'POST', [
+            'account' => CanonicalIdentifier::generate()->value,
+            'session' => CanonicalIdentifier::generate()->value,
+            'secret' => 'session-secret',
+            'scope_kind' => 'main',
+            'scope_id' => CanonicalIdentifier::generate()->value,
+            'key' => 'platform.date_display_format',
+            'value' => 'YYYY-MM-DD',
+            'expected_revision' => 0,
+            'request_key' => CanonicalIdentifier::generate()->value,
+            'reason' => 'reject unregistered scope',
+        ]);
+        $request->setContainer($this->app);
+        $request->setRedirector($this->app['redirect']);
+        $controller = new MainPortalConfigurationController(
+            $this->createMock(MainPortalConfigurationGatewayContract::class),
+            $this->createMock(TrustedIngressProvider::class),
+        );
+
+        try {
+            $controller->businessPresentation($request, $target->value, $gateway);
+            self::fail('Main Portal business presentation accepted an unregistered scope.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('scope_kind', $exception->errors());
+        }
+    }
+
     public function test_configuration_route_rejects_missing_authenticated_change_fields_before_gateway(): void
     {
         $gateway = $this->createMock(MainPortalConfigurationGatewayContract::class);
