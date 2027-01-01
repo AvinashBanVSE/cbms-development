@@ -32,6 +32,8 @@ final class ServiceProviderMigrationLifecycleTest extends TestCase
         self::assertTrue($plan->preservesBusinessIdentityOwnershipAndStructure);
         self::assertTrue($plan->requiresAtomicRelationshipCutover);
         self::assertTrue($plan->requiresFormerProviderAccessFence);
+        self::assertTrue($plan->requiresPriorStatePreservationOnFailedCutover);
+        self::assertTrue($plan->requiresOutcomeReconciliationBeforeRetry);
     }
 
     public function test_any_unresolved_or_failed_continuity_gate_blocks_planning(): void
