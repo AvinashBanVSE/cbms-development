@@ -31,6 +31,8 @@ use App\Application\Communication\NotificationDeliveryEvidenceType;
 use App\Application\Communication\NotificationDeliveryLedger;
 use App\Application\Communication\NotificationDeliveryRetryExecution;
 use App\Application\Communication\NotificationDeliveryState;
+use App\Application\Communication\NotificationWorkerClaimCoordinator;
+use App\Application\Communication\NotificationTimingLedger;
 use App\Application\Communication\ProviderAdapterCapability;
 use App\Application\Communication\ProviderAdapterDefinition;
 use App\Application\Communication\ProviderAdapterRegistry;
@@ -198,6 +200,39 @@ final class NotificationPolicyDraftStoreTest extends TestCase implements Authori
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Notification delivery policy version is unavailable.', $exception->getMessage());
         }
+    }
+
+    public function test_generic_due_claim_leaves_digest_timed_work_for_collection_execution(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        [$event, $base] = $this->fixture($actor);
+        $configuration = new NotificationPolicyConfiguration(
+            $event, 1, $base->purpose, $base->applicability, $base->governanceMode,
+            $base->recipientCapability, $base->condition, $base->channelCatalogue,
+            $base->messageTemplate, 'digest',
+        );
+        $created = (new NotificationPolicyDraftStore($this))->createDraftForOwner(
+            $this->policyOwner(), $configuration, $actor, 'register digest-timed policy',
+        );
+        $timing = new NotificationTimingLedger;
+        $occurrence = CanonicalIdentifier::generate();
+        $intent = CanonicalIdentifier::generate();
+        $worker = CanonicalIdentifier::generate();
+        $timing->materializeOccurrence($occurrence, $created['version_id'], 'digest-due-occurrence',
+            CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), $actor,
+            'materialize digest-timed occurrence');
+        $timing->materializeIntent($intent, $occurrence, $created['version_id'], 'account.security',
+            'digest-due-intent', $actor, 'materialize digest-timed intent');
+
+        $claimed = (new NotificationWorkerClaimCoordinator($timing, new NotificationDeliveryLedger))
+            ->claimDueOccurrenceIntents($worker, CarbonImmutable::now()->addMinute(),
+                'claim non-digest notification work');
+
+        self::assertSame([], $claimed);
+        self::assertSame('pending', DB::table('communication_notification_intents')
+            ->where('id', $intent->value)->value('state'));
+        self::assertSame('pending', DB::table('communication_notification_schedule_occurrences')
+            ->where('id', $occurrence->value)->value('state'));
     }
 
     public function test_delivery_retry_execution_uses_the_policy_version_bound_to_delivery(): void
