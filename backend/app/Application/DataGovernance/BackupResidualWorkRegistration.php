@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application\DataGovernance;
 
-use App\Domain\DataGovernance\BackupResidualOutcome;
 use App\Domain\DataGovernance\BackupResidualPlan;
 use App\Domain\DataGovernance\ControlledGovernanceWork;
+use App\Domain\DataGovernance\DisposalOutcome;
 use App\Domain\DataGovernance\GovernanceWorkKind;
 use App\Domain\DataGovernance\GovernanceWorkScope;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -22,7 +22,7 @@ final class BackupResidualWorkRegistration
         string $authorityEvidenceReference,
     ): ControlledGovernanceWork {
         if ($scope->key() !== $plan->backupScopeReference
-            || $plan->outcome !== BackupResidualOutcome::BACKUP_RESIDUAL_PENDING
+            || $plan->outcome !== DisposalOutcome::BACKUP_RESIDUAL_PENDING
             || ! $plan->backupResidualPending
             || ! $plan->normalAccessSuppressed
             || ! $plan->backupReusePrevented

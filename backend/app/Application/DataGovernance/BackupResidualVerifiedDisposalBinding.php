@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Application\DataGovernance;
 
-use App\Domain\DataGovernance\BackupResidualOutcome;
 use App\Domain\DataGovernance\BackupResidualPlan;
 use App\Domain\DataGovernance\BackupResidualVerifiedDisposalEvidence;
 use App\Domain\DataGovernance\ControlledGovernanceWork;
+use App\Domain\DataGovernance\DisposalOutcome;
 use App\Domain\DataGovernance\GovernanceWorkKind;
 use InvalidArgumentException;
 
@@ -32,7 +32,7 @@ final class BackupResidualVerifiedDisposalBinding
             $pending->lawfulDeadlineEvidenceReference,
             $pending->authorizedSanitizationPathEvidenceReference,
             $pending->residualAuditEvidenceReference,
-            BackupResidualOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
+            DisposalOutcome::VERIFIED_DISPOSED_WITHIN_DEFINED_SCOPE,
             true,
             true,
             false,
@@ -66,7 +66,7 @@ final class BackupResidualVerifiedDisposalBinding
             || $work->targetScope !== null
             || $work->sourceCutoff != $pending->backupCutoff
             || ! hash_equals($work->selectionFingerprint, BackupResidualWorkRegistration::selectionFingerprint($pending))
-            || $pending->outcome !== BackupResidualOutcome::BACKUP_RESIDUAL_PENDING
+            || $pending->outcome !== DisposalOutcome::BACKUP_RESIDUAL_PENDING
             || $evidence->operationId->value !== $pending->operationId->value
             || $evidence->backupId->value !== $pending->backupId->value
             || ! hash_equals($evidence->backupManifestFingerprint, $pending->backupManifestFingerprint)
@@ -92,8 +92,23 @@ final class BackupResidualVerifiedDisposalBinding
             || $pending->destructionPerformed !== false
             || $pending->verifiedDisposedWithinDefinedScope !== false
             || $pending->commonDisposalGovernanceRequired !== true
-            || array_diff($requiredReferences, $work->versionReferences) !== []) {
+            || ! self::containsRequiredReferences($requiredReferences, $work->versionReferences)) {
             throw new InvalidArgumentException('Backup residual disposal evidence does not complete registered work.');
         }
+    }
+
+    /**
+     * @param  list<string>  $requiredReferences
+     * @param  list<mixed>  $registeredReferences
+     */
+    private static function containsRequiredReferences(array $requiredReferences, array $registeredReferences): bool
+    {
+        foreach ($requiredReferences as $reference) {
+            if (! in_array($reference, $registeredReferences, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
