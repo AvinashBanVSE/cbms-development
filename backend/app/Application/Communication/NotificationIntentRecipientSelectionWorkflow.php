@@ -70,6 +70,7 @@ final readonly class NotificationIntentRecipientSelectionWorkflow
             CanonicalIdentifier::fromString($occurrenceId),
             $policyVersion,
             $purpose,
+            $selection->configuration->timing,
             $selection,
             $channel,
         );

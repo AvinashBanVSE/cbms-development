@@ -65,6 +65,9 @@ final readonly class NotificationIntentDeliveryPlanExecution
 
             return [];
         }
+        if ($resolved->timing === 'digest') {
+            throw new InvalidArgumentException('Digest notification requires collection execution.');
+        }
         $deliveryIds = [];
         foreach ($resolved->recipients->recipients as $recipient) {
             $idempotencyKey = 'notification_intent_'.$intent->value.'_recipient_'.hash('sha256', $recipient->reference);
