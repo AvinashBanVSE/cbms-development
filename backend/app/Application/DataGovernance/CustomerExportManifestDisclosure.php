@@ -51,6 +51,7 @@ final readonly class CustomerExportManifestDisclosure
                 $file->contentLength,
                 $file->sha256,
                 $file->provenanceReference,
+                $file->encrypted,
             );
         }
 

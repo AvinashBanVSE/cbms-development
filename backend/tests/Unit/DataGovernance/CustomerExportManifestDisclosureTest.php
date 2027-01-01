@@ -63,7 +63,7 @@ final class CustomerExportManifestDisclosureTest extends TestCase
             ['field:provider_secret'], [], new DateTimeImmutable('2026-02-01T00:00:00Z'),
             new DateTimeImmutable('2026-02-02T00:00:00Z'), [new CustomerExportFile(
                 'file:export-1', ObjectStorageReference::fromStrings('exports', 'internal-object'), 3, 2048,
-                hash('sha256', 'export-file'), 'source:business-record-collection',
+                hash('sha256', 'export-file'), 'source:business-record-collection', true, 'key-reference:secret',
             )], ['source:business-record-collection'],
         );
     }
