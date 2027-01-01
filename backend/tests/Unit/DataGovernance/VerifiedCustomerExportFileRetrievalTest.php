@@ -125,6 +125,27 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         self::assertFalse($reader->wasRead);
     }
 
+    public function test_download_rejects_storage_access_for_a_different_purpose_before_read(): void
+    {
+        $manifest = $this->manifest([]);
+        $file = $manifest->files[0];
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
+            $file->contentLength, $file->sha256);
+        $access = $this->access($reference, 'archive_restore');
+
+        try {
+            (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+                $manifest, $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
+            );
+            self::fail('Customer export content was retrieved for a different purpose.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export download is unavailable.', $exception->getMessage());
+        }
+
+        self::assertFalse($reader->wasRead);
+    }
+
     private function manifest(array $missing): CustomerExportManifest
     {
         $manifest = new CustomerExportManifest(
@@ -166,10 +187,10 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         );
     }
 
-    private function access(ObjectStorageReference $reference): ObjectStorageAccessRequest
+    private function access(ObjectStorageReference $reference, string $purpose = 'customer_export'): ObjectStorageAccessRequest
     {
         return new ObjectStorageAccessRequest(
-            $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'customer_export',
+            $reference, CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $purpose,
         );
     }
 }
