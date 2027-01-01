@@ -33,10 +33,13 @@ final class BackupRecoveryExerciseTest extends TestCase
     {
         $source = $this->verifiedManifest();
         $over = $this->record($source, 3601, 28800, 3600, 28800, true, true, true, true, true, true);
+        $slow = $this->record($source, 1800, 28801, 3600, 28800, true, true, true, true, true, true);
         $unknown = $this->record($source, 1200, 8000, 3600, 28800, true, null, true, true, true, true);
 
         self::assertFalse($over->meetsApprovedObjectives());
         self::assertFalse($over->isReadinessEvidence());
+        self::assertFalse($slow->meetsApprovedObjectives());
+        self::assertFalse($slow->isReadinessEvidence());
         self::assertTrue($unknown->meetsApprovedObjectives());
         self::assertFalse($unknown->isReadinessEvidence());
     }
