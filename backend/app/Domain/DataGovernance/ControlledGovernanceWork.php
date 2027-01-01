@@ -29,6 +29,7 @@ final readonly class ControlledGovernanceWork
             || preg_match('/^[a-f0-9]{64}$/D', $selectionFingerprint) !== 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $authorityEvidenceReference) !== 1
             || $versionReferences === []
+            || ! array_is_list($versionReferences)
             || ($dueAt !== null && $expiresAt !== null && $expiresAt < $dueAt)) {
             throw new InvalidArgumentException('Governance work contract unavailable.');
         }

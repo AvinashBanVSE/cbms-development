@@ -60,6 +60,7 @@ final class ControlledGovernanceWorkTest extends TestCase
             ['selectionFingerprint' => 'not-a-digest'],
             ['authorityEvidenceReference' => ''],
             ['versionReferences' => []],
+            ['versionReferences' => ['policy' => 'policy:version-2']],
             ['dueAt' => new DateTimeImmutable('2026-01-21')],
         ];
 
