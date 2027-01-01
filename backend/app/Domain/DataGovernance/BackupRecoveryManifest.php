@@ -36,6 +36,7 @@ final readonly class BackupRecoveryManifest
             || $createdAt < $cutoff
             || ($expiresAt !== null && $expiresAt <= $createdAt)
             || $dependencyChain === []
+            || count(array_unique($dependencyChain)) !== count($dependencyChain)
             || array_filter($dependencyChain, static fn (string $dependency): bool => trim($dependency) === '') !== []) {
             throw new InvalidArgumentException('Backup recovery manifest identity is incomplete.');
         }
