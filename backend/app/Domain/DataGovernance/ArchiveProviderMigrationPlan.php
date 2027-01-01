@@ -6,6 +6,7 @@ namespace App\Domain\DataGovernance;
 
 use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 
 /** Version-bound preparation; old authority stays in place until verified cutover. */
 final readonly class ArchiveProviderMigrationPlan
@@ -14,6 +15,7 @@ final readonly class ArchiveProviderMigrationPlan
         public CanonicalIdentifier $operationId,
         public CanonicalIdentifier $archiveId,
         public string $sourceManifestFingerprint,
+        public DateTimeImmutable $sourceCutoff,
         public int $expectedArchiveVersion,
         public int $expectedObjectVersion,
         public ObjectStorageReference $currentObjectReference,

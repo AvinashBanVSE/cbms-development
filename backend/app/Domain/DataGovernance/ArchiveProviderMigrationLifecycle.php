@@ -42,6 +42,7 @@ final class ArchiveProviderMigrationLifecycle
             $operationId,
             $sourceManifest->archiveId,
             $sourceManifest->fingerprint(),
+            $sourceManifest->sourceCutoff,
             $expectedArchiveVersion,
             $expectedObjectVersion,
             $currentObjectReference,
