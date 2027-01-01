@@ -29,7 +29,7 @@ final readonly class InstallationInput
         if ($ingress->kind !== 'platform' || ! self::bounded($operatorAuthorization, 150)
             || ! self::bounded($legalName, 255) || ! self::bounded($legalForm, 100)
             || ! self::bounded($professionalName, 255)
-            || ! self::bounded($professionalAssociationReference, 150) || $owners === []
+            || ! self::bounded($professionalAssociationReference, 150) || ! self::validOwners($owners)
             || count(array_unique(array_map(fn (CanonicalIdentifier $owner): string => $owner->value, $owners))) !== count($owners)
             || strlen($email) > 254 || $email !== trim($email) || filter_var($email, FILTER_VALIDATE_EMAIL) === false
             || CredentialSetupMode::tryFrom($credentialMode) === null) {
@@ -41,5 +41,21 @@ final readonly class InstallationInput
     {
         return trim($value) !== '' && strlen($value) <= $maximum
             && mb_check_encoding($value, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
+    }
+
+    /** @param array<array-key, mixed> $owners */
+    private static function validOwners(array $owners): bool
+    {
+        if (! array_is_list($owners) || $owners === []) {
+            return false;
+        }
+
+        foreach ($owners as $owner) {
+            if (! $owner instanceof CanonicalIdentifier) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

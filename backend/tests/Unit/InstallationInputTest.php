@@ -43,8 +43,24 @@ final class InstallationInputTest extends TestCase
         self::assertSame('Édition CBMS', $input->professionalName);
     }
 
+    public function test_owner_references_must_be_a_nonempty_list_of_canonical_identifiers(): void
+    {
+        foreach ([
+            ['not-an-identifier'],
+            ['owner' => CanonicalIdentifier::generate()],
+            [],
+        ] as $owners) {
+            try {
+                $this->input([], $owners);
+                self::fail('Malformed owner references were accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Incomplete installation input.', $exception->getMessage());
+            }
+        }
+    }
+
     /** @param array<string,string> $overrides */
-    private function input(array $overrides = []): InstallationInput
+    private function input(array $overrides = [], ?array $owners = null): InstallationInput
     {
         $values = array_replace([
             'operatorAuthorization' => 'qualified-console-authorization',
@@ -62,7 +78,7 @@ final class InstallationInputTest extends TestCase
             $values['legalForm'],
             $values['professionalName'],
             $values['professionalAssociationReference'],
-            [CanonicalIdentifier::generate()],
+            $owners ?? [CanonicalIdentifier::generate()],
             CanonicalIdentifier::generate(),
             'owner@example.test',
             'both_required',
