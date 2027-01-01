@@ -55,14 +55,16 @@ final class PreservationHoldLifecycleTest extends TestCase
         $reviewId = CanonicalIdentifier::generate();
         $holdId = CanonicalIdentifier::generate();
         $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
-        $plan = PreservationHoldLifecycle::planReview(
-            $reviewId, $holdId, 2, $reviewedAt,
-            $this->reviewEvidence($reviewId, $holdId, 2, $reviewedAt, true, true, true, true, true, true,
-                auditReference: null),
-        );
+        foreach ([null, 'unsafe reference'] as $auditReference) {
+            $plan = PreservationHoldLifecycle::planReview(
+                $reviewId, $holdId, 2, $reviewedAt,
+                $this->reviewEvidence($reviewId, $holdId, 2, $reviewedAt, true, true, true, true, true, true,
+                    auditReference: $auditReference),
+            );
 
-        self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
-        self::assertNull($plan->mandatoryAuditEvidenceReference);
+            self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
+            self::assertNull($plan->mandatoryAuditEvidenceReference);
+        }
     }
 
     public function test_review_before_due_date_is_not_accepted_as_required_review(): void
