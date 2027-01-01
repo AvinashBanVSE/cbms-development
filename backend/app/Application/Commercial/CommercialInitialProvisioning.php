@@ -67,10 +67,13 @@ final readonly class CommercialInitialProvisioning
 
         return DB::transaction(function () use ($actor, $plan, $attempt, $offer, $definition, $target, $provider, $reason): CreationCapacity {
             SecurityChangeFence::acquire();
-            [$product, $capacityBindings] = $this->assertPublishedCapacityBindings($definition, $offer->capacity,
-                $provider);
+            [$product, $capacityBindings, $productVersionId] = $this->assertPublishedCapacityBindings(
+                $definition, $offer->capacity, $provider,
+            );
             if ($target === CommercialSubscriptionState::Trial) {
-                (new CommercialTrialEntitlementValidator)->assertEligible($definition->acceptedTerms, $product);
+                (new CommercialTrialEntitlementValidator)->assertEligible(
+                    $definition->acceptedTerms, $product, $productVersionId,
+                );
             } else {
                 (new CommercialInitialOfferResolver)->assertSelectedRegular($offer);
             }
@@ -347,7 +350,7 @@ final readonly class CommercialInitialProvisioning
         return $capacity;
     }
 
-    /** @return array{CommercialProductDefinition,list<CommercialCapacityVersionBinding>} */
+    /** @return array{CommercialProductDefinition,list<CommercialCapacityVersionBinding>,string} */
     private function assertPublishedCapacityBindings(
         CommercialSubscriptionDefinition $subscription,
         CreationCapacity $capacity,
@@ -438,7 +441,7 @@ final readonly class CommercialInitialProvisioning
             CommercialCapacityVersionBinding $right): int => [$left->productReference, $left->capacityReference]
                 <=> [$right->productReference, $right->capacityReference]);
 
-        return [$definition, $capacityBindings];
+        return [$definition, $capacityBindings, $productVersionId];
     }
 
     private function versionNumber(mixed $value): int

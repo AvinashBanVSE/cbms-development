@@ -947,22 +947,36 @@ final class CommercialCatalogueDefinitionStore
         (new CommercialProductModuleClosureResolver)->resolveForPublishedProduct(
             CanonicalIdentifier::fromString($this->stringValue($productRow->id, 'Published Product version identity')),
         );
-        (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
+        (new CommercialTrialEntitlementValidator)->assertEligible(
+            $offer->acceptedTerms, $product, $this->stringValue($productRow->id, 'Initial offer Product version identity'),
+        );
+
+        $productVersionId = $this->stringValue($productRow->id, 'Initial offer Product version identity');
+        $productCapacities = [];
+        foreach ($product->capacityReferences as $reference) {
+            $capacityVersion = DB::table('commercial_product_capacity_bindings')
+                ->where('product_version_id', $productVersionId)
+                ->where('capacity_reference', $reference)->sharedLock()->value('capacity_version');
+            if ($capacityVersion === null) {
+                throw new InvalidArgumentException('Initial offer Product Capacity binding is unavailable.');
+            }
+            $encoded = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
+                ->where('versions.version', $this->integerValue($capacityVersion, 'Initial offer Capacity version'))
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->sharedLock()->value('versions.definition');
+            if (! is_string($encoded)) {
+                throw new InvalidArgumentException('Initial offer Product Capacity version is unavailable.');
+            }
+            $productCapacities[$reference] = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+        }
 
         foreach ([$offer->userCapacityReference] as $pool) {
             $matches = 0;
-            foreach ($product->capacityReferences as $reference) {
-                $encoded = DB::table('commercial_catalogues as catalogues')
-                    ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
-                    ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
-                    ->where('catalogues.stable_reference', $reference)
-                    ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
-                    ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                    ->orderByDesc('versions.version')->value('versions.definition');
-                if (! is_string($encoded)) {
-                    continue;
-                }
-                $capacity = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+            foreach ($productCapacities as $capacity) {
                 if ($capacity->kind === CommercialCapacityKind::Client
                     && $capacity->reservationReference === $pool) {
                     $matches++;
@@ -973,33 +987,14 @@ final class CommercialCatalogueDefinitionStore
             }
         }
         if ($offer->providerCustomerCapacityReference !== null) {
-            $providerCapacityExists = false;
-            $seen = [];
-            $versions = DB::table('commercial_catalogues as catalogues')
-                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
-                ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
-                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-                ->orderBy('catalogues.stable_reference')->orderByDesc('versions.version')
-                ->get(['catalogues.stable_reference', 'versions.definition']);
-            foreach ($versions as $version) {
-                $reference = $this->stringValue($this->rowValue($version, 'stable_reference'),
-                    'Initial Provider customer capacity reference');
-                if (isset($seen[$reference])) {
-                    continue;
-                }
-                $seen[$reference] = true;
-                $encoded = $this->rowValue($version, 'definition');
-                if (! is_string($encoded)) {
-                    continue;
-                }
-                $capacity = CommercialCapacityDefinition::fromArray($this->decode($encoded));
+            $providerCapacityMatches = 0;
+            foreach ($productCapacities as $capacity) {
                 if ($capacity->kind === CommercialCapacityKind::Client
                     && $capacity->reservationReference === $offer->providerCustomerCapacityReference) {
-                    $providerCapacityExists = true;
-                    break;
+                    $providerCapacityMatches++;
                 }
             }
-            if (! $providerCapacityExists) {
+            if ($providerCapacityMatches !== 1) {
                 throw new InvalidArgumentException('Initial Provider customer capacity definition is unavailable.');
             }
         }
