@@ -55,6 +55,13 @@ final class OperationalCopyRemovalEligibility
             throw new InvalidArgumentException('Operational copy removal is not eligible.');
         }
 
+        $disposalFacts = $evidence->disposalEvidence;
+        ksort($disposalFacts, SORT_STRING);
+        $disposalEvidenceFingerprint = hash('sha256', json_encode(
+            $disposalFacts,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        ));
+
         return new OperationalCopyRemovalPlan(
             $operationId,
             $targetReference,
@@ -63,6 +70,9 @@ final class OperationalCopyRemovalEligibility
             $expectedTargetVersion,
             $archive->archiveId,
             $archive->fingerprint(),
+            $purpose->code,
+            $purpose->policyCode,
+            $disposalEvidenceFingerprint,
             $archive->sourceCutoff,
             $closureRelated,
         );

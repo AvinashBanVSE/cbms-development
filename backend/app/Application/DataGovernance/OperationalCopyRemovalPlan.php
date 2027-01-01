@@ -21,6 +21,9 @@ final readonly class OperationalCopyRemovalPlan
         public int $expectedTargetVersion,
         public CanonicalIdentifier $verifiedArchiveId,
         public string $verifiedArchiveFingerprint,
+        public string $recordPurposeCode,
+        public ?string $retentionPolicyCode,
+        public string $disposalEvidenceFingerprint,
         public DateTimeImmutable $sourceCutoff,
         public bool $closureRelated,
     ) {}

@@ -19,11 +19,16 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
         $requiredReferences = [
             'archive:'.$plan->verifiedArchiveId->value,
             'archive_manifest:'.$plan->verifiedArchiveFingerprint,
+            'record_purpose:'.$plan->recordPurposeCode,
+            'disposal_evidence:'.$plan->disposalEvidenceFingerprint,
             'logical_record:'.$plan->targetLogicalReference->key(),
             'storage_object:'.$plan->targetReference->key(),
             'storage_object_version:'.$plan->expectedTargetVersion,
             'object_kind:'.$plan->targetKind->value,
         ];
+        if ($plan->retentionPolicyCode !== null) {
+            $requiredReferences[] = 'retention_policy:'.$plan->retentionPolicyCode;
+        }
 
         if ($work->kind !== GovernanceWorkKind::OperationalCopyRemoval
             || $work->logicalOperationId->value !== $plan->operationId->value
@@ -37,6 +42,9 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
             || $outcome->expectedTargetVersion !== $plan->expectedTargetVersion
             || $outcome->verifiedArchiveId->value !== $plan->verifiedArchiveId->value
             || ! hash_equals($outcome->verifiedArchiveFingerprint, $plan->verifiedArchiveFingerprint)
+            || $outcome->recordPurposeCode !== $plan->recordPurposeCode
+            || $outcome->retentionPolicyCode !== $plan->retentionPolicyCode
+            || ! hash_equals($outcome->disposalEvidenceFingerprint, $plan->disposalEvidenceFingerprint)
             || $outcome->removalConfirmed !== true
             || $outcome->occurredAt < $plan->sourceCutoff
             || array_diff($requiredReferences, $work->versionReferences) !== []) {

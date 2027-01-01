@@ -40,6 +40,9 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         self::assertSame(2, $plan->expectedTargetVersion);
         self::assertSame($archive->archiveId, $plan->verifiedArchiveId);
         self::assertSame($archive->fingerprint(), $plan->verifiedArchiveFingerprint);
+        self::assertSame('business.archive_source', $plan->recordPurposeCode);
+        self::assertSame('retention.business', $plan->retentionPolicyCode);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $plan->disposalEvidenceFingerprint);
         self::assertSame($archive->sourceCutoff, $plan->sourceCutoff);
         self::assertFalse($plan->closureRelated);
 
@@ -54,6 +57,9 @@ final class OperationalCopyRemovalEligibilityTest extends TestCase
         self::assertSame($plan->targetReference->key(), $work->targetScope?->key());
         self::assertContains('archive:'.$plan->verifiedArchiveId->value, $work->versionReferences);
         self::assertContains('archive_manifest:'.$plan->verifiedArchiveFingerprint, $work->versionReferences);
+        self::assertContains('record_purpose:'.$plan->recordPurposeCode, $work->versionReferences);
+        self::assertContains('retention_policy:'.$plan->retentionPolicyCode, $work->versionReferences);
+        self::assertContains('disposal_evidence:'.$plan->disposalEvidenceFingerprint, $work->versionReferences);
         self::assertContains('storage_object_version:'.$plan->expectedTargetVersion, $work->versionReferences);
     }
 
