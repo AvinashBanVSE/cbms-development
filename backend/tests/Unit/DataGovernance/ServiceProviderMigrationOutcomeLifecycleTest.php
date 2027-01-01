@@ -38,6 +38,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
             $this->outcome($operation, $organization, $source, $destination, $version, formerAccessFenced: false),
             $this->outcome($operation, $organization, $source, $destination, $version, actualProvider: $source),
             $this->outcome($operation, $organization, $source, $destination, $version, actualVersion: $version),
+            $this->outcome($operation, $organization, $source, $destination, $version, actualVersion: $version + 2),
             $this->outcome($operation, $organization, $source, $destination, $version, continuityVerified: false),
         ] as $evidence) {
             try {

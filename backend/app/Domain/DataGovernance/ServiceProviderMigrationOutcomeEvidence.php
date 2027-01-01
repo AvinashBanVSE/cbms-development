@@ -41,7 +41,7 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
             && $this->destinationProviderId->value === $destinationProviderId->value
             && $sourceProviderId->value !== $destinationProviderId->value
             && $this->expectedRelationshipVersion === $expectedRelationshipVersion
-            && $this->actualRelationshipVersion > $expectedRelationshipVersion
+            && $this->actualRelationshipVersion === $expectedRelationshipVersion + 1
             && $this->actualCurrentProviderId->value === $destinationProviderId->value
             && $this->cutoverCommitted === true
             && $this->formerProviderAccessFenced === true
