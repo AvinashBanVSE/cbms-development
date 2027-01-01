@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+
+/** Prepares a distinct retry only from preserved prior state and fresh continuity evidence. */
+final class ServiceProviderMigrationRetryLifecycle
+{
+    public static function planRetry(
+        CanonicalIdentifier $retryOperationId,
+        ServiceProviderMigrationFailureRecoveryPlan $failurePlan,
+        ServiceProviderMigrationEvidence $freshEvidence,
+    ): ServiceProviderMigrationPlan {
+        if ($retryOperationId->value === $failurePlan->attemptId->value
+            || ! $failurePlan->preservesPriorRelationship
+            || ! $failurePlan->keepsDestinationNonAuthoritative
+            || ! $failurePlan->requiresFreshAuthorityAndContinuityBeforeRetry
+            || ! $failurePlan->retryRequiresSeparateOperation) {
+            throw new InvalidArgumentException('Service Provider migration retry is not eligible.');
+        }
+
+        return ServiceProviderMigrationLifecycle::plan(
+            $retryOperationId,
+            $failurePlan->organizationId,
+            $failurePlan->sourceProviderId,
+            $failurePlan->destinationProviderId,
+            $failurePlan->expectedRelationshipVersion,
+            $freshEvidence,
+        );
+    }
+}
