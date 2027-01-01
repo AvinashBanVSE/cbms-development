@@ -34,16 +34,24 @@ final class ServiceProviderMigrationFailureLifecycleTest extends TestCase
         [$attempt, $organization, $source, $destination, $version] = $this->migrationFailure();
         foreach ([
             new ServiceProviderMigrationFailureEvidence(
-                $attempt, $organization, $source, $destination, $version,
+                $attempt, $organization, $source, $destination, $version, $version, $source,
                 null, true, true, false, 'evidence:migration-failure-1',
             ),
             new ServiceProviderMigrationFailureEvidence(
-                $attempt, $organization, $source, $destination, $version,
+                $attempt, $organization, $source, $destination, $version, $version, $source,
                 true, false, true, false, 'evidence:migration-failure-2',
             ),
             new ServiceProviderMigrationFailureEvidence(
-                $attempt, $organization, $source, $destination, $version,
+                $attempt, $organization, $source, $destination, $version, $version, $source,
                 true, true, false, true, 'evidence:migration-failure-3',
+            ),
+            new ServiceProviderMigrationFailureEvidence(
+                $attempt, $organization, $source, $destination, $version, $version + 1, $source,
+                true, true, true, false, 'evidence:migration-failure-4',
+            ),
+            new ServiceProviderMigrationFailureEvidence(
+                $attempt, $organization, $source, $destination, $version, $version, $destination,
+                true, true, true, false, 'evidence:migration-failure-5',
             ),
         ] as $evidence) {
             $this->assertRejected($attempt, $organization, $source, $destination, $version, $evidence);
@@ -67,7 +75,7 @@ final class ServiceProviderMigrationFailureLifecycleTest extends TestCase
         $destination = CanonicalIdentifier::generate();
         $version = 4;
         $evidence = new ServiceProviderMigrationFailureEvidence(
-            $attempt, $organization, $source, $destination, $version,
+            $attempt, $organization, $source, $destination, $version, $version, $source,
             true, true, true, false, 'evidence:migration-failure-1',
         );
 

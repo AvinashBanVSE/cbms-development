@@ -22,7 +22,9 @@ final class BackupRecoveryTransferSlicePlannerTest extends TestCase
         [$source, $operationId, $checkpoint] = $this->qualifiedRecovery();
         $budget = new BackupRecoveryExecutionBudget(8192, 4096, 250, 100, true, false, 'evidence:budget-1');
 
-        $plan = BackupRecoveryTransferSlicePlanner::prepare($checkpoint, $source, $operationId, $budget);
+        $plan = BackupRecoveryTransferSlicePlanner::prepare(
+            $checkpoint, $source, $operationId, $budget, new DateTimeImmutable('2026-01-04T00:00:00Z'),
+        );
 
         self::assertSame($operationId, $plan->operationId);
         self::assertSame($source->backupId, $plan->backupId);
@@ -39,7 +41,9 @@ final class BackupRecoveryTransferSlicePlannerTest extends TestCase
     {
         [$source, $operationId, $checkpoint] = $this->qualifiedRecovery();
         $budget = new BackupRecoveryExecutionBudget(8192, 4096, 250, 100, true, true, 'evidence:budget-2');
-        $paused = BackupRecoveryTransferSlicePlanner::prepare($checkpoint, $source, $operationId, $budget);
+        $paused = BackupRecoveryTransferSlicePlanner::prepare(
+            $checkpoint, $source, $operationId, $budget, new DateTimeImmutable('2026-01-04T00:00:00Z'),
+        );
 
         self::assertTrue($paused->isPaused());
         self::assertSame(0, $paused->ioBytes);
@@ -49,6 +53,7 @@ final class BackupRecoveryTransferSlicePlannerTest extends TestCase
             BackupRecoveryTransferSlicePlanner::prepare(
                 $checkpoint, $this->verifiedManifest(), $operationId,
                 new BackupRecoveryExecutionBudget(8192, 4096, 250, 100, true, false, 'evidence:budget-3'),
+                new DateTimeImmutable('2026-01-04T00:00:00Z'),
             );
             self::fail('Checkpoint for another source produced a transfer slice plan.');
         } catch (InvalidArgumentException $exception) {

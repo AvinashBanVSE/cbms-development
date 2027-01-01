@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /** Group 13 13.09.R13-R19 staged recovery safety boundary. */
@@ -16,8 +17,10 @@ final class BackupRestoreSafetyLifecycle
         string $destinationContext,
         int $expectedTargetVersion,
         BackupRestoreSafetyEvidence $evidence,
+        DateTimeImmutable $evaluatedAt,
     ): BackupRestoreSafetyPlan {
         if (! $source->isQualified()
+            || ($source->expiresAt !== null && $evaluatedAt >= $source->expiresAt)
             || ! self::isSafeRequiredText($destinationContext)
             || $expectedTargetVersion < 0
             || ! $evidence->passesFor($operationId, $source, $destinationContext, $expectedTargetVersion)) {

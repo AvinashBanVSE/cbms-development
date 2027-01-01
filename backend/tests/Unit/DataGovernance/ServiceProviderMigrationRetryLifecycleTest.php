@@ -101,7 +101,7 @@ final class ServiceProviderMigrationRetryLifecycleTest extends TestCase
         $destination = CanonicalIdentifier::generate();
         $version = 3;
         $failureEvidence = new ServiceProviderMigrationFailureEvidence(
-            $attempt, $organization, $source, $destination, $version,
+            $attempt, $organization, $source, $destination, $version, $version, $source,
             true, true, true, false, 'evidence:migration-failure-1',
         );
         $plan = ServiceProviderMigrationFailureLifecycle::preservePriorState(
