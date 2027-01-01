@@ -39,6 +39,7 @@ final readonly class InstallationInput
 
     private static function bounded(string $value, int $maximum): bool
     {
-        return trim($value) !== '' && strlen($value) <= $maximum;
+        return trim($value) !== '' && strlen($value) <= $maximum
+            && mb_check_encoding($value, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
     }
 }
