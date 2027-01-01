@@ -157,14 +157,15 @@ final class RecoveryNoticeAttemptLedger
     }
 
     /** @return array{inquiry:ProviderEmailEvidenceInquiry,connection:string,version:int,state:string} */
-    public function evidenceSnapshot(CanonicalIdentifier $attempt): array
+    public function evidenceSnapshot(CanonicalIdentifier $attempt, bool $allowTerminalRecheck = false): array
     {
         // A process can die after the durable dispatch admission commit and before
         // it records the adapter result. That is still an external-effect boundary:
         // inquire by the exact attempt reference instead of leaving it stranded.
         $row = $this->lockAttempt($attempt);
         $state = RecoveryNoticeAttemptState::tryFrom($row['state']);
-        if ($state === null || ! $state->allowsProviderEvidenceReconciliation()) {
+        if ($state === null || ! ($state->allowsProviderEvidenceReconciliation()
+            || ($allowTerminalRecheck && $state === RecoveryNoticeAttemptState::Closed))) {
             throw new InvalidArgumentException('Recovery Notice evidence is not bound to an outstanding exact Attempt.');
         }
         $destination = DB::table('user_masters')->where('id', $row['account_id'])
