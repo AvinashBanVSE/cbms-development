@@ -22,7 +22,7 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
 {
     public function test_backup_restore_is_registered_as_exact_pending_shared_governance_work(): void
     {
-        $sourceScope = new GovernanceWorkScope('application', 'cbms');
+        $sourceScope = new GovernanceWorkScope('scope', 'application');
         $targetScope = new GovernanceWorkScope('tenant', 'original');
         $plan = BackupRestoreSafetyLifecycle::plan(
             CanonicalIdentifier::generate(), $this->verifiedManifest(), $targetScope->key(), 4, $this->evidence(),
@@ -45,9 +45,9 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
         ], $work->versionReferences);
     }
 
-    public function test_target_scope_must_match_safe_plan_and_cross_scope_is_required(): void
+    public function test_source_and_target_scopes_must_match_the_safe_plan(): void
     {
-        $source = new GovernanceWorkScope('application', 'cbms');
+        $source = new GovernanceWorkScope('scope', 'application');
         $target = new GovernanceWorkScope('tenant', 'original');
         $plan = BackupRestoreSafetyLifecycle::plan(
             CanonicalIdentifier::generate(), $this->verifiedManifest(), $target->key(), 1, $this->evidence(),
@@ -63,6 +63,30 @@ final class BackupRestoreWorkRegistrationTest extends TestCase
                 self::assertSame('Backup restore work registration is unavailable.', $exception->getMessage());
             }
         }
+
+        try {
+            BackupRestoreWorkRegistration::preparePending(
+                CanonicalIdentifier::generate(), $plan, new GovernanceWorkScope('scope', 'other'),
+                $target, 'restore_authority:proof-1',
+            );
+            self::fail('Backup restore with a mismatched source scope was registered.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup restore work registration is unavailable.', $exception->getMessage());
+        }
+    }
+
+    public function test_same_scope_recovery_is_allowed_when_manifest_and_plan_bind_that_scope(): void
+    {
+        $scope = new GovernanceWorkScope('scope', 'application');
+        $plan = BackupRestoreSafetyLifecycle::plan(
+            CanonicalIdentifier::generate(), $this->verifiedManifest(), $scope->key(), 7, $this->evidence(),
+        );
+        $work = BackupRestoreWorkRegistration::preparePending(
+            CanonicalIdentifier::generate(), $plan, $scope, $scope, 'restore_authority:proof-1',
+        );
+
+        self::assertSame($scope, $work->sourceScope);
+        self::assertSame($scope, $work->targetScope);
     }
 
     private function verifiedManifest(): BackupRecoveryManifest

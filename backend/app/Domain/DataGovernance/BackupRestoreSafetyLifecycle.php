@@ -29,6 +29,7 @@ final class BackupRestoreSafetyLifecycle
             $source->backupId,
             $source->fingerprint(),
             $source->cutoff,
+            $source->scopeReference,
             $destinationContext,
             $expectedTargetVersion,
             true,

@@ -21,8 +21,8 @@ final class BackupRestoreWorkRegistration
         GovernanceWorkScope $targetScope,
         string $authorityEvidenceReference,
     ): ControlledGovernanceWork {
-        if ($targetScope->key() !== $plan->destinationContext
-            || $sourceScope->key() === $targetScope->key()
+        if ($sourceScope->key() !== $plan->sourceScopeReference
+            || $targetScope->key() !== $plan->destinationContext
             || ! $plan->restrictedStagingRequired
             || ! $plan->externalEffectsInhibited
             || ! $plan->replaySuppressionRequired
@@ -35,6 +35,7 @@ final class BackupRestoreWorkRegistration
             $plan->backupId->value,
             $plan->manifestFingerprint,
             $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
+            $plan->sourceScopeReference,
             $sourceScope->key(),
             $targetScope->key(),
             $plan->expectedTargetVersion,

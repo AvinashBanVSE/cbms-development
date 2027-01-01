@@ -15,6 +15,7 @@ final readonly class BackupRestoreSafetyPlan
         public CanonicalIdentifier $backupId,
         public string $manifestFingerprint,
         public DateTimeImmutable $sourceCutoff,
+        public string $sourceScopeReference,
         public string $destinationContext,
         public int $expectedTargetVersion,
         public bool $restrictedStagingRequired,

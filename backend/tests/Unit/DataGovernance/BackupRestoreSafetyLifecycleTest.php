@@ -28,6 +28,7 @@ final class BackupRestoreSafetyLifecycleTest extends TestCase
         self::assertSame($source->backupId, $plan->backupId);
         self::assertSame($source->fingerprint(), $plan->manifestFingerprint);
         self::assertSame($source->cutoff, $plan->sourceCutoff);
+        self::assertSame($source->scopeReference, $plan->sourceScopeReference);
         self::assertSame('tenant:original', $plan->destinationContext);
         self::assertSame(12, $plan->expectedTargetVersion);
         self::assertTrue($plan->restrictedStagingRequired);
