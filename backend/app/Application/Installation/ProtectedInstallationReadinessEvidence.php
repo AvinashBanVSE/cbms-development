@@ -49,7 +49,9 @@ final readonly class ProtectedInstallationReadinessEvidence
         public string $providerPurpose,
     ) {
         if ($generation < 1 || ! self::safeReference($operatorReference, 150)
-            || $ownerIds === [] || count(array_unique(array_map(
+            || ! array_is_list($ownerIds) || $ownerIds === []
+            || array_filter($ownerIds, static fn (mixed $owner): bool => ! $owner instanceof CanonicalIdentifier) !== []
+            || count(array_unique(array_map(
                 static fn (CanonicalIdentifier $owner): string => $owner->value,
                 $ownerIds,
             ))) !== count($ownerIds)
