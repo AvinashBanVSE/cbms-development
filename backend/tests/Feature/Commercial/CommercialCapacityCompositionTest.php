@@ -108,6 +108,21 @@ final class CommercialCapacityCompositionTest extends TestCase
         ]);
     }
 
+    public function test_negative_contribution_and_nonpositive_quantity_fail_closed(): void
+    {
+        foreach ([
+            ['composition' => Composition::Additive, 'per_unit' => -1, 'quantity' => 1],
+            ['composition' => Composition::Additive, 'per_unit' => 1, 'quantity' => 0],
+        ] as $contribution) {
+            try {
+                CommercialCapacityComposition::effectiveLimit(0, [$contribution]);
+                self::fail('A negative contribution or nonpositive quantity was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial capacity composition is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_malformed_contribution_shapes_fail_with_the_domain_error(): void
     {
         foreach ([
