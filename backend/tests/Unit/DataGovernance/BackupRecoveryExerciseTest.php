@@ -9,6 +9,7 @@ use App\Domain\DataGovernance\BackupRecoveryManifest;
 use App\Domain\DataGovernance\BackupRecoveryManifestEvidence;
 use App\Domain\DataGovernance\BackupRecoveryManifestVerification;
 use App\Domain\DataGovernance\BackupRecoveryObjectives;
+use App\Domain\DataGovernance\BackupRecoveryOperationalPlanMetadata;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -25,6 +26,7 @@ final class BackupRecoveryExerciseTest extends TestCase
         self::assertSame($source->fingerprint(), $exercise->manifestFingerprint);
         self::assertSame('approval:recovery-objectives-v1', $exercise->objectivesEvidenceReference);
         self::assertSame($source->scopeReference, $exercise->scopeReference);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $exercise->operationalPlanFingerprint);
         self::assertTrue($exercise->meetsApprovedObjectives());
         self::assertTrue($exercise->isReadinessEvidence());
     }
@@ -67,6 +69,7 @@ final class BackupRecoveryExerciseTest extends TestCase
             BackupRecoveryExercise::record(
                 CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
                 new BackupRecoveryObjectives($source->scopeReference, 0, 0, 'approval:objectives', true, true),
+                $this->operationalPlan($source->scopeReference, 'approval:objectives'),
                 new DateTimeImmutable('2026-01-02T00:00:00Z'), 0, 0,
                 true, true, true, true, true, true,
             );
@@ -88,12 +91,37 @@ final class BackupRecoveryExerciseTest extends TestCase
             try {
                 BackupRecoveryExercise::record(
                     CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source, $objectives,
+                    $this->operationalPlan($source->scopeReference, 'approval:objectives'),
                     new DateTimeImmutable('2026-02-01T00:00:00Z'), 1800, 14400,
                     true, true, true, true, true, true,
                 );
                 self::fail('Unbound or unapproved recovery objectives were accepted.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Backup recovery objectives are not approved for this source.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_recovery_exercise_rejects_operational_plan_for_another_scope_or_objectives(): void
+    {
+        $source = $this->verifiedManifest();
+        $objectives = new BackupRecoveryObjectives(
+            $source->scopeReference, 3600, 28800, 'approval:recovery-objectives-v1', true, true,
+        );
+
+        foreach ([
+            $this->operationalPlan('scope:other', $objectives->approvalEvidenceReference),
+            $this->operationalPlan($source->scopeReference, 'approval:other-objectives'),
+        ] as $plan) {
+            try {
+                BackupRecoveryExercise::record(
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source, $objectives, $plan,
+                    new DateTimeImmutable('2026-02-01T00:00:00Z'), 1800, 14400,
+                    true, true, true, true, true, true,
+                );
+                self::fail('A recovery exercise accepted an unrelated operational plan.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup recovery operational plan is not bound to this source.', $exception->getMessage());
             }
         }
     }
@@ -127,8 +155,19 @@ final class BackupRecoveryExerciseTest extends TestCase
             CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source,
             new BackupRecoveryObjectives(
                 $source->scopeReference, $approvedRpo, $approvedRto, 'approval:recovery-objectives-v1', true, true,
-            ), new DateTimeImmutable('2026-02-01T00:00:00Z'), $rpo, $rto,
+            ), $this->operationalPlan($source->scopeReference, 'approval:recovery-objectives-v1'),
+            new DateTimeImmutable('2026-02-01T00:00:00Z'), $rpo, $rto,
             $integrity, $continuity, $history, $fences, $sideEffects, $recorded,
+        );
+    }
+
+    private function operationalPlan(string $scopeReference, string $objectivesReference = 'approval:recovery-objectives-v1'): BackupRecoveryOperationalPlanMetadata
+    {
+        return new BackupRecoveryOperationalPlanMetadata(
+            CanonicalIdentifier::generate(), $scopeReference, $objectivesReference,
+            'role:recovery-owner', 'incident:recovery-process', 'escalation:operations',
+            'priority:foundation-criticality', ['dependency:database'], ['sequence:restore'],
+            'runbook:recovery-v1', ['test:restore-exercise'],
         );
     }
 

@@ -17,6 +17,8 @@ final readonly class BackupRecoveryExercise
         public CanonicalIdentifier $backupId,
         public string $manifestFingerprint,
         public string $objectivesEvidenceReference,
+        public CanonicalIdentifier $operationalPlanId,
+        public string $operationalPlanFingerprint,
         public string $scopeReference,
         public DateTimeImmutable $performedAt,
         public int $measuredRpoSeconds,
@@ -32,6 +34,7 @@ final readonly class BackupRecoveryExercise
     ) {
         if ($exerciseId->value === $operationId->value
             || preg_match('/^[a-f0-9]{64}$/D', $manifestFingerprint) !== 1
+            || preg_match('/^[a-f0-9]{64}$/D', $operationalPlanFingerprint) !== 1
             || trim($objectivesEvidenceReference) === ''
             || trim($scopeReference) === ''
             || min($measuredRpoSeconds, $measuredRtoSeconds, $approvedRpoSeconds, $approvedRtoSeconds) < 0) {
@@ -44,6 +47,7 @@ final readonly class BackupRecoveryExercise
         CanonicalIdentifier $operationId,
         BackupRecoveryManifest $source,
         BackupRecoveryObjectives $objectives,
+        BackupRecoveryOperationalPlanMetadata $operationalPlan,
         DateTimeImmutable $performedAt,
         int $measuredRpoSeconds,
         int $measuredRtoSeconds,
@@ -61,6 +65,9 @@ final readonly class BackupRecoveryExercise
         if (! $objectives->passesFor($source->scopeReference)) {
             throw new InvalidArgumentException('Backup recovery objectives are not approved for this source.');
         }
+        if (! $operationalPlan->appliesTo($source->scopeReference, $objectives->approvalEvidenceReference)) {
+            throw new InvalidArgumentException('Backup recovery operational plan is not bound to this source.');
+        }
 
         return new self(
             $exerciseId,
@@ -68,6 +75,8 @@ final readonly class BackupRecoveryExercise
             $source->backupId,
             $source->fingerprint(),
             $objectives->approvalEvidenceReference,
+            $operationalPlan->planId,
+            $operationalPlan->fingerprint(),
             $source->scopeReference,
             $performedAt,
             $measuredRpoSeconds,
