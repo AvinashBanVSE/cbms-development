@@ -61,6 +61,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
                 $mainPortal,
                 null,
                 $mainPortal,
+                SupportTicketContext::PlatformInternal,
             );
         }
         $entity = DB::table('business_entities')->where('id', $affected->value)->sharedLock()
@@ -92,6 +93,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
                 $mainPortal,
                 null,
                 $affected->value,
+                SupportTicketContext::Provider,
             );
         }
         $organization = match ($kind) {
@@ -139,6 +141,7 @@ final readonly class DatabaseSupportTicketRoutingResolver implements SupportTick
             $provider,
             DatabaseRow::integer($relationship, 'version'),
             $provider,
+            SupportTicketContext::Customer,
         );
     }
 

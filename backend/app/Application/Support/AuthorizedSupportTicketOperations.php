@@ -88,6 +88,7 @@ final readonly class AuthorizedSupportTicketOperations
                 $this->authority->verify('support_tickets.create', $actor, [], [
                     'record_family' => 'support', 'record_type' => 'support_ticket', 'record_id' => $ticket->value,
                     'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
+                    'support_context_kind' => $routing->ticketContext->value,
                     'requester_reference' => $requesterReference,
                     'requester_eligibility_evidence_reference' => $routing->requesterEligibilityEvidenceReference,
                     'account_context_reference' => $accountContextReference,
@@ -107,6 +108,7 @@ final readonly class AuthorizedSupportTicketOperations
                     $originalProviderReference, $currentProviderReference, $idempotencyKey, $actor, $reason,
                     $reportedImpact, $reportedUrgency, $routing->providerRelationshipVersion,
                     $routing->requesterEligibilityEvidenceReference,
+                    $routing->ticketContext,
                 );
                 SupportNotificationExecutionContracts::record($this->execution,
                     $attempt,

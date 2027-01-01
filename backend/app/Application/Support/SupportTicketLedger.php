@@ -34,6 +34,7 @@ final readonly class SupportTicketLedger
         ?SupportTicketUrgency $reportedUrgency = null,
         ?int $providerRelationshipVersion = null,
         ?string $requesterEligibilityEvidenceReference = null,
+        SupportTicketContext $ticketContext = SupportTicketContext::Customer,
     ): void {
         $this->requireTransaction();
         $this->requireReference($ticketReference, 80, 'Support ticket reference is unavailable.');
@@ -65,7 +66,7 @@ final readonly class SupportTicketLedger
             if (! $this->sameTicket($existing, $ticket, $ticketReference, $ticketType, $subject, $description,
                 $requesterReference, $accountContextReference, $scopeReference, $affectedEntityReference,
                 $originalProviderReference, $currentProviderReference, $reportedImpact, $reportedUrgency,
-                $providerRelationshipVersion, $requesterEligibilityEvidenceReference)) {
+                $providerRelationshipVersion, $requesterEligibilityEvidenceReference, $ticketContext)) {
                 throw new InvalidArgumentException('Support ticket idempotency binding conflicts.');
             }
 
@@ -80,6 +81,7 @@ final readonly class SupportTicketLedger
             'id' => $ticket->value, 'ticket_reference' => $ticketReference, 'ticket_type' => $ticketType,
             'subject' => $subject, 'description' => $description,
             'requester_reference' => $requesterReference, 'account_context_reference' => $accountContextReference,
+            'support_context_kind' => $ticketContext->value,
             'scope_reference' => $scopeReference, 'affected_entity_reference' => $affectedEntityReference,
             'original_provider_reference' => $originalProviderReference,
             'current_provider_reference' => $currentProviderReference,
@@ -94,6 +96,7 @@ final readonly class SupportTicketLedger
         $this->history($ticket->value, 1, null, SupportTicketState::Submitted->value, $actor, $reason,
             $this->historySnapshot($ticket->value, $ticketReference, $ticketType, $requesterReference,
                 $accountContextReference, $scopeReference, $affectedEntityReference,
+                $ticketContext->value,
                 $originalProviderReference, $currentProviderReference, $reportedImpact?->value,
                 $reportedUrgency?->value, SupportTicketPriority::P3->value,
                 SupportTicketState::Submitted->value, 1, null, $providerRelationshipVersion,
@@ -130,6 +133,7 @@ final readonly class SupportTicketLedger
             $this->historySnapshot($rowId, DatabaseRow::string($row, 'ticket_reference'), DatabaseRow::string($row, 'ticket_type'),
                 DatabaseRow::string($row, 'requester_reference'), DatabaseRow::string($row, 'account_context_reference'),
                 DatabaseRow::string($row, 'scope_reference'), DatabaseRow::string($row, 'affected_entity_reference'),
+                DatabaseRow::string($row, 'support_context_kind'),
                 DatabaseRow::string($row, 'original_provider_reference'), DatabaseRow::string($row, 'current_provider_reference'),
                 $this->nullableString($row, 'impact'), $this->nullableString($row, 'urgency'),
                 DatabaseRow::string($row, 'priority'),
@@ -169,6 +173,7 @@ final readonly class SupportTicketLedger
                 DatabaseRow::string($row, 'ticket_type'), DatabaseRow::string($row, 'requester_reference'),
                 DatabaseRow::string($row, 'account_context_reference'), DatabaseRow::string($row, 'scope_reference'),
                 DatabaseRow::string($row, 'affected_entity_reference'),
+                DatabaseRow::string($row, 'support_context_kind'),
                 DatabaseRow::string($row, 'original_provider_reference'),
                 DatabaseRow::string($row, 'current_provider_reference'), $assessment->impact->value,
                 $assessment->urgency->value, $assessment->priority->value, $state->value, $revision,
@@ -197,6 +202,7 @@ final readonly class SupportTicketLedger
             'record_family' => 'support', 'record_type' => 'support_ticket',
             'record_id' => DatabaseRow::string($row, 'id'), 'ticket_reference' => DatabaseRow::string($row, 'ticket_reference'),
             'ticket_type' => DatabaseRow::string($row, 'ticket_type'), 'requester_reference' => DatabaseRow::string($row, 'requester_reference'),
+            'support_context_kind' => DatabaseRow::string($row, 'support_context_kind'),
             'account_context_reference' => DatabaseRow::string($row, 'account_context_reference'),
             'scope_reference' => DatabaseRow::string($row, 'scope_reference'),
             'affected_entity_reference' => DatabaseRow::string($row, 'affected_entity_reference'),
@@ -229,6 +235,7 @@ final readonly class SupportTicketLedger
         ?SupportTicketUrgency $reportedUrgency,
         ?int $providerRelationshipVersion,
         ?string $requesterEligibilityEvidenceReference,
+        SupportTicketContext $ticketContext,
     ): bool {
         return DatabaseRow::string($row, 'id') === $ticket->value
             && DatabaseRow::string($row, 'ticket_reference') === $ticketReference
@@ -237,6 +244,7 @@ final readonly class SupportTicketLedger
             && DatabaseRow::string($row, 'description') === $description
             && DatabaseRow::string($row, 'requester_reference') === $requesterReference
             && DatabaseRow::string($row, 'account_context_reference') === $accountContextReference
+            && DatabaseRow::string($row, 'support_context_kind') === $ticketContext->value
             && DatabaseRow::string($row, 'scope_reference') === $scopeReference
             && DatabaseRow::string($row, 'affected_entity_reference') === $affectedEntityReference
             && DatabaseRow::string($row, 'original_provider_reference') === $originalProviderReference
@@ -278,6 +286,7 @@ final readonly class SupportTicketLedger
         string $account,
         string $scope,
         string $entity,
+        string $ticketContext,
         string $originalProvider,
         string $currentProvider,
         ?string $impact,
@@ -292,6 +301,7 @@ final readonly class SupportTicketLedger
         return [
             'id' => $id, 'ticket_reference' => $reference, 'ticket_type' => $type,
             'requester_reference' => $requester, 'account_context_reference' => $account,
+            'support_context_kind' => $ticketContext,
             'scope_reference' => $scope, 'affected_entity_reference' => $entity,
             'original_provider_reference' => $originalProvider,
             'current_provider_reference' => $currentProvider,
