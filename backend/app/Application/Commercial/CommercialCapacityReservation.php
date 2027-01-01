@@ -269,6 +269,10 @@ final readonly class CommercialCapacityReservation
                 throw new InvalidArgumentException('Purchased Add-on accepted quantity is unavailable.');
             }
             $definition = $this->publishedAddonDefinition($row);
+            $quantity = $terms['quantity'] ?? 1;
+            if (! $definition->permitsQuantity($quantity)) {
+                throw new InvalidArgumentException('Purchased Add-on quantity is outside its published bounds.');
+            }
             if (! $definition->appliesTo(
                 CommercialSubscriptionFamily::from($this->stringValue($this->rowValue($subscriptionRow, 'family'), 'Subscription family')),
                 $this->stringValue($this->rowValue($subscriptionRow, 'product_reference'), 'Subscription Product reference'),
@@ -290,7 +294,7 @@ final readonly class CommercialCapacityReservation
             $contributions[] = [
                 'composition' => $expected->composition,
                 'per_unit' => $expected->perUnitContribution,
-                'quantity' => $terms['quantity'] ?? 1,
+                'quantity' => $quantity,
             ];
         }
 
