@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
-/** Verified backup qualification facts; unknown facts remain explicitly unresolved. */
+/** Verified backup qualification facts, including Group 13 13.09.R07 boundaries; unknown facts remain unresolved. */
 final readonly class BackupRecoveryManifestEvidence
 {
     public function __construct(
@@ -16,6 +16,9 @@ final readonly class BackupRecoveryManifestEvidence
         public ?bool $registeredRecoveryCapabilityQualified,
         public ?bool $holdsAndEvidenceMetadataPreserved,
         public ?bool $expiryAndHoldRulesResolved,
+        public ?bool $independentFailureDomainQualified,
+        public ?bool $separateAdministrativeBoundaryQualified,
+        public ?bool $approvedRecoveryRegionQualified,
     ) {}
 
     public function passes(): bool
@@ -27,6 +30,9 @@ final readonly class BackupRecoveryManifestEvidence
             && $this->manifestIntegrityVerified === true
             && $this->registeredRecoveryCapabilityQualified === true
             && $this->holdsAndEvidenceMetadataPreserved === true
-            && $this->expiryAndHoldRulesResolved === true;
+            && $this->expiryAndHoldRulesResolved === true
+            && $this->independentFailureDomainQualified === true
+            && $this->separateAdministrativeBoundaryQualified === true
+            && $this->approvedRecoveryRegionQualified === true;
     }
 }
