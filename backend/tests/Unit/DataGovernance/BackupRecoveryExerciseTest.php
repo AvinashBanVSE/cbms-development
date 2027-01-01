@@ -138,6 +138,25 @@ final class BackupRecoveryExerciseTest extends TestCase
         }
     }
 
+    public function test_exercise_rejects_control_or_malformed_objective_references(): void
+    {
+        $source = $this->verifiedManifest();
+        foreach (["approval:\nobjectives", "approval:\0objectives", "approval:\xFFobjectives"] as $reference) {
+            $objectives = new BackupRecoveryObjectives($source->scopeReference, 3600, 28800, $reference, true, true);
+            try {
+                BackupRecoveryExercise::record(
+                    CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), $source, $objectives,
+                    $this->operationalPlan($source->scopeReference, 'approval:recovery-objectives-v1'),
+                    new DateTimeImmutable('2026-02-01T00:00:00Z'), 1800, 14400,
+                    true, true, true, true, true, true,
+                );
+                self::fail('Malformed exercise objective evidence reference was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Backup recovery objectives are not approved for this source.', $exception->getMessage());
+            }
+        }
+    }
+
     private function record(
         BackupRecoveryManifest $source,
         int $rpo,

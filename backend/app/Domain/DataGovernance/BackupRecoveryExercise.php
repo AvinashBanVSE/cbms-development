@@ -35,8 +35,8 @@ final readonly class BackupRecoveryExercise
         if ($exerciseId->value === $operationId->value
             || preg_match('/^[a-f0-9]{64}$/D', $manifestFingerprint) !== 1
             || preg_match('/^[a-f0-9]{64}$/D', $operationalPlanFingerprint) !== 1
-            || trim($objectivesEvidenceReference) === ''
-            || trim($scopeReference) === ''
+            || ! self::isSafeRequiredReference($objectivesEvidenceReference)
+            || ! self::isSafeRequiredReference($scopeReference)
             || min($measuredRpoSeconds, $measuredRtoSeconds, $approvedRpoSeconds, $approvedRtoSeconds) < 0) {
             throw new InvalidArgumentException('Backup recovery exercise evidence is unavailable.');
         }
@@ -107,5 +107,10 @@ final readonly class BackupRecoveryExercise
             && $this->currentFencesAndHoldsApplied === true
             && $this->externalEffectsInhibited === true
             && $this->actualOutcomeRecorded === true;
+    }
+
+    private static function isSafeRequiredReference(string $reference): bool
+    {
+        return trim($reference) !== '' && preg_match('/\p{Cc}/u', $reference) === 0;
     }
 }
