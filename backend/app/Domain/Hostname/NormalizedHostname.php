@@ -13,7 +13,9 @@ final readonly class NormalizedHostname
 
     public static function fromInput(string $input): self
     {
-        $candidate = trim($input);
+        // Only ordinary edge spaces and horizontal tabs are permitted whitespace.
+        // An explicit trim set leaves NUL and line controls for the rejection check.
+        $candidate = trim($input, " \t");
         if ($candidate === '' || preg_match('/[\x00-\x1F\x7F]/', $candidate) === 1 ||
             preg_match('/[:\/\\?#@*\[\]]/', $candidate) === 1 || filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
             throw new InvalidArgumentException('A single exact DNS hostname is required.');

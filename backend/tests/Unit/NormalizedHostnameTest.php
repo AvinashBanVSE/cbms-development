@@ -38,6 +38,10 @@ final class NormalizedHostnameTest extends TestCase
             '127.0.0.1',
             '[2001:db8::1]',
             "example.\ncom",
+            "\0example.com",
+            "example.com\0",
+            "\nexample.com",
+            "example.com\r",
         ] as $input) {
             try {
                 NormalizedHostname::fromInput($input);
