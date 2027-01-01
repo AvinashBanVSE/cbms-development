@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\DataGovernance;
+
+use App\Shared\Identity\CanonicalIdentifier;
+use InvalidArgumentException;
+
+/** Group 13 13.08.R04-R07, R10-R17 and R20-R22 request boundary. */
+final class ArchiveRestoreRequestLifecycle
+{
+    public static function plan(
+        CanonicalIdentifier $operationId,
+        ArchiveManifest $source,
+        int $sourceArchiveVersion,
+        string $destinationContext,
+        ArchiveRestoreMode $mode,
+        string $purpose,
+        ?string $targetIdentity,
+        ?int $expectedTargetVersion,
+        ArchiveRestoreRequestEvidence $evidence,
+    ): ArchiveRestorePlan {
+        if (! $source->isVerified()
+            || $sourceArchiveVersion < 1
+            || trim($destinationContext) === ''
+            || trim($purpose) === ''
+            || ($targetIdentity !== null && trim($targetIdentity) === '')
+            || ($expectedTargetVersion !== null && $expectedTargetVersion < 0)
+            || ! $evidence->passes()) {
+            throw new InvalidArgumentException('Archive restore request is not eligible.');
+        }
+
+        return new ArchiveRestorePlan(
+            $operationId,
+            $source->archiveId,
+            $sourceArchiveVersion,
+            $source->fingerprint(),
+            $destinationContext,
+            $mode,
+            $purpose,
+            $targetIdentity,
+            $expectedTargetVersion,
+            true,
+            true,
+            true,
+        );
+    }
+}

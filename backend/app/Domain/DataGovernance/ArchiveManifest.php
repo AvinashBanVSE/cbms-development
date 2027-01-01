@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\DataGovernance;
 
+use App\Application\Storage\ObjectStorageReference;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -131,6 +132,18 @@ final readonly class ArchiveManifest
         }
 
         throw new InvalidArgumentException('Archive manifest segment unavailable.');
+    }
+
+    public function containsStorageObject(ObjectStorageReference $reference): bool
+    {
+        foreach ($this->segments as $segment) {
+            if ($segment instanceof ArchiveManifestSegment
+                && $segment->storageObjectReference->key() === $reference->key()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function isVerified(): bool
