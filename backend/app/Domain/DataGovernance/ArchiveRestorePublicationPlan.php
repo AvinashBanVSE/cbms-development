@@ -23,6 +23,7 @@ final readonly class ArchiveRestorePublicationPlan
         public ?string $targetState,
         public ?int $targetVersion,
         public string $evidenceReference,
+        public string $mandatoryAuditEvidenceReference,
         public bool $requiresSeparatePublicationAuthority,
         public bool $requiresAtomicPublication,
     ) {}

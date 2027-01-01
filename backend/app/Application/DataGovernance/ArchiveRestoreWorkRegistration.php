@@ -40,6 +40,7 @@ final class ArchiveRestoreWorkRegistration
                 'archive:'.$plan->archiveId->value,
                 'manifest:'.$plan->sourceManifestFingerprint,
                 'publication_evidence:'.$plan->evidenceReference,
+                $plan->mandatoryAuditEvidenceReference,
                 'source_scope:'.$plan->sourceScope,
                 'source_context:'.$plan->sourceContext,
             ],
@@ -69,6 +70,7 @@ final class ArchiveRestoreWorkRegistration
             $plan->targetState,
             $plan->targetVersion,
             $plan->evidenceReference,
+            $plan->mandatoryAuditEvidenceReference,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

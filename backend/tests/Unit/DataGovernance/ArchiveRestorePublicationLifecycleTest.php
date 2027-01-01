@@ -80,6 +80,21 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
         }
     }
 
+    public function test_publication_preflight_requires_a_canonical_mandatory_audit_reference(): void
+    {
+        $request = $this->request();
+
+        try {
+            ArchiveRestorePublicationLifecycle::plan(
+                $request,
+                $this->evidence($request, [], 'unsafe audit reference'),
+            );
+            self::fail('Publication with an unsafe mandatory audit reference was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive restore publication preflight is incomplete.', $exception->getMessage());
+        }
+    }
+
     public function test_publication_requires_exact_live_target_identity_state_and_version(): void
     {
         $request = $this->request();
@@ -272,8 +287,11 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
     }
 
     /** @param array<string, bool|null> $overrides */
-    private function evidence(ArchiveRestorePlan $request, array $overrides = []): ArchiveRestorePublicationEvidence
-    {
+    private function evidence(
+        ArchiveRestorePlan $request,
+        array $overrides = [],
+        string $auditEvidenceReference = 'audit:restore-publication-check',
+    ): ArchiveRestorePublicationEvidence {
         $facts = array_replace($this->facts(), $overrides);
 
         return new ArchiveRestorePublicationEvidence(
@@ -290,7 +308,10 @@ final class ArchiveRestorePublicationLifecycleTest extends TestCase
             $request->targetIdentity,
             $request->expectedTargetState,
             $request->expectedTargetVersion,
-            ...array_merge(array_values($facts), ['evidence:restore-publication-check']),
+            ...array_merge(array_values($facts), [
+                'evidence:restore-publication-check',
+                $auditEvidenceReference,
+            ]),
         );
     }
 
