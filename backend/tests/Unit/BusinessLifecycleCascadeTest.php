@@ -116,6 +116,31 @@ final class BusinessLifecycleCascadeTest extends TestCase
     }
 
     #[Test]
+    public function unit_closure_rejects_a_version_that_cannot_be_advanced(): void
+    {
+        $parent = $this->parent();
+        $unit = $this->child($parent->id, BusinessState::Active, PHP_INT_MAX);
+        $operation = $this->id();
+        $at = new DateTimeImmutable('2026-12-31T12:00:00Z');
+
+        try {
+            BusinessLifecycleCascade::closeUnit(
+                $unit,
+                [],
+                $operation,
+                'actor:authorized-user',
+                'Authorized unit closure',
+                'approval:configured-policy',
+                $at,
+                $this->closureReadiness($unit, $operation, $at, 'approval:configured-policy'),
+            );
+            self::fail('A lifecycle transition with an unrepresentable next version was planned.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Business lifecycle transition version cannot advance.', $exception->getMessage());
+        }
+    }
+
+    #[Test]
     public function closure_rejects_unresolved_or_mismatched_readiness_evidence(): void
     {
         $parent = $this->parent();
