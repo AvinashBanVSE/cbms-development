@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
+use Tests\Support\CommercialPaymentLedgerPostingTestSupport;
 use Tests\TestCase;
 
 final class CommercialPaymentAttemptTest extends TestCase implements AuthorityChangeGuard
@@ -624,6 +625,7 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'create payment invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue payment invoice');
+        CommercialPaymentLedgerPostingTestSupport::configure($this, $actor, 'commercial-account:payment-1');
 
         return [$actor, $invoice];
     }

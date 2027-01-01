@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\AcceptingCommercialExecutionOutcomeEvidenceVerifier;
 use Tests\Support\AcceptingCommercialPaymentOutcomeEvidenceVerifier;
+use Tests\Support\CommercialPaymentLedgerPostingTestSupport;
 use Tests\TestCase;
 
 final class CommercialPaymentReconciliationTest extends TestCase implements AuthorityChangeGuard
@@ -349,6 +350,7 @@ final class CommercialPaymentReconciliationTest extends TestCase implements Auth
                 'billing:fixture', 'tax:fixture'),
         ), $actor, 'create reconciliation invoice');
         (new CommercialInvoiceStore($this))->issue($invoice, 1, $actor, 'issue reconciliation invoice');
+        CommercialPaymentLedgerPostingTestSupport::configure($this, $actor, 'commercial-account:reconciliation-1');
 
         return [$actor, $invoice, $account];
     }
