@@ -14,6 +14,7 @@ use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
 use App\Domain\DataGovernance\CustomerExportManifestVerification;
 use App\Domain\DataGovernance\CustomerExportRequestLifecycle;
+use App\Domain\DataGovernance\CustomerExportRequestPlan;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -31,6 +32,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         $access = $this->access($reference);
         $content = (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
             $manifest,
+            $this->request($manifest),
             $file->fileId,
             $access,
             $this->evidence($manifest, $access),
@@ -62,7 +64,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
             [$wrongObjectManifest, $this->evidence($wrongObjectManifest, $wrongObjectAccess), $wrongObjectAccess],
             [$wrongPackageManifest, $this->evidence($unauthorizedManifest, $incompleteAccess), $incompleteAccess]] as [$manifest, $evidence, $access]) {
             try {
-                $retrieval->retrieve($manifest, $file->fileId, $access, $evidence);
+                $retrieval->retrieve($manifest, $this->request($manifest), $file->fileId, $access, $evidence);
                 self::fail('Unauthorized or incomplete export file was retrieved.');
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Customer export download is unavailable.', $exception->getMessage());
@@ -83,7 +85,7 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
 
         try {
             (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
-                $manifest, $file->fileId, $access, $this->evidence($manifest, $access),
+                $manifest, $this->request($manifest), $file->fileId, $access, $this->evidence($manifest, $access),
             );
             self::fail('Mismatched export object version was returned.');
         } catch (InvalidArgumentException $exception) {
@@ -92,6 +94,35 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
 
         self::assertTrue($reader->wasRead);
         self::assertFalse(is_resource($reader->lastStream));
+    }
+
+    public function test_download_rejects_manifest_for_a_different_original_request_before_read(): void
+    {
+        $manifest = $this->manifest([]);
+        $file = $manifest->files[0];
+        $reference = $file->objectReferenceForAuthorizedRetrieval();
+        $reader = new FakeCustomerExportContentReader($reference, $file->objectVersion,
+            $file->contentLength, $file->sha256);
+        $access = $this->access($reference);
+        $request = new CustomerExportRequestPlan(
+            $manifest->operationId, $manifest->authorizedContext, $manifest->scopeReference,
+            $manifest->schemaVersion, ['account.identity'], $manifest->sourceCutoff,
+            CustomerExportRequestLifecycle::selectionFingerprint(
+                $manifest->authorizedContext, $manifest->scopeReference, $manifest->schemaVersion,
+                ['account.identity'], $manifest->sourceCutoff,
+            ),
+        );
+
+        try {
+            (new VerifiedCustomerExportFileRetrieval($reader))->retrieve(
+                $manifest, $request, $file->fileId, $access, $this->evidence($manifest, $access),
+            );
+            self::fail('Export generated for a different request was retrieved.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Customer export download is unavailable.', $exception->getMessage());
+        }
+
+        self::assertFalse($reader->wasRead);
     }
 
     private function manifest(array $missing): CustomerExportManifest
@@ -123,6 +154,15 @@ final class VerifiedCustomerExportFileRetrievalTest extends TestCase
         return new CustomerExportDownloadEvidence(
             $manifest->packageId, $access->actor, $access->context, $manifest->scopeReference,
             $authority, true, true, true, true,
+        );
+    }
+
+    private function request(CustomerExportManifest $manifest): CustomerExportRequestPlan
+    {
+        return new CustomerExportRequestPlan(
+            $manifest->operationId, $manifest->authorizedContext, $manifest->scopeReference,
+            $manifest->schemaVersion, $manifest->selectedTypeIds, $manifest->sourceCutoff,
+            $manifest->requestSelectionFingerprint,
         );
     }
 

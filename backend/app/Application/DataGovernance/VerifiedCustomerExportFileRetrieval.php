@@ -8,6 +8,7 @@ use App\Application\Storage\ObjectStorageAccessRequest;
 use App\Application\Storage\ObjectStorageRetrievedContent;
 use App\Domain\DataGovernance\CustomerExportFile;
 use App\Domain\DataGovernance\CustomerExportManifest;
+use App\Domain\DataGovernance\CustomerExportRequestPlan;
 use InvalidArgumentException;
 
 /** Current-authority, exact-version file download; never exposes a provider link. */
@@ -17,11 +18,13 @@ final readonly class VerifiedCustomerExportFileRetrieval
 
     public function retrieve(
         CustomerExportManifest $manifest,
+        CustomerExportRequestPlan $request,
         string $fileId,
         ObjectStorageAccessRequest $access,
         CustomerExportDownloadEvidence $evidence,
     ): ObjectStorageRetrievedContent {
-        if (! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope()
+        if (! $manifest->correspondsToRequest($request)
+            || ! $manifest->isVerified() || ! $manifest->isCompleteForAuthorizedScope()
             || ! $evidence->passesFor($manifest, $access)) {
             throw new InvalidArgumentException('Customer export download is unavailable.');
         }
