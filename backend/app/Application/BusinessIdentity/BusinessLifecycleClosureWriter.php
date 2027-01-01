@@ -30,7 +30,12 @@ final class BusinessLifecycleClosureWriter
             $transition = $plan->transition;
             if (! $transition->kind->isUnit() || ! $transition->from->permits(BusinessState::Closed) ||
                 $transition->to !== BusinessState::Closed || trim($plan->actorReference) === '' ||
-                trim($plan->reason) === '') {
+                trim($plan->reason) === '' || ! $plan->readinessEvidence->passesFor(
+                    $transition->businessId,
+                    $transition->operationId,
+                    $transition->expectedVersion,
+                    $plan->effectiveAt,
+                )) {
                 throw new InvalidArgumentException('Business closure evidence or target is invalid.');
             }
             SecurityChangeFence::acquire();

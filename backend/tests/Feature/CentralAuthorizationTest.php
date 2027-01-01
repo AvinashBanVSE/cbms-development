@@ -208,6 +208,7 @@ use App\Application\Security\TotpChallengePolicyResolver;
 use App\Domain\AccountIdentity\AccountState;
 use App\Domain\AccountIdentity\AssociationAction;
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\BusinessIdentity\BusinessClosureReadinessEvidence;
 use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
 use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
 use App\Domain\BusinessIdentity\BusinessState;
@@ -5713,14 +5714,24 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
             $owner->id,
             CanonicalIdentifier::fromString($unitRow->lifecycle_operation_id),
         );
+        $closureOperation = CanonicalIdentifier::generate();
+        $closureAt = new \DateTimeImmutable;
         $closure = BusinessLifecycleCascade::closeUnit(
             $unitVersion,
             [],
-            CanonicalIdentifier::generate(),
+            $closureOperation,
             'test:authorized-lifecycle-actor',
             'Close exact Business unit',
             null,
-            new \DateTimeImmutable,
+            $closureAt,
+            new BusinessClosureReadinessEvidence(
+                $unit->id,
+                $closureOperation,
+                $unitVersion->version,
+                $closureAt,
+                true, true, true, true, true, true, true, true, true,
+                'evidence:business-closure-readiness',
+            ),
         );
         DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($closure));
         self::assertDatabaseHas('sensitive_clearance_grants', ['id' => $affected->value, 'state' => 'Terminated', 'version' => 2]);

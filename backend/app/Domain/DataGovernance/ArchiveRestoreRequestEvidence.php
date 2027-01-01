@@ -6,7 +6,7 @@ namespace App\Domain\DataGovernance;
 
 use App\Shared\Identity\CanonicalIdentifier;
 
-/** Current, independently resolved archive, authority, target and restriction evidence. */
+/** Current, independently resolved archive, authority, target, preservation-hold and restriction evidence. */
 final readonly class ArchiveRestoreRequestEvidence
 {
     public function __construct(
@@ -18,6 +18,7 @@ final readonly class ArchiveRestoreRequestEvidence
         public ArchiveRestoreMode $mode,
         public string $purpose,
         public ?string $targetIdentity,
+        public ?string $expectedTargetState,
         public ?int $expectedTargetVersion,
         public ?bool $sourceArchiveQualified,
         public ?bool $restoreAuthorityCurrent,
@@ -25,6 +26,7 @@ final readonly class ArchiveRestoreRequestEvidence
         public ?bool $modeSeparatelyApproved,
         public ?bool $dependenciesSupported,
         public ?bool $currentRestrictionsChecked,
+        public ?bool $preservationHoldsResolvedOrPreserved,
         public ?bool $disposalAndErasureMarkersClear,
         public ?bool $targetConflictChecked,
         public ?bool $targetIdentityApproved,
@@ -39,6 +41,7 @@ final readonly class ArchiveRestoreRequestEvidence
         ArchiveRestoreMode $mode,
         string $purpose,
         ?string $targetIdentity,
+        ?string $expectedTargetState,
         ?int $expectedTargetVersion,
     ): bool {
         return $this->operationId->value === $operationId->value
@@ -49,6 +52,7 @@ final readonly class ArchiveRestoreRequestEvidence
             && $this->mode === $mode
             && $this->purpose === $purpose
             && $this->targetIdentity === $targetIdentity
+            && $this->expectedTargetState === $expectedTargetState
             && $this->expectedTargetVersion === $expectedTargetVersion
             && $this->sourceArchiveQualified === true
             && $this->restoreAuthorityCurrent === true
@@ -56,6 +60,7 @@ final readonly class ArchiveRestoreRequestEvidence
             && $this->modeSeparatelyApproved === true
             && $this->dependenciesSupported === true
             && $this->currentRestrictionsChecked === true
+            && $this->preservationHoldsResolvedOrPreserved === true
             && $this->disposalAndErasureMarkersClear === true
             && $this->targetConflictChecked === true
             && $this->targetIdentityApproved === true

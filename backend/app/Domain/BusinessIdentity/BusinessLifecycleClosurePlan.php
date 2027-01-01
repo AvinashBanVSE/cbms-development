@@ -16,6 +16,7 @@ final readonly class BusinessLifecycleClosurePlan
         public BusinessLifecycleTransition $transition,
         public CanonicalIdentifier $parentOrganizationId,
         public array $mappingTransitions,
+        public BusinessClosureReadinessEvidence $readinessEvidence,
         public string $actorReference,
         public string $reason,
         public ?string $approvalReference,
