@@ -12,6 +12,7 @@ use App\Domain\DataGovernance\RetentionEvaluator;
 use App\Domain\DataGovernance\RetentionMode;
 use App\Domain\DataGovernance\RetentionPeriod;
 use App\Domain\DataGovernance\RetentionPolicyDefinition;
+use App\Domain\DataGovernance\RetentionPolicyResolution;
 use App\Domain\DataGovernance\RetentionTimeUnit;
 use App\Shared\Identity\CanonicalIdentifier;
 use PHPUnit\Framework\Attributes\Test;
@@ -112,22 +113,61 @@ final class RetentionEvaluatorTest extends TestCase
     #[Test]
     public function resolved_applicability_still_requires_all_independent_evaluation_facts(): void
     {
+        $definition = $this->definition();
         self::assertSame(
             RetentionEvaluationOutcome::EligibleForFurtherEvaluation,
             RetentionEvaluator::evaluateForRecord(
-                'context:foundation', 'audit.events', [$this->definition()], $this->evidence(),
+                'context:foundation', 'audit.events', [$definition],
+                $this->evidence(policyResolutionFingerprint: RetentionPolicyResolution::resolved([$definition])->fingerprint()),
             ),
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
             RetentionEvaluator::evaluateForRecord(
-                'context:foundation', 'audit.events', [$this->definition()], $this->evidence(dependenciesResolved: null),
+                'context:foundation', 'audit.events', [$definition],
+                $this->evidence(
+                    dependenciesResolved: null,
+                    policyResolutionFingerprint: RetentionPolicyResolution::resolved([$definition])->fingerprint(),
+                ),
             ),
         );
         self::assertSame(
             RetentionEvaluationOutcome::Indeterminate,
             RetentionEvaluator::evaluateForRecord(
                 'context:other', 'audit.events', [$this->definition()], $this->evidence(),
+            ),
+        );
+    }
+
+    #[Test]
+    public function resolved_evaluation_evidence_must_bind_the_complete_independent_policy_set(): void
+    {
+        $first = $this->definition();
+        $second = new RetentionPolicyDefinition(
+            CanonicalIdentifier::generate(), 'legal', 'audit_events', 'purpose:legal_preservation', ['audit.events'],
+            'context:foundation', 'authority:main_portal', RetentionAnchor::CreationOrRecording, null,
+            RetentionMode::Finite, new RetentionPeriod(3, RetentionTimeUnit::CalendarYears), null,
+            null, null, null, null, ['legal:instrument-1'], 'action:governed_review', ['policy-version:legal-1'],
+        );
+        $resolution = RetentionPolicyResolution::resolved([$first, $second]);
+        $missingPolicyBinding = $this->evidence();
+        $partialPolicyBinding = $this->evidence(
+            policyResolutionFingerprint: RetentionPolicyResolution::resolved([$first])->fingerprint(),
+        );
+        $completePolicyBinding = $this->evidence(policyResolutionFingerprint: $resolution->fingerprint());
+
+        foreach ([$missingPolicyBinding, $partialPolicyBinding] as $evidence) {
+            self::assertSame(
+                RetentionEvaluationOutcome::Indeterminate,
+                RetentionEvaluator::evaluateForRecord(
+                    'context:foundation', 'audit.events', [$second, $first], $evidence,
+                ),
+            );
+        }
+        self::assertSame(
+            RetentionEvaluationOutcome::EligibleForFurtherEvaluation,
+            RetentionEvaluator::evaluateForRecord(
+                'context:foundation', 'audit.events', [$second, $first], $completePolicyBinding,
             ),
         );
     }
@@ -169,6 +209,7 @@ final class RetentionEvaluatorTest extends TestCase
         ?bool $retentionComplete = true,
         ?bool $purposeEnded = true,
         ?bool $dependenciesResolved = true,
+        ?string $policyResolutionFingerprint = null,
     ): RetentionEvaluationEvidence {
         return new RetentionEvaluationEvidence(
             $contextReference,
@@ -181,6 +222,7 @@ final class RetentionEvaluatorTest extends TestCase
             $retentionComplete,
             $purposeEnded,
             $dependenciesResolved,
+            $policyResolutionFingerprint,
         );
     }
 

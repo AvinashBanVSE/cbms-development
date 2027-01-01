@@ -23,9 +23,12 @@ final readonly class RetentionEvaluationEvidence
         public ?bool $retentionComplete,
         public ?bool $purposeEnded,
         public ?bool $dependenciesResolved,
+        public ?string $policyResolutionFingerprint = null,
     ) {
         if (preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $contextReference) !== 1
-            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $recordTypeId) !== 1) {
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $recordTypeId) !== 1
+            || ($policyResolutionFingerprint !== null
+                && preg_match('/^[a-f0-9]{64}$/D', $policyResolutionFingerprint) !== 1)) {
             throw new InvalidArgumentException('Retention evaluation evidence is unavailable.');
         }
     }
@@ -34,5 +37,12 @@ final readonly class RetentionEvaluationEvidence
     {
         return $this->contextReference === $contextReference
             && $this->recordTypeId === $recordTypeId;
+    }
+
+    public function appliesToResolvedPolicies(RetentionPolicyResolution $resolution): bool
+    {
+        return $resolution->outcome === RetentionPolicyResolutionOutcome::Resolved
+            && $this->policyResolutionFingerprint !== null
+            && hash_equals($resolution->fingerprint(), $this->policyResolutionFingerprint);
     }
 }

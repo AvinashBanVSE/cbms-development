@@ -65,6 +65,34 @@ final readonly class RetentionPolicyDefinition
         return $this->namespace.':'.$this->code;
     }
 
+    public function fingerprint(): string
+    {
+        $period = static fn (?RetentionPeriod $value): ?array => $value === null
+            ? null
+            : [$value->amount, $value->unit->value];
+
+        return hash('sha256', json_encode([
+            $this->definitionId->value,
+            $this->logicalKey(),
+            $this->purposeReference,
+            $this->recordTypeIds,
+            $this->contextReference,
+            $this->authorityReference,
+            $this->anchor->value,
+            $this->approvedAnchorContractReference,
+            $this->mode->value,
+            $period($this->minimumPreservation),
+            $period($this->maximumRetention),
+            $period($this->operationalAvailability),
+            $period($this->exportAvailability),
+            $period($this->reviewInterval),
+            $this->exceptionalIndefiniteJustificationReference,
+            $this->legalBasisReferences,
+            $this->permittedPostRetentionActionReference,
+            $this->versionReferences,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
     private static function validName(string $value): bool
     {
         return preg_match('/^[a-z][a-z0-9_.-]{1,99}$/D', $value) === 1;
