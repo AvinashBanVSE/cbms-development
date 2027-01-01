@@ -26,7 +26,7 @@ final readonly class BackupRestoreWorkOutcomeEvidence
         public ?bool $replaySuppressionApplied,
     ) {
         if (preg_match('/^[a-f0-9]{64}$/D', $manifestFingerprint) !== 1
-            || $expectedTargetVersion < 1
+            || $expectedTargetVersion < 0
             || ! self::isSafeReference($reconciliationEvidenceReference)
             || ! self::isSafeReference($destinationContext)
             || ! self::isSafeReference($stagingEvidenceReference)) {

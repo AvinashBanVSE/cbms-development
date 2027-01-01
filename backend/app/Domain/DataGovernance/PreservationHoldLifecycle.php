@@ -54,7 +54,7 @@ final class PreservationHoldLifecycle
         DateTimeImmutable $effectiveAt,
         PreservationHoldAmendmentEvidence $evidence,
     ): PreservationHoldAmendmentPlan {
-        if ($amendmentId->value === $holdId->value || $expectedHoldVersion < 1
+        if ($amendmentId->value === $holdId->value || $expectedHoldVersion < 1 || $expectedHoldVersion === PHP_INT_MAX
             || self::sameScope($previousScope, $newScope)
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reasonReference) !== 1
             || ! $evidence->appliesTo(
@@ -98,7 +98,7 @@ final class PreservationHoldLifecycle
         PreservationHoldState $current,
         PreservationHoldReleaseEvidence $evidence,
     ): PreservationHoldReleasePlan {
-        if ($expectedVersion < 1 || $current !== PreservationHoldState::Active
+        if ($expectedVersion < 1 || $expectedVersion === PHP_INT_MAX || $current !== PreservationHoldState::Active
             || ! $evidence->appliesTo($holdId, $expectedVersion)
             || $evidence->releaseAuthorityVerified !== true
             || ($evidence->approvalRequired && ($evidence->approvalSatisfied !== true

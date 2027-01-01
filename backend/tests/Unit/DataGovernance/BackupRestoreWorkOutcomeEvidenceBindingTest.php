@@ -30,6 +30,27 @@ final class BackupRestoreWorkOutcomeEvidenceBindingTest extends TestCase
         self::assertSame($plan->destinationContext, $work->targetScope?->key());
     }
 
+    public function test_new_staging_target_with_version_zero_can_record_a_verified_outcome(): void
+    {
+        [$plan, $work] = $this->registeredWork(0);
+
+        self::assertSame(0, $plan->expectedTargetVersion);
+        self::assertContains('target_version:0', $work->versionReferences);
+        BackupRestoreWorkOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
+    }
+
+    public function test_negative_target_version_cannot_be_recorded_as_restore_outcome_evidence(): void
+    {
+        [$plan] = $this->registeredWork();
+
+        try {
+            $this->outcome($plan, ['expectedTargetVersion' => -1]);
+            self::fail('Negative target version was accepted as restore outcome evidence.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Backup restore work outcome evidence is unavailable.', $exception->getMessage());
+        }
+    }
+
     public function test_changed_selection_or_unresolved_safety_facts_cannot_complete_work(): void
     {
         [$plan, $work] = $this->registeredWork();
@@ -63,7 +84,7 @@ final class BackupRestoreWorkOutcomeEvidenceBindingTest extends TestCase
     }
 
     /** @return array{BackupRestoreSafetyPlan, ControlledGovernanceWork} */
-    private function registeredWork(): array
+    private function registeredWork(int $expectedTargetVersion = 4): array
     {
         $source = $this->verifiedManifest();
         $operation = CanonicalIdentifier::generate();
@@ -73,9 +94,9 @@ final class BackupRestoreWorkOutcomeEvidenceBindingTest extends TestCase
             $operation,
             $source,
             $targetScope->key(),
-            4,
+            $expectedTargetVersion,
             new BackupRestoreSafetyEvidence(
-                $operation, $source->backupId, $source->fingerprint(), $targetScope->key(), 4,
+                $operation, $source->backupId, $source->fingerprint(), $targetScope->key(), $expectedTargetVersion,
                 true, true, true, true, true, true, true, true, true, true, true,
                 'reconciliation:restore-safety-1',
             ),

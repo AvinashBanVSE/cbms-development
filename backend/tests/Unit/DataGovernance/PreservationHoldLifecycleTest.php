@@ -129,6 +129,29 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertNull($plan->applicableApprovalReference);
     }
 
+    public function test_scope_amendment_rejects_a_hold_version_that_cannot_advance(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+        $amendmentId = CanonicalIdentifier::generate();
+        $previousScope = $this->scope(PreservationHoldScopeKind::Record, 'record-1');
+        $newScope = $this->scope(PreservationHoldScopeKind::RecordSet, 'records-1');
+        $change = PreservationHoldScopeChange::Narrowing;
+        $reason = 'reason:scope-review';
+        $effectiveAt = new \DateTimeImmutable('2026-02-01T00:00:00Z');
+
+        try {
+            PreservationHoldLifecycle::planScopeAmendment(
+                $amendmentId, $holdId, PHP_INT_MAX, $previousScope, $newScope, $change, $reason, $effectiveAt,
+                $this->amendmentEvidence(
+                    $amendmentId, $holdId, PHP_INT_MAX, $previousScope, $newScope, $change, $reason, $effectiveAt,
+                ),
+            );
+            self::fail('Scope amendment accepted a hold version that cannot advance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Preservation hold scope amendment is not eligible.', $exception->getMessage());
+        }
+    }
+
     public function test_broadening_requires_its_own_bounded_justification_and_all_changes_fail_closed(): void
     {
         $holdId = CanonicalIdentifier::generate();
@@ -278,6 +301,21 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame('Verified release basis', $plan->reason);
         self::assertSame('approval:hold-release-1', $plan->approvalReference);
         self::assertSame('audit:hold-release-1', $plan->mandatoryAuditEvidenceReference);
+    }
+
+    #[Test]
+    public function hold_release_rejects_a_version_that_cannot_advance(): void
+    {
+        $holdId = CanonicalIdentifier::generate();
+
+        try {
+            PreservationHoldLifecycle::planRelease(
+                $holdId, PHP_INT_MAX, PreservationHoldState::Active, $this->evidence($holdId, PHP_INT_MAX),
+            );
+            self::fail('Hold release accepted a version that cannot advance.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Preservation hold release is not eligible.', $exception->getMessage());
+        }
     }
 
     #[Test]
