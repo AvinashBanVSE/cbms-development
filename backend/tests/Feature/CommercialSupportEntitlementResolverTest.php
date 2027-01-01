@@ -88,6 +88,17 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertSame(CommercialEntitlementEligibilityState::Missing, $decision->eligibility->state);
     }
 
+    public function test_does_not_grant_premium_support_when_the_published_value_is_false_or_missing(): void
+    {
+        foreach ([false, null] as $configuredValue) {
+            [, $subscription] = $this->subscriptionWithEntitlement(configuredValue: $configuredValue);
+
+            $decision = (new CommercialSupportEntitlementResolver)->resolve($subscription, 'support.premium');
+
+            self::assertFalse($decision->allowed);
+        }
+    }
+
     public function test_basic_support_intersects_every_subscription_account_entity_state_and_registered_purpose(): void
     {
         $resolver = new CommercialSupportEntitlementResolver;
@@ -435,13 +446,22 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
      * @param  list<string>  $agreementTerms
      * @return array{CanonicalIdentifier,CanonicalIdentifier}
      */
-    private function subscriptionWithEntitlement(array $sla = [], array $agreementTerms = ['terms.support.v1']): array
-    {
+    private function subscriptionWithEntitlement(
+        array $sla = [],
+        array $agreementTerms = ['terms.support.v1'],
+        ?bool $configuredValue = true,
+    ): array {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $entitlementDefinition = [
+            'value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean',
+        ];
+        if ($configuredValue !== null) {
+            $entitlementDefinition['configured_value'] = ['state' => 'finite', 'value' => $configuredValue];
+        }
         $entitlement = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Entitlement, 'support.premium', 1,
-            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+            $entitlementDefinition,
         ), $actor, 'register premium support entitlement');
         $catalogue->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published, $actor,
             'publish premium support entitlement');

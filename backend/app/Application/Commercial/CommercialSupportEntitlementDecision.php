@@ -20,7 +20,8 @@ final readonly class CommercialSupportEntitlementDecision
             || $eligibility->state !== CommercialEntitlementEligibilityState::Effective
             || $eligibility->definition === null
             || $eligibility->definition->valueType !== 'boolean'
-            || $eligibility->definition->composition !== CommercialEntitlementComposition::Boolean)) {
+            || $eligibility->definition->composition !== CommercialEntitlementComposition::Boolean
+            || $eligibility->configuredValue() !== true)) {
             throw new InvalidArgumentException('Premium support entitlement decision is unavailable.');
         }
     }

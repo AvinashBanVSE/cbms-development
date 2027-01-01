@@ -35,7 +35,8 @@ final readonly class CommercialSupportEntitlementResolver
             $entitlementReference === 'support.premium'
                 && $eligibility->definition?->valueType === 'boolean'
                 && $eligibility->definition->composition === CommercialEntitlementComposition::Boolean
-                && $eligibility->state === CommercialEntitlementEligibilityState::Effective,
+                && $eligibility->state === CommercialEntitlementEligibilityState::Effective
+                && $eligibility->configuredValue() === true,
             $eligibility,
         );
     }
