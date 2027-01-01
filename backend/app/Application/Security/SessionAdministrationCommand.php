@@ -29,8 +29,9 @@ final readonly class SessionAdministrationCommand
         public ?CanonicalIdentifier $preview = null,
     ) {
         new SessionAdministrationIntent($operation, $account, $targets, $reason);
-        if ($targets === [] || ($operation->bulk() && $preview === null) || $requestKey === ''
-            || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
+        if ($targets === [] || ($operation->bulk() && $preview === null) || trim($requestKey) === ''
+            || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES || preg_match('//u', $requestKey) !== 1
+            || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1) {
             throw new InvalidArgumentException('Invalid session administration command.');
         }
         $this->targets = $targets;

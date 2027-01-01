@@ -36,6 +36,22 @@ final class CommercialLedgerPostingTest extends TestCase implements AuthorityCha
 
     private ?AcceptingCommercialLedgerPeriodGovernanceEvidenceVerifier $periodGovernance = null;
 
+    public function test_ledger_operations_reject_control_characters_and_malformed_utf8_in_audit_reasons(): void
+    {
+        $store = new CommercialLedgerStore($this);
+        $actor = CanonicalIdentifier::generate();
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->openPeriod('commercial-account:ledger-1', 'period:2028',
+                    new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2029-01-01T00:00:00Z'),
+                    $actor, $reason);
+                self::fail('An invalid ledger audit reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial ledger reason is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();

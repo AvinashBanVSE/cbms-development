@@ -22,6 +22,7 @@ use App\Application\Commercial\CommercialPurchasedAddonChangeStore;
 use App\Application\Commercial\CommercialPurchasedAddonDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonRenewalDefinition;
 use App\Application\Commercial\CommercialPurchasedAddonStore;
+use App\Application\Commercial\CommercialSubscriptionCapacityBindingStore;
 use App\Application\Commercial\CommercialSubscriptionDefinition;
 use App\Application\Commercial\CommercialSubscriptionFamily;
 use App\Application\Commercial\CommercialSubscriptionRenewalDefinition;
@@ -387,6 +388,54 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $alteredAttempt->value)->count());
     }
 
+    public function test_new_capacity_addon_purchase_rejects_unpublished_contribution_terms(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $catalogueId = DB::table('commercial_catalogues')->where('stable_reference', 'addon.capacity.users')
+            ->value('id');
+        self::assertIsString($catalogueId);
+        $encoded = DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)
+            ->where('version', 1)->value('definition');
+        self::assertIsString($encoded);
+        $published = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($published);
+        unset($published['capacity_contributions']);
+        DB::table('commercial_catalogue_versions')->where('catalogue_id', $catalogueId)->where('version', 1)
+            ->update(['definition' => json_encode($published, JSON_THROW_ON_ERROR)]);
+
+        $legacyDefinition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.capacity.users', 1, 'addon:purchase:legacy-capacity-replay', $subscription, null,
+            ['terms_reference' => 'legacy.capacity.terms.v1', 'quantity' => 1],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+        $legacyPurchase = $addons->createPending($legacyDefinition, $actor, 'preserve historical capacity terms');
+        self::assertSame($legacyPurchase->value,
+            $addons->createPending($legacyDefinition, $actor, 'replay historical capacity terms')->value);
+
+        $definition = new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.capacity.users', 1, 'addon:purchase:unpublished-contribution', $subscription, null,
+            ['terms_reference' => 'legacy.capacity.terms.v1', 'quantity' => 1,
+                'capacity_contributions' => [[
+                    'capacity_reference' => 'capacity.addon-test', 'capacity_version' => 1,
+                    'measurement_unit' => 'user', 'composition' => 'additive', 'per_unit_contribution' => 99,
+                ]]],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        );
+
+        try {
+            $addons->createPending($definition, $actor, 'reject an unpublished capacity contribution');
+            self::fail('A new purchased Add-on accepted a capacity contribution absent from its published version.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Accepted Add-on capacity terms have no published contribution.', $exception->getMessage());
+        }
+        self::assertSame(1, DB::table('commercial_purchased_addons')->count());
+    }
+
     public function test_capacity_addon_cancellation_preserves_capacity_until_accepted_term_end(): void
     {
         $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
@@ -449,11 +498,45 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         $nextAllocation = $reservations->reserve(
             $subscription, 'capacity.addon-test', 'organization:addon-test', $nextAttempt->value, 60,
         );
+        $reservations->convert(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $nextAllocation, $nextAttempt->value,
+        );
 
         self::assertNotSame('', $nextAllocation);
         self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
             ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
         self::assertSame(CommercialAddonState::Active->value, $addons->snapshot($addon)['state']);
+
+        $orders->submit($order, 1, $actor, 'submit capacity Add-on cancellation');
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+        $evidence = new CommercialOrderExecutionEvidence('purchased_addon.cancellation', $fingerprint,
+            'result:capacity-addon-cancellation');
+        self::assertSame(3, $orders->complete($order, 2, $evidence, $actor,
+            'apply capacity Add-on cancellation at accepted term end'));
+        self::assertSame(CommercialAddonState::Cancelled->value, $addons->snapshot($addon)['state']);
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+
+        $afterCutoffAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $afterCutoffAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $afterCutoffAttempt->value,
+            'fingerprint' => hash('sha256', $afterCutoffAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $afterCutoffAttempt->value, 60,
+            );
+            self::fail('A new reservation used capacity from a cancelled Add-on after its accepted cutoff.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
     }
 
     public function test_suspended_capacity_addon_stops_contributing_without_removing_existing_reservation(): void
@@ -545,6 +628,120 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame('active', $addons->snapshot($addon)['state']);
         self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $restoredAllocation)->value('state'));
         self::assertSame('consumed', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+    }
+
+    public function test_capacity_addon_contribution_applies_only_during_accepted_validity(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.capacity.users',
+            1,
+            'addon:capacity:future-validity',
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => 2],
+            new DateTimeImmutable('2028-07-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'accept future capacity Add-on term');
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+
+        $existingAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $existingAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:existing-future-capacity',
+            'request_key' => $existingAttempt->value,
+            'fingerprint' => hash('sha256', $existingAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        DB::table('capacity_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'pool_key' => 'users.addon-test.pool',
+            'subject_key' => 'organization:existing-future-capacity',
+            'attempt_id' => $existingAttempt->value,
+            'state' => 'consumed',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+        ]);
+
+        $reservations = new CommercialCapacityReservation(new CapacityReservation);
+        $beforeStartAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $beforeStartAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $beforeStartAttempt->value,
+            'fingerprint' => hash('sha256', $beforeStartAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $beforeStartAttempt->value, 60,
+            );
+            self::fail('A future Capacity Add-on contributed before its accepted effective start.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $beforeStartAttempt->value)->count());
+
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
+        self::assertSame(2, $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Capacity Add-on at accepted effective start'));
+        $atStartAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $atStartAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $atStartAttempt->value,
+            'fingerprint' => hash('sha256', $atStartAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        $allocation = $reservations->reserve(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $atStartAttempt->value, 60,
+        );
+
+        self::assertNotSame('', $allocation);
+        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+
+        // The contribution ends at the accepted cutoff even if the lifecycle
+        // worker has not yet moved the Add-on out of Active.
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        $atEndAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $atEndAttempt->value,
+            'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test',
+            'request_key' => $atEndAttempt->value,
+            'fingerprint' => hash('sha256', $atEndAttempt->value),
+            'request_binding' => null,
+            'status' => 'pending',
+            'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $atEndAttempt->value, 60,
+            );
+            self::fail('An Add-on contributed at its accepted effective end.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $atEndAttempt->value)->count());
     }
 
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
@@ -1019,6 +1216,149 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
             ->where('id', $addonRenewal->value)->value('base_subscription_id'));
         self::assertSame($current->value, DB::table('commercial_purchased_addons')
             ->where('id', $addonRenewal->value)->value('replaces_addon_id'));
+    }
+
+    public function test_capacity_addon_quantity_reduction_uses_accepted_next_term_and_preserves_allocations(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $current = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+            'addon.capacity.users', 1, 'addon:capacity:quantity-two', $subscription, null,
+            ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => 2],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'accept current capacity Add-on quantity');
+        $addons->transition($current, 1, CommercialAddonState::Active, $actor,
+            'activate current capacity Add-on quantity');
+        $currentTerms = $addons->snapshot($current)['accepted_terms'] ?? null;
+        self::assertIsArray($currentTerms);
+        $currentContributions = $currentTerms['capacity_contributions'] ?? null;
+        self::assertIsArray($currentContributions);
+        self::assertCount(1, $currentContributions);
+        self::assertIsArray($currentContributions[0]);
+        self::assertSame(3, $currentContributions[0]['per_unit_contribution'] ?? null);
+
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $nextAddonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType,
+            'addon.capacity.users',
+            2,
+            [
+                'addon_type' => 'capacity',
+                'eligible_families' => ['customer'],
+                'compatible_products' => [[
+                    'product_reference' => 'customer.base.addon-test',
+                    'product_version' => 1,
+                ]],
+                'entitlement_bindings' => [],
+                'capacity_bindings' => [[
+                    'capacity_reference' => 'capacity.addon-test',
+                    'capacity_version' => 1,
+                ]],
+                'capacity_contributions' => [[
+                    'capacity_reference' => 'capacity.addon-test',
+                    'capacity_version' => 1,
+                    'measurement_unit' => 'user',
+                    'composition' => 'additive',
+                    'per_unit_contribution' => 2,
+                ]],
+                'independent_service_eligible' => false,
+                'minimum_quantity' => 1,
+                'maximum_quantity' => 4,
+                'stackable' => true,
+            ],
+        ), $actor, 'register next versioned capacity Add-on contribution');
+        $catalogue->transitionVersion($nextAddonVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish next versioned capacity Add-on contribution');
+        $pinnedTerms = $addons->snapshot($current)['accepted_terms'] ?? null;
+        self::assertIsArray($pinnedTerms);
+        $pinnedContributions = $pinnedTerms['capacity_contributions'] ?? null;
+        self::assertIsArray($pinnedContributions);
+        self::assertCount(1, $pinnedContributions);
+        self::assertIsArray($pinnedContributions[0]);
+        self::assertSame(3, $pinnedContributions[0]['per_unit_contribution'] ?? null);
+
+        [$capacityBinding] = (new CommercialSubscriptionCapacityBindingStore)->forSubscription(
+            $subscription, 'customer.base.addon-test', 1, 'capacity.addon-test',
+        );
+        $subscriptions = CommercialSubscriptionTestSupport::store($this);
+        $baseRenewal = $subscriptions->scheduleRenewal(new CommercialSubscriptionRenewalDefinition(
+            $subscription,
+            new CommercialSubscriptionDefinition(
+                CommercialSubscriptionFamily::Customer, 'organization:addon-test', 'commercial-account:addon-test',
+                'customer.base.addon-test', 1,
+                ['price_reference' => 'approved.price.addon.v2', 'policy_reference' => 'approved.policy.addon'],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+            [$capacityBinding],
+        ), $actor, 'schedule base renewal for reduced capacity Add-on');
+        $reduced = $addons->scheduleRenewal(new CommercialPurchasedAddonRenewalDefinition(
+            $current,
+            new CommercialPurchasedAddonDefinition(
+                CommercialAddonType::Capacity, 'organization:addon-test', 'commercial-account:addon-test',
+                'addon.capacity.users', 2, 'addon:capacity:quantity-one-renewal', $baseRenewal, null,
+                ['terms_reference' => 'approved.capacity.terms.v2', 'quantity' => 1],
+                new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+                new DateTimeImmutable('2030-01-01T00:00:00+00:00'),
+            ),
+        ), $actor, 'accept reduced capacity quantity for next term');
+        $acceptedTerms = DB::table('commercial_purchased_addons')->where('id', $reduced->value)
+            ->value('accepted_terms');
+        self::assertIsString($acceptedTerms);
+        $accepted = json_decode($acceptedTerms, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($accepted);
+        self::assertSame(1, $accepted['quantity']);
+        $capacityContributions = $accepted['capacity_contributions'] ?? null;
+        self::assertIsArray($capacityContributions);
+        self::assertCount(1, $capacityContributions);
+        self::assertIsArray($capacityContributions[0]);
+        self::assertSame(2, $capacityContributions[0]['per_unit_contribution'] ?? null);
+        self::assertSame(2, DB::table('commercial_purchased_addons')->where('id', $reduced->value)
+            ->value('addon_version'));
+
+        $this->travelTo(new DateTimeImmutable('2029-01-01T00:00:00Z'));
+        CommercialSubscriptionTestSupport::activate($subscriptions, $baseRenewal, 1, $actor,
+            'activate next base term for reduced Add-on');
+        $addons->transition($current, 2, CommercialAddonState::Expired, $actor,
+            'expire prior capacity Add-on at the accepted boundary');
+        $addons->transition($reduced, 1, CommercialAddonState::Active, $actor,
+            'activate reduced capacity Add-on at the accepted boundary');
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+        foreach (range(1, 4) as $index) {
+            $attempt = CanonicalIdentifier::generate();
+            DB::table('execution_attempts')->insert([
+                'id' => $attempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+                'context_key' => 'existing-capacity-'.$index, 'request_key' => $attempt->value,
+                'fingerprint' => hash('sha256', $attempt->value), 'request_binding' => null,
+                'status' => 'pending', 'created_at' => now(),
+            ]);
+            DB::table('capacity_allocations')->insert([
+                'id' => CanonicalIdentifier::generate()->value, 'pool_key' => 'users.addon-test.pool',
+                'subject_key' => 'existing-capacity-'.$index, 'attempt_id' => $attempt->value,
+                'state' => 'consumed', 'expires_at' => now()->addDay(), 'created_at' => now(),
+            ]);
+        }
+        $attempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $attempt->value, 'owner' => 'Commercial', 'operation' => 'commercial.capacity.reserve',
+            'context_key' => 'organization:addon-test', 'request_key' => $attempt->value,
+            'fingerprint' => hash('sha256', $attempt->value), 'request_binding' => null,
+            'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            (new CommercialCapacityReservation(new CapacityReservation))->reserve(
+                $baseRenewal, 'capacity.addon-test', 'organization:addon-test', $attempt->value, 60,
+            );
+            self::fail('The reduced next-term Add-on quantity did not reduce effective Capacity.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame(4, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->where('state', 'consumed')->count());
     }
 
     public function test_base_renewal_allows_an_overlapping_addon_compatible_with_the_replacement_product(): void

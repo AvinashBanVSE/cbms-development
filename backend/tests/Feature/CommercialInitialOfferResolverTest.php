@@ -191,6 +191,18 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
             $actor, 'reject Trial entitlement outside product');
     }
 
+    public function test_initial_offer_publication_resolves_the_product_module_dependency_closure(): void
+    {
+        $actor = CanonicalIdentifier::generate();
+        $catalogue = $this->storeWithActiveProduct($actor, withModule: true);
+
+        $offer = $this->registerOffer($catalogue, $actor, 'initial.trial.customer.module-closure',
+            new DateTimeImmutable('2000-01-01T00:00:00Z'));
+
+        self::assertSame(CommercialCatalogueVersionState::Published->value,
+            DB::table('commercial_catalogue_versions')->where('catalogue_id', $offer->value)->value('state'));
+    }
+
     public function test_configured_trial_is_established_before_the_first_user_reservation(): void
     {
         $actor = CanonicalIdentifier::generate();
@@ -231,6 +243,16 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $provisioning = new CommercialInitialProvisioning(
             $this, new CapacityReservation, new AcceptingCommercialInitialOfferAcceptanceEvidenceVerifier,
         );
+        try {
+            DB::transaction(fn () => $provisioning->establishConfiguredTrial(
+                $trusted, $plan, $attempt, "reject malformed reason \xC3\x28",
+            ));
+            self::fail('Malformed UTF-8 was accepted as an initial commercial provisioning reason.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Initial commercial provisioning reason is unavailable.', $exception->getMessage());
+        }
+        self::assertSame(0, DB::table('commercial_subscriptions')->where('subject_reference', $business->value)->count());
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $attempt)->count());
         $capacity = DB::transaction(function () use ($provisioning, $trusted, $plan, $attempt): CreationCapacity {
             $capacity = $provisioning->establishConfiguredTrial(
                 $trusted, $plan, $attempt, 'establish configured onboarding Trial',
@@ -905,8 +927,10 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         self::assertDatabaseMissing('execution_attempts', ['id' => $attempt->value]);
     }
 
-    private function storeWithActiveProduct(CanonicalIdentifier $actor): CommercialCatalogueDefinitionStore
-    {
+    private function storeWithActiveProduct(
+        CanonicalIdentifier $actor,
+        bool $withModule = false,
+    ): CommercialCatalogueDefinitionStore {
         $catalogue = new CommercialCatalogueDefinitionStore($this);
         $capacityVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Capacity, 'capacity.initial.users', 1,
@@ -921,9 +945,22 @@ final class CommercialInitialOfferResolverTest extends TestCase implements Autho
         $capacityCatalogue = CanonicalIdentifier::fromString($capacityCatalogueId);
         $catalogue->transitionCatalogue($capacityCatalogue, CommercialCatalogueRecordState::Active,
             $actor, 'activate initial user capacity');
+        $moduleReferences = [];
+        if ($withModule) {
+            $module = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+                CommercialCatalogueRecordType::Module, 'module.initial.customer', 1, [
+                    'module_id' => CanonicalIdentifier::generate()->value,
+                    'supported_entity_types' => ['organization'], 'resources' => ['module.settings'],
+                    'actions' => ['read'], 'bindings' => [['resource' => 'module.settings', 'action' => 'read']],
+                ],
+            ), $actor, 'register initial Customer module');
+            $catalogue->transitionVersion($module, 1, CommercialCatalogueVersionState::Published, $actor,
+                'publish initial Customer module');
+            $moduleReferences = ['module.initial.customer'];
+        }
         $productVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'product.initial.customer', 1,
-            ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
+            ['family' => 'customer', 'module_references' => $moduleReferences, 'entitlement_references' => [],
                 'capacity_references' => ['capacity.initial.users'], 'compatibility_references' => [],
                 'allowed_addon_types' => [], 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register initial customer product');

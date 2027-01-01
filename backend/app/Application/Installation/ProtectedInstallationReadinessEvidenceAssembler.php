@@ -87,6 +87,8 @@ final readonly class ProtectedInstallationReadinessEvidenceAssembler
             $sender->reference,
             $configuration->reference,
             $providerPurpose,
+            $plan->secretId,
+            $plan->inputFingerprint,
         );
     }
 }

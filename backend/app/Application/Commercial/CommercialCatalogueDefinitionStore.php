@@ -282,6 +282,7 @@ final class CommercialCatalogueDefinitionStore
                 && $definition->recordType === CommercialCatalogueRecordType::Product) {
                 $product = CommercialProductDefinition::fromArray($definition->definition);
                 $this->persistProductModuleBindings($rowId, $product);
+                $this->persistProductModuleClosureBindings($rowId, $product);
                 $this->persistProductEntitlementBindings($rowId, $product);
             }
             $this->history($catalogueId, $rowId, $next, 'version_'.$target->value, $from,
@@ -621,6 +622,12 @@ final class CommercialCatalogueDefinitionStore
     private function assertProductReferencesExist(CommercialCatalogueDefinition $definition, string $stableReference): void
     {
         $product = CommercialProductDefinition::fromArray($definition->definition);
+        if ($product->restrictionReferences !== []) {
+            throw new InvalidArgumentException('Commercial Product restrictions have no registered evaluator.');
+        }
+        if ($product->overrideReferences !== []) {
+            throw new InvalidArgumentException('Commercial Product overrides have no registered evaluator.');
+        }
         if (in_array($stableReference, $product->compatibilityReferences, true)) {
             throw new InvalidArgumentException('Commercial product cannot be compatible with itself.');
         }
@@ -682,6 +689,44 @@ final class CommercialCatalogueDefinitionStore
                 'product_version_id' => $productVersionId,
                 'module_reference' => $reference,
                 'module_version' => $this->integerValue($version->version),
+                'created_at' => now(),
+            ]);
+        }
+    }
+
+    /** Persist exact published versions for every direct and transitive Product Module dependency. */
+    private function persistProductModuleClosureBindings(string $productVersionId, CommercialProductDefinition $product): void
+    {
+        $versions = [];
+        $visit = function (string $reference) use (&$visit, &$versions): void {
+            if (isset($versions[$reference])) {
+                return;
+            }
+            $row = DB::table('commercial_catalogues as catalogues')
+                ->join('commercial_catalogue_versions as versions', 'versions.catalogue_id', '=', 'catalogues.id')
+                ->where('catalogues.record_type', CommercialCatalogueRecordType::Module->value)
+                ->where('catalogues.stable_reference', $reference)
+                ->where('versions.state', CommercialCatalogueVersionState::Published->value)
+                ->orderByDesc('versions.version')->sharedLock()->first(['versions.version', 'versions.definition']);
+            if ($row === null || ! is_string($row->definition)) {
+                throw new InvalidArgumentException('Commercial product Module dependency has no published version.');
+            }
+            $version = $this->integerValue($row->version);
+            $module = CommercialModuleDefinition::fromArray($this->decode($row->definition));
+            $versions[$reference] = $version;
+            foreach ($module->dependencyReferences as $dependency) {
+                $visit($dependency);
+            }
+        };
+        foreach ($product->moduleReferences as $reference) {
+            $visit($reference);
+        }
+        ksort($versions);
+        foreach ($versions as $reference => $version) {
+            DB::table('commercial_product_module_closure_bindings')->insert([
+                'product_version_id' => $productVersionId,
+                'module_reference' => $reference,
+                'module_version' => $version,
                 'created_at' => now(),
             ]);
         }
@@ -857,14 +902,17 @@ final class CommercialCatalogueDefinitionStore
             ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
             ->where('versions.version', $offer->productVersion)
             ->where('versions.state', CommercialCatalogueVersionState::Published->value)
-            ->value('versions.definition');
-        if (! is_string($productRow)) {
+            ->first(['versions.id', 'versions.definition']);
+        if ($productRow === null || ! is_string($productRow->definition)) {
             throw new InvalidArgumentException('Initial offer requires an active published product version.');
         }
-        $product = CommercialProductDefinition::fromArray($this->decode($productRow));
+        $product = CommercialProductDefinition::fromArray($this->decode($productRow->definition));
         if ($product->family !== $offer->family) {
             throw new InvalidArgumentException('Initial offer product family does not match its context.');
         }
+        (new CommercialProductModuleClosureResolver)->resolveForPublishedProduct(
+            CanonicalIdentifier::fromString($this->stringValue($productRow->id, 'Published Product version identity')),
+        );
         (new CommercialTrialEntitlementValidator)->assertEligible($offer->acceptedTerms, $product);
 
         foreach ([$offer->userCapacityReference] as $pool) {

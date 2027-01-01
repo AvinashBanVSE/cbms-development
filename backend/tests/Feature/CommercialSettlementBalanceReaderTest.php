@@ -290,6 +290,24 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
             $report['exceptions']);
     }
 
+    public function test_settlement_reconciliation_rejects_control_characters_and_malformed_utf8_in_reasons(): void
+    {
+        $store = new CommercialSettlementReconciliationStore($this);
+        $actor = CanonicalIdentifier::generate();
+        $definition = new CommercialSettlementReconciliationDefinition(
+            'provider.reason', 'obligation.reason', 'reconciliation:reason-validation',
+        );
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->reconcileObligation($definition, $actor, $reason);
+                self::fail('An invalid settlement reconciliation reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial settlement reconciliation reason is unavailable.',
+                    $exception->getMessage());
+            }
+        }
+    }
+
     public function test_settlement_obligation_rejects_conflicts_invalid_reasons_and_missing_snapshots(): void
     {
         $actor = CanonicalIdentifier::generate();
@@ -314,11 +332,13 @@ final class CommercialSettlementBalanceReaderTest extends TestCase implements Au
         );
         $store = new CommercialSettlementObligationStore($this);
 
-        try {
-            $store->register($definition, $actor, ' invalid reason');
-            self::fail('An invalid settlement reason was accepted.');
-        } catch (InvalidArgumentException $exception) {
-            self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
+        foreach ([' invalid reason', "line\nbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->register($definition, $actor, $reason);
+                self::fail('An invalid settlement reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial settlement reason is unavailable.', $exception->getMessage());
+            }
         }
 
         $this->expectExceptionMessage('Commercial settlement obligation is unavailable.');

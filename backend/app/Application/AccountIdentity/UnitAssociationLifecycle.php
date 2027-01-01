@@ -29,8 +29,11 @@ final readonly class UnitAssociationLifecycle
         int $expectedVersion,
         string $reason,
     ): CanonicalIdentifier {
+        if (preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
+            throw new InvalidArgumentException('Association change unavailable.');
+        }
         $reason = trim($reason);
-        if ($reason === '' || mb_strlen($reason) > 500) {
+        if ($reason === '' || mb_strlen($reason) > 500 || preg_match('//u', $reason) !== 1) {
             throw new InvalidArgumentException('Association change unavailable.');
         }
 

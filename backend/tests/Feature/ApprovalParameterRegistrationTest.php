@@ -57,6 +57,44 @@ final class ApprovalParameterRegistrationTest extends TestCase
         }
     }
 
+    public function test_registry_rejects_malformed_condition_parameter_definitions(): void
+    {
+        $valid = new ApprovalConditionParameter(ApprovalConditionType::STRING, [ApprovalConditionOperator::EQUALS]);
+        foreach ([
+            ['category' => 'not-a-condition-parameter'],
+            [17 => $valid],
+            ['   ' => $valid],
+        ] as $definitions) {
+            $operation = new ApprovalOperationFake;
+            $operation->conditionParameterDefinitions = $definitions;
+
+            try {
+                (new ApprovalOperationRegistry)->register($operation);
+                self::fail('Malformed operation condition registration was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid registered approval condition parameter.', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_resolver_rejects_malformed_policy_and_parameter_inputs_with_domain_errors(): void
+    {
+        $resolver = new ApprovalPolicyResolver;
+        try {
+            $resolver->resolve($this->context(), ['not-an-approval-policy']);
+            self::fail('Malformed approval policy input was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Invalid approval policy resolution input.', $exception->getMessage());
+        }
+
+        try {
+            $resolver->resolve($this->context(), [], ['category' => 'not-a-parameter']);
+            self::fail('Malformed condition parameter input was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Invalid registered approval condition parameter.', $exception->getMessage());
+        }
+    }
+
     public function test_session_revocation_conditions_use_the_registered_exact_selection_count(): void
     {
         foreach (SessionAdministrationOperation::cases() as $operation) {

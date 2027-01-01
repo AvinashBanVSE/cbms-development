@@ -192,6 +192,9 @@ final class SessionAdministrationCommandTest extends TestCase
             fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target, new SessionAdministrationTarget(CanonicalIdentifier::generate(), 1)], 'Reason', 'request', $confirmation, $proof),
             fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target], '  ', 'request', $confirmation, $proof),
             fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target], str_repeat('x', 151), 'request', $confirmation, $proof),
+            fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target], "line\nbreak", 'request', $confirmation, $proof),
+            fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target], "line\rbreak", 'request', $confirmation, $proof),
+            fn () => new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account, [$target], "nul\0byte", 'request', $confirmation, $proof),
             fn () => new SessionAdministrationProof('', null),
             fn () => new SessionAdministrationProof('fresh-password', '12345'),
         ] as $invalid) {

@@ -18,6 +18,22 @@ use PHPUnit\Framework\TestCase;
 
 final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
 {
+    public function test_readiness_evidence_requires_a_list_of_canonical_owner_ids(): void
+    {
+        foreach ([
+            ['not-a-canonical-owner'],
+            ['owner' => CanonicalIdentifier::generate()],
+            [],
+        ] as $ownerIds) {
+            try {
+                $this->readinessEvidence(['ownerIds' => $ownerIds]);
+                self::fail('Malformed readiness owner evidence was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Protected installation readiness evidence is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_assembler_composes_bound_non_secret_readiness_evidence(): void
     {
         [$plan, $reconciliation] = $this->stagedPlan(2, 3);
@@ -60,6 +76,8 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         self::assertSame('sender.reference', $evidence->senderReference);
         self::assertSame('configuration.reference', $evidence->configurationReference);
         self::assertSame('installation.owner', $evidence->providerPurpose);
+        self::assertSame($plan->secretId, $evidence->secretId);
+        self::assertSame($plan->inputFingerprint, $evidence->inputFingerprint);
         self::assertSame($databaseValidUntil, $evidence->validUntil);
     }
 
@@ -274,7 +292,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         )];
     }
 
-    /** @param array<string,string> $override */
+    /** @param array<string,mixed> $override */
     private function readinessEvidence(array $override = []): ProtectedInstallationReadinessEvidence
     {
         $state = InstallationReadinessEvidenceState::Verified;
@@ -282,7 +300,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
         return new ProtectedInstallationReadinessEvidence(
             CanonicalIdentifier::generate(), 1, $override['operatorReference'] ?? 'operator.reference',
             CanonicalIngress::fromVerifiedMapping('cbmsys.in', 'cbmsys.in', 'platform', 1),
-            [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
+            $override['ownerIds'] ?? [CanonicalIdentifier::generate()], CanonicalIdentifier::generate(), 'owner@example.test',
             $override['credentialMode'] ?? 'both_required',
             $state, $state, $state, $state, $state, $state, $state, $state, $state, $state, $state, $state,
             CarbonImmutable::now()->addHour(), $override['databaseReference'] ?? 'database.reference',
@@ -290,6 +308,7 @@ final class ProtectedInstallationReadinessEvidenceAssemblerTest extends TestCase
             $override['providerRouteReference'] ?? 'route.reference',
             $override['senderReference'] ?? 'sender.reference',
             $override['configurationReference'] ?? 'configuration.reference', 'installation.owner',
+            'secret-reference', str_repeat('a', 64),
         );
     }
 }

@@ -17,6 +17,9 @@ final class CommercialCapacityComposition
         if ($base !== null && $base < 0) {
             throw new InvalidArgumentException('Commercial capacity limit is unavailable.');
         }
+        if (! array_is_list($contributions)) {
+            throw new InvalidArgumentException('Commercial capacity composition is unavailable.');
+        }
         foreach ($contributions as $contribution) {
             if (! is_array($contribution) || array_is_list($contribution)
                 || array_diff(array_keys($contribution), ['composition', 'per_unit', 'quantity']) !== []

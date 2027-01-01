@@ -124,6 +124,36 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         }
     }
 
+    public function test_finalization_admission_rejects_unsafe_confirmation_and_request_key_before_readiness(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = new class implements ProtectedInstallationFinalizationReadiness
+        {
+            public function assertReady(InstallationStagingPlan $plan, InstallationStagingReconciliation $reconciliation): void
+            {
+                throw new \LogicException('Readiness must not run for an unsafe finalization reference.');
+            }
+        };
+
+        foreach ([
+            ['confirmation', "\nconfirm"],
+            ['confirmation', "confirm\x7f"],
+            ['confirmation', "confirm\xFF"],
+            ['request', "request\tkey"],
+            ['request', "request\0key"],
+            ['request', "request\xFFkey"],
+        ] as [$field, $value]) {
+            $confirmation = $field === 'confirmation' ? $value : 'Confirm exact protected installation target';
+            $requestKey = $field === 'request' ? $value : 'finalization-request-1';
+            try {
+                $this->admission($readiness)->admit($plan, $reconciliation, $confirmation, $requestKey);
+                self::fail('An unsafe finalization confirmation or request key was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Installation confirmation unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     /** @return array{0: InstallationStagingPlan, 1: InstallationStagingReconciliation} */
     private function stagedPlan(): array
     {
@@ -172,6 +202,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'isolated-sender-v1',
             'isolated-config-v1',
             'protected-installation-owner-verification',
+            $plan->secretId,
+            $plan->inputFingerprint,
         );
     }
 
@@ -183,6 +215,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
         $account = $plan->accountSubject;
         $email = $plan->email;
         $credentialMode = $plan->credentialMode;
+        $secretId = $plan->secretId;
+        $inputFingerprint = $plan->inputFingerprint;
         $states = array_fill_keys([
             'database', 'secretManagement', 'ownerIdentity', 'accountBinding', 'emailVerification',
             'credentialEstablishment', 'mfaEnrollment', 'providerRoute', 'configuration', 'recovery', 'audit',
@@ -196,6 +230,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'account' => $account = CanonicalIdentifier::generate(),
             'email' => $email = 'different-owner@example.test',
             'credential' => $credentialMode = 'otp',
+            'secret' => $secretId = 'different-secret',
+            'fingerprint' => $inputFingerprint = str_repeat('f', 64),
             'expired' => $validUntil = CarbonImmutable::now()->subSecond(),
             default => $states[$variant] = InstallationReadinessEvidenceState::Unavailable,
         };
@@ -228,6 +264,8 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
             'isolated-sender-v1',
             'isolated-config-v1',
             'protected-installation-owner-verification',
+            $secretId,
+            $inputFingerprint,
         );
     }
 
@@ -495,7 +533,7 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
 
     public function test_readiness_validator_rejects_each_remaining_exact_binding_dimension(): void
     {
-        foreach (['ingress', 'owners', 'account', 'email', 'credential'] as $variant) {
+        foreach (['ingress', 'owners', 'account', 'email', 'credential', 'secret', 'fingerprint'] as $variant) {
             [$plan, $reconciliation] = $this->stagedPlan();
 
             try {
@@ -819,6 +857,140 @@ final class ProtectedInstallationFinalizationAdmissionTest extends TestCase
 
         $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
         $writer->commit($plan, $reconciliation, $admission, 'missing-owner-setup-write');
+    }
+
+    public function test_writer_rejects_expired_owner_setup_before_acquiring_credentials(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'expired-owner-setup',
+        );
+        $this->insertCredentialSetup($plan);
+        DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+            ->update(['expires_at' => now()->subSecond()]);
+        $credentials = $this->createMock(ProtectedInstallationCredentialMaterialProvider::class);
+        $credentials->expects(self::never())->method('material');
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $credentials,
+        );
+
+        $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
+        $writer->commit($plan, $reconciliation, $admission, 'expired-owner-setup-write');
+    }
+
+    public function test_writer_rejects_owner_setup_expiry_during_credential_acquisition(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation));
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'setup-expires-during-material',
+        );
+        $material = new ProtectedInstallationCredentialMaterial(
+            $plan->target,
+            $plan->generation,
+            $plan->accountSubject,
+            password_hash('Persisted-Owner-Password-42!', PASSWORD_ARGON2ID),
+            CarbonImmutable::now()->subSecond(),
+            Crypt::encryptString(random_bytes(20)),
+            intdiv(CarbonImmutable::now()->getTimestamp(), 30),
+            CarbonImmutable::now()->subSecond(),
+        );
+        $this->insertCompleteCredentialSetup($plan, $material);
+        $provider = new class($material) implements ProtectedInstallationCredentialMaterialProvider
+        {
+            public function __construct(private readonly ProtectedInstallationCredentialMaterial $material) {}
+
+            public function material(
+                InstallationStagingPlan $plan,
+                InstallationFinalizationAdmission $admission,
+            ): ProtectedInstallationCredentialMaterial {
+                DB::table('installation_owner_setups')->where('target_id', $plan->target->value)
+                    ->update(['expires_at' => now()->subSecond()]);
+
+                return $this->material;
+            }
+        };
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $provider,
+        );
+
+        $this->expectExceptionMessage('Protected owner setup readiness is unavailable.');
+        $writer->commit($plan, $reconciliation, $admission, 'setup-expires-during-material-write');
+    }
+
+    public function test_writer_revalidates_readiness_after_credential_acquisition_before_writing(): void
+    {
+        [$plan, $reconciliation] = $this->stagedPlan();
+        $calls = 0;
+        $readiness = $this->validatingReadiness($this->evidence($plan, $reconciliation), function () use (&$calls, $plan): void {
+            $calls++;
+            if ($calls === 3) {
+                DB::table('user_masters')->insert([
+                    'id' => $plan->accountSubject->value,
+                    'email' => $plan->email,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+        $admission = $this->admission($readiness)->admit(
+            $plan, $reconciliation, 'Confirm exact protected installation target', 'readiness-after-material',
+        );
+        $material = new ProtectedInstallationCredentialMaterial(
+            $plan->target,
+            $plan->generation,
+            $plan->accountSubject,
+            password_hash('Isolated-Owner-Password-42!', PASSWORD_ARGON2ID),
+            CarbonImmutable::now()->subSecond(),
+            Crypt::encryptString(random_bytes(20)),
+            intdiv(CarbonImmutable::now()->getTimestamp(), 30),
+            CarbonImmutable::now()->subSecond(),
+        );
+        $this->insertCompleteCredentialSetup($plan, $material);
+        $provider = new class($material) implements ProtectedInstallationCredentialMaterialProvider
+        {
+            public int $calls = 0;
+
+            public function __construct(private readonly ProtectedInstallationCredentialMaterial $material) {}
+
+            public function material(
+                InstallationStagingPlan $plan,
+                InstallationFinalizationAdmission $admission,
+            ): ProtectedInstallationCredentialMaterial {
+                $this->calls++;
+
+                return $this->material;
+            }
+        };
+        $writer = new ProtectedInstallationFinalizationWriter(
+            new DomainTransactionBoundary(new ExecutionTransaction(new EventRegistry)),
+            $this->authority(),
+            new ExecutionTransaction(new EventRegistry),
+            $readiness,
+            $provider,
+        );
+
+        try {
+            $writer->commit($plan, $reconciliation, $admission, 'readiness-after-material-write');
+            self::fail('Readiness changed during credential acquisition but installation was written.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Protected installation readiness database facts are unavailable.', $exception->getMessage());
+        }
+
+        self::assertSame(3, $calls);
+        self::assertSame(1, $provider->calls);
+        self::assertSame('preparing', DB::table('installation_controls')->where('target_id', $plan->target->value)->value('state'));
+        self::assertSame('issued', DB::table('deployment_secrets')->where('id', $plan->secretId)->value('state'));
+        self::assertSame(0, DB::table('main_portal_identity')->where('target_id', $plan->target->value)->count());
     }
 
     public function test_credential_material_must_bind_to_the_exact_installation_plan(): void

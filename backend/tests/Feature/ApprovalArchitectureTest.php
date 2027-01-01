@@ -1045,6 +1045,27 @@ final class ApprovalArchitectureTest extends TestCase
         $this->assertSame('invalidated', DB::table('approval_requests')->where('id', $invalidated->requestId)->value('state'));
     }
 
+    public function test_policy_history_rejects_oversized_or_unsafe_audit_values_atomically(): void
+    {
+        foreach ([
+            ["manager\nspoofed", 'Valid audit reason'],
+            ['manager-1', str_repeat('reason', 84)],
+            ['   ', 'Valid audit reason'],
+        ] as [$actor, $reason]) {
+            $policy = $this->policy(ApprovalPolicySource::BUSINESS, null, []);
+
+            try {
+                (new ApprovalPolicyStore)->create($policy, $actor, $reason);
+                self::fail('Invalid approval policy audit evidence was persisted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Approval policy history evidence is invalid.', $exception->getMessage());
+            }
+
+            self::assertFalse(DB::table('approval_policies')->where('id', $policy->id)->exists());
+            self::assertFalse(DB::table('approval_policy_history')->where('policy_id', $policy->id)->exists());
+        }
+    }
+
     public function test_store_preserves_policy_identity_history_and_archived_finality(): void
     {
         $initialPolicyCount = DB::table('approval_policies')->count();

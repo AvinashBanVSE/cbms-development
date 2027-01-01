@@ -21,12 +21,20 @@ final class DevelopmentBaselineRevisions
         $revisions = $history === []
             ? [['version' => 1, 'classification' => $baseline, 'provenance' => $initialProvenance]]
             : $history;
+        if (! array_is_list($revisions) || $revisions === []) {
+            throw new InvalidArgumentException('Invalid development baseline revision history.');
+        }
+        $previousClassification = null;
         foreach ($revisions as $index => $revision) {
-            if ($revision['version'] !== $index + 1
+            if (! is_array($revision) || ! is_int($revision['version'] ?? null)
+                || ! is_string($revision['classification'] ?? null) || ! is_string($revision['provenance'] ?? null)
+                || $revision['version'] !== $index + 1
                 || ! in_array($revision['classification'], ['normal', 'sensitive'], true)
-                || trim($revision['provenance']) === '') {
+                || trim($revision['provenance']) === ''
+                || ($previousClassification === 'sensitive' && $revision['classification'] === 'normal')) {
                 throw new InvalidArgumentException('Invalid development baseline revision history.');
             }
+            $previousClassification = $revision['classification'];
         }
         if ($revisions[count($revisions) - 1]['classification'] !== $baseline) {
             throw new InvalidArgumentException('Current baseline must match its latest development revision.');

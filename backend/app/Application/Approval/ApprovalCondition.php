@@ -18,7 +18,7 @@ final readonly class ApprovalCondition
         public mixed $expected,
         public string $joiner = 'AND',
     ) {
-        if ($key === '' || ! in_array($joiner, ['AND', 'OR'], true)) {
+        if (! self::validKey($key) || ! in_array($joiner, ['AND', 'OR'], true)) {
             throw new InvalidArgumentException('Invalid approval condition.');
         }
         if (in_array($operator, [ApprovalConditionOperator::GREATER_THAN, ApprovalConditionOperator::GREATER_THAN_OR_EQUAL,
@@ -80,6 +80,12 @@ final readonly class ApprovalCondition
         } catch (InvalidArgumentException) {
             return false;
         }
+    }
+
+    private static function validKey(string $key): bool
+    {
+        return trim($key) !== '' && mb_check_encoding($key, 'UTF-8') && mb_strlen($key, 'UTF-8') <= 150
+            && preg_match('/[\x00-\x1F\x7F]/', $key) !== 1;
     }
 
     private function assertType(mixed $value, ApprovalConditionType $type, ApprovalConditionOperator $operator): void

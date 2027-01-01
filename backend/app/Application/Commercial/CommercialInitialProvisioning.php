@@ -35,6 +35,7 @@ final readonly class CommercialInitialProvisioning
     public function establish(TrustedContext $actor, CreationPlan $plan, string $attempt,
         ?CommercialInitialOffer $regular, array $eligibleTrials, string $reason): CreationCapacity
     {
+        $this->requireReason($reason);
         if (DB::transactionLevel() < 1 || $plan->kind->isUnit() || $plan->accountBinding === null
             || $plan->profile === null || $actor->purpose !== 'provisioning'
             || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)) {
@@ -269,11 +270,10 @@ final readonly class CommercialInitialProvisioning
     ): CreationCapacity {
         if (DB::transactionLevel() < 1 || ! $plan->kind->isUnit() || $plan->parent === null
             || $plan->profile === null || $actor->purpose !== 'provisioning'
-            || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)
-            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500
-            || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || $actor->actor->value !== $actor->account->value || ! $plan->permitsCreator($actor->kind, $actor->context)) {
             throw new InvalidArgumentException('Business Unit commercial capacity context is unavailable.');
         }
+        $this->requireReason($reason);
         SecurityChangeFence::acquire();
         $parent = DB::table('business_entities')->where('id', $plan->parent->value)
             ->where('kind', BusinessKind::Organization->value)->where('state', 'Active')->sharedLock()->first(['id']);
@@ -487,6 +487,14 @@ final readonly class CommercialInitialProvisioning
         }
 
         return $value;
+    }
+
+    private function requireReason(string $reason): void
+    {
+        if ($reason === '' || trim($reason) !== $reason || preg_match('//u', $reason) !== 1
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1 || mb_strlen($reason) > 500) {
+            throw new InvalidArgumentException('Initial commercial provisioning reason is unavailable.');
+        }
     }
 
     private function acceptedTermsMatch(object $row, CommercialSubscriptionDefinition $expected): bool

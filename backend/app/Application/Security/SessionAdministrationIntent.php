@@ -21,10 +21,14 @@ final readonly class SessionAdministrationIntent
     public function __construct(public SessionAdministrationOperation $operation, public CanonicalIdentifier $account,
         array $targets, string $reason)
     {
+        if (! array_is_list($targets) || $targets === []
+            || array_filter($targets, static fn (mixed $target): bool => ! $target instanceof SessionAdministrationTarget) !== []) {
+            throw new InvalidArgumentException('Invalid session administration intent.');
+        }
         $operation->conditionFacts(count($targets));
         $ids = array_map(static fn (SessionAdministrationTarget $target): string => $target->session->value, $targets);
         if (count($ids) !== count(array_unique($ids)) || trim($reason) === '' || strlen($reason) > 150
-            || preg_match('//u', $reason) !== 1) {
+            || preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1) {
             throw new InvalidArgumentException('Invalid session administration intent.');
         }
         usort($targets, static fn (SessionAdministrationTarget $left, SessionAdministrationTarget $right): int => strcmp($left->session->value, $right->session->value));

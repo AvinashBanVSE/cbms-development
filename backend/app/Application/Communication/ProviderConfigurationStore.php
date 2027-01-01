@@ -848,7 +848,8 @@ final class ProviderConfigurationStore
 
     private function requireReason(string $reason): void
     {
-        if (trim($reason) === '' || $reason !== trim($reason) || mb_strlen($reason) > 500) {
+        if (preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || trim($reason) === '' || $reason !== trim($reason) || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Provider configuration reason is required.');
         }
     }

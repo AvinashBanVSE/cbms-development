@@ -279,11 +279,20 @@ final class ApprovalPolicyStore
 
     private function history(string $policyId, int $version, string $action, ?ApprovalPolicyState $from, ApprovalPolicyState $to, string $actor, string $reason): void
     {
+        if (! self::validHistoryValue($actor, 150) || ! self::validHistoryValue($reason, 500)) {
+            throw new InvalidArgumentException('Approval policy history evidence is invalid.');
+        }
         DB::table('approval_policy_history')->insert([
             'id' => CanonicalIdentifier::generate()->value, 'policy_id' => $policyId, 'version' => $version,
             'action' => $action, 'from_state' => $from?->value, 'to_state' => $to->value, 'actor_reference' => $actor,
             'reason' => $reason, 'facts' => json_encode(['version' => $version], JSON_THROW_ON_ERROR), 'effective_at' => now(),
         ]);
+    }
+
+    private static function validHistoryValue(string $value, int $maximum): bool
+    {
+        return trim($value) !== '' && mb_check_encoding($value, 'UTF-8') && mb_strlen($value, 'UTF-8') <= $maximum
+            && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
     }
 
     private function historyFromRow(string $id, int $version, string $action, ?ApprovalPolicyState $from, ApprovalPolicyState $to, string $actor, string $reason): void

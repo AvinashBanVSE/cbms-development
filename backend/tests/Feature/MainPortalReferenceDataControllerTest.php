@@ -68,6 +68,31 @@ final class MainPortalReferenceDataControllerTest extends TestCase
         }
     }
 
+    public function test_oversized_source_is_rejected_before_ingress_or_gateway(): void
+    {
+        $provider = $this->createMock(TrustedIngressProvider::class);
+        $provider->expects(self::never())->method('resolve');
+        $gateway = $this->createMock(MainPortalReferenceDataAdministrationGatewayContract::class);
+        $gateway->expects(self::never())->method('stageCsv');
+        $request = $this->request([
+            'account' => CanonicalIdentifier::generate()->value,
+            'session' => CanonicalIdentifier::generate()->value,
+            'secret' => 'session-secret', 'dataset' => 'india.states', 'version' => 1,
+            'source_reference' => 'authority-file',
+            'contents' => str_repeat('x', ReferenceDataImportBatch::MAX_SOURCE_BYTES + 1),
+            'reason' => 'reject oversized source before trusted ingress',
+        ]);
+
+        try {
+            (new MainPortalReferenceDataController($provider))->stage(
+                $request, CanonicalIdentifier::generate()->value, $gateway,
+            );
+            self::fail('An oversized reference-data source reached the gateway.');
+        } catch (ValidationException $exception) {
+            self::assertArrayHasKey('contents', $exception->errors());
+        }
+    }
+
     public function test_activation_validates_and_binds_batch_and_idempotency_key(): void
     {
         $target = CanonicalIdentifier::generate();

@@ -100,6 +100,29 @@ final readonly class SupportSlaCalendarVersionLedger
         if (! is_object($row) || DatabaseRow::string($row, 'timezone') !== SupportSlaCalendarDefinition::TIMEZONE) {
             throw new InvalidArgumentException('Effective Support SLA calendar version is unavailable.');
         }
+
+        return $this->definitionFromRow($row);
+    }
+
+    /** Resolve the immutable version pinned in accepted commercial terms, including after later versions activate. */
+    public function exactVersion(string $calendarReference, string $calendarVersion): SupportSlaCalendarDefinition
+    {
+        if ($calendarReference === '' || trim($calendarReference) !== $calendarReference
+            || mb_strlen($calendarReference) > 150 || $calendarVersion === ''
+            || trim($calendarVersion) !== $calendarVersion || mb_strlen($calendarVersion) > 80) {
+            throw new InvalidArgumentException('Support SLA calendar version is unavailable.');
+        }
+        $row = DB::table('support_sla_calendar_versions')->where('calendar_reference', $calendarReference)
+            ->where('calendar_version', $calendarVersion)->first();
+        if ($row === null || DatabaseRow::string($row, 'timezone') !== SupportSlaCalendarDefinition::TIMEZONE) {
+            throw new InvalidArgumentException('Support SLA calendar version is unavailable.');
+        }
+
+        return $this->definitionFromRow($row);
+    }
+
+    private function definitionFromRow(object $row): SupportSlaCalendarDefinition
+    {
         try {
             $weeklyHours = json_decode(DatabaseRow::string($row, 'weekly_hours'), true, 512, JSON_THROW_ON_ERROR);
             $holidays = json_decode(DatabaseRow::string($row, 'holidays'), true, 512, JSON_THROW_ON_ERROR);

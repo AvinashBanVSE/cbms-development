@@ -39,7 +39,8 @@ final readonly class CommercialPurchasedAddonStore
                 ->where('idempotency_key', $definition->idempotencyKey)
                 ->lockForUpdate()->first();
             if ($existing !== null) {
-                $definition = $this->withPublishedCapacityTerms($definition, $this->publishedAddonVersion($definition));
+                $definition = $this->withPublishedCapacityTerms($definition,
+                    $this->publishedAddonVersion($definition), allowHistoricalReplay: true);
                 if ($this->rowValue($existing, 'replaces_addon_id') !== null
                     || ! $this->definitionMatches($existing, $definition)) {
                     throw new InvalidArgumentException('Purchased add-on idempotency key conflicts.');
@@ -117,7 +118,8 @@ final readonly class CommercialPurchasedAddonStore
                     !== $replacement->addonReference) {
                 throw new InvalidArgumentException('Purchased add-on is unavailable for renewal.');
             }
-            $replacement = $this->withPublishedCapacityTerms($replacement, $this->publishedAddonVersion($replacement));
+            $replacement = $this->withPublishedCapacityTerms($replacement,
+                $this->publishedAddonVersion($replacement), allowHistoricalReplay: true);
             $this->definitionFromRow($current);
             $existingByKey = DB::table('commercial_purchased_addons')
                 ->where('subject_reference', $replacement->subjectReference)
@@ -385,9 +387,14 @@ final readonly class CommercialPurchasedAddonStore
     private function withPublishedCapacityTerms(
         CommercialPurchasedAddonDefinition $definition,
         CommercialAddonDefinition $addon,
+        bool $allowHistoricalReplay = false,
     ): CommercialPurchasedAddonDefinition {
         if ($addon->capacityContributions === []) {
             // Historical published versions remain readable without invented values.
+            if (! $allowHistoricalReplay && array_key_exists('capacity_contributions', $definition->acceptedTerms)) {
+                throw new InvalidArgumentException('Accepted Add-on capacity terms have no published contribution.');
+            }
+
             return $definition;
         }
         $terms = $definition->acceptedTerms;

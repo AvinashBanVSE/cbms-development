@@ -84,6 +84,11 @@ final class CommercialEntitlementEligibilityResolver
                 $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
                 'Independent Product restriction evaluation is unavailable.');
         }
+        if ($productDefinition->overrideReferences !== []) {
+            return $this->result($entitlementReference, CommercialEntitlementEligibilityState::Restricted,
+                $entitlement, $subscription, ['catalogue:'.$entitlementVersion, 'product:'.$productVersion],
+                'Authorized Product override evaluation is unavailable.');
+        }
         $includedInProduct = in_array($entitlementReference, $productDefinition->entitlementReferences, true);
         if ($includedInProduct) {
             $bound = $this->publishedProductEntitlement($productVersionId, $entitlementReference);

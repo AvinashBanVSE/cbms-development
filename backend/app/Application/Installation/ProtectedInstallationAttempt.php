@@ -181,9 +181,9 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
             function () use ($target, $operatorReference, $secret, $protectedKey, $reason): ExecutionOutcome {
                 return $this->transactions->protectedInstallation(function () use ($target, $operatorReference, $secret,
                     $protectedKey, $reason): ExecutionOutcome {
-                    $now = CarbonImmutable::now();
                     /** @var object{state:string,generation:int|string,blocked_until:?string}|null $control */
                     $control = DB::table('installation_controls')->where('target_id', $target->value)->lockForUpdate()->first();
+                    $now = CarbonImmutable::now();
                     if ($control === null || $control->state !== 'preparing'
                         || ($control->blocked_until !== null && $now->lt(CarbonImmutable::parse($control->blocked_until)))) {
                         return new ExecutionOutcome('rejected:unavailable', [
@@ -205,7 +205,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
                         'secret_id' => $row->id, 'generation' => (int) $row->generation,
                         'reason' => $reason,
                     ];
-                    if ($now->gte(CarbonImmutable::parse($row->expires_at))) {
+                    $now = CarbonImmutable::now();
+                    if ($this->secretExpired(DatabaseRow::string($row, 'id'))) {
                         DB::table('deployment_secrets')->where('id', $row->id)->update([
                             'state' => 'expired', 'verifier_reference' => null,
                         ]);
@@ -291,7 +292,6 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
         $this->validateReference($reason, 255);
         $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->console->assertAuthorized($target, ProtectedConsolePurpose::MainPortalInstallation);
-        $now = CarbonImmutable::now();
         $fingerprint = hash('sha256', json_encode([
             'target' => $target->value, 'operator' => $operatorReference, 'reason' => $reason,
         ], JSON_THROW_ON_ERROR));
@@ -306,8 +306,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
             $requestKey,
             $fingerprint,
             $operatorReference,
-            function () use ($target, $operatorReference, $reason, $now): ExecutionOutcome {
-                return $this->transactions->protectedInstallation(function () use ($target, $operatorReference, $reason, $now): ExecutionOutcome {
+            function () use ($target, $operatorReference, $reason): ExecutionOutcome {
+                return $this->transactions->protectedInstallation(function () use ($target, $operatorReference, $reason): ExecutionOutcome {
                     $control = DB::table('installation_controls')->where('target_id', $target->value)->lockForUpdate()->first();
                     if ($control === null || $control->state !== 'preparing' || $control->operator_reference !== $operatorReference) {
                         return new ExecutionOutcome('rejected:unavailable', [
@@ -318,6 +318,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
                     }
                     $secret = DB::table('deployment_secrets')->where('target_id', $target->value)
                         ->where('state', 'issued')->lockForUpdate()->first(['id', 'generation']);
+                    $now = CarbonImmutable::now();
                     if ($secret !== null) {
                         DB::table('deployment_secrets')->where('id', $secret->id)->update([
                             'state' => 'revoked', 'verifier_reference' => null,
@@ -349,7 +350,6 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
         $this->validateReference($reason, 255);
         $this->validateReference($requestKey, self::MAX_REQUEST_KEY_BYTES);
         $this->console->assertAuthorized($target, ProtectedConsolePurpose::MainPortalInstallation);
-        $now = CarbonImmutable::now();
         $fingerprint = hash('sha256', json_encode([
             'target' => $target->value, 'operator' => $operatorReference, 'reason' => $reason,
         ], JSON_THROW_ON_ERROR));
@@ -364,8 +364,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
             $requestKey,
             $fingerprint,
             $operatorReference,
-            function () use ($target, $operatorReference, $reason, $now): ExecutionOutcome {
-                return $this->transactions->protectedInstallation(function () use ($target, $operatorReference, $reason, $now): ExecutionOutcome {
+            function () use ($target, $operatorReference, $reason): ExecutionOutcome {
+                return $this->transactions->protectedInstallation(function () use ($target, $operatorReference, $reason): ExecutionOutcome {
                     $control = DB::table('installation_controls')->where('target_id', $target->value)->lockForUpdate()->first();
                     if ($control === null || $control->state !== 'preparing' || $control->operator_reference !== $operatorReference) {
                         return new ExecutionOutcome('rejected:unavailable', [
@@ -377,7 +377,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
                     }
                     $secret = DB::table('deployment_secrets')->where('target_id', $target->value)
                         ->where('generation', $control->generation)->where('state', 'issued')->lockForUpdate()->first();
-                    if ($secret === null || $now->lt(CarbonImmutable::parse(DatabaseRow::string($secret, 'expires_at')))) {
+                    if ($secret === null || ! $this->secretExpired(DatabaseRow::string($secret, 'id'))) {
                         return new ExecutionOutcome('rejected:unavailable', [
                             'target' => $target->value, 'operator_reference' => $operatorReference,
                             'reason' => $reason, 'outcome' => 'unavailable',
@@ -385,6 +385,7 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
                         ]);
                     }
 
+                    $now = CarbonImmutable::now();
                     $secretId = DatabaseRow::string($secret, 'id');
                     $secretGeneration = DatabaseRow::integer($secret, 'generation');
                     DB::table('deployment_secrets')->where('id', $secretId)->update([
@@ -411,7 +412,8 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
 
     private function validateReference(string $value, int $maxLength): void
     {
-        if (trim($value) === '' || strlen($value) > $maxLength) {
+        if (trim($value) === '' || strlen($value) > $maxLength
+            || ! mb_check_encoding($value, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new InvalidArgumentException('Installation reference is unavailable.');
         }
     }
@@ -421,5 +423,11 @@ final class ProtectedInstallationAttempt implements ProtectedInstallationAttempt
         if ($key === '') {
             throw new InvalidArgumentException('Installation verifier key is unavailable.');
         }
+    }
+
+    private function secretExpired(string $secretId): bool
+    {
+        return DB::table('deployment_secrets')->where('id', $secretId)
+            ->whereRaw('expires_at <= clock_timestamp()')->exists();
     }
 }

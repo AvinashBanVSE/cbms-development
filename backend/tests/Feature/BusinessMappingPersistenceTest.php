@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Application\Authorization\AuthorityScope;
 use App\Application\BusinessIdentity\BusinessLifecycleCascadeWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
 use App\Application\BusinessIdentity\BusinessLifecycleOrganizationClosureWriter;
@@ -201,8 +202,7 @@ final class BusinessMappingPersistenceTest extends TestCase
         string $initiator,
         string $recipient,
         ?DateTimeImmutable $expiresAt = null,
-    ): string
-    {
+    ): string {
         $mapping = $this->id();
         DB::table('business_mappings')->insert([
             'id' => $mapping,
@@ -662,6 +662,12 @@ final class BusinessMappingPersistenceTest extends TestCase
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
         self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+        try {
+            (new AuthorityScope)->resolve(CanonicalIdentifier::fromString($distributorId));
+            self::fail('Closed unit remained an available authorization context.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+        }
         self::assertSame('Active', DB::table('business_entities')->where('id', $shopId)->value('state'));
         self::assertSame('Active', DB::table('business_entities')->where('id', $entityRow->parent_organization_id)->value('state'));
         self::assertSame('Deactivated', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
@@ -759,6 +765,12 @@ final class BusinessMappingPersistenceTest extends TestCase
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
         self::assertSame('Closed', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        try {
+            (new AuthorityScope)->resolve(CanonicalIdentifier::fromString($parentId));
+            self::fail('Closed Organization remained an available authorization context.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $parentId)->value('state'));
+        }
         self::assertSame(['Closed', 'Closed'], DB::table('business_entities')->whereIn('id', [$distributorId, $shopId])
             ->orderBy('id')->pluck('state')->all());
         self::assertSame($plan->transition->operationId->value, DB::table('business_lifecycle_history')
@@ -858,6 +870,12 @@ final class BusinessMappingPersistenceTest extends TestCase
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
         self::assertSame('Closed', DB::table('business_entities')->where('id', $providerId)->value('state'));
+        try {
+            (new AuthorityScope)->resolve(CanonicalIdentifier::fromString($providerId));
+            self::fail('Closed Provider remained an available authorization context.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('Closed', DB::table('business_entities')->where('id', $providerId)->value('state'));
+        }
         self::assertSame('Active', DB::table('business_entities')->where('id', $organizationId)->value('state'));
         self::assertSame('sub', DB::table('service_provider_relationships')->where('organization_id', $organizationId)
             ->value('provider_kind'));

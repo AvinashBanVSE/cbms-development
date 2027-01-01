@@ -32,6 +32,24 @@ final class CommercialPayoutLifecycleTest extends TestCase implements AuthorityC
 
     private ?string $deniedOperation = null;
 
+    public function test_payout_reasons_reject_control_characters_and_malformed_utf8(): void
+    {
+        $store = new CommercialPayoutStore($this, new AcceptingCommercialExecutionOutcomeEvidenceVerifier);
+        $actor = CanonicalIdentifier::generate();
+        $definition = new CommercialPayoutDefinition(
+            'commercial-account:settlement-reason', 'provider:one', 'bank:test', 'INR',
+            [['obligation_reference' => 'obligation:one', 'amount_minor' => 1]], 'payout:reason-validation',
+        );
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->initiate($definition, $actor, $reason);
+                self::fail('An invalid payout reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial payout reason is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();

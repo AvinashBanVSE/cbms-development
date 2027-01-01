@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Application\Storage\DatabaseObjectStorageLogicalFileUsageReader;
+use App\Application\Storage\ObjectStorageScannerQualification;
+use App\Application\Storage\ObjectStorageScannerQualificationReader;
 use App\Application\Storage\ObjectStorageUsageAccessAuthorizer;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -61,7 +63,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $this->insertObject('object:replica', 'replica', $context, 'document:01', 1, 12);
         $this->insertObject('object:other', 'original', $context, 'document:02', 1, 30);
 
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        $reader = $this->qualifiedReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
             public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
@@ -89,7 +91,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
                 }
             }
         };
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader($authorizer);
+        $reader = $this->qualifiedReader($authorizer);
 
         $this->expectExceptionMessage('usage access changed during measurement');
         $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'revalidate logical file usage access');
@@ -100,7 +102,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $context = CanonicalIdentifier::generate();
         $this->insertObject('object:main', 'original', $context, 'main-document:01', 1, 12);
         $this->insertObject('object:organization', 'original', $context, 'org-document:01', 1, 30, contextKind: 'organization');
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        $reader = $this->qualifiedReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
             public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
@@ -114,7 +116,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $context = CanonicalIdentifier::generate();
         $this->insertObject('object:uncertain', 'original', $context, 'document:01', 1, 12, 'uncertain');
 
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        $reader = $this->qualifiedReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
             public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
@@ -133,7 +135,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
             'scanner_reference' => null,
             'scanner_version' => null,
         ]);
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        $reader = $this->qualifiedReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
             public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
@@ -148,7 +150,7 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $this->insertObject('object:first', 'original', $context, 'document:01', 1, 12);
         $this->insertObject('object:second', 'replica', $context, 'document:01', 1, 13);
 
-        $reader = new DatabaseObjectStorageLogicalFileUsageReader(new class implements ObjectStorageUsageAccessAuthorizer
+        $reader = $this->qualifiedReader(new class implements ObjectStorageUsageAccessAuthorizer
         {
             public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor, string $reason): void {}
         });
@@ -156,6 +158,69 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         $this->expectExceptionMessage('duplicate logical size conflict');
 
         $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject conflicting attribution');
+    }
+
+    public function test_usage_rejects_scan_evidence_from_a_stale_scanner_qualification(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:stale-scanner', 'original', $context, 'document:stale', 1, 12);
+        $access = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void {}
+        };
+        $qualifications = new class implements ObjectStorageScannerQualificationReader
+        {
+            public function current(): ?ObjectStorageScannerQualification
+            {
+                return new ObjectStorageScannerQualification('scanner:synthetic', 'v2');
+            }
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($access, $qualifications);
+
+        $this->expectExceptionMessage('scanner qualification is stale');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject stale scanner evidence');
+    }
+
+    public function test_usage_fails_closed_when_current_scanner_qualification_is_unavailable(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:qualification-unavailable', 'original', $context,
+            'document:qualification-unavailable', 1, 12);
+        $access = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void {}
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($access);
+
+        $this->expectExceptionMessage('Object storage scanner qualification is unavailable.');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(),
+            'reject usage without current scanner qualification');
+    }
+
+    public function test_usage_revalidates_scanner_qualification_before_disclosure(): void
+    {
+        $context = CanonicalIdentifier::generate();
+        $this->insertObject('object:qualification-change', 'original', $context, 'document:qualification-change', 1, 12);
+        $access = new class implements ObjectStorageUsageAccessAuthorizer
+        {
+            public function authorize(string $contextKind, CanonicalIdentifier $context, CanonicalIdentifier $actor,
+                string $reason): void {}
+        };
+        $qualifications = new class implements ObjectStorageScannerQualificationReader
+        {
+            private int $calls = 0;
+
+            public function current(): ?ObjectStorageScannerQualification
+            {
+                return new ObjectStorageScannerQualification('scanner:synthetic', ++$this->calls === 1 ? 'v1' : 'v2');
+            }
+        };
+        $reader = new DatabaseObjectStorageLogicalFileUsageReader($access, $qualifications);
+
+        $this->expectExceptionMessage('qualification changed during measurement');
+        $reader->forContext('main', $context, CanonicalIdentifier::generate(), 'reject qualification race');
     }
 
     public function test_missing_logical_attribution_fails_closed_for_stored_object(): void
@@ -248,5 +313,16 @@ final class DatabaseObjectStorageLogicalFileUsageReaderTest extends TestCase
         ]);
 
         return $objectId;
+    }
+
+    private function qualifiedReader(ObjectStorageUsageAccessAuthorizer $access): DatabaseObjectStorageLogicalFileUsageReader
+    {
+        return new DatabaseObjectStorageLogicalFileUsageReader($access, new class implements ObjectStorageScannerQualificationReader
+        {
+            public function current(): ?ObjectStorageScannerQualification
+            {
+                return new ObjectStorageScannerQualification('scanner:synthetic', 'v1');
+            }
+        });
     }
 }

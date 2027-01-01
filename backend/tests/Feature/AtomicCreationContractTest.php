@@ -336,7 +336,6 @@ final class AtomicCreationContractTest extends TestCase
                 $prior->state, $prior->version, $account, $this->id()), $next, $operation);
             $this->fail('Fabricated Parent snapshot accepted.');
         } catch (InvalidArgumentException) {
-            $this->assertTrue(true);
         }
         $this->expectException(InvalidArgumentException::class);
         $validator->assertCurrent($prior);
@@ -378,7 +377,6 @@ final class AtomicCreationContractTest extends TestCase
             new CreationPlan($this->id(), BusinessKind::Shop, null, null);
             $this->fail('Unit without Parent accepted.');
         } catch (InvalidArgumentException) {
-            $this->assertTrue(true);
         }
         $business = $this->id();
         $this->entity($business, 'provider');
@@ -395,7 +393,6 @@ final class AtomicCreationContractTest extends TestCase
             $validator->business($business, $account);
             $this->fail('Missing credential identity was accepted.');
         } catch (InvalidArgumentException) {
-            $this->assertTrue(true);
         }
         DB::table('credential_identities')->insert(['user_id' => $account->value]);
         $this->expectException(InvalidArgumentException::class);
@@ -450,7 +447,6 @@ final class AtomicCreationContractTest extends TestCase
             $validator->portal($portal, $account);
             $this->fail('Missing credential identity accepted.');
         } catch (InvalidArgumentException) {
-            $this->assertTrue(true);
         }
         DB::table('credential_identities')->insert(['user_id' => $account->value]);
         $validator->portal($portal, $account);

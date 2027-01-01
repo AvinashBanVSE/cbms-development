@@ -48,7 +48,8 @@ final class ProtectedInstallationFinalizationWriter
         string $requestKey,
     ): ProtectedInstallationCommitResult {
         $this->assertAdmission($plan, $reconciliation, $admission);
-        if (trim($requestKey) === '' || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
+        if (! mb_check_encoding($requestKey, 'UTF-8') || preg_match('/[\x00-\x1F\x7F]/', $requestKey) === 1
+            || trim($requestKey) === '' || strlen($requestKey) > self::MAX_REQUEST_KEY_BYTES) {
             throw new InvalidArgumentException('Installation finalization request unavailable.');
         }
         $this->console->assertAuthorized($plan->target, ProtectedConsolePurpose::MainPortalInstallation);
@@ -117,9 +118,8 @@ final class ProtectedInstallationFinalizationWriter
                         ->where('fingerprint', $plan->inputFingerprint)
                         ->where('mode', $plan->credentialMode)
                         ->whereNull('closed_at')->whereNull('consumed_at')
-                        ->where('expires_at', '>', now())
                         ->lockForUpdate()->first();
-                    if ($ownerSetup === null) {
+                    if ($ownerSetup === null || ! InstallationOwnerRecords::isUnexpired($ownerSetup)) {
                         throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
                     }
                     // The writer must not commit from a proof-only setup row.
@@ -132,6 +132,10 @@ final class ProtectedInstallationFinalizationWriter
                     // reacquired for an idempotent replay.
                     $material = $this->credentials->material($plan, $admission);
                     $this->assertCredentialMaterial($material, $ownerSetup, $expiresAt, $plan);
+                    $this->readiness->assertReady($plan, $reconciliation);
+                    if (! InstallationOwnerRecords::isUnexpired($ownerSetup)) {
+                        throw new InvalidArgumentException('Protected owner setup readiness is unavailable.');
+                    }
                     $portal = CanonicalIdentifier::generate();
                     $ownershipSet = CanonicalIdentifier::generate();
                     $professional = CanonicalIdentifier::generate();

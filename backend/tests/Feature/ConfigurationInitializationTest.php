@@ -142,6 +142,13 @@ final class ConfigurationInitializationTest extends TestCase
             } catch (InvalidArgumentException) {
                 self::assertTrue(true);
             }
+
+            try {
+                $inventory->settings('main', [$effective->key => $effective]);
+                self::fail('Invalid effective setting provenance appeared in the initialization inventory.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
         }
     }
 }

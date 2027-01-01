@@ -312,6 +312,26 @@ final class MessageTemplateRendererTest extends TestCase
         }
     }
 
+    public function test_human_content_rejects_control_bytes_but_allows_text_line_breaks(): void
+    {
+        $renderer = new MessageTemplateRenderer($this->registry());
+        foreach ([
+            fn () => $renderer->render('security.login_code', 1, "Code\x1B {{code}}", ['code' => '482913'], ['code'], MessageTemplateRenderMode::Live),
+            fn () => $renderer->render('security.login_code', 1, 'Code {{code}}', ['code' => "482913\x7F"], ['code'], MessageTemplateRenderMode::Live),
+        ] as $attempt) {
+            try {
+                $attempt();
+                self::fail('Control bytes in human-facing content were accepted.');
+            } catch (InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+
+        $rendered = $renderer->render('security.login_code', 1, "Code {{code}}\nPlease keep this notice.",
+            ['code' => '482913'], ['code'], MessageTemplateRenderMode::Live);
+        self::assertSame("Code 482913\nPlease keep this notice.", $rendered->content);
+    }
+
     public function test_content_bound_and_exact_contract_version_are_enforced_without_truncation(): void
     {
         $renderer = new MessageTemplateRenderer($this->registry(maximumBytes: 20));

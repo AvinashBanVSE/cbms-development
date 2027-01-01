@@ -147,15 +147,18 @@ final class MobileActivationWriter
 
     private function requireInstance(string $instanceKey): void
     {
-        if ($instanceKey === '' || $instanceKey !== trim($instanceKey) || strlen($instanceKey) > 150 || preg_match('/[[:cntrl:]]/', $instanceKey) === 1) {
+        if ($instanceKey === '' || $instanceKey !== trim($instanceKey) || strlen($instanceKey) > 150 ||
+            preg_match('//u', $instanceKey) !== 1 || preg_match('/[[:cntrl:]]/', $instanceKey) === 1) {
             throw new InvalidArgumentException('Mobile activation evidence is unavailable.');
         }
     }
 
     private function requireEvidence(string $actorReference, string $reason): void
     {
-        if ($actorReference === '' || $actorReference !== trim($actorReference) || strlen($actorReference) > 150 || preg_match('/[[:cntrl:]]/', $actorReference) === 1 ||
-            $reason === '' || $reason !== trim($reason) || strlen($reason) > 500 || preg_match('/[[:cntrl:]]/', $reason) === 1) {
+        if ($actorReference === '' || $actorReference !== trim($actorReference) || strlen($actorReference) > 150 ||
+            preg_match('//u', $actorReference) !== 1 || preg_match('/[[:cntrl:]]/', $actorReference) === 1 ||
+            $reason === '' || $reason !== trim($reason) || strlen($reason) > 500 ||
+            preg_match('//u', $reason) !== 1 || preg_match('/[[:cntrl:]]/', $reason) === 1) {
             throw new InvalidArgumentException('Mobile activation evidence is unavailable.');
         }
     }

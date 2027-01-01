@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Commercial;
 
+use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaThresholdPolicy;
 use App\Domain\AccountIdentity\AccountState;
@@ -18,7 +19,10 @@ use InvalidArgumentException;
 /** Applies the central entitlement resolver to the premium-support boundary. */
 final readonly class CommercialSupportEntitlementResolver
 {
-    public function __construct(private CommercialEntitlementEligibilityResolver $eligibility = new CommercialEntitlementEligibilityResolver) {}
+    public function __construct(
+        private CommercialEntitlementEligibilityResolver $eligibility = new CommercialEntitlementEligibilityResolver,
+        private SupportSlaCalendarVersionLedger $calendars = new SupportSlaCalendarVersionLedger,
+    ) {}
 
     public function resolve(
         CanonicalIdentifier $subscription,
@@ -113,6 +117,8 @@ final readonly class CommercialSupportEntitlementResolver
             }
             $reference = $this->reference($binding['policy_reference'] ?? null, 150);
             $version = $this->reference($binding['policy_version'] ?? null, 80);
+            $calendarReference = $this->reference($binding['calendar_reference'] ?? null, 150);
+            $calendarVersion = $this->reference($binding['calendar_version'] ?? null, 80);
             $policy = DB::table('support_sla_policy_versions')->where('policy_reference', $reference)
                 ->where('policy_version', $version)->where('cycle_type', $cycle->value)
                 ->where('target_seconds', $binding['target_seconds'])
@@ -122,12 +128,14 @@ final readonly class CommercialSupportEntitlementResolver
             if ($policy === null) {
                 return null;
             }
+            // A policy is only contractually usable when its accepted, exact
+            // calendar version is registered. Later versions do not replace it.
+            $this->calendars->exactVersion($calendarReference, $calendarVersion);
 
             return new CommercialSupportSla(
                 $termsReference, $agreement->agreementReference, $agreement->agreementVersion,
                 $reference, $version,
-                $this->reference($binding['calendar_reference'] ?? null, 150),
-                $this->reference($binding['calendar_version'] ?? null, 80),
+                $calendarReference, $calendarVersion,
                 SupportSlaThresholdPolicy::fromStoredRow($policy),
             );
         }, 3);

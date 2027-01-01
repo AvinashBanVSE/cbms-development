@@ -32,8 +32,9 @@ final readonly class CommercialLedgerPeriodGovernanceBinding
         if ($expectedState === null || $currentState !== $expectedState
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $contextReference) !== 1
             || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,149}$/D', $periodReference) !== 1
-            || $endsAt <= $startsAt || $reason === '' || trim($reason) !== $reason
-            || mb_strlen($reason) > 500 || preg_match('/[\r\n\x00]/', $reason) === 1) {
+            || $endsAt <= $startsAt || ! mb_check_encoding($reason, 'UTF-8')
+            || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
+            || $reason === '' || trim($reason) !== $reason || mb_strlen($reason) > 500) {
             throw new InvalidArgumentException('Commercial financial period governance binding is unavailable.');
         }
     }

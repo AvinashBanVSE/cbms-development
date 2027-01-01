@@ -43,6 +43,22 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
 
     private ?string $deniedOperation = null;
 
+    public function test_payment_attempt_reasons_reject_control_characters_and_malformed_utf8(): void
+    {
+        $store = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $definition = new CommercialPaymentAttemptDefinition(
+            'main-portal:reason', CanonicalIdentifier::generate(), 'method:manual', 1, 'INR', 'payment:reason-validation',
+        );
+        foreach (["line\nbreak", "line\rbreak", "tab\tbyte", "control\x01byte", "delete\x7fbyte", "malformed\xffutf8"] as $reason) {
+            try {
+                $store->initiate($definition, CanonicalIdentifier::generate(), $reason);
+                self::fail('An invalid payment attempt reason was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Commercial payment reason is unavailable.', $exception->getMessage());
+            }
+        }
+    }
+
     public function verify(string $operation, ?CanonicalIdentifier $actor, array $before, array $after, string $reason): void
     {
         SecurityChangeFence::assertHeld();

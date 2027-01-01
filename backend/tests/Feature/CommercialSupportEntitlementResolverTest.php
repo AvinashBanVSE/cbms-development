@@ -22,12 +22,17 @@ use App\Application\Commercial\CommercialSupportEntitlementResolver;
 use App\Application\Commercial\CommercialSupportPurpose;
 use App\Application\Commercial\CommercialSupportSlaMeasurementAdapter;
 use App\Application\Support\AuthorizedSupportSlaMeasurementOperations;
+use App\Application\Support\SupportSlaCalendarDefinition;
+use App\Application\Support\SupportSlaCalendarVersionLedger;
 use App\Application\Support\SupportSlaCycleType;
 use App\Application\Support\SupportSlaInterval;
 use App\Application\Support\SupportSlaMeasurementLedger;
 use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportSlaPolicyVersionLedger;
+use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketLedger;
+use App\Application\Support\SupportTicketRoutingEvidence;
+use App\Application\Support\SupportTicketRoutingResolver;
 use App\Domain\AccountIdentity\AccountState;
 use App\Domain\BusinessIdentity\BusinessState;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -229,6 +234,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             CommercialCatalogueRecordState::Active, $actor, 'activate current agreement for future offers');
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.pinned-policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted SLA fixture policy');
+        $this->registerCalendar('test.pinned-calendar', 'v1', $start, $start->addDay(), $actor);
 
         $sla = (new CommercialSupportEntitlementResolver)->premiumSla(
             $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
@@ -252,6 +258,7 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         self::assertNull((new CommercialSupportEntitlementResolver)->premiumSla($id, 'organization:support-1', 'commercial-account:support-1', $cycle));
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register isolated contract fixture');
+        $this->registerCalendar('test.calendar', 'v2', $start, $start->addDay(), $actor);
         self::assertNull($resolver->premiumSla($id, 'organization:other', 'commercial-account:support-1', $cycle));
         self::assertNull($resolver->premiumSla($id, 'organization:support-1', 'commercial-account:support-1',
             SupportSlaCycleType::Assignment));
@@ -267,6 +274,26 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         $sla->seconds('test.calendar', 'v3', 'Asia/Kolkata', $start, $start->addMinute(), [], []);
     }
 
+    public function test_premium_sla_does_not_resolve_when_accepted_calendar_version_is_unregistered(): void
+    {
+        $start = CarbonImmutable::parse('2028-03-01T00:00:00Z');
+        $this->travelTo($start);
+        $cycle = SupportSlaCycleType::Resolution;
+        [$actor, $subscription] = $this->subscriptionWithEntitlement([$cycle->value => [
+            'policy_reference' => 'test.missing-calendar-policy', 'policy_version' => 'v1', 'target_seconds' => 600,
+            'calendar_reference' => 'test.missing-calendar', 'calendar_version' => 'v1',
+            'calendar_timezone' => 'Asia/Kolkata',
+        ]]);
+        (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(),
+            'test.missing-calendar-policy', 'v1', $cycle, 600, null, true,
+            $start, $start->addDay(), $actor, 'register policy without its calendar');
+
+        $this->expectExceptionMessage('Support SLA calendar version is unavailable.');
+        (new CommercialSupportEntitlementResolver)->premiumSla(
+            $subscription, 'organization:support-1', 'commercial-account:support-1', $cycle,
+        );
+    }
+
     public function test_records_premium_measurement_against_accepted_terms_and_exact_ticket_subject(): void
     {
         $start = CarbonImmutable::parse('2028-02-01T00:00:00Z');
@@ -279,16 +306,45 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
         ]]);
         (new SupportSlaPolicyVersionLedger)->define(CanonicalIdentifier::generate(), 'test.bound-policy', 'v1',
             $cycle, 600, null, true, $start, $start->addDay(), $actor, 'register accepted support contract policy');
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition('test.bound-calendar', 'v2', [
+                2 => [['start' => '05:00', 'end' => '06:00']],
+            ]), $start->subDay(), $start->addSeconds(30), $actor, 'register accepted support contract calendar');
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition('test.bound-calendar', 'v3', [
+                2 => [['start' => '06:00', 'end' => '07:00']],
+            ]), $start->addSeconds(30), $start->addDay(), $actor, 'activate later support calendar version');
         $tickets = new SupportTicketLedger;
         $ticket = CanonicalIdentifier::generate();
+        $eligibilityEvidence = 'support-ticket-eligibility:premium-1';
         DB::transaction(fn () => $tickets->materializeSubmitted(
             $ticket, 'TKT-bound-premium-1', 'question', 'Premium support question', 'Support details.',
             'requester:premium-1', 'account-context:premium-1', 'scope:premium-1', 'organization:support-1',
             'provider.main', 'provider.main', 'support-ticket-key:premium-1', $actor,
-            'submit ticket for accepted premium SLA',
+            'submit ticket for accepted premium SLA', null, null, 7, $eligibilityEvidence,
+            SupportTicketContext::Customer,
         ));
         $operations = new AuthorizedSupportSlaMeasurementOperations(new SupportSlaMeasurementLedger, $tickets, $this);
-        $adapter = new CommercialSupportSlaMeasurementAdapter(new CommercialSupportEntitlementResolver, $operations);
+        $routing = new class implements SupportTicketRoutingResolver
+        {
+            public int $providerRelationshipVersion = 7;
+
+            public function resolve(
+                string $requesterReference,
+                string $accountContextReference,
+                string $scopeReference,
+                string $affectedEntityReference,
+            ): SupportTicketRoutingEvidence {
+                return new SupportTicketRoutingEvidence(
+                    $requesterReference, 'support-ticket-eligibility:premium-1', $accountContextReference,
+                    $scopeReference, $affectedEntityReference, 'provider.main', $this->providerRelationshipVersion,
+                    'provider.main', SupportTicketContext::Customer,
+                );
+            }
+        };
+        $adapter = new CommercialSupportSlaMeasurementAdapter(
+            new CommercialSupportEntitlementResolver, $operations, routing: $routing,
+        );
         $measurement = CanonicalIdentifier::generate();
         self::assertSame($measurement->value, $adapter->recordPremium(
             $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1', 'cycle:premium-1',
@@ -303,6 +359,36 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'provider_agreement_reference' => 'agreement.support-provider', 'provider_agreement_version' => 1,
             'elapsed_seconds' => 60,
         ]);
+        $forgedMeasurement = CanonicalIdentifier::generate();
+        try {
+            $adapter->recordPremium(
+                $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1',
+                'cycle:premium-forged-interval', $cycle, $start, $start->addMinute(),
+                [new SupportSlaInterval($start->addMinutes(2), $start->addMinutes(3))], [],
+                SupportSlaMeasurementOutcome::Met, $forgedMeasurement, 'support-sla-key:premium-forged-interval',
+                $actor, 'reject intervals outside accepted calendar',
+            );
+            self::fail('Premium SLA measurement accepted caller intervals outside its accepted calendar.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Premium SLA calendar interval evidence is unavailable.', $exception->getMessage());
+        }
+        self::assertDatabaseMissing('support_ticket_sla_measurements', ['id' => $forgedMeasurement->value]);
+        $routing->providerRelationshipVersion = 8;
+        $staleRouteMeasurement = CanonicalIdentifier::generate();
+        try {
+            $adapter->recordPremium(
+                $subscription, $ticket, 1, 'organization:support-1', 'commercial-account:support-1',
+                'cycle:premium-stale-route', $cycle, $start, $start->addMinute(),
+                [new SupportSlaInterval($start, $start->addMinute())], [], SupportSlaMeasurementOutcome::Met,
+                $staleRouteMeasurement, 'support-sla-key:premium-stale-route', $actor,
+                'reject a changed provider relationship generation',
+            );
+            self::fail('A premium SLA measurement accepted a stale provider relationship generation.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Premium SLA current provider route is unavailable.', $exception->getMessage());
+        }
+        self::assertDatabaseMissing('support_ticket_sla_measurements', ['id' => $staleRouteMeasurement->value]);
+        $routing->providerRelationshipVersion = 7;
         DB::table('support_tickets')->where('id', $ticket->value)->update([
             'current_provider_reference' => 'provider.other',
         ]);
@@ -415,6 +501,19 @@ final class CommercialSupportEntitlementResolverTest extends TestCase implements
             'activate support subscription');
 
         return [$actor, $subscription];
+    }
+
+    private function registerCalendar(
+        string $reference,
+        string $version,
+        CarbonImmutable $effectiveFrom,
+        CarbonImmutable $effectiveUntil,
+        CanonicalIdentifier $actor,
+    ): void {
+        (new SupportSlaCalendarVersionLedger)->define(CanonicalIdentifier::generate(),
+            new SupportSlaCalendarDefinition($reference, $version, [
+                2 => [['start' => '05:00', 'end' => '06:00']],
+            ]), $effectiveFrom, $effectiveUntil, $actor, 'register accepted support calendar fixture');
     }
 
     private function stringValue(mixed $value): string

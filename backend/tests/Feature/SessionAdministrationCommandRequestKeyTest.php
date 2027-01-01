@@ -28,11 +28,15 @@ final class SessionAdministrationCommandRequestKeyTest extends TestCase
         self::assertSame(150, strlen($ascii->requestKey));
         self::assertSame(150, strlen($multibyte->requestKey));
 
-        foreach ([str_repeat('k', 151), str_repeat('é', 76)] as $requestKey) {
+        foreach ([
+            '   ',
+            str_repeat('k', 151), str_repeat('é', 76), "invalid-\xff-utf8",
+            "line\nkey", "line\rkey", "tab\tkey", "delete\x7fkey", "nul\0key",
+        ] as $requestKey) {
             try {
                 new SessionAdministrationCommand(SessionAdministrationOperation::RevokeSelected, $account,
                     [$target], 'Reason', $requestKey, $confirmation, $proof);
-                self::fail('A request key beyond the persisted byte limit was accepted.');
+                self::fail('An oversized or unsafe request key was accepted.');
             } catch (InvalidArgumentException) {
                 self::addToAssertionCount(1);
             }

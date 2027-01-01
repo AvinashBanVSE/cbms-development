@@ -14,9 +14,17 @@ final class ApprovalPolicyResolver
      */
     public function resolve(ApprovalResolutionContext $context, iterable $policies, array $parameters = []): ApprovalResolution
     {
+        foreach ($parameters as $key => $definition) {
+            if (! is_string($key) || trim($key) === '' || ! $definition instanceof ApprovalConditionParameter) {
+                throw new InvalidArgumentException('Invalid registered approval condition parameter.');
+            }
+        }
         /** @var list<ApprovalPolicy> $applicable */
         $applicable = [];
         foreach ($policies as $policy) {
+            if (! $policy instanceof ApprovalPolicy) {
+                throw new InvalidArgumentException('Invalid approval policy resolution input.');
+            }
             if ($policy->matches($context) && $this->conditionsMatch($policy, $context->facts, $parameters)) {
                 $applicable[] = $policy;
             }
