@@ -20,6 +20,7 @@ final class ServiceProviderMigrationOutcomeBinding
         if ($migration->sourceProviderId->value === $migration->destinationProviderId->value
             || $migration->expectedRelationshipVersion < 1
             || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $migration->migrationContinuityEvidenceReference) !== 1
+            || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $migration->mandatoryAuditEvidenceReference) !== 1
             || $migration->operationId->value !== $outcome->operationId->value
             || $migration->organizationId->value !== $outcome->organizationId->value
             || $migration->sourceProviderId->value !== $outcome->sourceProviderId->value
@@ -27,6 +28,7 @@ final class ServiceProviderMigrationOutcomeBinding
             || $migration->expectedRelationshipVersion !== $outcome->expectedRelationshipVersion
             || $outcome->actualRelationshipVersion !== $evidence->actualRelationshipVersion
             || ! hash_equals($outcome->outcomeEvidenceReference, $evidence->outcomeEvidenceReference)
+            || ! hash_equals($outcome->mandatoryAuditEvidenceReference, $evidence->mandatoryAuditEvidenceReference)
             || ! $outcome->destinationIsCurrentProvider
             || ! $outcome->formerProviderAccessIsFenced
             || ! $outcome->continuityEvidenceIsComplete

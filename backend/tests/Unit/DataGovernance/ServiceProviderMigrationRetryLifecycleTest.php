@@ -102,7 +102,7 @@ final class ServiceProviderMigrationRetryLifecycleTest extends TestCase
         $version = 3;
         $failureEvidence = new ServiceProviderMigrationFailureEvidence(
             $attempt, $organization, $source, $destination, $version, $version, $source,
-            true, true, true, false, 'evidence:migration-failure-1',
+            true, true, true, false, 'evidence:migration-failure-1', 'audit:migration-failure-1',
         );
         $plan = ServiceProviderMigrationFailureLifecycle::preservePriorState(
             $attempt, $organization, $source, $destination, $version, $failureEvidence,
@@ -143,6 +143,7 @@ final class ServiceProviderMigrationRetryLifecycleTest extends TestCase
             $continuity,
             $continuity,
             'migration:retry-continuity-evidence-1',
+            'audit:migration-retry-1',
         );
     }
 }

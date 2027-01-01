@@ -27,6 +27,7 @@ final class ServiceProviderMigrationFailureLifecycleTest extends TestCase
         self::assertTrue($plan->keepsDestinationNonAuthoritative);
         self::assertTrue($plan->requiresFreshAuthorityAndContinuityBeforeRetry);
         self::assertTrue($plan->retryRequiresSeparateOperation);
+        self::assertSame('audit:migration-failure-1', $plan->mandatoryAuditEvidenceReference);
     }
 
     public function test_unknown_or_successful_cutover_outcome_cannot_produce_failure_recovery_plan(): void
@@ -35,23 +36,27 @@ final class ServiceProviderMigrationFailureLifecycleTest extends TestCase
         foreach ([
             new ServiceProviderMigrationFailureEvidence(
                 $attempt, $organization, $source, $destination, $version, $version, $source,
-                null, true, true, false, 'evidence:migration-failure-1',
+                null, true, true, false, 'evidence:migration-failure-1', 'audit:migration-failure-1',
             ),
             new ServiceProviderMigrationFailureEvidence(
                 $attempt, $organization, $source, $destination, $version, $version, $source,
-                true, false, true, false, 'evidence:migration-failure-2',
+                true, false, true, false, 'evidence:migration-failure-2', 'audit:migration-failure-1',
             ),
             new ServiceProviderMigrationFailureEvidence(
                 $attempt, $organization, $source, $destination, $version, $version, $source,
-                true, true, false, true, 'evidence:migration-failure-3',
+                true, true, false, true, 'evidence:migration-failure-3', 'audit:migration-failure-1',
             ),
             new ServiceProviderMigrationFailureEvidence(
                 $attempt, $organization, $source, $destination, $version, $version + 1, $source,
-                true, true, true, false, 'evidence:migration-failure-4',
+                true, true, true, false, 'evidence:migration-failure-4', 'audit:migration-failure-1',
             ),
             new ServiceProviderMigrationFailureEvidence(
                 $attempt, $organization, $source, $destination, $version, $version, $destination,
-                true, true, true, false, 'evidence:migration-failure-5',
+                true, true, true, false, 'evidence:migration-failure-5', 'audit:migration-failure-1',
+            ),
+            new ServiceProviderMigrationFailureEvidence(
+                $attempt, $organization, $source, $destination, $version, $version, $source,
+                true, true, true, false, 'evidence:migration-failure-6', 'unsafe audit reference',
             ),
         ] as $evidence) {
             $this->assertRejected($attempt, $organization, $source, $destination, $version, $evidence);
@@ -76,7 +81,7 @@ final class ServiceProviderMigrationFailureLifecycleTest extends TestCase
         $version = 4;
         $evidence = new ServiceProviderMigrationFailureEvidence(
             $attempt, $organization, $source, $destination, $version, $version, $source,
-            true, true, true, false, 'evidence:migration-failure-1',
+            true, true, true, false, 'evidence:migration-failure-1', 'audit:migration-failure-1',
         );
 
         return [$attempt, $organization, $source, $destination, $version, $evidence];

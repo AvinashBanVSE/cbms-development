@@ -16,6 +16,7 @@ final readonly class ServiceProviderMigrationPlan
         public CanonicalIdentifier $destinationProviderId,
         public int $expectedRelationshipVersion,
         public string $migrationContinuityEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
         public bool $preservesBusinessIdentityOwnershipAndStructure,
         public bool $requiresAtomicRelationshipCutover,
         public bool $requiresFormerProviderAccessFence,

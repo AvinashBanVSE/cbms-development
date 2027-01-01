@@ -28,6 +28,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
         self::assertTrue($plan->destinationIsCurrentProvider);
         self::assertTrue($plan->formerProviderAccessIsFenced);
         self::assertTrue($plan->continuityEvidenceIsComplete);
+        self::assertSame('audit:migration-outcome-1', $plan->mandatoryAuditEvidenceReference);
     }
 
     public function test_uncertain_mismatched_or_incomplete_cutover_evidence_is_rejected(): void
@@ -40,6 +41,10 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
             $this->outcome($operation, $organization, $source, $destination, $version, actualVersion: $version),
             $this->outcome($operation, $organization, $source, $destination, $version, actualVersion: $version + 2),
             $this->outcome($operation, $organization, $source, $destination, $version, continuityVerified: false),
+            $this->outcome(
+                $operation, $organization, $source, $destination, $version,
+                mandatoryAuditEvidenceReference: 'unsafe audit reference',
+            ),
         ] as $evidence) {
             try {
                 ServiceProviderMigrationOutcomeLifecycle::confirmCutover(
@@ -92,6 +97,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
         ?CanonicalIdentifier $actualProvider = null,
         ?int $actualVersion = null,
         bool $continuityVerified = true,
+        string $mandatoryAuditEvidenceReference = 'audit:migration-outcome-1',
     ): ServiceProviderMigrationOutcomeEvidence {
         return new ServiceProviderMigrationOutcomeEvidence(
             $operation,
@@ -110,6 +116,7 @@ final class ServiceProviderMigrationOutcomeLifecycleTest extends TestCase
             $continuityVerified,
             $continuityVerified,
             'evidence:migration-outcome-1',
+            $mandatoryAuditEvidenceReference,
         );
     }
 }

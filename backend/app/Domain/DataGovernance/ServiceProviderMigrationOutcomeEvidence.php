@@ -26,6 +26,7 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
         public ?bool $commercialAndFinancialProvenancePreserved,
         public ?bool $auditAvailable,
         public string $outcomeEvidenceReference,
+        public string $mandatoryAuditEvidenceReference,
     ) {}
 
     public function confirmsCutoverFor(
@@ -51,6 +52,7 @@ final readonly class ServiceProviderMigrationOutcomeEvidence
             && $this->pendingSupportWorkRevalidated === true
             && $this->commercialAndFinancialProvenancePreserved === true
             && $this->auditAvailable === true
-            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->outcomeEvidenceReference) === 1;
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->outcomeEvidenceReference) === 1
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1;
     }
 }

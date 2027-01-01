@@ -7,6 +7,7 @@ namespace Tests\Unit\DataGovernance;
 use App\Application\DataGovernance\ServiceProviderMigrationOutcomeBinding;
 use App\Domain\DataGovernance\ServiceProviderMigrationOutcomeEvidence;
 use App\Domain\DataGovernance\ServiceProviderMigrationOutcomeLifecycle;
+use App\Domain\DataGovernance\ServiceProviderMigrationOutcomePlan;
 use App\Domain\DataGovernance\ServiceProviderMigrationPlan;
 use App\Shared\Identity\CanonicalIdentifier;
 use InvalidArgumentException;
@@ -49,6 +50,7 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
             $migration->destinationProviderId,
             $migration->expectedRelationshipVersion,
             $migration->migrationContinuityEvidenceReference,
+            $migration->mandatoryAuditEvidenceReference,
             true,
             true,
             true,
@@ -63,9 +65,10 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
 
         foreach ([
             [$otherPlan, $outcome, $evidence],
-            [$migration, new \App\Domain\DataGovernance\ServiceProviderMigrationOutcomePlan(
+            [$migration, new ServiceProviderMigrationOutcomePlan(
                 $outcome->operationId, $outcome->organizationId, $outcome->sourceProviderId, $outcome->destinationProviderId,
                 $outcome->expectedRelationshipVersion, $outcome->actualRelationshipVersion, $outcome->outcomeEvidenceReference,
+                'audit:tampered-migration-outcome',
                 false, $outcome->formerProviderAccessIsFenced, $outcome->continuityEvidenceIsComplete,
             ), $evidence],
         ] as [$plan, $actualOutcome, $actualEvidence]) {
@@ -88,9 +91,10 @@ final class ServiceProviderMigrationOutcomeBindingTest extends TestCase
         $evidence = new ServiceProviderMigrationOutcomeEvidence(
             $operation, $organization, $source, $destination, 4, 5, $destination,
             true, true, true, true, true, true, true, true, 'evidence:migration-outcome-1',
+            'audit:migration-outcome-1',
         );
         $migration = new ServiceProviderMigrationPlan(
-            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1',
+            $operation, $organization, $source, $destination, 4, 'evidence:migration-continuity-1', 'audit:migration-request-1',
             true, true, true, true, true, true, true, true, true, true,
         );
 
