@@ -80,7 +80,7 @@ final class MainPortalConfigurationController extends Controller
             'scope_kind' => ['required', 'string', 'in:provider,organization,distributor,shop'],
             'scope_id' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
             'key' => ['required', 'string', 'max:100'],
-            'value' => ['present'],
+            'value' => ['required', 'string', 'max:100'],
             'expected_revision' => ['required', 'integer', 'min:0', 'max:2147483646'],
             'request_key' => ['required', 'string', 'regex:/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D'],
             'reason' => ['required', 'string', 'min:1', 'max:500'],

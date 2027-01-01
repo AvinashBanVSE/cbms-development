@@ -86,6 +86,38 @@ final class MainPortalConfigurationControllerTest extends TestCase
         }
     }
 
+    public function test_business_presentation_controller_rejects_non_string_setting_before_ingress(): void
+    {
+        $ingressProvider = $this->createMock(TrustedIngressProvider::class);
+        $ingressProvider->expects(self::never())->method('resolve');
+        $gateway = $this->createMock(MainPortalBusinessPresentationSettingsGateway::class);
+        $gateway->expects(self::never())->method('set');
+        $request = Request::create('/configuration/business-presentation', 'POST', [
+            'account' => CanonicalIdentifier::generate()->value,
+            'session' => CanonicalIdentifier::generate()->value,
+            'secret' => 'session-secret',
+            'scope_kind' => 'organization',
+            'scope_id' => CanonicalIdentifier::generate()->value,
+            'key' => 'platform.date_display_format',
+            'value' => ['YYYY-MM-DD'],
+            'expected_revision' => 0,
+            'request_key' => CanonicalIdentifier::generate()->value,
+            'reason' => 'reject malformed setting value',
+        ]);
+        $request->setContainer($this->app);
+        $request->setRedirector($this->app['redirect']);
+        $controller = new MainPortalConfigurationController(
+            $this->createMock(MainPortalConfigurationGatewayContract::class), $ingressProvider,
+        );
+
+        try {
+            $controller->businessPresentation($request, CanonicalIdentifier::generate()->value, $gateway);
+            self::fail('A non-string setting value reached trusted ingress.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            self::assertArrayHasKey('value', $exception->errors());
+        }
+    }
+
     public function test_business_presentation_controller_forwards_each_registered_customer_scope(): void
     {
         $target = CanonicalIdentifier::generate();
