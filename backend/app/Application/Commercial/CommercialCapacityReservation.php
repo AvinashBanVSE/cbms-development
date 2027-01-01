@@ -197,6 +197,12 @@ final readonly class CommercialCapacityReservation
         ): void {
             SecurityChangeFence::acquire();
             $capacity = $this->eligibleCapacity($subscription, $capacityReference, $subjectReference);
+            $account = DB::table('commercial_subscriptions')->where('id', $subscription->value)
+                ->where('subject_reference', $subjectReference)->value('commercial_account_reference');
+            if (! is_string($account) || $account === '') {
+                throw new InvalidArgumentException('Commercial capacity account binding is unavailable.');
+            }
+            CommercialEntitlementScopeLock::acquire($subjectReference, $account);
             $this->lockAttempt($attempt, $subjectReference);
             $this->reservations->convert($capacity->reservationReference, $allocation, $attempt);
             // The shared converter now holds the allocation lock. Roll the outer
