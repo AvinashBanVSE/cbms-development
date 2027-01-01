@@ -26,6 +26,7 @@ use App\Application\Commercial\CommercialSubscriptionState;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -52,6 +53,25 @@ final class CommercialEntitlementEligibilityResolverTest extends TestCase implem
         self::assertSame('boolean', $resolved->definition?->valueType);
         self::assertTrue($resolved->compose(['base' => true, 'addon' => true]));
         self::assertSame(['catalogue:1', 'product:1'], $resolved->sources);
+    }
+
+    public function test_entitlement_resolution_serializes_subscription_and_purchased_addon_state(): void
+    {
+        [$actor, $subscription] = $this->subscriptionWithEntitlement();
+        $queries = [];
+        DB::listen(function (QueryExecuted $query) use (&$queries): void {
+            $sql = strtolower($query->sql);
+            if (str_contains($sql, 'commercial_subscriptions')
+                || str_contains($sql, 'pg_advisory_xact_lock')) {
+                $queries[] = $sql;
+            }
+        });
+
+        $resolved = (new CommercialEntitlementEligibilityResolver)->resolve($subscription, 'feature.portal');
+
+        self::assertSame(CommercialEntitlementEligibilityState::Effective, $resolved->state);
+        self::assertTrue(collect($queries)->contains(static fn (string $sql): bool => str_contains($sql, 'for update')));
+        self::assertTrue(collect($queries)->contains(static fn (string $sql): bool => str_contains($sql, 'pg_advisory_xact_lock')));
     }
 
     public function test_existing_subscription_keeps_published_product_entitlement_after_product_and_entitlement_sale_deactivation(): void
