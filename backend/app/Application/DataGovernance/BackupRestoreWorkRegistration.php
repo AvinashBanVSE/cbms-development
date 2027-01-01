@@ -30,25 +30,13 @@ final class BackupRestoreWorkRegistration
             throw new InvalidArgumentException('Backup restore work registration is unavailable.');
         }
 
-        $selectionFingerprint = hash('sha256', json_encode([
-            $plan->operationId->value,
-            $plan->backupId->value,
-            $plan->manifestFingerprint,
-            $plan->reconciliationEvidenceReference,
-            $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
-            $plan->sourceScopeReference,
-            $sourceScope->key(),
-            $targetScope->key(),
-            $plan->expectedTargetVersion,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-
         return new ControlledGovernanceWork(
             $workId,
             $plan->operationId,
             GovernanceWorkKind::BackupOrDisasterRecovery,
             $sourceScope,
             $targetScope,
-            $selectionFingerprint,
+            self::selectionFingerprint($plan, $sourceScope, $targetScope),
             $authorityEvidenceReference,
             [
                 'backup:'.$plan->backupId->value,
@@ -60,5 +48,23 @@ final class BackupRestoreWorkRegistration
             null,
             null,
         );
+    }
+
+    public static function selectionFingerprint(
+        BackupRestoreSafetyPlan $plan,
+        GovernanceWorkScope $sourceScope,
+        GovernanceWorkScope $targetScope,
+    ): string {
+        return hash('sha256', json_encode([
+            $plan->operationId->value,
+            $plan->backupId->value,
+            $plan->manifestFingerprint,
+            $plan->reconciliationEvidenceReference,
+            $plan->sourceCutoff->format('Y-m-d\TH:i:s.uP'),
+            $plan->sourceScopeReference,
+            $sourceScope->key(),
+            $targetScope->key(),
+            $plan->expectedTargetVersion,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 }

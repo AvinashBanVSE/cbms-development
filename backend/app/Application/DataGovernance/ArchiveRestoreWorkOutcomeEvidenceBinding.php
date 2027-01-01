@@ -25,12 +25,18 @@ final class ArchiveRestoreWorkOutcomeEvidenceBinding
             'source_scope:'.$plan->sourceScope,
             'source_context:'.$plan->sourceContext,
         ];
+        if ($work->targetScope === null || $work->targetScope->key() !== $plan->destinationContext) {
+            throw new InvalidArgumentException('Archive restore outcome evidence does not match registered work.');
+        }
+
+        $expectedSelectionFingerprint = ArchiveRestoreWorkRegistration::selectionFingerprint($plan, $work->targetScope);
 
         if ($work->kind !== GovernanceWorkKind::RetrievalOrRestore
             || $work->logicalOperationId->value !== $plan->operationId->value
             || $work->sourceScope->key() !== 'archive:'.$plan->archiveId->value
             || $work->targetScope?->key() !== $plan->destinationContext
             || $work->sourceCutoff != $plan->sourceCutoff
+            || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $outcome->operationId->value !== $plan->operationId->value
             || $outcome->archiveId->value !== $plan->archiveId->value
             || $outcome->sourceArchiveVersion !== $plan->sourceArchiveVersion

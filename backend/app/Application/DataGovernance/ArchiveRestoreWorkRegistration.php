@@ -27,7 +27,35 @@ final class ArchiveRestoreWorkRegistration
         }
 
         $sourceScope = new GovernanceWorkScope('archive', $plan->archiveId->value);
-        $selectionFingerprint = hash('sha256', json_encode([
+
+        return new ControlledGovernanceWork(
+            $workId,
+            $plan->operationId,
+            GovernanceWorkKind::RetrievalOrRestore,
+            $sourceScope,
+            $targetScope,
+            self::selectionFingerprint($plan, $targetScope),
+            $authorityEvidenceReference,
+            [
+                'archive:'.$plan->archiveId->value,
+                'manifest:'.$plan->sourceManifestFingerprint,
+                'publication_evidence:'.$plan->evidenceReference,
+                'source_scope:'.$plan->sourceScope,
+                'source_context:'.$plan->sourceContext,
+            ],
+            $plan->sourceCutoff,
+            null,
+            null,
+        );
+    }
+
+    public static function selectionFingerprint(
+        ArchiveRestorePublicationPlan $plan,
+        GovernanceWorkScope $targetScope,
+    ): string {
+        $sourceScope = new GovernanceWorkScope('archive', $plan->archiveId->value);
+
+        return hash('sha256', json_encode([
             $plan->operationId->value,
             $plan->archiveId->value,
             $plan->sourceArchiveVersion,
@@ -42,25 +70,5 @@ final class ArchiveRestoreWorkRegistration
             $plan->targetVersion,
             $plan->evidenceReference,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-
-        return new ControlledGovernanceWork(
-            $workId,
-            $plan->operationId,
-            GovernanceWorkKind::RetrievalOrRestore,
-            $sourceScope,
-            $targetScope,
-            $selectionFingerprint,
-            $authorityEvidenceReference,
-            [
-                'archive:'.$plan->archiveId->value,
-                'manifest:'.$plan->sourceManifestFingerprint,
-                'publication_evidence:'.$plan->evidenceReference,
-                'source_scope:'.$plan->sourceScope,
-                'source_context:'.$plan->sourceContext,
-            ],
-            $plan->sourceCutoff,
-            null,
-            null,
-        );
     }
 }
