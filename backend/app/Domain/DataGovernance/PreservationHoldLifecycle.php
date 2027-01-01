@@ -38,6 +38,7 @@ final class PreservationHoldLifecycle
             $evidence->isComplete()
                 ? PreservationHoldReviewOutcome::ConfirmedActive
                 : PreservationHoldReviewOutcome::EscalationRequired,
+            $evidence->safeMandatoryAuditEvidenceReference(),
         );
     }
 

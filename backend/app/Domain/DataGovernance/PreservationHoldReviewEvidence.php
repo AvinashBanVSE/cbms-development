@@ -21,6 +21,7 @@ final readonly class PreservationHoldReviewEvidence
         public ?bool $affectedScopeAndCopiesReviewed,
         public ?bool $reviewIsDue,
         public ?bool $mandatoryAuditAvailable,
+        public ?string $mandatoryAuditEvidenceReference = null,
     ) {}
 
     public function appliesTo(
@@ -42,6 +43,15 @@ final readonly class PreservationHoldReviewEvidence
             && $this->lawfulPurposeRemainsApplicable === true
             && $this->affectedScopeAndCopiesReviewed === true
             && $this->reviewIsDue === true
-            && $this->mandatoryAuditAvailable === true;
+            && $this->mandatoryAuditAvailable === true
+            && $this->safeMandatoryAuditEvidenceReference() !== null;
+    }
+
+    public function safeMandatoryAuditEvidenceReference(): ?string
+    {
+        return $this->mandatoryAuditEvidenceReference !== null
+            && preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $this->mandatoryAuditEvidenceReference) === 1
+                ? $this->mandatoryAuditEvidenceReference
+                : null;
     }
 }

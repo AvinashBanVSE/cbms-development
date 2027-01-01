@@ -34,6 +34,7 @@ final class PreservationHoldLifecycleTest extends TestCase
         self::assertSame($reviewId, $plan->reviewId);
         self::assertSame($holdId, $plan->holdId);
         self::assertSame(PreservationHoldReviewOutcome::ConfirmedActive, $plan->outcome);
+        self::assertSame('audit:hold-review-1', $plan->mandatoryAuditEvidenceReference);
     }
 
     public function test_missing_or_unresolved_review_facts_escalate_without_releasing_hold(): void
@@ -47,6 +48,21 @@ final class PreservationHoldLifecycleTest extends TestCase
         );
 
         self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
+    }
+
+    public function test_review_without_safe_audit_evidence_escalates_and_does_not_claim_confirmation(): void
+    {
+        $reviewId = CanonicalIdentifier::generate();
+        $holdId = CanonicalIdentifier::generate();
+        $reviewedAt = new \DateTimeImmutable('2026-03-01T00:00:00Z');
+        $plan = PreservationHoldLifecycle::planReview(
+            $reviewId, $holdId, 2, $reviewedAt,
+            $this->reviewEvidence($reviewId, $holdId, 2, $reviewedAt, true, true, true, true, true, true,
+                auditReference: null),
+        );
+
+        self::assertSame(PreservationHoldReviewOutcome::EscalationRequired, $plan->outcome);
+        self::assertNull($plan->mandatoryAuditEvidenceReference);
     }
 
     public function test_review_before_due_date_is_not_accepted_as_required_review(): void
@@ -382,10 +398,12 @@ final class PreservationHoldLifecycleTest extends TestCase
         ?bool $scopeReviewed,
         ?bool $reviewDue,
         ?bool $auditAvailable,
+        ?string $auditReference = 'audit:hold-review-1',
     ): PreservationHoldReviewEvidence {
         return new PreservationHoldReviewEvidence(
             $reviewId, $holdId, $version, $reviewedAt,
             $holdActive, $reviewerAuthority, $lawfulPurpose, $scopeReviewed, $reviewDue, $auditAvailable,
+            $auditReference,
         );
     }
 
