@@ -43,6 +43,8 @@ final class ServiceProviderMigrationLifecycle
             true,
             true,
             true,
+            true,
+            true,
         );
     }
 }

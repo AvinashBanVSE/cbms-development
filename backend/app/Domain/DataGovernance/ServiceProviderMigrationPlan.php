@@ -18,5 +18,7 @@ final readonly class ServiceProviderMigrationPlan
         public bool $preservesBusinessIdentityOwnershipAndStructure,
         public bool $requiresAtomicRelationshipCutover,
         public bool $requiresFormerProviderAccessFence,
+        public bool $requiresPriorStatePreservationOnFailedCutover,
+        public bool $requiresOutcomeReconciliationBeforeRetry,
     ) {}
 }
