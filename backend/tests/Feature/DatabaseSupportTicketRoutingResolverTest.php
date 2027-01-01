@@ -68,6 +68,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($unit->value, $evidence->affectedEntityReference);
         self::assertSame($provider->value, $evidence->providerReference);
         self::assertSame(3, $evidence->providerRelationshipVersion);
+        self::assertSame(\App\Application\Support\SupportTicketContext::Customer, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(
@@ -100,6 +101,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($provider->value, $evidence->originalProviderReference);
         self::assertSame($mainPortal->value, $evidence->providerReference);
         self::assertNull($evidence->providerRelationshipVersion);
+        self::assertSame(\App\Application\Support\SupportTicketContext::Provider, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(
@@ -130,6 +132,7 @@ final class DatabaseSupportTicketRoutingResolverTest extends TestCase
         self::assertSame($mainPortal->value, $evidence->originalProviderReference);
         self::assertSame($mainPortal->value, $evidence->providerReference);
         self::assertNull($evidence->providerRelationshipVersion);
+        self::assertSame(\App\Application\Support\SupportTicketContext::PlatformInternal, $evidence->ticketContext);
 
         try {
             (new DatabaseSupportTicketRoutingResolver)->resolve(

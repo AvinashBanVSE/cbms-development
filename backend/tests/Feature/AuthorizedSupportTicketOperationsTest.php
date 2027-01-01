@@ -16,6 +16,7 @@ use App\Application\Support\SupportSlaMeasurementOutcome;
 use App\Application\Support\SupportTicketLedger;
 use App\Application\Support\SupportTicketRoutingEvidence;
 use App\Application\Support\SupportTicketRoutingResolver;
+use App\Application\Support\SupportTicketContext;
 use App\Application\Support\SupportTicketImpact;
 use App\Application\Support\SupportTicketPriority;
 use App\Application\Support\SupportTicketState;
@@ -50,7 +51,7 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
         $originProvider = 'provider-origin';
         $mainPortal = 'main-portal-provider-desk';
         $operations = $this->operations($guard,
-            new SyntheticSupportTicketRoutingResolver($mainPortal, $originProvider, null));
+            new SyntheticSupportTicketRoutingResolver($mainPortal, $originProvider, null, SupportTicketContext::Provider));
         $ticket = CanonicalIdentifier::generate();
         $actor = CanonicalIdentifier::generate();
 
@@ -64,10 +65,16 @@ final class AuthorizedSupportTicketOperationsTest extends TestCase
             ->value('original_provider_reference'));
         self::assertSame($mainPortal, DB::table('support_tickets')->where('id', $ticket->value)
             ->value('current_provider_reference'));
+        self::assertSame('provider', DB::table('support_tickets')->where('id', $ticket->value)
+            ->value('support_context_kind'));
         self::assertNull(DB::table('support_tickets')->where('id', $ticket->value)
             ->value('provider_relationship_version'));
+        $history = json_decode((string) DB::table('support_ticket_history')->where('ticket_id', $ticket->value)
+            ->where('revision', 1)->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('provider', $history['support_context_kind']);
         self::assertSame($originProvider, $guard->after['original_provider_reference']);
         self::assertSame($mainPortal, $guard->after['current_provider_reference']);
+        self::assertSame('provider', $guard->after['support_context_kind']);
         self::assertNull($guard->after['provider_relationship_version']);
     }
 
@@ -648,6 +655,7 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
         private readonly ?string $providerOverride = null,
         private readonly ?string $originalProviderOverride = null,
         private readonly ?int $providerRelationshipVersion = 4,
+        private readonly SupportTicketContext $ticketContext = SupportTicketContext::Customer,
     ) {}
 
     public function resolve(
@@ -663,7 +671,7 @@ final class SyntheticSupportTicketRoutingResolver implements SupportTicketRoutin
         return new SupportTicketRoutingEvidence(
             $requesterReference, 'support-requester-eligibility.fixture', $accountContextReference,
             $scopeReference, $affectedEntityReference, $provider,
-            $this->providerRelationshipVersion, $this->originalProviderOverride ?? $provider,
+            $this->providerRelationshipVersion, $this->originalProviderOverride ?? $provider, $this->ticketContext,
         );
     }
 }

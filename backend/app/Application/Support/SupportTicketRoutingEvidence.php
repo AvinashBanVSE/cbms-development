@@ -18,6 +18,7 @@ final readonly class SupportTicketRoutingEvidence
         public string $providerReference,
         public ?int $providerRelationshipVersion,
         public ?string $originalProviderReference = null,
+        public SupportTicketContext $ticketContext = SupportTicketContext::Customer,
     ) {
         foreach ([
             $requesterReference,
