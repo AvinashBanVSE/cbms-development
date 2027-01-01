@@ -421,6 +421,78 @@ final class CommercialPurchasedAddonLifecycleTest extends TestCase implements Au
         self::assertSame(CommercialAddonState::Active->value, $addons->snapshot($addon)['state']);
     }
 
+    public function test_suspended_capacity_addon_stops_contributing_without_removing_existing_reservation(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-06-01T00:00:00Z'));
+        [$actor, $subscription, $addons] = $this->fixtures(capacityAddon: true);
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Capacity,
+            'organization:addon-test',
+            'commercial-account:addon-test',
+            'addon.capacity.users',
+            1,
+            'addon:capacity:suspended-reservation',
+            $subscription,
+            null,
+            ['terms_reference' => 'approved.capacity.terms.v1', 'quantity' => 2],
+            new DateTimeImmutable('2028-01-01T00:00:00+00:00'),
+            new DateTimeImmutable('2029-01-01T00:00:00+00:00'),
+        ), $actor, 'create Capacity Add-on for suspension check');
+        $addons->transition($addon, 1, CommercialAddonState::Active, $actor,
+            'activate Capacity Add-on for suspension check');
+        DB::table('capacity_pools')->insert([
+            'pool_key' => 'users.addon-test.pool', 'limit_value' => 1, 'version' => 1,
+        ]);
+
+        $reservations = new CommercialCapacityReservation(new CapacityReservation);
+        $existingAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $existingAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:existing-capacity-user',
+            'request_key' => $existingAttempt->value, 'fingerprint' => hash('sha256', $existingAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        DB::table('capacity_allocations')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'pool_key' => 'users.addon-test.pool', 'subject_key' => 'organization:existing-capacity-user',
+            'attempt_id' => $existingAttempt->value, 'state' => 'consumed',
+            'expires_at' => now()->addDay(), 'created_at' => now(),
+        ]);
+        $firstAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $firstAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $firstAttempt->value, 'fingerprint' => hash('sha256', $firstAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        $allocation = $reservations->reserve(
+            $subscription, 'capacity.addon-test', 'organization:addon-test', $firstAttempt->value, 60,
+        );
+        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+
+        $addons->transition($addon, 2, CommercialAddonState::Suspended, $actor,
+            'suspend Capacity Add-on');
+        $secondAttempt = CanonicalIdentifier::generate();
+        DB::table('execution_attempts')->insert([
+            'id' => $secondAttempt->value, 'owner' => 'Commercial',
+            'operation' => 'commercial.capacity.reserve', 'context_key' => 'organization:addon-test',
+            'request_key' => $secondAttempt->value, 'fingerprint' => hash('sha256', $secondAttempt->value),
+            'request_binding' => null, 'status' => 'pending', 'created_at' => now(),
+        ]);
+        try {
+            $reservations->reserve(
+                $subscription, 'capacity.addon-test', 'organization:addon-test', $secondAttempt->value, 60,
+            );
+            self::fail('A suspended Capacity Add-on continued contributing to new reservations.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Capacity unavailable.', $exception->getMessage());
+        }
+        self::assertSame('reserved', DB::table('capacity_allocations')->where('id', $allocation)->value('state'));
+        self::assertSame(0, DB::table('capacity_allocations')->where('attempt_id', $secondAttempt->value)->count());
+        self::assertSame(2, DB::table('capacity_allocations')->where('pool_key', 'users.addon-test.pool')
+            ->whereIn('state', ['reserved', 'consumed', 'uncertain'])->count());
+    }
+
     public function test_stackable_addon_enforces_aggregate_quantity_across_overlapping_purchases(): void
     {
         [$actor, $subscription, $addons] = $this->fixtures(
