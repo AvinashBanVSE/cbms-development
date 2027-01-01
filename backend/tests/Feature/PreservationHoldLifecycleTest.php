@@ -33,6 +33,34 @@ final class PreservationHoldLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function release_without_a_configured_approval_requirement_still_requires_other_safeguards(): void
+    {
+        $evidence = $this->evidence(approvalRequired: false, approvalSatisfied: null);
+
+        $plan = PreservationHoldLifecycle::planRelease(
+            CanonicalIdentifier::generate(),
+            7,
+            PreservationHoldState::Active,
+            $evidence,
+        );
+
+        self::assertSame(PreservationHoldState::Released, $plan->to);
+    }
+
+    #[Test]
+    public function configured_approval_requirement_fails_closed_when_unresolved(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        PreservationHoldLifecycle::planRelease(
+            CanonicalIdentifier::generate(),
+            7,
+            PreservationHoldState::Active,
+            $this->evidence(approvalRequired: true, approvalSatisfied: null),
+        );
+    }
+
+    #[Test]
     public function unresolved_or_missing_release_checks_fail_closed(): void
     {
         $incomplete = [
@@ -78,6 +106,7 @@ final class PreservationHoldLifecycleTest extends TestCase
 
     private function evidence(
         ?bool $releaseAuthorityVerified = true,
+        bool $approvalRequired = true,
         ?bool $approvalSatisfied = true,
         ?bool $impactedRecordsReviewed = true,
         ?bool $overlappingHoldsReviewed = true,
@@ -85,6 +114,7 @@ final class PreservationHoldLifecycleTest extends TestCase
     ): PreservationHoldReleaseEvidence {
         return new PreservationHoldReleaseEvidence(
             $releaseAuthorityVerified,
+            $approvalRequired,
             $approvalSatisfied,
             $impactedRecordsReviewed,
             $overlappingHoldsReviewed,
