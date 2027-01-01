@@ -50,6 +50,8 @@ use App\Application\Authorization\RoleGovernance;
 use App\Application\Authorization\RoleOwner;
 use App\Application\Authorization\RoleTemplates;
 use App\Application\Authorization\TemplateSelection;
+use App\Application\BusinessIdentity\BusinessLifecycleClosureWriter;
+use App\Application\BusinessRelationships\BusinessMappingWriter;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
 use App\Application\Commercial\CommercialCatalogueDefinition;
@@ -204,6 +206,9 @@ use App\Application\Security\TotpChallengePolicyResolver;
 use App\Domain\AccountIdentity\AccountState;
 use App\Domain\AccountIdentity\AssociationAction;
 use App\Domain\BusinessIdentity\BusinessKind;
+use App\Domain\BusinessIdentity\BusinessLifecycleCascade;
+use App\Domain\BusinessIdentity\BusinessLifecycleEntityVersion;
+use App\Domain\BusinessIdentity\BusinessState;
 use App\Shared\Configuration\TypedConfiguration;
 use App\Shared\DataGovernance\ClearanceBoundary;
 use App\Shared\DataGovernance\ClearanceContext;
@@ -5609,30 +5614,44 @@ final class CentralAuthorizationTest extends TestCase implements AuthorityChange
         [, $root, $session] = $this->policyRoot();
         $owner = $this->business('organization');
         $unrelated = $this->business('organization');
+        $unit = $this->business('distributor', $owner);
         $elements = FoundationDataElements::registry();
         $writer = new SensitiveClearanceGovernance($elements);
         $authority = new AuthenticatedDataProtectionChange($this->evaluator,
             new ClearanceManagementCeilings($this->evaluator), $elements, $root, $session, self::SECRET, $this);
-        $issue = function (RoleOwner $organization) use ($writer, $authority, $root): CanonicalIdentifier {
+        $issue = function (RoleOwner $organization, RoleOwner $business) use ($writer, $authority, $root): CanonicalIdentifier {
             [$subject] = $this->account($organization);
             $grant = CanonicalIdentifier::generate();
 
             return $writer->grant($organization, new SensitiveClearanceGrant($grant->value, 'user', $subject->account->value,
-                $organization->id->value, 'normal_sessions', 'sessions.view_other', 'state', $subject->account->value,
+                $business->id->value, 'normal_sessions', 'sessions.view_other', 'state', $subject->account->value,
                 'Active', new \DateTimeImmutable('-1 minute'), null), $root->account, 'Scoped grant', $authority);
         };
-        $affected = $issue($owner);
-        $unaffected = $issue($unrelated);
-        $operation = CanonicalIdentifier::generate()->value;
-        $reconcile = fn () => ClearanceDependencyLifecycle::businessClosed($owner->id, 3, $operation);
-        $this->deny($reconcile);
-        DB::table('business_entities')->where('id', $owner->id->value)->update([
-            'state' => 'Closed', 'version' => 3, 'lifecycle_operation_id' => $operation, 'lifecycle_actor' => 'Fixture',
-            'lifecycle_reason' => 'Close exact Business', 'lifecycle_effective_at' => now(),
-        ]);
-        $reconcile();
+        $affected = $issue($owner, $unit);
+        $unaffected = $issue($unrelated, $unrelated);
+        $unitRow = DB::table('business_entities')->where('id', $unit->id->value)->first();
+        self::assertNotNull($unitRow);
+        $unitVersion = new BusinessLifecycleEntityVersion(
+            $unit->id,
+            BusinessKind::Distributor,
+            BusinessState::Active,
+            2,
+            $owner->id,
+            CanonicalIdentifier::fromString($unitRow->lifecycle_operation_id),
+        );
+        $closure = BusinessLifecycleCascade::closeUnit(
+            $unitVersion,
+            [],
+            CanonicalIdentifier::generate(),
+            'test:authorized-lifecycle-actor',
+            'Close exact Business unit',
+            null,
+            new \DateTimeImmutable,
+        );
+        DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($closure));
         self::assertDatabaseHas('sensitive_clearance_grants', ['id' => $affected->value, 'state' => 'Terminated', 'version' => 2]);
         self::assertDatabaseHas('sensitive_clearance_grants', ['id' => $unaffected->value, 'state' => 'Active', 'version' => 1]);
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $unit->id->value)->value('state'));
         DB::statement('SET CONSTRAINTS clearance_transition_history_required IMMEDIATE');
     }
 
