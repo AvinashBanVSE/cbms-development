@@ -128,7 +128,15 @@ final class MessageTemplateCataloguePersistenceTest extends TestCase implements 
     {
         $actor = CanonicalIdentifier::generate();
         $templateStore = new MessageTemplateCatalogueStore($this, $this->evidenceResolver());
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach ([
+            "line\nbreak",
+            "line\rbreak",
+            "nul\0byte",
+            "tab\tbyte",
+            "control\x01byte",
+            "delete\x7fbyte",
+            "malformed\xFFutf8",
+        ] as $reason) {
             try {
                 $templateStore->register('auth', 'credential.setup', 'Credential setup', 'Initial setup message',
                     ['purpose' => 'credential.setup'], $actor, $reason);
@@ -141,7 +149,15 @@ final class MessageTemplateCataloguePersistenceTest extends TestCase implements 
 
         $template = $this->registerTemplate($actor, 'variant reason validation parent');
         $variantStore = $this->variantStore();
-        foreach (["line\nbreak", "line\rbreak", "nul\0byte"] as $reason) {
+        foreach ([
+            "line\nbreak",
+            "line\rbreak",
+            "nul\0byte",
+            "tab\tbyte",
+            "control\x01byte",
+            "delete\x7fbyte",
+            "malformed\xFFutf8",
+        ] as $reason) {
             try {
                 $variantStore->createDraft($template, 'email', 'en', ['purpose' => 'account.security'],
                     'account.security', 1, 'Hello {{account.name}}', $actor, $reason);
