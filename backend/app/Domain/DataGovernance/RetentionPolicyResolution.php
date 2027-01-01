@@ -42,9 +42,14 @@ final readonly class RetentionPolicyResolution
             if (! $definition instanceof RetentionPolicyDefinition) {
                 throw new InvalidArgumentException('Retention policy resolution is unavailable.');
             }
-            $verified[] = $definition;
+            $key = $definition->logicalKey();
+            if (isset($verified[$key])) {
+                return self::conflict();
+            }
+            $verified[$key] = $definition;
         }
+        ksort($verified, SORT_STRING);
 
-        return new self(RetentionPolicyResolutionOutcome::Resolved, $verified);
+        return new self(RetentionPolicyResolutionOutcome::Resolved, array_values($verified));
     }
 }

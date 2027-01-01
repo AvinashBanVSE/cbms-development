@@ -11,6 +11,8 @@ namespace App\Domain\DataGovernance;
 final readonly class RetentionEvaluationEvidence
 {
     public function __construct(
+        public string $contextReference,
+        public string $recordTypeId,
         public ?bool $policyResolved,
         public ?bool $policyConflict,
         public ?PreservationHoldCoverage $holdCoverage,
@@ -20,4 +22,10 @@ final readonly class RetentionEvaluationEvidence
         public ?bool $purposeEnded,
         public ?bool $dependenciesResolved,
     ) {}
+
+    public function appliesTo(string $contextReference, string $recordTypeId): bool
+    {
+        return $this->contextReference === $contextReference
+            && $this->recordTypeId === $recordTypeId;
+    }
 }

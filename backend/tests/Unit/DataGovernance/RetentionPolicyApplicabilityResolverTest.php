@@ -9,6 +9,7 @@ use App\Domain\DataGovernance\RetentionMode;
 use App\Domain\DataGovernance\RetentionPeriod;
 use App\Domain\DataGovernance\RetentionPolicyApplicabilityResolver;
 use App\Domain\DataGovernance\RetentionPolicyDefinition;
+use App\Domain\DataGovernance\RetentionPolicyResolution;
 use App\Domain\DataGovernance\RetentionPolicyResolutionOutcome;
 use App\Domain\DataGovernance\RetentionTimeUnit;
 use App\Shared\Identity\CanonicalIdentifier;
@@ -57,6 +58,22 @@ final class RetentionPolicyApplicabilityResolverTest extends TestCase
 
         self::assertSame(RetentionPolicyResolutionOutcome::PolicyConflict, $resolution->outcome);
         self::assertSame([], $resolution->definitions);
+    }
+
+    public function test_public_resolution_factory_sorts_independent_definitions_and_detects_duplicate_keys(): void
+    {
+        $second = $this->definition('foundation', 'security_events', 'context:foundation', ['security.events']);
+        $first = $this->definition('legal', 'audit_events', 'context:foundation', ['security.events']);
+        $resolution = RetentionPolicyResolution::resolved([$second, $first]);
+
+        self::assertSame(['foundation:security_events', 'legal:audit_events'], array_map(
+            static fn (RetentionPolicyDefinition $definition): string => $definition->logicalKey(),
+            $resolution->definitions,
+        ));
+
+        $duplicate = RetentionPolicyResolution::resolved([$first, $first]);
+        self::assertSame(RetentionPolicyResolutionOutcome::PolicyConflict, $duplicate->outcome);
+        self::assertSame([], $duplicate->definitions);
     }
 
     public function test_missing_or_malformed_inventory_remains_non_destructive(): void

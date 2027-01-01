@@ -155,6 +155,40 @@ final class ArchiveManifestTest extends TestCase
         }
     }
 
+    public function test_manifest_and_dependency_inventories_require_canonical_lists(): void
+    {
+        $segment = $this->segment();
+        $base = [
+            CanonicalIdentifier::generate(), CanonicalIdentifier::generate(), 'business', 'organization',
+            new DateTimeImmutable('2026-01-01T00:00:00Z'), new DateTimeImmutable('2026-01-02T00:00:00Z'),
+            'json_v1', 'adapter_v1', 'key:archive:v1',
+        ];
+
+        foreach ([
+            [...$base, ['segment' => $segment], []],
+            [...$base, [$segment], ['hold' => 'hold:hold-1']],
+        ] as $arguments) {
+            try {
+                new ArchiveManifest(...$arguments);
+                self::fail('An associative archive inventory was accepted.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Archive manifest unavailable.', $exception->getMessage());
+            }
+        }
+
+        try {
+            new ArchiveManifestSegment(
+                'segment:dependencies', ObjectStorageReference::fromStrings('archive', 'object-1'), 1,
+                'business_records', 'schema_v1', 1, 4, hash('sha256', 'archive-data'),
+                ObjectStorageLogicalReference::fromStrings('business', 'records-1'),
+                ['dependency' => 'source:record-set-1'],
+            );
+            self::fail('An associative dependency inventory was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Archive manifest dependency unavailable.', $exception->getMessage());
+        }
+    }
+
     private function manifest(string $logicalId = 'business:records-1'): ArchiveManifest
     {
         [$scope, $stableId] = explode(':', $logicalId, 2);

@@ -33,6 +33,9 @@ final readonly class ArchiveManifestSegment
             throw new InvalidArgumentException('Archive manifest segment unavailable.');
         }
 
+        if (! array_is_list($dependencyReferences)) {
+            throw new InvalidArgumentException('Archive manifest dependency unavailable.');
+        }
         foreach ($dependencyReferences as $reference) {
             if (! is_string($reference) || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
                 throw new InvalidArgumentException('Archive manifest dependency unavailable.');
