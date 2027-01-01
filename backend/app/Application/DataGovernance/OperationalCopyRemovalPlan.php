@@ -26,11 +26,28 @@ final readonly class OperationalCopyRemovalPlan
         public ?string $retentionPolicyCode,
         public string $disposalEvidenceFingerprint,
         public string $mandatoryAuditEvidenceReference,
+        /** @var list<string> */
+        public array $revalidationEvidenceReferences,
         public DateTimeImmutable $sourceCutoff,
         public bool $closureRelated,
         public ?string $offboardingWindowFingerprint,
     ) {
         if (preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $mandatoryAuditEvidenceReference) !== 1) {
+            throw new InvalidArgumentException('Operational copy removal plan is unavailable.');
+        }
+        if (! array_is_list($revalidationEvidenceReferences) || $revalidationEvidenceReferences === []) {
+            throw new InvalidArgumentException('Operational copy removal plan is unavailable.');
+        }
+        foreach ($revalidationEvidenceReferences as $reference) {
+            if (! is_string($reference)
+                || preg_match('/^[a-z][a-z0-9_.-]{1,99}:[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $reference) !== 1) {
+                throw new InvalidArgumentException('Operational copy removal plan is unavailable.');
+            }
+        }
+        $sortedReferences = $revalidationEvidenceReferences;
+        sort($sortedReferences, SORT_STRING);
+        if ($sortedReferences !== $revalidationEvidenceReferences
+            || count(array_unique($revalidationEvidenceReferences)) !== count($revalidationEvidenceReferences)) {
             throw new InvalidArgumentException('Operational copy removal plan is unavailable.');
         }
     }

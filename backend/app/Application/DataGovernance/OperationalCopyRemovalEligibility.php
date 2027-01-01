@@ -95,6 +95,7 @@ final class OperationalCopyRemovalEligibility
             $purpose->policyCode,
             $disposalEvidenceFingerprint,
             $evidence->mandatoryAuditEvidenceReference,
+            $evidence->revalidationEvidenceReferences,
             $archive->sourceCutoff,
             $closureRelated,
             $offboardingDownloadWindow?->fingerprint(),

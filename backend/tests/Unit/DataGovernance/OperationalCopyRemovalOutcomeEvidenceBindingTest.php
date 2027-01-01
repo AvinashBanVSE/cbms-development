@@ -26,6 +26,9 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches($work, $plan, $this->outcome($plan));
         self::assertSame($plan->operationId, $work->logicalOperationId);
         self::assertContains($plan->mandatoryAuditEvidenceReference, $work->versionReferences);
+        foreach ($plan->revalidationEvidenceReferences as $reference) {
+            self::assertContains($reference, $work->versionReferences);
+        }
     }
 
     public function test_closure_removal_outcome_requires_the_exact_offboarding_window_reference(): void
@@ -44,6 +47,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             $basePlan->retentionPolicyCode,
             $basePlan->disposalEvidenceFingerprint,
             $basePlan->mandatoryAuditEvidenceReference,
+            $basePlan->revalidationEvidenceReferences,
             $basePlan->sourceCutoff,
             true,
             $windowFingerprint,
@@ -88,6 +92,32 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
         }
+
+        $missingRevalidationReference = $plan->revalidationEvidenceReferences[0];
+        $withoutRevalidationEvidence = new ControlledGovernanceWork(
+            $work->workId,
+            $work->logicalOperationId,
+            $work->kind,
+            $work->sourceScope,
+            $work->targetScope,
+            $work->selectionFingerprint,
+            $work->authorityEvidenceReference,
+            array_values(array_filter(
+                $work->versionReferences,
+                static fn (mixed $reference): bool => $reference !== $missingRevalidationReference,
+            )),
+            $work->sourceCutoff,
+            $work->dueAt,
+            $work->expiresAt,
+        );
+        try {
+            OperationalCopyRemovalOutcomeEvidenceBinding::assertMatches(
+                $withoutRevalidationEvidence, $plan, $this->outcome($plan),
+            );
+            self::fail('Removal work without a revalidation evidence reference was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Operational copy removal outcome does not match registered work.', $exception->getMessage());
+        }
     }
 
     public function test_changed_selection_or_unconfirmed_removal_cannot_complete_work(): void
@@ -102,6 +132,12 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             ['retentionPolicyCode' => 'retention.other'],
             ['disposalEvidenceFingerprint' => str_repeat('d', 64)],
             ['mandatoryAuditEvidenceReference' => 'audit:tampered-copy-removal'],
+            ['revalidatedEvidenceReferences' => [
+                'authority:copy-removal-1',
+                'evidence:dependencies-other',
+                'evidence:preservation-1',
+                'policy-version:1',
+            ]],
             ['revalidatedTargetVersion' => $plan->expectedTargetVersion + 1],
             ['currentAuthorityVerified' => false],
             ['targetVersionCurrent' => null],
@@ -195,6 +231,12 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             'retention.business',
             str_repeat('c', 64),
             'audit:copy-removal-1',
+            [
+                'authority:copy-removal-1',
+                'evidence:dependencies-1',
+                'evidence:preservation-1',
+                'policy-version:1',
+            ],
             new DateTimeImmutable('2026-01-01T00:00:00Z'),
             false,
             null,
@@ -220,6 +262,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBindingTest extends TestCase
             'retentionPolicyCode' => $plan->retentionPolicyCode,
             'disposalEvidenceFingerprint' => $plan->disposalEvidenceFingerprint,
             'mandatoryAuditEvidenceReference' => $plan->mandatoryAuditEvidenceReference,
+            'revalidatedEvidenceReferences' => $plan->revalidationEvidenceReferences,
             'revalidatedTargetVersion' => $plan->expectedTargetVersion,
             'currentAuthorityVerified' => true,
             'targetVersionCurrent' => true,
