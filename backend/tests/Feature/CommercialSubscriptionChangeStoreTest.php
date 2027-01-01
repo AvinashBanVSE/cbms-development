@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use App\Application\Authorization\AuthorityChangeGuard;
 use App\Application\Commercial\CommercialAccountDefinition;
 use App\Application\Commercial\CommercialAccountStore;
+use App\Application\Commercial\CommercialAddonState;
+use App\Application\Commercial\CommercialAddonType;
 use App\Application\Commercial\CommercialCatalogueDefinition;
 use App\Application\Commercial\CommercialCatalogueDefinitionStore;
 use App\Application\Commercial\CommercialCatalogueRecordState;
@@ -15,6 +17,8 @@ use App\Application\Commercial\CommercialCatalogueVersionState;
 use App\Application\Commercial\CommercialEventContracts;
 use App\Application\Commercial\CommercialOrderExecutionEvidence;
 use App\Application\Commercial\CommercialOrderStore;
+use App\Application\Commercial\CommercialPurchasedAddonDefinition;
+use App\Application\Commercial\CommercialPurchasedAddonStore;
 use App\Application\Commercial\CommercialSubscriptionChangeDefinition;
 use App\Application\Commercial\CommercialSubscriptionChangeStore;
 use App\Application\Commercial\CommercialSubscriptionChangeType;
@@ -194,6 +198,80 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
                 $exception->getMessage());
         }
 
+        self::assertSame('pending', $orders->snapshot($order)['state']);
+        self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
+        self::assertSame(0, DB::table('commercial_subscriptions')
+            ->where('replaces_subscription_id', $subscription->value)->count());
+    }
+
+    public function test_immediate_upgrade_rejects_an_active_addon_incompatible_with_the_target_product(): void
+    {
+        $this->travelTo(new DateTimeImmutable('2028-07-01T00:00:00Z'));
+        [$actor, $subscription] = $this->activeSubscription(allowFeatureAddon: true);
+        $catalogue = new CommercialCatalogueDefinitionStore($this);
+        $entitlement = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::Entitlement, 'feature.change-test', 1,
+            ['value_type' => 'boolean', 'unit' => 'enabled', 'context' => 'customer', 'composition' => 'boolean'],
+        ), $actor, 'register upgrade Add-on entitlement');
+        $catalogue->transitionVersion($entitlement, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish upgrade Add-on entitlement');
+        $addonVersion = $catalogue->registerDraft(new CommercialCatalogueDefinition(
+            CommercialCatalogueRecordType::AddonType, 'addon.feature.change-test', 1,
+            ['addon_type' => 'feature', 'eligible_families' => ['customer'],
+                'compatible_products' => [['product_reference' => 'customer.base', 'product_version' => 1]],
+                'entitlement_bindings' => [['entitlement_reference' => 'feature.change-test', 'entitlement_version' => 1]],
+                'capacity_bindings' => [], 'independent_service_eligible' => false,
+                'minimum_quantity' => 1, 'maximum_quantity' => 1, 'stackable' => false],
+        ), $actor, 'register base-only feature Add-on');
+        $catalogue->transitionVersion($addonVersion, 1, CommercialCatalogueVersionState::Published,
+            $actor, 'publish base-only feature Add-on');
+        $addonCatalogueId = DB::table('commercial_catalogues')->where('stable_reference', 'addon.feature.change-test')
+            ->value('id');
+        self::assertIsString($addonCatalogueId);
+        $catalogue->transitionCatalogue(CanonicalIdentifier::fromString($addonCatalogueId),
+            CommercialCatalogueRecordState::Active, $actor, 'activate base-only feature Add-on');
+
+        $addons = new CommercialPurchasedAddonStore($this);
+        $addon = $addons->createPending(new CommercialPurchasedAddonDefinition(
+            CommercialAddonType::Feature, 'organization:customer-1', 'commercial-account:customer-1',
+            'addon.feature.change-test', 1, 'addon:upgrade-incompatible:1', $subscription, null,
+            ['terms_reference' => 'accepted.feature-addon.change-test'],
+            new DateTimeImmutable('2028-01-01T00:00:00Z'), new DateTimeImmutable('2028-12-31T00:00:00Z'),
+        ), $actor, 'create base-only feature Add-on');
+        $addons->transition($addon, 1, CommercialAddonState::Active,
+            $actor, 'activate base-only feature Add-on');
+
+        $orders = new CommercialOrderStore($this,
+            activationVerifier: new AcceptingCommercialSubscriptionActivationEvidenceVerifier);
+        $changes = new CommercialSubscriptionChangeStore($orders);
+        $order = $changes->createDraft(new CommercialSubscriptionChangeDefinition(
+            $subscription, CommercialSubscriptionChangeType::Upgrade,
+            ['product_reference' => 'customer.pro', 'product_version' => 2],
+            null, null, 'subscription-change:upgrade-incompatible-addon-1',
+            $this->replacementFor($subscription, 'customer.pro', 2,
+                new DateTimeImmutable('2028-07-01T00:00:00Z')),
+            [],
+        ), $actor, 'create upgrade with incompatible Add-on');
+        $orders->submit($order, 1, $actor, 'submit upgrade with incompatible Add-on');
+        $fingerprint = $orders->snapshot($order)['accepted_terms_fingerprint'];
+        self::assertIsString($fingerprint);
+
+        try {
+            $orders->complete($order, 2, new CommercialOrderExecutionEvidence(
+                'subscription.upgrade', $fingerprint, 'result:upgrade-incompatible-addon',
+                'condition:accepted-payment', 'evidence:upgrade-incompatible-addon',
+            ), $actor, 'reject upgrade until Add-on is resolved');
+            self::fail('Immediate upgrade silently carried an incompatible active Add-on.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame(
+                'Existing purchased add-on requires explicit resolution before base subscription renewal.',
+                $exception->getMessage(),
+            );
+        }
+
+        self::assertSame(CommercialAddonType::Feature->value,
+            DB::table('commercial_purchased_addons')->where('id', $addon->value)->value('addon_type'));
+        self::assertSame('active', DB::table('commercial_purchased_addons')->where('id', $addon->value)->value('state'));
         self::assertSame('pending', $orders->snapshot($order)['state']);
         self::assertSame('active', DB::table('commercial_subscriptions')->where('id', $subscription->value)->value('state'));
         self::assertSame(0, DB::table('commercial_subscriptions')
@@ -741,14 +819,15 @@ final class CommercialSubscriptionChangeStoreTest extends TestCase implements Au
 
     /** @return array{CanonicalIdentifier,CanonicalIdentifier} */
     private function activeSubscription(string $accountReference = 'commercial-account:customer-1',
-        string $subjectReference = 'organization:customer-1'): array
+        string $subjectReference = 'organization:customer-1', bool $allowFeatureAddon = false): array
     {
         $actor = CanonicalIdentifier::generate();
         $catalogue = new CommercialCatalogueDefinitionStore($this);
         $version = $catalogue->registerDraft(new CommercialCatalogueDefinition(
             CommercialCatalogueRecordType::Product, 'customer.base', 1,
             ['family' => 'customer', 'module_references' => [], 'entitlement_references' => [],
-                'capacity_references' => [], 'compatibility_references' => [], 'allowed_addon_types' => [],
+                'capacity_references' => [], 'compatibility_references' => [],
+                'allowed_addon_types' => $allowFeatureAddon ? ['feature'] : [],
                 'restriction_references' => [], 'override_references' => []],
         ), $actor, 'register change test product');
         $catalogue->transitionVersion($version, 1, CommercialCatalogueVersionState::Published, $actor,
