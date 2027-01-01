@@ -42,6 +42,29 @@ final readonly class BackupRecoveryOperationalPlanMetadata
         }
     }
 
+    public function appliesTo(string $scopeReference, string $objectivesEvidenceReference): bool
+    {
+        return $this->scopeReference === $scopeReference
+            && $this->objectivesEvidenceReference === $objectivesEvidenceReference;
+    }
+
+    public function fingerprint(): string
+    {
+        return hash('sha256', json_encode([
+            $this->planId->value,
+            $this->scopeReference,
+            $this->objectivesEvidenceReference,
+            $this->accountableRoleReference,
+            $this->incidentHandlingReference,
+            $this->escalationReference,
+            $this->recoveryPriorityReference,
+            $this->externalDependencyReferences,
+            $this->safeSequenceReferences,
+            $this->verifiedRunbookReference,
+            $this->actualTestEvidenceReferences,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
     private static function isSafeRequiredReference(string $reference): bool
     {
         return trim($reference) !== '' && preg_match('/\p{Cc}/u', $reference) === 0;
