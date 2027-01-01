@@ -13,6 +13,46 @@ use InvalidArgumentException;
 /** Calculates an evaluation deadline; it never schedules or executes retention work. */
 final class RetentionDeadlineCalculator
 {
+    public static function forPolicyVersionFromInstant(
+        RetentionPolicyDefinition $definition,
+        string $policyVersionReference,
+        RetentionPolicyBoundary $boundary,
+        DateTimeInterface $anchor,
+    ): RetentionDeadline {
+        $period = self::policyPeriod($definition, $policyVersionReference, $boundary);
+        $anchorAtUtc = DateTimeImmutable::createFromInterface($anchor)->setTimezone(new DateTimeZone('UTC'));
+
+        return new RetentionDeadline(
+            $definition->definitionId,
+            $definition->logicalKey(),
+            $policyVersionReference,
+            $boundary,
+            $anchorAtUtc,
+            $period,
+            self::fromInstant($anchorAtUtc, $period),
+        );
+    }
+
+    public static function forPolicyVersionFromBusinessDate(
+        RetentionPolicyDefinition $definition,
+        string $policyVersionReference,
+        RetentionPolicyBoundary $boundary,
+        string $anchorDate,
+    ): RetentionDeadline {
+        $period = self::policyPeriod($definition, $policyVersionReference, $boundary);
+        $anchorAtUtc = self::businessDateAnchor($anchorDate)->setTimezone(new DateTimeZone('UTC'));
+
+        return new RetentionDeadline(
+            $definition->definitionId,
+            $definition->logicalKey(),
+            $policyVersionReference,
+            $boundary,
+            $anchorAtUtc,
+            $period,
+            self::fromBusinessDate($anchorDate, $period),
+        );
+    }
+
     public static function fromInstant(DateTimeInterface $anchor, RetentionPeriod $period): DateTimeImmutable
     {
         $utc = DateTimeImmutable::createFromInterface($anchor)->setTimezone(new DateTimeZone('UTC'));
@@ -29,14 +69,7 @@ final class RetentionDeadlineCalculator
     /** Date-only anchors are interpreted at the start of that Asia/Kolkata calendar date. */
     public static function fromBusinessDate(string $anchorDate, RetentionPeriod $period): DateTimeImmutable
     {
-        $timezone = new DateTimeZone(CanonicalTime::DISPLAY_TIME_ZONE);
-        $anchor = DateTimeImmutable::createFromFormat('!Y-m-d', $anchorDate, $timezone);
-        $parseErrors = DateTimeImmutable::getLastErrors();
-        if ($anchor === false
-            || ($parseErrors !== false && ($parseErrors['warning_count'] > 0 || $parseErrors['error_count'] > 0))
-            || $anchor->format('Y-m-d') !== $anchorDate) {
-            throw new InvalidArgumentException('Retention date-only anchor is unavailable.');
-        }
+        $anchor = self::businessDateAnchor($anchorDate);
 
         return match ($period->unit) {
             RetentionTimeUnit::ElapsedDays => $anchor->setTimezone(new DateTimeZone('UTC'))
@@ -46,6 +79,44 @@ final class RetentionDeadlineCalculator
             RetentionTimeUnit::CalendarYears => self::addCalendarYears($anchor, $period->amount)
                 ->setTimezone(new DateTimeZone('UTC')),
         };
+    }
+
+    private static function businessDateAnchor(string $anchorDate): DateTimeImmutable
+    {
+        $anchor = DateTimeImmutable::createFromFormat(
+            '!Y-m-d', $anchorDate, new DateTimeZone(CanonicalTime::DISPLAY_TIME_ZONE),
+        );
+        $parseErrors = DateTimeImmutable::getLastErrors();
+        if ($anchor === false
+            || ($parseErrors !== false && ($parseErrors['warning_count'] > 0 || $parseErrors['error_count'] > 0))
+            || $anchor->format('Y-m-d') !== $anchorDate) {
+            throw new InvalidArgumentException('Retention date-only anchor is unavailable.');
+        }
+
+        return $anchor;
+    }
+
+    private static function policyPeriod(
+        RetentionPolicyDefinition $definition,
+        string $policyVersionReference,
+        RetentionPolicyBoundary $boundary,
+    ): RetentionPeriod {
+        if (! in_array($policyVersionReference, $definition->versionReferences, true)) {
+            throw new InvalidArgumentException('Retention deadline policy version is unavailable.');
+        }
+
+        $period = match ($boundary) {
+            RetentionPolicyBoundary::MinimumPreservation => $definition->minimumPreservation,
+            RetentionPolicyBoundary::MaximumRetention => $definition->maximumRetention,
+            RetentionPolicyBoundary::OperationalAvailability => $definition->operationalAvailability,
+            RetentionPolicyBoundary::ExportAvailability => $definition->exportAvailability,
+            RetentionPolicyBoundary::ReviewInterval => $definition->reviewInterval,
+        };
+        if ($period === null) {
+            throw new InvalidArgumentException('Retention deadline boundary is unavailable.');
+        }
+
+        return $period;
     }
 
     private static function addCalendarMonths(DateTimeImmutable $anchor, int $months): DateTimeImmutable
