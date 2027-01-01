@@ -121,7 +121,13 @@ final class BackupRecoveryManifestTest extends TestCase
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', ' ']],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 'base:1']],
             ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1', 2]],
-            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1' => 'increment:2']]] as [$scope, $format, $key, $digest, $location, $hold, $dependencies]) {
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1' => 'increment:2']],
+            ["scope:\napplication", 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ['base:1']],
+            ['scope', 'format:v2', "key:\0v2", 'digest', 'location', 'evidence', ['base:1']],
+            ['scope', 'format:v2', 'key:v2', "digest:\xFF", 'location', 'evidence', ['base:1']],
+            ['scope', 'format:v2', 'key:v2', 'digest', "location:\x7F", 'evidence', ['base:1']],
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', "evidence:\nref", ['base:1']],
+            ['scope', 'format:v2', 'key:v2', 'digest', 'location', 'evidence', ["base:\n1"]]] as [$scope, $format, $key, $digest, $location, $hold, $dependencies]) {
             try {
                 new BackupRecoveryManifest(
                     CanonicalIdentifier::generate(), $scope, new DateTimeImmutable('2026-01-01T00:00:00Z'),
