@@ -123,6 +123,28 @@ final class AuthorizationFoundationTest extends TestCase implements DataProtecti
         }
     }
 
+    public function test_device_operations_are_sensitive_centrally_registered_and_not_auto_granted(): void
+    {
+        $registry = new OperationRegistry(new TypedConfiguration);
+        $this->catalogue->synchronizeFoundation($registry);
+        $keys = FoundationAuthorization::DEVICE_OPERATIONS;
+        self::assertSame(['devices.view', 'devices.activate', 'devices.replace', 'devices.revoke'], $keys);
+        $permissionIds = $this->catalogue->permissionIds($keys);
+        self::assertCount(count($keys), $permissionIds);
+
+        foreach ($keys as $key) {
+            foreach (['main', 'provider', 'organization', 'unit'] as $context) {
+                $operation = $registry->get($key, $context);
+                self::assertSame('Security', $operation->owner);
+                self::assertSame('Master §15.11.6; Group 04 SES.R007, SES.R021', $operation->source);
+            }
+            self::assertNotContains($key, FoundationAuthorization::profile('provider')['permissions']);
+            self::assertNotContains($key, FoundationAuthorization::profile('organization')['permissions']);
+        }
+        self::assertSame(0, DB::table('authorization_direct_grants')->whereIn('permission_id', $permissionIds)->count());
+        self::assertSame(0, DB::table('authorization_delegation_eligibility')->whereIn('permission_id', $permissionIds)->count());
+    }
+
     public function test_group_twelve_channel_catalogue_bindings_are_main_only_sensitive_and_not_auto_granted(): void
     {
         $registry = new OperationRegistry(new TypedConfiguration);

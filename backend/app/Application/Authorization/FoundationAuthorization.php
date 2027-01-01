@@ -24,6 +24,9 @@ final class FoundationAuthorization
         'assignments.grant', 'assignments.revoke', 'templates.create', 'templates.from_role', 'roles.create_with_template',
         'templates.revise', 'templates.archive', 'templates.prefer'];
 
+    /** @var list<string> Device controls require central Permission and exact Scope evaluation. */
+    public const DEVICE_OPERATIONS = ['devices.view', 'devices.activate', 'devices.replace', 'devices.revoke'];
+
     /** @var list<string> */
     private const MANAGEMENT = ['accounts.create', 'accounts.lifecycle', ...self::ROLE_OPERATIONS, 'scopes.assign',
         'configuration.update', 'approvals.configure'];
@@ -82,6 +85,10 @@ final class FoundationAuthorization
         foreach (['sessions.view_other', 'sessions.revoke_other', 'sessions.bulk_revoke',
             'security_history.view_other', 'security_history.export_other'] as $key) {
             $permissions[] = self::permission($operations, $key, 'Sensitive', $all, 'Group 04 §8.16');
+        }
+        foreach (self::DEVICE_OPERATIONS as $key) {
+            $permissions[] = self::permission($operations, $key, 'Sensitive', $all,
+                'Master §15.11.6; Group 04 SES.R007, SES.R021', 'Security');
         }
         foreach (SessionAdministrationOperation::cases() as $operation) {
             $permissions[] = self::permission($operations, $operation->reviewPermission(), 'Sensitive', $all,
