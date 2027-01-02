@@ -51,7 +51,7 @@ final readonly class AuthorizedSupportEscalationOperations
             $fingerprint, $actor->value,
             function (string $attempt) use (
                 $escalation, $escalationReference, $sourceTicket, $purpose, $senderReference,
-                $receivingDeskReference, $authorizedPayload, $idempotencyKey, $actor, $reason,
+                $receivingDeskReference, $authorizedPayload, $payloadFingerprint, $idempotencyKey, $actor, $reason,
             ): ExecutionOutcome {
                 SecurityChangeFence::acquire();
                 $ticketSnapshot = $this->tickets->snapshot($sourceTicket);
@@ -122,7 +122,11 @@ final readonly class AuthorizedSupportEscalationOperations
                 if (($before['revision'] ?? null) !== $expectedRevision) {
                     throw new InvalidArgumentException('Support escalation is unavailable or stale.');
                 }
-                $ticketSnapshot = $this->tickets->snapshot(CanonicalIdentifier::fromString($before['source_ticket_id']));
+                $sourceTicketId = $before['source_ticket_id'] ?? null;
+                if (! is_string($sourceTicketId)) {
+                    throw new InvalidArgumentException('Support escalation is unavailable or stale.');
+                }
+                $ticketSnapshot = $this->tickets->snapshot(CanonicalIdentifier::fromString($sourceTicketId));
                 $boundBefore = [...$before, 'source_ticket_context' => $ticketSnapshot];
                 $this->authority->verify('support_escalations.transition', $actor, $boundBefore, [
                     ...$boundBefore, 'state' => $next->value, 'revision' => $expectedRevision + 1,
