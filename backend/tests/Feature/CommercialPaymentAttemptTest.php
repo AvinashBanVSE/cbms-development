@@ -30,6 +30,7 @@ use App\Application\Commercial\DatabaseCommercialPaymentExecutionAdmission;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use DateTimeImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -57,6 +58,95 @@ final class CommercialPaymentAttemptTest extends TestCase implements AuthorityCh
             } catch (InvalidArgumentException $exception) {
                 self::assertSame('Commercial payment reason is unavailable.', $exception->getMessage());
             }
+        }
+    }
+
+    public function test_attempt_history_identity_rejects_duplicates_and_allows_distinct_revisions(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:history-identity-attempt',
+        ), $actor, 'prepare attempt history identity check');
+
+        DB::table('commercial_payment_attempt_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'attempt_id' => $attempt->value,
+            'revision' => 2,
+            'state' => 'processing',
+            'actor_reference' => $actor->value,
+            'reason' => 'record distinct attempt history revision',
+            'snapshot' => json_encode(['state' => 'processing', 'revision' => 2], JSON_THROW_ON_ERROR),
+            'recorded_at' => now(),
+        ]);
+
+        self::assertDatabaseHas('commercial_payment_attempt_history', [
+            'attempt_id' => $attempt->value,
+            'revision' => 2,
+        ]);
+
+        try {
+            DB::table('commercial_payment_attempt_history')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'attempt_id' => $attempt->value,
+                'revision' => 1,
+                'state' => 'initiated',
+                'actor_reference' => $actor->value,
+                'reason' => 'reject duplicate attempt history revision',
+                'snapshot' => json_encode(['state' => 'initiated', 'revision' => 1], JSON_THROW_ON_ERROR),
+                'recorded_at' => now(),
+            ]);
+            self::fail('Duplicate revision accepted.');
+        } catch (QueryException $exception) {
+            self::assertSame('23505', (string) $exception->getCode());
+            self::assertStringContainsString('"commercial_payment_history_identity"', $exception->getMessage());
+        }
+    }
+
+    public function test_payment_history_identity_rejects_duplicates_and_allows_distinct_revisions(): void
+    {
+        [$actor, $invoice] = $this->fixtures();
+        $attempts = new CommercialPaymentAttemptStore($this, new AcceptingCommercialPaymentOutcomeEvidenceVerifier);
+        $attempt = $attempts->initiate(new CommercialPaymentAttemptDefinition(
+            'main-portal:direct', $invoice, 'method:manual', 1500, 'INR', 'payment:history-identity-payment',
+        ), $actor, 'prepare payment history identity check');
+        $attempts->recordOutcome($attempt, 1, new CommercialPaymentOutcomeEvidence(
+            CommercialPaymentAttemptState::Successful, 'provider:history-identity', 1500, 'INR', 'evidence:history-identity',
+        ), $actor, 'record payment history identity outcome');
+        $payment = DB::table('commercial_payments')->where('payment_attempt_id', $attempt->value)->first();
+        self::assertNotNull($payment);
+
+        DB::table('commercial_payment_history')->insert([
+            'id' => CanonicalIdentifier::generate()->value,
+            'payment_id' => $payment->id,
+            'revision' => 2,
+            'state' => 'reversed_refunded',
+            'actor_reference' => $actor->value,
+            'reason' => 'record distinct payment history revision',
+            'snapshot' => json_encode(['state' => 'reversed_refunded', 'revision' => 2], JSON_THROW_ON_ERROR),
+            'recorded_at' => now(),
+        ]);
+
+        self::assertDatabaseHas('commercial_payment_history', [
+            'payment_id' => $payment->id,
+            'revision' => 2,
+        ]);
+
+        try {
+            DB::table('commercial_payment_history')->insert([
+                'id' => CanonicalIdentifier::generate()->value,
+                'payment_id' => $payment->id,
+                'revision' => 1,
+                'state' => 'successful',
+                'actor_reference' => $actor->value,
+                'reason' => 'reject duplicate payment history revision',
+                'snapshot' => json_encode(['state' => 'successful', 'revision' => 1], JSON_THROW_ON_ERROR),
+                'recorded_at' => now(),
+            ]);
+            self::fail('Duplicate revision accepted.');
+        } catch (QueryException $exception) {
+            self::assertSame('23505', (string) $exception->getCode());
+            self::assertStringContainsString('"commercial_payment_lifecycle_history_identity"', $exception->getMessage());
         }
     }
 

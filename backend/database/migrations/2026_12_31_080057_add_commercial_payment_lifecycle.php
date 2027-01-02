@@ -24,7 +24,7 @@ CREATE TABLE commercial_payment_history (
     reason varchar(500) NOT NULL,
     snapshot jsonb NOT NULL,
     recorded_at timestamptz(6) NOT NULL,
-    CONSTRAINT commercial_payment_history_identity UNIQUE (payment_id, revision),
+    CONSTRAINT commercial_payment_lifecycle_history_identity UNIQUE (payment_id, revision),
     CONSTRAINT commercial_payment_history_shape CHECK (
         revision > 0 AND state IN ('successful', 'reversed_refunded') AND
         jsonb_typeof(snapshot) = 'object' AND length(btrim(actor_reference)) > 0 AND length(btrim(reason)) > 0
@@ -52,17 +52,17 @@ END $$;
 CREATE TRIGGER commercial_payment_transition_guard
     BEFORE UPDATE ON commercial_payments
     FOR EACH ROW EXECUTE FUNCTION cbms_commercial_payment_transition_guard();
-CREATE FUNCTION cbms_commercial_payment_history_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION cbms_commercial_payment_lifecycle_history_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP <> 'INSERT' THEN RAISE EXCEPTION 'Commercial payment history is append only'; END IF;
     RETURN NEW;
 END $$;
 CREATE TRIGGER commercial_payment_history_immutable
     BEFORE UPDATE OR DELETE ON commercial_payment_history
-    FOR EACH ROW EXECUTE FUNCTION cbms_commercial_payment_history_guard();
+    FOR EACH ROW EXECUTE FUNCTION cbms_commercial_payment_lifecycle_history_guard();
 CREATE TRIGGER commercial_payment_history_no_truncate
     BEFORE TRUNCATE ON commercial_payment_history
-    FOR EACH STATEMENT EXECUTE FUNCTION cbms_commercial_payment_history_guard();
+    FOR EACH STATEMENT EXECUTE FUNCTION cbms_commercial_payment_lifecycle_history_guard();
 ALTER TABLE commercial_payment_history ENABLE ROW LEVEL SECURITY;
 SQL);
 
@@ -150,7 +150,7 @@ SQL);
         DB::unprepared(<<<'SQL'
 DROP TRIGGER IF EXISTS commercial_payment_history_no_truncate ON commercial_payment_history;
 DROP TRIGGER IF EXISTS commercial_payment_history_immutable ON commercial_payment_history;
-DROP FUNCTION IF EXISTS cbms_commercial_payment_history_guard();
+DROP FUNCTION IF EXISTS cbms_commercial_payment_lifecycle_history_guard();
 DROP TRIGGER IF EXISTS commercial_payment_transition_guard ON commercial_payments;
 DROP TRIGGER IF EXISTS commercial_payment_history_current_guard ON commercial_payments;
 DROP FUNCTION IF EXISTS cbms_commercial_payment_transition_guard();
