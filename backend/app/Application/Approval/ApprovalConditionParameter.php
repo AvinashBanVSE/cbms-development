@@ -17,11 +17,7 @@ final readonly class ApprovalConditionParameter
         public array $operators,
         public array $enumValues = [],
     ) {
-        if (! array_is_list($operators) || $operators === []
-            || array_filter($operators, static fn (mixed $operator): bool => ! $operator instanceof ApprovalConditionOperator) !== []
-            || count(array_unique($operators, SORT_REGULAR)) !== count($operators)
-            || ! array_is_list($enumValues)
-            || array_filter($enumValues, static fn (mixed $value): bool => ! is_string($value)) !== []) {
+        if (! self::validOperators($operators) || ! self::validEnumValues($enumValues)) {
             throw new InvalidArgumentException('Invalid registered approval condition parameter.');
         }
         foreach ($operators as $operator) {
@@ -40,5 +36,19 @@ final readonly class ApprovalConditionParameter
                 throw new InvalidArgumentException('Invalid registered approval condition parameter.');
             }
         }
+    }
+
+    /** Keep runtime validation independent from the PHPDoc promises made by internal callers. */
+    private static function validOperators(mixed $operators): bool
+    {
+        return is_array($operators) && array_is_list($operators) && $operators !== []
+            && array_filter($operators, static fn (mixed $operator): bool => ! $operator instanceof ApprovalConditionOperator) === []
+            && count(array_unique($operators, SORT_REGULAR)) === count($operators);
+    }
+
+    private static function validEnumValues(mixed $enumValues): bool
+    {
+        return is_array($enumValues) && array_is_list($enumValues)
+            && array_filter($enumValues, static fn (mixed $value): bool => ! is_string($value)) === [];
     }
 }

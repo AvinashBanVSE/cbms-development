@@ -6,8 +6,8 @@ namespace Tests\Feature;
 
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Installation\InstallationOwnerSetup;
-use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Application\Installation\InstallationStagingPlan;
+use App\Application\Installation\ProtectedInstallationOwnerSetupContract;
 use App\Shared\Identity\CanonicalIdentifier;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;

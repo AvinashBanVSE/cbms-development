@@ -44,7 +44,7 @@ final class RoleApprovalOperation implements ApprovalOperationContract, DataProt
 
     private readonly RoleTemplates $templates;
 
-    private readonly int $transaction;
+    protected readonly int $transaction;
 
     private bool $writing = false;
 
@@ -83,7 +83,7 @@ final class RoleApprovalOperation implements ApprovalOperationContract, DataProt
         private readonly TrustedContext $actor,
         private readonly CanonicalIdentifier $session,
         #[SensitiveParameter] private readonly string $secret,
-        private ?string $requestId,
+        protected ?string $requestId,
         private readonly ExecutionTransaction $execution,
         ?string $nestedOperation = null,
         private readonly ?string $executionKey = null,
@@ -158,7 +158,7 @@ final class RoleApprovalOperation implements ApprovalOperationContract, DataProt
         return $this->command->target($this->identity());
     }
 
-    private function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
+    protected function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
     {
         SecurityChangeFence::assertHeld();
         [$before, $after] = $this->command->selections($this->catalogue, $this->templates, false);
@@ -398,7 +398,7 @@ final class RoleApprovalOperation implements ApprovalOperationContract, DataProt
         $this->changes[] = ['operation' => $operation, 'record' => $record->value, 'delegation' => $delegation];
     }
 
-    private function hasHistory(string $result): bool
+    protected function hasHistory(string $result): bool
     {
         if (! $this->command->historyExists($result)) {
             return false;

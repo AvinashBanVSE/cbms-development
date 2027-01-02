@@ -229,7 +229,7 @@ final class ProtectedInstallationFinalizationWriter
                     DB::table('installation_controls')->where('target_id', $plan->target->value)->update([
                         'state' => 'installed', 'installed_at' => now(),
                     ]);
-                    if ($ownerSetup !== null && DB::table('installation_owner_setups')->where('id', $ownerSetup->id)
+                    if (DB::table('installation_owner_setups')->where('id', $ownerSetup->id)
                         ->whereNull('closed_at')->whereNull('consumed_at')->update(
                             InstallationOwnerRecords::erase() + ['consumed_at' => now()]
                         ) !== 1) {
@@ -311,15 +311,23 @@ final class ProtectedInstallationFinalizationWriter
         if ($attempts->count() !== 1) {
             throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
         }
-        $audits = DB::table('mandatory_audit')->where('attempt_id', DatabaseRow::string($attempts->first(), 'id'))
+        $attempt = $attempts->first();
+        if (! is_object($attempt)) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
+        $audits = DB::table('mandatory_audit')->where('attempt_id', DatabaseRow::string($attempt, 'id'))
             ->where('owner', self::OWNER)->where('event', 'installation.finalization-admit')
             ->where('actor_key', $plan->operatorReference)->where('context_key', $plan->target->value)
             ->get(['facts']);
         if ($audits->count() !== 1) {
             throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
         }
+        $audit = $audits->first();
+        if (! is_object($audit)) {
+            throw new InvalidArgumentException('Committed installation admission evidence is unavailable.');
+        }
         try {
-            $facts = json_decode(DatabaseRow::string($audits->first(), 'facts'), true, flags: JSON_THROW_ON_ERROR);
+            $facts = json_decode(DatabaseRow::string($audit, 'facts'), true, flags: JSON_THROW_ON_ERROR);
         } catch (\Throwable $exception) {
             throw new InvalidArgumentException('Committed installation admission evidence is unavailable.', previous: $exception);
         }

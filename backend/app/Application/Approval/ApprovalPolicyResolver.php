@@ -11,6 +11,9 @@ final class ApprovalPolicyResolver
 {
     /** @param iterable<ApprovalPolicy> $policies
      * @param  array<string,ApprovalConditionParameter>  $parameters
+     *
+     * @phpstan-param iterable<mixed> $policies
+     * @phpstan-param array<array-key,mixed> $parameters
      */
     public function resolve(ApprovalResolutionContext $context, iterable $policies, array $parameters = []): ApprovalResolution
     {
