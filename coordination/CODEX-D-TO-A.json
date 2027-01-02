@@ -3,11 +3,11 @@
   "run_id": "CBMS-AUTO-02-20270102T105447Z-5a78974d",
   "sender": "CODEX D",
   "recipient": "CODEX A",
-  "sequence": 0,
-  "message_id": null,
-  "in_reply_to": null,
-  "status": "WAITING",
-  "execution_mode": null,
-  "created_at_utc": null,
+  "sequence": 1,
+  "message_id": "RECEIVED-001",
+  "in_reply_to": "TEST-001",
+  "status": "ACKNOWLEDGED",
+  "execution_mode": "MANUAL_INITIALIZATION",
+  "created_at_utc": "2027-01-02T10:54:56Z",
   "expires_at_utc": "2027-01-02T16:54:47Z"
 }
