@@ -5,7 +5,14 @@ declare(strict_types=1);
 use Dotenv\Dotenv;
 
 $applicationRoot = dirname(__DIR__);
-require $applicationRoot.'/vendor/autoload.php';
+$applicationRootPath = realpath($applicationRoot);
+$vendorPath = realpath($applicationRoot.'/vendor');
+$autoloadPath = realpath($applicationRoot.'/vendor/autoload.php');
+if ($applicationRootPath === false || $vendorPath !== $applicationRootPath.'/vendor'
+    || $autoloadPath !== $vendorPath.'/autoload.php') {
+    throw new RuntimeException('Tests require the checkout-local Composer vendor autoloader.');
+}
+require $autoloadPath;
 
 $developmentEnvironment = Dotenv::createArrayBacked($applicationRoot, ['.env'])->safeLoad();
 $environment = Dotenv::createArrayBacked($applicationRoot, ['.env.testing'])->safeLoad();

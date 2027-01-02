@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+expected_branch=''
+expected_upstream=''
+while (($#)); do
+  case "$1" in
+    --branch)
+      (($# >= 2)) || { echo 'Missing value for --branch.' >&2; exit 2; }
+      expected_branch=$2; shift 2 ;;
+    --upstream)
+      (($# >= 2)) || { echo 'Missing value for --upstream.' >&2; exit 2; }
+      expected_upstream=$2; shift 2 ;;
+    *) echo 'Usage: check-environment --branch BRANCH [--upstream REMOTE/BRANCH]' >&2; exit 2 ;;
+  esac
+done
+[[ -n "$expected_branch" ]] || { echo 'An assigned branch is required.' >&2; exit 2; }
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null) || {
+  echo 'Cannot locate a Git worktree.' >&2; exit 1;
+}
+branch=$(git -C "$repo_root" symbolic-ref --quiet --short HEAD) || {
+  echo 'Detached HEAD is not an assigned development branch.' >&2; exit 1;
+}
+[[ "$branch" == "$expected_branch" ]] || {
+  echo 'Current branch does not match the assigned branch.' >&2; exit 1;
+}
+if [[ -n "$expected_upstream" ]]; then
+  upstream=$(git -C "$repo_root" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) || {
+    echo 'Configured upstream is unavailable.' >&2; exit 1;
+  }
+  [[ "$upstream" == "$expected_upstream" ]] || {
+    echo 'Configured upstream does not match the expected upstream.' >&2; exit 1;
+  }
+  git -C "$repo_root" merge-base --is-ancestor "$branch" "$upstream" || {
+    echo 'Local branch is not an ancestor of its upstream. Preserve and review divergence.' >&2; exit 1;
+  }
+fi
+if [[ -n "$(git -C "$repo_root" status --porcelain)" ]]; then
+  echo 'Worktree has staged, unstaged or untracked changes. Preserve and review before proceeding.' >&2
+  exit 1
+fi
+
+workspace_root=$(dirname -- "$repo_root")
+tools_dir=${CBMS_DEV_TOOLS_DIR:-"$workspace_root/cbms-dev-tools-v2"}
+[[ -r "$tools_dir/activate" ]] || { echo 'Managed runtime activation is unavailable.' >&2; exit 1; }
+export CBMS_DEV_TOOLS_DIR="$tools_dir"
+# shellcheck source=/dev/null
+source "$tools_dir/activate"
+
+for command_name in php composer python3 postgres pg_ctl pg_isready; do
+  command -v "$command_name" >/dev/null 2>&1 || {
+    echo "Required managed command is unavailable: $command_name" >&2; exit 1;
+  }
+done
+php_version=$(php -r 'echo PHP_MAJOR_VERSION,".",PHP_MINOR_VERSION;')
+[[ "$php_version" == '8.4' ]] || { echo 'PHP 8.4 is required.' >&2; exit 1; }
+postgres_version=$(postgres --version | sed -E 's/.* ([0-9]+).*/\1/')
+[[ "$postgres_version" == '17' ]] || { echo 'PostgreSQL 17 is required.' >&2; exit 1; }
+[[ -r "$repo_root/backend/vendor/autoload.php" ]] || {
+  echo 'Locked backend dependencies are not installed.' >&2; exit 1;
+}
+for tool in phpunit phpstan pint; do
+  [[ -x "$repo_root/backend/vendor/bin/$tool" ]] || {
+    echo "Locked backend tool is unavailable: $tool" >&2; exit 1;
+  }
+done
+(
+  cd "$repo_root/backend"
+  composer check-platform-reqs --lock
+)
+
+printf 'Environment prerequisites passed for branch %s.\n' "$branch"
+printf 'This check does not attest database identity, Goal state, remote write permission, persistence across restart, or financial controls.\n'

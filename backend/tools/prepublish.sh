@@ -4,6 +4,14 @@ set -euo pipefail
 # Run from any directory; never install dependencies or create a database here.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+repository_root=$(pwd -P)
+vendor_root=$(realpath -e vendor 2>/dev/null || true)
+autoload_path=$(realpath -e vendor/autoload.php 2>/dev/null || true)
+if [[ "$vendor_root" != "$repository_root/vendor" || "$autoload_path" != "$vendor_root/autoload.php" ]]; then
+    echo 'Prepublication checks require the Composer vendor directory and autoloader inside this checkout.' >&2
+    exit 2
+fi
+
 if [[ "${1:-}" != "--static" && "${1:-}" != "--migrate" && "${1:-}" != "--fixture"
     && "${1:-}" != "--runtime" && "${1:-}" != "--verify-db" ]]; then
     echo 'Usage: tools/prepublish.sh --static|--migrate|--fixture|--runtime|--verify-db' >&2
@@ -42,7 +50,7 @@ composer --version
 composer check-platform-reqs
 composer validate --no-check-publish
 composer audit --locked --no-interaction
-php tools/validate-requirement-matrix.php
+python3 tools/requirement-matrix/validate_matrix.py
 
 # Pint's fix mode is deliberately separate from the immutable CI check.
 php vendor/bin/pint

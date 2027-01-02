@@ -5,6 +5,14 @@ set -Eeuo pipefail
 # external qualification/publication path and is intentionally not reproduced.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+repository_root=$(pwd -P)
+vendor_root=$(realpath -e vendor 2>/dev/null || true)
+autoload_path=$(realpath -e vendor/autoload.php 2>/dev/null || true)
+if [[ "$vendor_root" != "$repository_root/vendor" || "$autoload_path" != "$vendor_root/autoload.php" ]]; then
+    printf '%s\n' 'Verification requires the Composer vendor directory and autoloader inside this checkout.' >&2
+    exit 2
+fi
+
 usage() {
     printf '%s\n' 'Usage: tools/verify-level.sh --level1 <phpunit-filter>' '       tools/verify-level.sh --level2 <phpunit-filter>'
 }
@@ -15,7 +23,7 @@ if [[ $# -ne 2 || ("$1" != "--level1" && "$1" != "--level2") || -z "$2" ]]; then
 fi
 
 filter=$2
-php tools/validate-requirement-matrix.php
+python3 tools/requirement-matrix/validate_matrix.py
 vendor/bin/pint --test
 vendor/bin/phpstan analyse --no-progress
 
