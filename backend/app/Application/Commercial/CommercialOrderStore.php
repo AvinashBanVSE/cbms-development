@@ -997,7 +997,7 @@ final readonly class CommercialOrderStore
         ]);
     }
 
-    /** @param array<string,mixed> $value */
+    /** @param array<array-key,mixed> $value */
     private function encode(array $value): string
     {
         try {

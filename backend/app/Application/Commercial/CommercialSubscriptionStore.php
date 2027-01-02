@@ -1010,7 +1010,7 @@ final readonly class CommercialSubscriptionStore
                     $minimumStart = $grace->effectiveUntil;
                 }
             }
-            if ($replacement->effectiveFrom < $minimumStart->toDateTimeImmutable()) {
+            if ($replacement->effectiveFrom < $minimumStart) {
                 throw new InvalidArgumentException('Commercial provider migration would overlap accepted source terms.');
             }
             $this->assertCommercialAccount($replacement->commercialAccountReference);

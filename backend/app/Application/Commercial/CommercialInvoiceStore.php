@@ -265,11 +265,11 @@ final readonly class CommercialInvoiceStore
         $attempt = DB::table('execution_attempts')->where('owner', 'commercial')
             ->where('operation', 'commercial.invoice.issue')->where('context_key', 'invoice:'.$invoice->value)
             ->where('request_key', 'revision:'.$expectedRevision)->where('status', 'committed')->first();
-        $events = $attempt === null ? collect() : DB::table('durable_outbox')->where('attempt_id', $attempt->id)
+        $events = $attempt === null ? [] : DB::table('durable_outbox')->where('attempt_id', $attempt->id)
             ->where('owner', 'commercial')->where('event', CommercialEventContracts::INVOICE_ISSUED)
-            ->get(['payload']);
-        $eventPayload = $events->count() === 1
-            ? json_decode($this->stringValue($events->first()->payload, 'Commercial invoice event payload'), true)
+            ->limit(2)->pluck('payload')->all();
+        $eventPayload = count($events) === 1
+            ? json_decode($this->stringValue($events[0], 'Commercial invoice event payload'), true)
             : null;
         if ($eventPayload !== [
             'invoice_id' => $invoice->value,

@@ -115,7 +115,7 @@ final readonly class CommercialSupportSlaMeasurementAdapter
     }
 
     /** @param list<SupportSlaInterval> $expected
-     * @param  list<SupportSlaInterval>  $supplied
+     * @param  array<array-key,mixed>  $supplied
      */
     private function sameIntervals(array $expected, array $supplied): bool
     {

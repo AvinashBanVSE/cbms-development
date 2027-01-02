@@ -8,6 +8,7 @@ use App\Application\Authorization\AuthorityChangeGuard;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -59,7 +60,7 @@ final readonly class CommercialLedgerPostingTemplateStore
                 ->where('source_event', CommercialEventContracts::PAYMENT_ALLOCATED)
                 ->where('effective_from', '<', $definition->effectiveUntil === null
                     ? '9999-12-31T23:59:59.999999Z' : CommercialInstant::encode($definition->effectiveUntil))
-                ->where(function ($query) use ($definition): void {
+                ->where(function (Builder $query) use ($definition): void {
                     $query->whereNull('effective_until')
                         ->orWhere('effective_until', '>', CommercialInstant::encode($definition->effectiveFrom));
                 })->sharedLock()->exists();
@@ -104,21 +105,21 @@ final readonly class CommercialLedgerPostingTemplateStore
     private function storedDefinition(object $row): string
     {
         $definition = [
-            'context_reference' => $this->stringValue($row->context_reference, 'Commercial ledger context'),
-            'template_reference' => $this->stringValue($row->template_reference, 'Commercial ledger template'),
-            'version' => (int) $row->version,
-            'source_event' => $this->stringValue($row->source_event, 'Commercial ledger source event'),
-            'currency_code' => $this->stringValue($row->currency_code, 'Commercial ledger currency'),
-            'debit_line_reference' => $this->stringValue($row->debit_line_reference, 'Commercial debit line'),
-            'debit_account_reference' => $this->stringValue($row->debit_account_reference, 'Commercial debit account'),
-            'credit_line_reference' => $this->stringValue($row->credit_line_reference, 'Commercial credit line'),
-            'credit_account_reference' => $this->stringValue($row->credit_account_reference, 'Commercial credit account'),
+            'context_reference' => $this->stringValue($this->rowValue($row, 'context_reference'), 'Commercial ledger context'),
+            'template_reference' => $this->stringValue($this->rowValue($row, 'template_reference'), 'Commercial ledger template'),
+            'version' => $this->integerValue($this->rowValue($row, 'version')),
+            'source_event' => $this->stringValue($this->rowValue($row, 'source_event'), 'Commercial ledger source event'),
+            'currency_code' => $this->stringValue($this->rowValue($row, 'currency_code'), 'Commercial ledger currency'),
+            'debit_line_reference' => $this->stringValue($this->rowValue($row, 'debit_line_reference'), 'Commercial debit line'),
+            'debit_account_reference' => $this->stringValue($this->rowValue($row, 'debit_account_reference'), 'Commercial debit account'),
+            'credit_line_reference' => $this->stringValue($this->rowValue($row, 'credit_line_reference'), 'Commercial credit line'),
+            'credit_account_reference' => $this->stringValue($this->rowValue($row, 'credit_account_reference'), 'Commercial credit account'),
             'effective_from' => CommercialInstant::encode(CarbonImmutable::parse(
-                $this->stringValue($row->effective_from, 'Commercial template effective start'),
+                $this->stringValue($this->rowValue($row, 'effective_from'), 'Commercial template effective start'),
             )),
-            'effective_until' => $row->effective_until === null
+            'effective_until' => $this->rowValue($row, 'effective_until') === null
                 ? null : CommercialInstant::encode(CarbonImmutable::parse(
-                    $this->stringValue($row->effective_until, 'Commercial template effective end'),
+                    $this->stringValue($this->rowValue($row, 'effective_until'), 'Commercial template effective end'),
                 )),
         ];
 
@@ -133,6 +134,23 @@ final readonly class CommercialLedgerPostingTemplateStore
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Commercial ledger posting template is unavailable.', previous: $exception);
         }
+    }
+
+    private function integerValue(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && ctype_digit($value)) {
+            return (int) $value;
+        }
+
+        throw new InvalidArgumentException('Commercial ledger template version is unavailable.');
+    }
+
+    private function rowValue(object $row, string $field): mixed
+    {
+        return get_object_vars($row)[$field] ?? null;
     }
 
     private function stringValue(mixed $value, string $label): string

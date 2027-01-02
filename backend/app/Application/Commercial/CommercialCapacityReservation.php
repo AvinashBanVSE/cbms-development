@@ -8,6 +8,7 @@ use App\Application\Execution\CapacityReservation;
 use App\Shared\Identity\CanonicalIdentifier;
 use App\Shared\Security\SecurityChangeFence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use JsonException;
@@ -274,7 +275,7 @@ final readonly class CommercialCapacityReservation
             ->where('addon_type', CommercialAddonType::Capacity->value)
             ->where('state', CommercialAddonState::Active->value)
             ->where('effective_from', '<=', $now)
-            ->where(static function ($query) use ($now): void {
+            ->where(static function (Builder $query) use ($now): void {
                 $query->whereNull('effective_until')->orWhere('effective_until', '>', $now);
             })->lockForUpdate()->get();
         foreach ($rows as $row) {
@@ -363,7 +364,7 @@ final readonly class CommercialCapacityReservation
             $cursor = $parent;
         } while (true);
 
-        if (($ids[0] ?? null) !== $subscription->value) {
+        if ($ids[0] !== $subscription->value) {
             throw new InvalidArgumentException('Commercial subscription replacement lineage is unavailable.');
         }
 

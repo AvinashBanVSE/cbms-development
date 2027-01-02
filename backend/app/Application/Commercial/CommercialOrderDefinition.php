@@ -18,7 +18,7 @@ final readonly class CommercialOrderDefinition
         public string $commercialAccountReference,
         public string $subjectReference,
         public string $operationReference,
-        /** @var array<string,mixed> */
+        /** @var array<array-key,mixed> */
         public array $acceptedTerms,
         public ?DateTimeImmutable $effectiveAt,
         public ?DateTimeImmutable $expiresAt,
@@ -73,7 +73,7 @@ final readonly class CommercialOrderDefinition
             || (is_float($value) && is_finite($value));
     }
 
-    /** @param array<string,mixed> $terms */
+    /** @param array<array-key,mixed> $terms */
     private static function fingerprint(array $terms): string
     {
         try {

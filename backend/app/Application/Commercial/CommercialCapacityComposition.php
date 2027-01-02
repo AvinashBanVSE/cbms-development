@@ -10,7 +10,7 @@ use InvalidArgumentException;
 final class CommercialCapacityComposition
 {
     /**
-     * @param  list<array{composition:CommercialEntitlementComposition,per_unit:int,quantity:int}>  $contributions
+     * @param  array<array-key,mixed>  $contributions
      */
     public static function effectiveLimit(?int $base, array $contributions): ?int
     {

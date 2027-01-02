@@ -181,7 +181,7 @@ final readonly class CommercialLedgerStore
             'commercial.ledger.post',
             'ledger:'.hash('sha256', $definition->contextReference),
             $definition->idempotencyKey,
-            hash('sha256', $this->canonical($definition->toArray())),
+            hash('sha256', $this->encode($this->canonical($definition->toArray()))),
             $actor->value,
             function (string $attempt) use ($definition, $actor, $reason, $execution): string {
                 [$journal, $postedNow] = $this->postJournal($definition, $actor, $reason);
@@ -408,7 +408,7 @@ final readonly class CommercialLedgerStore
             'commercial.ledger.post_correction',
             'ledger:'.hash('sha256', $posting->contextReference),
             $posting->idempotencyKey,
-            hash('sha256', $this->canonical($definition->toArray())),
+            hash('sha256', $this->encode($this->canonical($definition->toArray()))),
             $actor->value,
             function (string $attempt) use ($definition, $actor, $reason, $execution): string {
                 [$journal, $postedNow] = $this->postCorrectionJournal($definition, $actor, $reason);
@@ -922,7 +922,7 @@ final readonly class CommercialLedgerStore
         }
     }
 
-    /** @param array<string,mixed> $value */
+    /** @param array<array-key,mixed> $value */
     private function encode(array $value): string
     {
         try {

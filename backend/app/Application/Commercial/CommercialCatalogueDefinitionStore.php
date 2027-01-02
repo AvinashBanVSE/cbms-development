@@ -965,7 +965,7 @@ final class CommercialCatalogueDefinitionStore
                 ->where('catalogues.record_type', CommercialCatalogueRecordType::Capacity->value)
                 ->where('catalogues.stable_reference', $reference)
                 ->where('catalogues.state', CommercialCatalogueRecordState::Active->value)
-                ->where('versions.version', $this->integerValue($capacityVersion, 'Initial offer Capacity version'))
+                ->where('versions.version', $this->integerValue($capacityVersion))
                 ->where('versions.state', CommercialCatalogueVersionState::Published->value)
                 ->sharedLock()->value('versions.definition');
             if (! is_string($encoded)) {
