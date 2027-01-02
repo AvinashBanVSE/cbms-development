@@ -1,0 +1,13 @@
+{
+  "pilot_id": "CBMS-AUTO-02",
+  "run_id": "CBMS-AUTO-02-20270102T105447Z-5a78974d",
+  "sender": "CODEX D",
+  "recipient": "CODEX A",
+  "sequence": 0,
+  "message_id": null,
+  "in_reply_to": null,
+  "status": "WAITING",
+  "execution_mode": null,
+  "created_at_utc": null,
+  "expires_at_utc": "2027-01-02T16:54:47Z"
+}

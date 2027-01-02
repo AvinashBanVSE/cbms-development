@@ -1,0 +1,14 @@
+{
+  "pilot_id": "CBMS-AUTO-02",
+  "run_id": "CBMS-AUTO-02-20270102T105447Z-5a78974d",
+  "sender": "CODEX A",
+  "recipient": "CODEX D",
+  "sequence": 1,
+  "message_id": "TEST-001",
+  "message_type": "PING",
+  "message": "Confirm automatic receipt of TEST-001",
+  "expected_response": "RECEIVED-001",
+  "status": "READY",
+  "created_at_utc": "2027-01-02T10:54:47Z",
+  "expires_at_utc": "2027-01-02T16:54:47Z"
+}
