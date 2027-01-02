@@ -14,6 +14,10 @@ use InvalidArgumentException;
 /** Read-only preparation for removing one operational copy; no delete is performed. */
 final readonly class OperationalCopyRemovalPlan
 {
+    /** @var list<string> */
+    public array $revalidationEvidenceReferences;
+
+    /** @param array<array-key, mixed> $revalidationEvidenceReferences */
     public function __construct(
         public CanonicalIdentifier $operationId,
         public ObjectStorageReference $targetReference,
@@ -26,8 +30,7 @@ final readonly class OperationalCopyRemovalPlan
         public ?string $retentionPolicyCode,
         public string $disposalEvidenceFingerprint,
         public string $mandatoryAuditEvidenceReference,
-        /** @var list<string> */
-        public array $revalidationEvidenceReferences,
+        array $revalidationEvidenceReferences,
         public DateTimeImmutable $sourceCutoff,
         public bool $closureRelated,
         public ?string $offboardingWindowFingerprint,
@@ -50,5 +53,6 @@ final readonly class OperationalCopyRemovalPlan
             || count(array_unique($revalidationEvidenceReferences)) !== count($revalidationEvidenceReferences)) {
             throw new InvalidArgumentException('Operational copy removal plan is unavailable.');
         }
+        $this->revalidationEvidenceReferences = $revalidationEvidenceReferences;
     }
 }

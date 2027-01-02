@@ -18,8 +18,14 @@ use InvalidArgumentException;
  */
 final readonly class ArchiveManifest
 {
-    /** @param list<mixed> $segments
-     * @param  list<mixed>  $preservationReferences
+    /** @var list<ArchiveManifestSegment> */
+    public array $segments;
+
+    /** @var list<string> */
+    public array $preservationReferences;
+
+    /** @param array<array-key, mixed> $segments
+     * @param  array<array-key, mixed>  $preservationReferences
      */
     public function __construct(
         public CanonicalIdentifier $archiveId,
@@ -31,8 +37,8 @@ final readonly class ArchiveManifest
         public string $formatVersion,
         public string $adapterVersion,
         public string $encryptionKeyReference,
-        public array $segments,
-        public array $preservationReferences = [],
+        array $segments,
+        array $preservationReferences = [],
         public ?ArchiveManifestVerification $verification = null,
     ) {
         if ($archiveId->value === $operationId->value || $generatedAt < $sourceCutoff
@@ -62,6 +68,8 @@ final readonly class ArchiveManifest
         if (count(array_unique($preservationReferences)) !== count($preservationReferences)) {
             throw new InvalidArgumentException('Archive manifest preservation reference unavailable.');
         }
+        $this->segments = $segments;
+        $this->preservationReferences = $preservationReferences;
         if ($verification !== null && ($verification->verifiedAt < $this->generatedAt
             || ! $verification->passedFor($this->fingerprint()))) {
             throw new InvalidArgumentException('Archive manifest verification is not bound to a passing inventory.');
@@ -72,9 +80,6 @@ final readonly class ArchiveManifest
     {
         $segments = [];
         foreach ($this->segments as $segment) {
-            if (! $segment instanceof ArchiveManifestSegment) {
-                throw new InvalidArgumentException('Archive manifest segment inventory unavailable.');
-            }
             $segments[] = [
                 $segment->segmentId,
                 $segment->storageObjectReference->key(),
@@ -129,7 +134,7 @@ final readonly class ArchiveManifest
     public function segment(string $segmentId): ArchiveManifestSegment
     {
         foreach ($this->segments as $segment) {
-            if ($segment instanceof ArchiveManifestSegment && $segment->segmentId === $segmentId) {
+            if ($segment->segmentId === $segmentId) {
                 return $segment;
             }
         }
@@ -140,8 +145,7 @@ final readonly class ArchiveManifest
     public function containsStorageObject(ObjectStorageReference $reference): bool
     {
         foreach ($this->segments as $segment) {
-            if ($segment instanceof ArchiveManifestSegment
-                && $segment->storageObjectReference->key() === $reference->key()) {
+            if ($segment->storageObjectReference->key() === $reference->key()) {
                 return true;
             }
         }
@@ -155,8 +159,7 @@ final readonly class ArchiveManifest
             return false;
         }
         foreach ($this->segments as $segment) {
-            if ($segment instanceof ArchiveManifestSegment
-                && $segment->storageObjectReference->key() === $reference->key()
+            if ($segment->storageObjectReference->key() === $reference->key()
                 && $segment->storageObjectVersion === $version) {
                 return true;
             }
@@ -168,7 +171,7 @@ final readonly class ArchiveManifest
     public function containsLogicalReference(ObjectStorageLogicalReference $reference): bool
     {
         foreach ($this->segments as $segment) {
-            if ($segment instanceof ArchiveManifestSegment && $segment->logicalReference->key() === $reference->key()) {
+            if ($segment->logicalReference->key() === $reference->key()) {
                 return true;
             }
         }

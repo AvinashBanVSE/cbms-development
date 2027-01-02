@@ -11,7 +11,10 @@ use InvalidArgumentException;
 /** Immutable, non-secret inventory for one independently addressable archive segment. */
 final readonly class ArchiveManifestSegment
 {
-    /** @param list<mixed> $dependencyReferences */
+    /** @var list<string> */
+    public array $dependencyReferences;
+
+    /** @param array<array-key, mixed> $dependencyReferences */
     public function __construct(
         public string $segmentId,
         public ObjectStorageReference $storageObjectReference,
@@ -22,7 +25,7 @@ final readonly class ArchiveManifestSegment
         public int $contentLength,
         public string $sha256,
         public ObjectStorageLogicalReference $logicalReference,
-        public array $dependencyReferences = [],
+        array $dependencyReferences = [],
     ) {
         if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,149}$/D', $segmentId) !== 1
             || $storageObjectVersion < 1
@@ -44,5 +47,6 @@ final readonly class ArchiveManifestSegment
         if (count(array_unique($dependencyReferences)) !== count($dependencyReferences)) {
             throw new InvalidArgumentException('Archive manifest dependency unavailable.');
         }
+        $this->dependencyReferences = $dependencyReferences;
     }
 }

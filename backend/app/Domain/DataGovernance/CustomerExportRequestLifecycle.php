@@ -34,7 +34,8 @@ final class CustomerExportRequestLifecycle
             throw new InvalidArgumentException('Customer export request is not eligible.');
         }
         $authorityEvidenceReference = $evidence->authorityEvidenceReference;
-        if ($authorityEvidenceReference === null) {
+        $auditEvidenceReference = $evidence->auditEvidenceReference;
+        if ($authorityEvidenceReference === null || $auditEvidenceReference === null) {
             throw new InvalidArgumentException('Customer export request is not eligible.');
         }
 
@@ -47,7 +48,7 @@ final class CustomerExportRequestLifecycle
             $sourceCutoff,
             $fingerprint,
             $authorityEvidenceReference,
-            $evidence->auditEvidenceReference,
+            $auditEvidenceReference,
         );
     }
 

@@ -47,7 +47,7 @@ final class OperationalCopyRemovalOutcomeEvidenceBinding
         if ($work->kind !== GovernanceWorkKind::OperationalCopyRemoval
             || $work->logicalOperationId->value !== $plan->operationId->value
             || $work->sourceScope->key() !== $plan->targetLogicalReference->key()
-            || $work->targetScope?->key() !== $plan->targetReference->key()
+            || $work->targetScope->key() !== $plan->targetReference->key()
             || $work->sourceCutoff != $plan->sourceCutoff
             || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $outcome->operationId->value !== $plan->operationId->value

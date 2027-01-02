@@ -41,13 +41,10 @@ final readonly class OffboardingDownloadWindow
         try {
             $closesAt = $actuallyAvailableAt->modify(sprintf(
                 '+%d days',
-                $configuration?->durationCalendarDays ?? 30,
+                $configuration->durationCalendarDays ?? 30,
             ));
         } catch (Throwable $exception) {
             throw new InvalidArgumentException('Offboarding download deadline is not representable.', previous: $exception);
-        }
-        if ($closesAt === false) {
-            throw new InvalidArgumentException('Offboarding download deadline is not representable.');
         }
 
         return new self(

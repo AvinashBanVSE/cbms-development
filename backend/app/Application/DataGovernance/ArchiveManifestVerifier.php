@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Application\DataGovernance;
 
 use App\Domain\DataGovernance\ArchiveManifest;
-use App\Domain\DataGovernance\ArchiveManifestSegment;
 use App\Domain\DataGovernance\ArchiveManifestVerification;
 use App\Shared\Identity\CanonicalIdentifier;
 use DateTimeImmutable;
@@ -43,8 +42,7 @@ final readonly class ArchiveManifestVerifier
         }
 
         foreach ($manifest->segments as $segment) {
-            if (! $segment instanceof ArchiveManifestSegment
-                || ! isset($requestBySegment[$segment->segmentId])) {
+            if (! isset($requestBySegment[$segment->segmentId])) {
                 throw new InvalidArgumentException('Archive manifest verification requests are unavailable.');
             }
             $request = $requestBySegment[$segment->segmentId];
@@ -71,6 +69,11 @@ final readonly class ArchiveManifestVerifier
             }
         }
 
+        $mandatoryAuditEvidenceReference = $evidence->mandatoryAuditEvidenceReference;
+        if ($mandatoryAuditEvidenceReference === null) {
+            throw new InvalidArgumentException('Archive manifest verification is incomplete.');
+        }
+
         return $manifest->withVerification(new ArchiveManifestVerification(
             $verificationId,
             $manifest->fingerprint(),
@@ -81,7 +84,7 @@ final readonly class ArchiveManifestVerifier
             $evidence->schemaCompatible === true,
             $evidence->dependenciesResolved === true,
             true,
-            $evidence->mandatoryAuditEvidenceReference,
+            $mandatoryAuditEvidenceReference,
         ));
     }
 }

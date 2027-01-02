@@ -11,7 +11,10 @@ use InvalidArgumentException;
 /** Immutable initial Pending work identity; execution authority is rechecked at claim. */
 final readonly class ControlledGovernanceWork
 {
-    /** @param list<mixed> $versionReferences */
+    /** @var list<string> */
+    public array $versionReferences;
+
+    /** @param array<array-key, mixed> $versionReferences */
     public function __construct(
         public CanonicalIdentifier $workId,
         public CanonicalIdentifier $logicalOperationId,
@@ -20,7 +23,7 @@ final readonly class ControlledGovernanceWork
         public ?GovernanceWorkScope $targetScope,
         public string $selectionFingerprint,
         public string $authorityEvidenceReference,
-        public array $versionReferences,
+        array $versionReferences,
         public DateTimeImmutable $sourceCutoff,
         public ?DateTimeImmutable $dueAt,
         public ?DateTimeImmutable $expiresAt,
@@ -43,6 +46,7 @@ final readonly class ControlledGovernanceWork
             }
             $seen[$reference] = true;
         }
+        $this->versionReferences = $versionReferences;
     }
 
     public function initialState(): ControlledGovernanceWorkState

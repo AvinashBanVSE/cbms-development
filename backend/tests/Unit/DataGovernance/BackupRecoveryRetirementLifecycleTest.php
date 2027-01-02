@@ -129,8 +129,8 @@ final class BackupRecoveryRetirementLifecycleTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $gateOverrides
-     * @param array<string, string> $referenceOverrides
+     * @param  array<string, mixed>  $gateOverrides
+     * @param  array<string, string>  $referenceOverrides
      */
     private function evidence(
         CanonicalIdentifier $operation,

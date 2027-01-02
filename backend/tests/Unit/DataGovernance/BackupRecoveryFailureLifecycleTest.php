@@ -276,8 +276,8 @@ final class BackupRecoveryFailureLifecycleTest extends TestCase
     }
 
     /**
-     * @param array<string, ?bool> $gateOverrides
-     * @param array<string, string> $referenceOverrides
+     * @param  array<string, ?bool>  $gateOverrides
+     * @param  array<string, string>  $referenceOverrides
      */
     private function replacementEvidence(
         BackupRecoveryFailurePlan $failurePlan,

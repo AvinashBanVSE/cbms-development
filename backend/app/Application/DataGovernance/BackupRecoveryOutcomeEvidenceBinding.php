@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\DataGovernance;
 
-use App\Domain\DataGovernance\BackupRecoveryOutcomeEvidence;
 use App\Domain\DataGovernance\BackupRecoveryExercise;
+use App\Domain\DataGovernance\BackupRecoveryOutcomeEvidence;
 use App\Domain\DataGovernance\ControlledGovernanceWork;
 use App\Domain\DataGovernance\GovernanceWorkKind;
 use InvalidArgumentException;

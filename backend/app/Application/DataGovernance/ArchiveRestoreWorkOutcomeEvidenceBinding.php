@@ -35,7 +35,7 @@ final class ArchiveRestoreWorkOutcomeEvidenceBinding
         if ($work->kind !== GovernanceWorkKind::RetrievalOrRestore
             || $work->logicalOperationId->value !== $plan->operationId->value
             || $work->sourceScope->key() !== 'archive:'.$plan->archiveId->value
-            || $work->targetScope?->key() !== $plan->destinationContext
+            || $work->targetScope->key() !== $plan->destinationContext
             || $work->sourceCutoff != $plan->sourceCutoff
             || ! hash_equals($work->selectionFingerprint, $expectedSelectionFingerprint)
             || $outcome->operationId->value !== $plan->operationId->value
