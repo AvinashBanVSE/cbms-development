@@ -12,7 +12,7 @@ This is the sole current implementation, verification and acceptance status regi
 
 **Ownership amendment and coordinated integration checkpoint.** The current exclusive assignment is D: GF-01A–GF-05C (`development/codex-d`); C: GF-06A–GF-06E (`development/codex-c`); A: GF-07A–GF-07F (`development/codex-a`) plus shared integration coordination; E: GF-08A–GF-09D (`development/codex-e`); F: GF-10A–GF-10D (`development/codex-f`); and B: independent read-only review. E's earlier GF-10-related lifecycle source remains preserved for F to reconcile, including E checkpoint `aa1da75dd3f5ce0e027d4245e17d142c7c3cff85` (BusinessLifecycleCascadeWriter, BusinessLifecycleCascadePlan, BusinessLifecycleOperationSnapshot and BusinessMappingPersistenceTest; migration filename in integration is `2026_12_31_090006_persist_business_lifecycle_snapshots.php`), `b3e45f18d6670388fcadcde1aff39e7a9ca7afeb` (BusinessLifecycleRestorationWriter and restoration plan/test source; integration migration `2026_12_31_090008_preserve_business_lifecycle_restorations.php`), and `d00e836410df5fd707a40bbfec5750671036f358` (exact-parent closure/restoration checks). These are preserved carryover evidence, not GF-08/09 ownership reassignment. The latest synchronized E head `ed20a4ec31814dfbcef6c447a06f1cd984aa9405` also changes the business-mapping lifecycle migration and `BusinessMappingPersistenceTest`; F's current head `1cf7656d96574f7cbfb1532b9c5eea4773307b15` adds source-bound backup restoration governance and tests. A alone coordinates shared contracts, governance, central bindings/routes and migration-name allocation; package source remains with its package owner, and all migration names must be checked against the current integrated inventory before creation. Integration `332140457b42a526a5ad66d3700496688bd1431c` (tree `a701b12be26576320f1111828eeed95c20f7136c`) contains frozen C `0477e92cb0cd56f9ffa4ee22d98a009e3a076843`, D `1e0910470dbd7f918c54be4703f20aa16ffb5998`, E `ed20a4ec31814dfbcef6c447a06f1cd984aa9405`, and F `1cf7656d96574f7cbfb1532b9c5eea4773307b15`; all four SHAs are verified ancestors. Changed PHP files passed `php -l` and `git diff --check`; no duplicate migration filename was found. PHPUnit/database execution, comprehensive qualification and acceptance remain deferred. Integration does not authorize promotion to `main`.
 
-The existing Goal remains **ACTIVE**. Apply [Instructions §§7 and 9](../../../Instructions.md) to all 44 Backend packages, GF-01A through GF-10D. Under the latest Owner amendment, Codex D owns GF-01A–GF-05C on `development/codex-d`; Codex C owns GF-06A–GF-06E on `development/codex-c`; Codex A owns GF-07A–GF-07F on `development/codex-a` and coordinates shared files and integration; Codex E owns GF-08A–GF-09D on `development/codex-e`; Codex F owns GF-10A–GF-10D on `development/codex-f`; Codex B is reserved for independent read-only review. Preserve Codex E's historical synchronized checkpoint `25f16ec04121e634f976a1ad435b2cd5634bcdca` and all earlier history for F's source reconciliation; that checkpoint's batch references `backend/app/Application/BusinessRelationships/BusinessMappingWriter.php`, migration `backend/database/migrations/2026_12_31_090004_write_mapping_history_after_identity.php`, and `backend/tests/Feature/BusinessMappingPersistenceTest.php`. These paths are recorded as the exact latest E batch and are not pre-classified as GF-10 requirements. E's earlier synchronized checkpoint `aa1da75dd3f5ce0e027d4245e17d142c7c3cff85` adds the candidate Business Lifecycle Cascade source and tests (`backend/app/Application/BusinessIdentity/BusinessLifecycleCascadeWriter.php`, `backend/app/Domain/BusinessIdentity/BusinessLifecycleCascadePlan.php`, `BusinessLifecycleOperationSnapshot.php`, `backend/database/migrations/2026_12_31_090005_persist_business_lifecycle_snapshots.php`, and `backend/tests/Feature/BusinessMappingPersistenceTest.php`); preserve its exact commit for Codex F's GF-10 requirement reconciliation. The source commit is integrated; the integration-only migration path is `backend/database/migrations/2026_12_31_090006_persist_business_lifecycle_snapshots.php` to avoid colliding with C's existing `090005` migration identifier. This candidate is not yet mapped to a specific GF-10 requirement, and E ownership remains GF-08A–GF-09D. E's newer frozen checkpoint `b3e45f18d6670388fcadcde1aff39e7a9ca7afeb` adds `backend/app/Application/BusinessIdentity/BusinessLifecycleRestorationWriter.php`, `backend/app/Domain/BusinessIdentity/BusinessLifecycleRestorationPlan.php`, updates `BusinessLifecycleCascade.php`, and adds restoration regression source in `backend/tests/Feature/BusinessMappingPersistenceTest.php`; preserve this exact E checkpoint for F's source reconciliation. C's frozen checkpoint `a557f2a6edbf2d6e87697dadaee6b0b7c13f71f9` adds provider-bound Support ticket routing and a migration; its integrated migration path was allocated `2026_12_31_090007_bind_support_ticket_provider_relationship.php`. D checkpoint `877a7e3b3d685281c81abd8243a1ecf1fc548fac` adds protected installation readiness purpose binding. E then synchronized checkpoint `baaf0b9defb2c78d93aa3460b48495201d8e8ec2`, aligning its business lifecycle migration names to `090006` and `090008`; C's routing migration is allocated `090007` on integration. C checkpoint `ad18012f01842c34c408f6881de59e0c5e2fd124` adds requester and account-context binding to Support ticket routing and participant verification. D checkpoint `d302398c83e64851c3c2af26154ca85532021446` adds database-readiness rejection regressions. F checkpoint `3275bf9d571e5568fc100e05b1c4001ececc1ba7` adds the Group 13 retention evaluator and unit source in `backend/app/Domain/DataGovernance/RetentionEvaluator.php` and `backend/tests/Unit/DataGovernance/RetentionEvaluatorTest.php`. Frozen integration commit `d3e4f8d7388411545e4332dbbc653e9cefbd43b8` preserves those exact developer checkpoints and A's `e7cfd4c7eb00edc73c4c58f3877a00ab843588e2` checkpoint. E's latest frozen checkpoint `d00e836410df5fd707a40bbfec5750671036f358` adds stricter exact-parent checks to Business closure and restoration writers; these remain candidate GF-10 source for F to map. F's `fdd5c9550663d409c08b75e74b0665a7c8e63601` adds preservation-hold coverage and lifecycle domain/test source. C's requester-eligibility migration `2026_12_31_090007_persist_support_requester_eligibility_evidence.php` is allocated `2026_12_31_090009_persist_support_requester_eligibility_evidence.php` in integration because the integrated `090007` belongs to provider relationship binding. Integration checkpoint `5006646fadb7d5d72692a2513c55210823d8463a` preserves the exact A/C/D/E/F checkpoints listed above. C checkpoint `2a37019861f55a49188f0ae8c0e559471015422b` adds notification digest composition guard regressions. D checkpoint `a8006b7937d9a223b1dbef5aefced1332dbc216e` binds Owner delivery recovery evidence to the exact attempt and adds focused application/test source. E checkpoint `2cc6e02385f8811ef137fb4eb4845d46d5fe10ac` adds business closure rollback/replay regression source for F's GF-10 reconciliation. F checkpoint `d0ae75bbf6df3643f2b6cda24c7371c517f6f3c8` adds versioned retention policy definition and version lifecycle domain/test source. Integration checkpoint `cc01a440a8c52323f14e5d7c244c369dba323b87` preserves these exact synchronized checkpoints. The remote `development/codex-f` branch was initialized normally from integrated checkpoint `5e13eac68ea1db96558f016f3558d99c3ffc6090` (tree `2669c0ce19a48bb18fb950e3a3d27afd438bad94`), then fast-forwarded normally to `45bd6ad6bf4b9045b29cd59a37167693745eb026` (tree `2ecf2b90cd93484460c7f60cba54d2126dcaa7a9`) when Codex C's synchronized follow-up was integrated. It preserves the integrated source and exact E checkpoint above for F's requirement reconciliation; F owns new GF-10A–GF-10D source on this branch. The existing 15-package matrix is provisional; do not infer source completion for the other packages until their requirements and existing source are mapped in the sole register. Preserve package ownership, dependencies and all qualification, acceptance and deployment gates. No Client work, provider delivery, public exposure or deployment is authorized here.
+**Current Owner direction (P06-002).** Functional Backend development is NOT AUTHORIZED. Only the explicitly scoped readiness preparation in P06-002 may proceed. Historical continuation and ACTIVE Goal statements below are preserved as records and do not authorize current execution. The approved integration baseline remains `b3da86f0a96f903582b7158739ced548e0458348` (tree `71a93406054800525111810341b6595276033af0`). Any prepared Goal or milestone remains inactive. Only a separate explicit Project Owner restart decision can authorize functional development. Live Goal and session state for all five developers is UNVERIFIED pending their individual receipts. Under the latest Owner amendment, Codex D owns GF-01A–GF-05C on `development/codex-d`; Codex C owns GF-06A–GF-06E on `development/codex-c`; Codex A owns GF-07A–GF-07F on `development/codex-a` and coordinates shared files and integration; Codex E owns GF-08A–GF-09D on `development/codex-e`; Codex F owns GF-10A–GF-10D on `development/codex-f`; Codex B is reserved for independent read-only review. Preserve Codex E's historical synchronized checkpoint `25f16ec04121e634f976a1ad435b2cd5634bcdca` and all earlier history for F's source reconciliation; that checkpoint's batch references `backend/app/Application/BusinessRelationships/BusinessMappingWriter.php`, migration `backend/database/migrations/2026_12_31_090004_write_mapping_history_after_identity.php`, and `backend/tests/Feature/BusinessMappingPersistenceTest.php`. These paths are recorded as the exact latest E batch and are not pre-classified as GF-10 requirements. E's earlier synchronized checkpoint `aa1da75dd3f5ce0e027d4245e17d142c7c3cff85` adds the candidate Business Lifecycle Cascade source and tests (`backend/app/Application/BusinessIdentity/BusinessLifecycleCascadeWriter.php`, `backend/app/Domain/BusinessIdentity/BusinessLifecycleCascadePlan.php`, `BusinessLifecycleOperationSnapshot.php`, `backend/database/migrations/2026_12_31_090005_persist_business_lifecycle_snapshots.php`, and `backend/tests/Feature/BusinessMappingPersistenceTest.php`); preserve its exact commit for Codex F's GF-10 requirement reconciliation. The source commit is integrated; the integration-only migration path is `backend/database/migrations/2026_12_31_090006_persist_business_lifecycle_snapshots.php` to avoid colliding with C's existing `090005` migration identifier. This candidate is not yet mapped to a specific GF-10 requirement, and E ownership remains GF-08A–GF-09D. E's newer frozen checkpoint `b3e45f18d6670388fcadcde1aff39e7a9ca7afeb` adds `backend/app/Application/BusinessIdentity/BusinessLifecycleRestorationWriter.php`, `backend/app/Domain/BusinessIdentity/BusinessLifecycleRestorationPlan.php`, updates `BusinessLifecycleCascade.php`, and adds restoration regression source in `backend/tests/Feature/BusinessMappingPersistenceTest.php`; preserve this exact E checkpoint for F's source reconciliation. C's frozen checkpoint `a557f2a6edbf2d6e87697dadaee6b0b7c13f71f9` adds provider-bound Support ticket routing and a migration; its integrated migration path was allocated `2026_12_31_090007_bind_support_ticket_provider_relationship.php`. D checkpoint `877a7e3b3d685281c81abd8243a1ecf1fc548fac` adds protected installation readiness purpose binding. E then synchronized checkpoint `baaf0b9defb2c78d93aa3460b48495201d8e8ec2`, aligning its business lifecycle migration names to `090006` and `090008`; C's routing migration is allocated `090007` on integration. C checkpoint `ad18012f01842c34c408f6881de59e0c5e2fd124` adds requester and account-context binding to Support ticket routing and participant verification. D checkpoint `d302398c83e64851c3c2af26154ca85532021446` adds database-readiness rejection regressions. F checkpoint `3275bf9d571e5568fc100e05b1c4001ececc1ba7` adds the Group 13 retention evaluator and unit source in `backend/app/Domain/DataGovernance/RetentionEvaluator.php` and `backend/tests/Unit/DataGovernance/RetentionEvaluatorTest.php`. Frozen integration commit `d3e4f8d7388411545e4332dbbc653e9cefbd43b8` preserves those exact developer checkpoints and A's `e7cfd4c7eb00edc73c4c58f3877a00ab843588e2` checkpoint. E's latest frozen checkpoint `d00e836410df5fd707a40bbfec5750671036f358` adds stricter exact-parent checks to Business closure and restoration writers; these remain candidate GF-10 source for F to map. F's `fdd5c9550663d409c08b75e74b0665a7c8e63601` adds preservation-hold coverage and lifecycle domain/test source. C's requester-eligibility migration `2026_12_31_090007_persist_support_requester_eligibility_evidence.php` is allocated `2026_12_31_090009_persist_support_requester_eligibility_evidence.php` in integration because the integrated `090007` belongs to provider relationship binding. Integration checkpoint `5006646fadb7d5d72692a2513c55210823d8463a` preserves the exact A/C/D/E/F checkpoints listed above. C checkpoint `2a37019861f55a49188f0ae8c0e559471015422b` adds notification digest composition guard regressions. D checkpoint `a8006b7937d9a223b1dbef5aefced1332dbc216e` binds Owner delivery recovery evidence to the exact attempt and adds focused application/test source. E checkpoint `2cc6e02385f8811ef137fb4eb4845d46d5fe10ac` adds business closure rollback/replay regression source for F's GF-10 reconciliation. F checkpoint `d0ae75bbf6df3643f2b6cda24c7371c517f6f3c8` adds versioned retention policy definition and version lifecycle domain/test source. Integration checkpoint `cc01a440a8c52323f14e5d7c244c369dba323b87` preserves these exact synchronized checkpoints. The remote `development/codex-f` branch was initialized normally from integrated checkpoint `5e13eac68ea1db96558f016f3558d99c3ffc6090` (tree `2669c0ce19a48bb18fb950e3a3d27afd438bad94`), then fast-forwarded normally to `45bd6ad6bf4b9045b29cd59a37167693745eb026` (tree `2ecf2b90cd93484460c7f60cba54d2126dcaa7a9`) when Codex C's synchronized follow-up was integrated. It preserves the integrated source and exact E checkpoint above for F's requirement reconciliation; F owns new GF-10A–GF-10D source on this branch. The existing 15-package matrix is provisional; do not infer source completion for the other packages until their requirements and existing source are mapped in the sole register. Preserve package ownership, dependencies and all qualification, acceptance and deployment gates. No Client work, provider delivery, public exposure or deployment is authorized here.
 
 **Latest bounded integration candidate (A-18 continuation).** Starting from integration `1e53bf0876d0849c8f3f6c58e258cd70fe71a6f9`, the local candidate merges frozen Codex D `ffd81716f0f6f55e6f33acb0f2751cd8757e759d` through `fe1a46ab` and frozen Codex A `f6f500dba61a218260214b7e219856ee45bda3a7` through `90acf488` (tree at that checkpoint `41fceaa96ad2091c2dca93a8c6bfffeb0f309da2`). D then synchronized `0ea78a1a693c79f090f64b3a192f3965c7d18dfa`; merge `7ed03316` preserves its three no-side-effect assertions for denied mobile activation in `backend/tests/Feature/AuthenticationSecurityTest.php`. The account audit-reason source/test passed syntax, Pint and diff checks. The follow-up test passed syntax and diff checks; Pint reports the same pre-existing formatter issues in this file before and after the three-line addition. Its database-backed execution is deferred. A adds unlimited-base typed Capacity composition regressions in `backend/tests/Feature/Commercial/CommercialCapacityCompositionTest.php`; isolated PHPUnit passed (11 tests / 20 assertions), with syntax, Pint and diff checks passing. No duplicate migration filename exists and D's source adds no migration name. Codex E's synchronized checkpoint `bf1e1f10fbab918b6c540b76fb2c0a52aa53b922` is preserved but held for ownership coordination: it modifies D-owned `backend/tests/Unit/BusinessIdentityDetailsTest.php` and shared `backend/phpunit.xml`. No main promotion occurred.
 
@@ -32,13 +32,13 @@ Record **VERIFICATION PENDING**, **VERIFIED**, **QUALIFIED**, **ACCEPTED** and *
 
 Throughout this register, inherited candidate, helper, serial execution and publication instructions and dated authorizations are historical wherever superseded by A-13. Earlier “current” or “latest” claims refer to their recorded checkpoints only.
 
-### Historical Owner authorization for Backend continuation
+### Historical Owner authorization for Backend continuation (superseded for current execution by P06-002)
 
 **Goal state: ACTIVE.** The existing CBMS Backend Goal is continuing on the authorized candidate branch; no replacement Goal is created.
 
-The current development instruction authorizes Backend-only continuation on the official candidate branch `candidate/gf04d-gf05c-continuous`, beginning from the verified remote source and the local platform-settings correction. The Owner-approved scope includes the remaining applicable GF-04D obligations, GF-05A, GF-05B, GF-05C, GF-06A–GF-06E and GF-07A–GF-07F, serially subject to every documented prerequisite, security, database, coverage, regression and independent-acceptance gate. This amendment corrects the earlier GF-05B/GF-05C omission; their existing source and evidence are preserved and their remaining Backend work is eligible under the same gates. The authorization does not approve Frontend, template/native-client work, provider send or delivery, public exposure, production deployment, promotion, force-push, or destructive reset. The historical stop-and-preservation record below is retained as audit evidence and is superseded only for this bounded current Backend continuation; it is not deleted or rewritten.
+This paragraph records a historical development instruction. It is superseded for current execution by the P06-002 freeze above. It authorizes no current work. Its prior scope and evidence are retained for audit.
 
-### Historical execution optimization amendment
+### Historical execution optimization amendment (does not authorize current execution)
 
 The existing Goal remains **ACTIVE**. The Owner-approved performance amendment is integrated into this sole Status Register and repository execution policy: development uses feature-sized batches, Level 1 focused feedback, Level 2 feature integration, and Level 3 mandatory full qualification/publication. The change classifier at `backend/tools/classify-change.sh` is reporting-only and fail-safe; it never skips a mandatory gate. Only a commit changing the sole Status Register path can be classified as administrative evidence-only. Workflow, instructions, scripts, source, tests, migrations, dependencies and normative documentation remain engineering-affecting and require full qualification. The external qualification helper freezes the current workflow checksum, so CI wiring was not changed in this batch; no permanent workflow modification is claimed. Completed qualified scope is frozen unless a demonstrated defect, security issue, omission, integration/regression failure, architectural inconsistency or approved requirement change reopens it. Exact qualified publication and CI identities remain separate from independent Management acceptance.
 
@@ -79,10 +79,10 @@ This incremental matrix selects work; normative requirements and the Roadmap rem
 | GF-05B | Partial protected installation/console contracts plus fail-closed emergency session revocation, existing-owner recovery, INS.R023 owner-code handover and safe status projection HTTP adapters | `f43d583e86b999d6d1d579ada2bf677325eb7346` qualified/published; CI [#712](https://github.com/AvinashBanVSE/cbms/actions/runs/52064621228) SUCCESS; status checkpoint `99b1e067120bc10a850b340229630ede913f79ab` / CI [#713](https://github.com/AvinashBanVSE/cbms/actions/runs/52066172771) SUCCESS; owner-code handover `6fbcdc9f5255d69b8e3a4bd9c57954e470e5088f` / tree `da21d5ee66e7ce9071024019ae0abc9b5bd4b466`, receipt `d10477aa22aa4859b16bf1de6a241349`, CI [#715](https://github.com/AvinashBanVSE/cbms/actions/runs/52071048613) SUCCESS; status projection `1e9ac25093f34f5bbca84951e01c876edb0a73b9` / tree `98bc1b8bdaa3eb8bbcee49cc60e06d5519ea79b3`, receipt `f4b36cb19b63465289af80283d86be95`, CI [#717](https://github.com/AvinashBanVSE/cbms/actions/runs/52074728942) SUCCESS; independently unaccepted | Qualified console producer, normative bootstrap/installation evidence and complete protected recovery integration |
 | GF-05C | In progress: overview, operation catalogue, prerequisite projection, protected operation-prerequisite HTTP adapter, protected session/owner-verification API, protected owner-code handover and safe status projection adapters | `a0470be1a2c461f621496a00b0f15e6459c7b9e9` / tree `0aba2ca2924d8ab9b70f9126398aec9c127f9ea0`, receipt run `76dea2e0504941e19bf4e0f984f6db2b`, CI [#719](https://github.com/AvinashBanVSE/cbms/actions/runs/52078473687) SUCCESS; developer qualification and publication evidence only; independently unaccepted | Atomic protected installation, actual owner-domain readiness and complete owner access remain |
 | GF-06A | Partial fixed platform-settings foundation | Existing qualified checkpoints preserved | Remaining applicable settings/reference-data obligations |
-| GF-06B | Not started as a package | Not applicable | Roadmap prerequisite and eligible storage work |
-| GF-06C | Not started as a package | Not applicable | GF-05A plus GF-06A/B communication prerequisites |
-| GF-06D | Not started as a package | Not applicable | Roadmap prerequisites and eligible support/operational work |
-| GF-06E | Not started as a package | Not applicable | Roadmap prerequisites and eligible Support implementation |
+| GF-06B | Partial source present, package acceptance unverified | No package-level qualification established | Map existing object-storage contracts, access controls and tests to GF-06B before selecting work |
+| GF-06C | Partial source present, package acceptance unverified | No package-level qualification established | Reconcile existing event and notification policy source against GF-06C requirements and prerequisites |
+| GF-06D | Partial source present, package acceptance unverified | No package-level qualification established | Reconcile existing outbox/delivery source, queue and scheduler wiring against GF-06D requirements |
+| GF-06E | Partial source present, package acceptance unverified | No package-level qualification established | Reconcile existing Support kernel and operations against Group 15 and matrix allocations |
 | GF-07A | PARTIALLY IMPLEMENTED — 11.03 strict price validity and precision; Price Book publication requires its exact Product version to be Published; CommercialPriceSelection validates every exact reference, INR amount, version and effective-term boundary at construction, and CommercialProviderAgreementSelection binds the exact Published version and definition effective window; isolated positive/negative regression source exists in backend/tests/Feature/CommercialPriceSelectionTest.php (2 tests / 9 assertions) and backend/tests/Feature/CommercialProviderAgreementSelectionTest.php (2 tests / 7 assertions; focused syntax and Pint pass); 11.06 typed entitlement catalogue definitions now reject composition rules incompatible with their value type, with positive/negative regression source in backend/tests/Feature/Commercial/CommercialEntitlementCompositionTest.php (focused PHP syntax, Pint and PHPStan pass; database-backed suites deferred); 11.04 typed stable-module dependency references, published-dependency validation, serialized cycle rejection at module-version publication; Module applicability is limited to current supported business entity types; Product publication checks transitive latest Published Module dependency applicability against its Subscription Family and requires published non-self compatibility Product references, including Customer modules scoped to covered Distributor/Shop units; corresponding positive/negative regression source added (focused PHP syntax, Pint and app PHPStan pass; database-backed PHPUnit deferred); exact idempotent draft registration rechecks current authority (positive and denied replay test source added); active purchased Add-ons now resolve through the exact Published Entitlement version bound by the accepted Add-on, preserving eligibility after a later same-identity Entitlement version is published, with regression source in backend/tests/Feature/CommercialEntitlementEligibilityResolverTest.php (focused PHP syntax, Pint and PHPStan pass; database-backed execution deferred) | Each Published Product version now pins the exact Published Entitlement and direct Module versions in immutable database bindings; migration backfills select versions from immutable publication history at the Product publication time, and resolver regression source confirms later Entitlement publication does not change accepted Product or purchased Add-on entitlement definitions; Add-on source evidence records exact Entitlement versions (focused syntax, Pint, PHPStan and diff checks pass; database-backed execution deferred); regression source also covers Module catalogue advancement without changing the Product binding (focused syntax, Pint, PHPStan and diff checks pass; database-backed execution deferred); versioned Add-on capacity contribution source and tests now implement the Owner-approved exact capacity reference/version/unit binding, typed configured contribution, quantity composition and immutable accepted-term snapshot; source references are `backend/app/Application/Commercial/CommercialAddonCapacityContribution.php`, `CommercialAddonDefinition.php`, `CommercialCapacityComposition.php`, `backend/tests/Feature/Commercial/CommercialAddonDefinitionTest.php`, `CommercialCapacityCompositionTest.php` and `backend/tests/Feature/CommercialPurchasedAddonLifecycleTest.php`, as synchronized in `5886efcbc528eee7b6325a83ace3323625900838`, with lifecycle follow-up `04a4261d679732e4e0637d926e2cf541cad64f7c`; the purchased Add-on lifecycle test source verifies the immutable accepted contribution snapshot across later catalogue publication and exercises the production reservation consumer: with a base pool limit of 1 and one existing allocation, accepted quantity 2 × configured contribution 3 permits a second allocation (effective limit 7); the pure `CommercialCapacityCompositionTest` also asserts multiple additive sources (base 7 + 3 × 2 + 6 × 1 = 19) and rejects negative per-unit contribution values and nonpositive purchased quantities; focused syntax, Pint and PHPStan pass, while database-backed execution remains deferred; the production reservation binding remains subject scoped; an additional `CommercialPurchasedAddonLifecycleTest.php` regression confirms a scheduled capacity Add-on cancellation does not reduce reservation capacity before the accepted term end (the regression uses a consumed base allocation and a subsequent successful reservation; focused syntax, Pint and PHPStan pass, database execution deferred); Owner authorization is recorded in Master Decisions §14.3-A and Group 11 §6; Entitlement versions now optionally persist explicitly configured typed values and canonical controlled String allowlists, and effective eligibility exposes only the exact bound version value; absent legacy values remain Missing. Source references are `backend/app/Application/Commercial/CommercialEntitlementDefinition.php`, `CommercialEntitlementEligibility.php`, `backend/tests/Feature/Commercial/CommercialEntitlementCompositionTest.php` and `backend/tests/Feature/CommercialEntitlementEligibilityResolverTest.php` (focused Pint/PHPStan pass; standalone typed-composition tests: 6 tests / 27 assertions; database-backed resolver regression source deferred because DB_HOST=cbms-postgres is unavailable) | Verification pending, independent acceptance pending | Catalogue authority, runtime dependency availability, authorized value consumers/override integration and unified storage integration; capacity Add-on application still needs all applicable consumers and lifecycle paths reconciled against the accepted policy; billing unit, effective/cutoff timing, proration, credits, adjustments and rounding remain policy-bound and must not be inferred or charged without applicable accepted terms; database-backed execution, qualification and independent acceptance remain pending |
 | GF-07B | PARTIALLY IMPLEMENTED — 11.07–08 finite Trial activation and restoration; repeated Trial activation now requires a fail-closed verifier bound to exact prior Trial history, subject/family and accepted terms, with opaque eligibility and activation evidence references (positive binding test, missing-reference denial and explicit default-verifier fail-closed regression source added; no production repeat-evidence verifier is registered); accepted Trial entitlement subsets, explicit finite Grace windows and accepted Grace subsets, Trial Grace only when expressly accepted, Trial extensions bounded by accepted count/duration before expiry with immutable history, and suspended subscriptions restore only to their prior state within its still-valid window after exact current-restriction verification; the default verifier fails closed; a direct Trial-to-Active transition remains fail-closed without separately accepted conversion terms and verified activation conditions; explicit scheduleTrialConversion validates the current Trial and re-resolved offer, requires an acceptance-evidence verifier, and schedules a non-overlapping Pending Activation replacement with lineage (positive acceptance/replay plus missing-verifier, overlap and authority-denial regression source in CommercialSubscriptionLifecycleTest; persisted exact Trial conversion acceptance verifier implemented with positive, replay, altered-terms and authorization-denial test source; subsequent verified activation evidence remains pending); 11.11 agreement dates; AR-04 reclaims an expired reservation only after the linked attempt is authoritatively aborted, retaining pending/uncertain holds; subscription change drafts now verify the persisted accepted-terms fingerprint before seeding an order, with regression source; subscription transitions and renewals (CommercialSubscriptionStore returns the exact existing replacement on a replay of the same source and accepted term; changed product, terms, or effective time conflicts; regression source added in CommercialSubscriptionLifecycleTest; focused PHP syntax, Pint, and PHPStan pass; database-backed PHPUnit deferred), base entitlement eligibility, and purchased add-on activation and renewal verify persisted accepted-terms fingerprints; exact add-on renewal replay returns its existing lineage replacement and changed terms conflict (regression source added in CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint, and PHPStan pass; database-backed PHPUnit deferred); purchased Add-on creation and renewal now serialize by a subject/account-scoped idempotency key, recheck current authority on exact replay, reject changed accepted terms under the same key, and prevent a renewal key from replaying as a new purchase (positive and negative regression source added in CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); active or suspended Add-ons now reject cancellation before their accepted finite term end, with early-denial and exact-boundary regression source; purchased Add-on creation and renewal serialize by subject/account and reject overlapping duplicate Boolean entitlement grants and grants already included in the exact base Product, with positive/negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); purchased Add-on terms now require named secret-free JSON values and reject mutable objects, resources and non-finite numbers before fingerprinting, with isolated regression source in backend/tests/Feature/CommercialPurchasedAddonDefinitionTest.php (2 tests / 7 assertions; focused syntax and Pint pass); versioned Add-on quantity is part of accepted-term fingerprints, per-purchase bounds are enforced, and overlapping purchases require matching Add-on version, explicit stackability and a total within the catalogue maximum (positive/negative definition and lifecycle test source in CommercialAddonDefinitionTest and CommercialPurchasedAddonLifecycleTest; focused PHP syntax, Pint and PHPStan pass; the standalone definition suite passes 7 tests / 23 assertions; database-backed lifecycle execution remains deferred because its configured PostgreSQL host is unavailable); subscription cancellation now requires exact source-bound end-of-term Order evidence with atomic subscription/Order history; end-of-term Add-on cancellation requests now use immutable Commercial Orders bound to the exact source revision and accepted terms; current Add-on access remains effective until cutoff, completion transitions the exact Add-on and Order in one transaction, and requests may be withdrawn only before effective time (positive/negative regression source added; focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); 11.08 immediate Trial-to-paid conversion now has an atomic store path: it resolves and binds the accepted offer, cuts off the still-valid Trial at the accepted current effective time, creates separately accepted linked paid terms, checks the published Product and overlapping Add-on compatibility, requires activation evidence, and replays without reactivation; failure of the fail-closed activation verifier rolls back the Trial cutoff and replacement. Positive, replay and rollback regression source is in backend/tests/Feature/CommercialSubscriptionLifecycleTest.php; focused syntax, Pint and PHPStan pass; database-backed PHPUnit deferred. An exact capacity-evidence verifier is now required and fails closed by default; its measurement/reservation adapter and production acceptance/activation adapters remain open; current entitlement resolution and capacity reservation for an existing subscription follow its published Product and Capacity versions after new-sale eligibility is deactivated, including after the Entitlement catalogue is taken off sale; add-on compatibility follows the base subscription's exact published Product version independently of the Product's current sale state; entitlement eligibility now includes only active purchased Add-ons bound to the exact base Subscription, Commercial Account, accepted Add-on version, compatible family/Product version and own effective term, and records each purchased Add-on ID and accepted quantity as a distinct deterministic source; same-version stacked Boolean sources remain independently traceable and compose using Boolean OR; positive, stacked, suspended, expired and sale-deactivation regression source added (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); the isolated Add-on definition check passes 4 tests / 11 assertions, with focused syntax, Pint and PHPStan passing; database-backed PHPUnit remains deferred; renewal checks the exact published Product version/family, does not infer eligibility from current new-sale state, and cannot overlap the accepted Grace window; upgrade/downgrade drafts bind an exact Active, Published same-family target Product, while idempotent replay preserves an already accepted draft after sale eligibility closes (regression source added; focused PHP syntax, Pint and PHPStan pass; PHPUnit not executed: bootstrap requires DB_HOST=cbms-postgres, which is absent in the current environment); exact CommercialSubscriptionStore and CommercialPurchasedAddonStore renewal replays recheck current renewal authority (positive and denied replay regression source added); Commercial Account registration replays recheck current authority without duplicating history (positive and denied replay test source added). The `CommercialPurchasedAddonLifecycleTest::test_stacked_capacity_addon_purchases_compose_into_effective_reservation_limit()` regression adds two active stackable purchases at quantities 1 and 2 and asserts ten successful reservations from the base limit plus both pinned per-unit contributions, followed by a fail-closed eleventh reservation. | Verification pending, independent acceptance pending | Activation evidence, Grace policy configuration/production binding, conversion, upgrade/downgrade/amendment execution, reservations and production restoration-restriction adapter; exact next-cycle downgrade completion now schedules a Pending Activation replacement from the accepted terms and leaves activation behind the existing evidence gate; accepted Capacity version bindings are serialized and persisted without drifting to later catalogue versions, with exact-version, replay and current-version regression source (database-backed execution deferred); commercial capacity reservation now counts reserved, consumed and uncertain unit allocations against the exact commercial subject limit, supports multiple idempotent attempt-bound units per subject, and retains pool-wide single-allocation behavior for generic callers; the forward migration backend/database/migrations/2026_12_31_090017_allow_commercial_capacity_units.php removes the incompatible active-subject uniqueness index, with a guarded rollback; two-subject limit and replay regression source is in backend/tests/Feature/CommercialCapacityReservationTest.php (syntax and Pint passed; PostgreSQL-backed execution deferred because DB_HOST=cbms-postgres is absent) |
 | GF-07C | PARTIALLY IMPLEMENTED — 11.12 linked reversal offsets, replay and duplicate protection; 11.14-A overlap checks and period lifecycle changes serialize per ledger context; original and correction postings serialize on context-bound source-event identity; exact idempotent original and correction replays now return their persisted journals after period closure, with positive and negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed PHPUnit deferred; previous focused suite: 8 tests / 98 assertions); exact original and correction journal replays recheck current posting authority, including after period closure (positive and denied replay regression source added); new journal and correction posting now require the source-event/template verifier contract; production default fails closed and isolated tests use a synthetic verifier; Open→Closed now requires exact-period financial-validation evidence and Closed→Open requires exact-period configured-approval evidence; both evidence references are retained in immutable period history and authority snapshots (positive/negative regression source added; focused syntax, Pint and PHPStan pass; database-backed PHPUnit deferred); ledger accounts, original journals and corrections now bind INR only under Master §14.7; non-INR account/posting inputs are rejected by application and database constraints, with regression source (focused PHP syntax, Pint, PHPStan and diff checks pass; database-backed PHPUnit and migration execution deferred); legacy accounts without entries can be bound only through an authorized explicit currency declaration; journals now persist the normative Draft→Posted/Discarded lifecycle with balanced source-linked drafts, exact retry promotion, authorized discard, immutable terminal history, open-period revalidation and corresponding positive/negative regression source (focused PHP syntax, Pint and PHPStan pass; database-backed execution and migration qualification deferred) | Commercial ledger account identities now reject direct update, delete and truncate while retaining the supported one-time legacy NULL-to-INR binding (negative regression source added in backend/tests/Feature/CommercialLedgerPostingTest.php; focused syntax, Pint and diff checks pass; database-backed execution deferred);  Payment Allocation now synchronously binds each exact durable commercial.payment_allocated event to its configured versioned two-line posting template and one open INR Financial Period; missing template or period evidence aborts the allocation transaction, and exact replay reuses the persisted journal. Application source: backend/app/Application/Commercial/CommercialPaymentAllocationStore.php and CommercialPaymentAllocationLedgerPostingService.php; positive/replay and missing-template rollback test source: backend/tests/Feature/CommercialPaymentAllocationTest.php. | Verification pending, independent acceptance pending | Production financial-validation and configured-approval adapters and registration; durable source-event dispatch for remaining commercial event types and downstream financial integration |
@@ -2094,7 +2094,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2107,7 +2107,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2120,7 +2120,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2133,7 +2133,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2146,7 +2146,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2159,7 +2159,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2172,7 +2172,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2185,7 +2185,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2198,7 +2198,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2211,7 +2211,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2224,7 +2224,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2237,7 +2237,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2250,7 +2250,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2263,7 +2263,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2276,7 +2276,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2289,7 +2289,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2302,7 +2302,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2315,7 +2315,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2328,7 +2328,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2341,7 +2341,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2354,7 +2354,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2367,7 +2367,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2380,7 +2380,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2393,7 +2393,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2406,7 +2406,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2419,7 +2419,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2432,7 +2432,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2445,7 +2445,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2458,7 +2458,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2471,7 +2471,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2484,7 +2484,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2497,7 +2497,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-62c948262f0e"
       ]
     },
     {
@@ -2510,7 +2510,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-62c948262f0e"
       ]
     },
     {
@@ -2523,7 +2523,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-62c948262f0e"
       ]
     },
     {
@@ -2536,7 +2536,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2549,7 +2549,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2562,7 +2562,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2575,7 +2575,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2588,7 +2588,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-460347367a12"
       ]
     },
     {
@@ -2601,7 +2601,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-460347367a12"
       ]
     },
     {
@@ -2614,7 +2614,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8459658c65dd"
       ]
     },
     {
@@ -2627,7 +2627,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8459658c65dd"
       ]
     },
     {
@@ -2640,7 +2640,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-9aa3e599cd35"
       ]
     },
     {
@@ -2653,7 +2653,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-9aa3e599cd35"
       ]
     },
     {
@@ -2666,7 +2666,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-9aa3e599cd35"
       ]
     },
     {
@@ -2679,7 +2679,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2692,7 +2692,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2705,7 +2705,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2718,7 +2718,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2731,7 +2731,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2744,7 +2744,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2757,7 +2757,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2770,7 +2770,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -2783,7 +2783,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-fdcc6e82b644"
       ]
     },
     {
@@ -2796,7 +2796,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-fdcc6e82b644"
       ]
     },
     {
@@ -2809,7 +2809,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-fdcc6e82b644"
       ]
     },
     {
@@ -2822,7 +2822,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-d08ae282cae5"
       ]
     },
     {
@@ -2835,7 +2835,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-d08ae282cae5"
       ]
     },
     {
@@ -2848,7 +2848,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2861,7 +2861,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -2874,7 +2874,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-411fac682447"
       ]
     },
     {
@@ -2887,7 +2887,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -2900,7 +2900,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2913,7 +2913,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-bf76b127e3a2"
       ]
     },
     {
@@ -2926,7 +2926,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-411fac682447"
       ]
     },
     {
@@ -2939,7 +2939,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-bf76b127e3a2"
       ]
     },
     {
@@ -2952,7 +2952,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2965,7 +2965,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -2978,7 +2978,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-0f54009a7d01"
       ]
     },
     {
@@ -2991,7 +2991,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3004,7 +3004,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3017,7 +3017,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3030,7 +3030,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3043,7 +3043,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-9aa3e599cd35"
       ]
     },
     {
@@ -3056,7 +3056,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3069,7 +3069,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3082,7 +3082,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3095,7 +3095,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3108,7 +3108,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3121,7 +3121,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-26fa106a32d7"
       ]
     },
     {
@@ -3134,7 +3134,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3147,7 +3147,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-216bfecb018f"
       ]
     },
     {
@@ -3160,7 +3160,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3173,7 +3173,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3186,7 +3186,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-9aa3e599cd35"
       ]
     },
     {
@@ -3199,7 +3199,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-db6d79930279"
       ]
     },
     {
@@ -3212,7 +3212,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-1f4e1a813eed"
       ]
     },
     {
@@ -3225,7 +3225,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-61317beb9b42"
       ]
     },
     {
@@ -3238,7 +3238,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-61317beb9b42"
       ]
     },
     {
@@ -3251,7 +3251,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-61317beb9b42"
       ]
     },
     {
@@ -3264,7 +3264,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3277,7 +3277,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3290,7 +3290,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-216bfecb018f"
       ]
     },
     {
@@ -3303,7 +3303,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-460347367a12"
       ]
     },
     {
@@ -3316,7 +3316,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-c9871a4a33e0"
       ]
     },
     {
@@ -3329,7 +3329,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-68cf9b89b735"
       ]
     },
     {
@@ -3342,7 +3342,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3355,7 +3355,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-0bd23b6b7154"
       ]
     },
     {
@@ -3368,7 +3368,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3381,7 +3381,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3394,7 +3394,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3407,7 +3407,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-d55e690a2f7d"
       ]
     },
     {
@@ -3420,7 +3420,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3433,7 +3433,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3446,7 +3446,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-0a967f11e14d"
       ]
     },
     {
@@ -3459,7 +3459,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3472,7 +3472,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3485,7 +3485,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-274131e57334"
       ]
     },
     {
@@ -3498,7 +3498,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-db6d79930279"
       ]
     },
     {
@@ -3511,7 +3511,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-61317beb9b42"
       ]
     },
     {
@@ -3524,7 +3524,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-0f54009a7d01"
       ]
     },
     {
@@ -3537,7 +3537,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-d08ae282cae5"
       ]
     },
     {
@@ -3550,7 +3550,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-d08ae282cae5"
       ]
     },
     {
@@ -3563,7 +3563,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3576,7 +3576,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-7de1eb691f4c"
       ]
     },
     {
@@ -3589,7 +3589,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3602,7 +3602,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -3615,7 +3615,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-8f9b8a0469e8"
       ]
     },
     {
@@ -3628,7 +3628,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-61317beb9b42"
       ]
     },
     {
@@ -3641,7 +3641,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-e13822589350"
       ]
     },
     {
@@ -3654,7 +3654,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-db6d79930279"
       ]
     },
     {
@@ -3667,7 +3667,7 @@ The following structured block is part of this sole Status Register; it is not a
       "title": "Ticket, IAR, SLA, intake, complaint, attachment, incident, knowledge, authorization and continuity",
       "scenario_refs": [],
       "applicability_scope_ids": [
-        "AS-cfc438f5f9d1"
+        "AS-64e88e04fdd9"
       ]
     },
     {
@@ -173812,13 +173812,15 @@ The following structured block is part of this sole Status Register; it is not a
     },
     {
       "requirement_id": "SUP.R001",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S055"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -173836,22 +173838,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-ac0533be6be99a35"
     },
     {
       "requirement_id": "SUP.R002",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S002",
+        "SUP.S024",
+        "SUP.S035",
+        "SUP.S046",
+        "SUP.S055",
+        "SUP.S062"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -173869,22 +173879,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-fa5eb126e04d2f51"
     },
     {
       "requirement_id": "SUP.R003",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S055",
+        "SUP.S056"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -173902,22 +173916,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-0508ab569ba6857a"
     },
     {
       "requirement_id": "SUP.R004",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S001",
+        "SUP.S002",
+        "SUP.S003",
+        "SUP.S006"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -173935,22 +173955,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-d3dcbf9d175295d4"
     },
     {
       "requirement_id": "SUP.R005",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S001",
+        "SUP.S039",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -173968,22 +173994,31 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3ed478898c3aef8e"
     },
     {
       "requirement_id": "SUP.R006",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S001",
+        "SUP.S007",
+        "SUP.S039",
+        "SUP.S040",
+        "SUP.S043",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174001,22 +174036,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8cb2cae98401e8e7"
     },
     {
       "requirement_id": "SUP.R007",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S001",
+        "SUP.S003",
+        "SUP.S037",
+        "SUP.S039",
+        "SUP.S040"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174034,22 +174077,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c6230a8a750c575b"
     },
     {
       "requirement_id": "SUP.R008",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S001",
+        "SUP.S008",
+        "SUP.S024",
+        "SUP.S044",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174067,22 +174118,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-bcaac4fd43dd6fd1"
     },
     {
       "requirement_id": "SUP.R009",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S004",
+        "SUP.S057"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174100,22 +174156,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-1ba35068e44f2818"
     },
     {
       "requirement_id": "SUP.R010",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S012",
+        "SUP.S056",
+        "SUP.S057"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174133,22 +174194,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-60f646940cfd8d75"
     },
     {
       "requirement_id": "SUP.R011",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S004",
+        "SUP.S057"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174166,22 +174231,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-7f249a1dbd61ba5b"
     },
     {
       "requirement_id": "SUP.R012",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S014"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174199,22 +174268,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-2480653113ff577b"
     },
     {
       "requirement_id": "SUP.R013",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S012",
+        "SUP.S013",
+        "SUP.S014",
+        "SUP.S016",
+        "SUP.S062"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174232,22 +174309,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e5e5ab535b95275a"
     },
     {
       "requirement_id": "SUP.R014",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S015",
+        "SUP.S016",
+        "SUP.S017",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174265,22 +174349,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e64689bd0cb063b3"
     },
     {
       "requirement_id": "SUP.R015",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S004",
+        "SUP.S011",
+        "SUP.S015",
+        "SUP.S016",
+        "SUP.S052"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174298,22 +174389,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-54ef7f88fd9a1ec0"
     },
     {
       "requirement_id": "SUP.R016",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S009",
+        "SUP.S018",
+        "SUP.S055"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174331,22 +174427,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e4ccf6207149b8fc"
     },
     {
       "requirement_id": "SUP.R017",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S009",
+        "SUP.S018",
+        "SUP.S022"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174364,22 +174465,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-5c8774d8fe2cf825"
     },
     {
       "requirement_id": "SUP.R018",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S019",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174397,22 +174502,25 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a7f7dde0918cf9ed"
     },
     {
       "requirement_id": "SUP.R019",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S019"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174430,22 +174538,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-bead7c1d43c16268"
     },
     {
       "requirement_id": "SUP.R020",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S020",
+        "SUP.S023",
+        "SUP.S058"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174463,22 +174576,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-aeec357def397323"
     },
     {
       "requirement_id": "SUP.R021",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S021",
+        "SUP.S023",
+        "SUP.S058",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174496,22 +174616,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-7956ca8153f5f91a"
     },
     {
       "requirement_id": "SUP.R022",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S013",
+        "SUP.S020",
+        "SUP.S021",
+        "SUP.S058"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174529,22 +174656,32 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c95451f85165d09a"
     },
     {
       "requirement_id": "SUP.R023",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S019",
+        "SUP.S021",
+        "SUP.S022",
+        "SUP.S023",
+        "SUP.S037",
+        "SUP.S049",
+        "SUP.S058"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174562,22 +174699,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e6b35db5611d2424"
     },
     {
       "requirement_id": "SUP.R024",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S058",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174595,22 +174738,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-74004b3e8d6e9967"
     },
     {
       "requirement_id": "SUP.R025",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S014",
+        "SUP.S024",
+        "SUP.S025"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174628,22 +174777,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c6635a583e927d46"
     },
     {
       "requirement_id": "SUP.R026",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S014",
+        "SUP.S022",
+        "SUP.S024",
+        "SUP.S025",
+        "SUP.S037",
+        "SUP.S062"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174661,22 +174818,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3cf6e34e4f79a129"
     },
     {
       "requirement_id": "SUP.R027",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S026",
+        "SUP.S038",
+        "SUP.S040",
+        "SUP.S059"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174694,22 +174857,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a35da252304c4695"
     },
     {
       "requirement_id": "SUP.R028",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S006",
+        "SUP.S009",
+        "SUP.S026",
+        "SUP.S050",
+        "SUP.S059",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174727,22 +174898,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8d4360aef541254a"
     },
     {
       "requirement_id": "SUP.R029",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-03B, GF-03C, GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S003",
+        "SUP.S005",
+        "SUP.S006",
+        "SUP.S007",
+        "SUP.S053",
+        "SUP.S059"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174760,22 +174939,36 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-bca2854973f629a7"
     },
     {
       "requirement_id": "SUP.R030",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-03B, GF-03C, GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S003",
+        "SUP.S005",
+        "SUP.S007",
+        "SUP.S008",
+        "SUP.S009",
+        "SUP.S010",
+        "SUP.S029",
+        "SUP.S053",
+        "SUP.S059"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174793,22 +174986,33 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-20a03101bbf2b03d"
     },
     {
       "requirement_id": "SUP.R031",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-03B, GF-03C, GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S005",
+        "SUP.S006",
+        "SUP.S007",
+        "SUP.S008",
+        "SUP.S029",
+        "SUP.S062"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174826,22 +175030,31 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-4df575da43584c50"
     },
     {
       "requirement_id": "SUP.R032",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S024",
+        "SUP.S029",
+        "SUP.S030",
+        "SUP.S038"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174859,22 +175072,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-62c948262f0e",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-04cd3d7b7b84fcd3"
     },
     {
       "requirement_id": "SUP.R033",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S031",
+        "SUP.S032",
+        "SUP.S061",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174892,22 +175113,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-62c948262f0e",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-10cf76df7d6445e6"
     },
     {
       "requirement_id": "SUP.R034",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S031",
+        "SUP.S035",
+        "SUP.S052",
+        "SUP.S061"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174925,22 +175153,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-62c948262f0e",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-39c7c61cd1ac651e"
     },
     {
       "requirement_id": "SUP.R035",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S033",
+        "SUP.S035",
+        "SUP.S043",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174958,22 +175193,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-f4c6b4fc8c0995f9"
     },
     {
       "requirement_id": "SUP.R036",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S033",
+        "SUP.S034",
+        "SUP.S035"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -174991,22 +175233,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-f9fc5f49af207aac"
     },
     {
       "requirement_id": "SUP.R037",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S033",
+        "SUP.S041",
+        "SUP.S043",
+        "SUP.S044"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175024,22 +175273,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-9bcc4412985456fc"
     },
     {
       "requirement_id": "SUP.R038",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S041",
+        "SUP.S044"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175057,22 +175311,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-fcb8f5ab44e17148"
     },
     {
       "requirement_id": "SUP.R039",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S036",
+        "SUP.S060"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175090,22 +175349,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-460347367a12",
       "package_ids": [
-        "GF-04D"
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-ffa78fe9e3117c05"
     },
     {
       "requirement_id": "SUP.R040",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S036",
+        "SUP.S060"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175123,22 +175386,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-460347367a12",
       "package_ids": [
-        "GF-04D"
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e00a72808cea9a42"
     },
     {
       "requirement_id": "SUP.R041",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-08E, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S022",
+        "SUP.S037"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175156,22 +175423,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8459658c65dd",
       "package_ids": [
-        "GF-04D"
+        "GF-08E",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-536622f456d36002"
     },
     {
       "requirement_id": "SUP.R042",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-08E, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S037",
+        "SUP.S038"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175189,22 +175460,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8459658c65dd",
       "package_ids": [
-        "GF-04D"
+        "GF-08E",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e0be3973354dd277"
     },
     {
       "requirement_id": "SUP.R043",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S016",
+        "SUP.S027",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175222,22 +175498,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-9aa3e599cd35",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-992d0c330913704b"
     },
     {
       "requirement_id": "SUP.R044",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S027",
+        "SUP.S028",
+        "SUP.S044",
+        "SUP.S051",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175255,22 +175539,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-9aa3e599cd35",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-436d79d9755bac06"
     },
     {
       "requirement_id": "SUP.R045",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04D, GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S027",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175288,22 +175577,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-9aa3e599cd35",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-9de0d1c351b8f9c7"
     },
     {
       "requirement_id": "SUP.R046",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S045",
+        "SUP.S046"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175321,22 +175616,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-1fe8926ba0c9f1f6"
     },
     {
       "requirement_id": "SUP.R047",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S045",
+        "SUP.S046",
+        "SUP.S062"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175354,22 +175654,26 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-4cd20e07f1320c34"
     },
     {
       "requirement_id": "SUP.R048",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S041",
+        "SUP.S050"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175387,22 +175691,31 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-eb1a145f09bd9bc7"
     },
     {
       "requirement_id": "SUP.R049",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S028",
+        "SUP.S040",
+        "SUP.S041",
+        "SUP.S042",
+        "SUP.S050",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175420,22 +175733,27 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-33907e2660d3c340"
     },
     {
       "requirement_id": "SUP.R050",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-08E, GF-09D. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S047"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175453,22 +175771,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-13447aea288728bb"
     },
     {
       "requirement_id": "SUP.R051",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S047",
+        "SUP.S056",
+        "SUP.S060",
+        "SUP.S064"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175486,22 +175811,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-486e332e63f4efb1"
     },
     {
       "requirement_id": "SUP.R052",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S040",
+        "SUP.S049",
+        "SUP.S053"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175519,22 +175850,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-973a71df53451e0c"
     },
     {
       "requirement_id": "SUP.R053",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-06E, GF-07F, GF-08E. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S017",
+        "SUP.S048",
+        "SUP.S049"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175552,22 +175889,29 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3a978c06d922afd9"
     },
     {
       "requirement_id": "SUP.R054",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-09D, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S032",
+        "SUP.S051",
+        "SUP.S052",
+        "SUP.S061"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175585,22 +175929,32 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-fdcc6e82b644",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-750cc0d740967f0f"
     },
     {
       "requirement_id": "SUP.R055",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-09D, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S003",
+        "SUP.S007",
+        "SUP.S030",
+        "SUP.S031",
+        "SUP.S040",
+        "SUP.S053"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175618,22 +175972,30 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-fdcc6e82b644",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c9963dfa82719d42"
     },
     {
       "requirement_id": "SUP.R056",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-04B, GF-06E, GF-09D, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S028",
+        "SUP.S051",
+        "SUP.S061",
+        "SUP.S063"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175651,22 +176013,28 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-fdcc6e82b644",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e6426d257f5fb297"
     },
     {
       "requirement_id": "SUP.R057",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-03B, GF-03C, GF-04D, GF-06E, GF-07F, GF-08E, GF-09D, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S054",
+        "SUP.S055"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175684,22 +176052,33 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-d08ae282cae5",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-45e4da9df595b47b"
     },
     {
       "requirement_id": "SUP.R058",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §24 assigns primary package responsibility to GF-03B, GF-03C, GF-04D, GF-06E, GF-07F, GF-08E, GF-09D, GF-10B. Supporting and cross-package scope is limited to these named responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
       "protected_runtime_dependencies": [],
       "implementation_status": "UNASSESSED",
-      "scenario_refs": [],
+      "scenario_refs": [
+        "SUP.S011",
+        "SUP.S053",
+        "SUP.S054"
+      ],
       "test_source_status": "UNASSESSED",
       "test_execution_status": "UNVERIFIED",
       "test_evidence_revision": null,
@@ -175717,16 +176096,23 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-d08ae282cae5",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-44764bd59a04d734"
     },
     {
       "requirement_id": "SUP.S001",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S001 links SUP.R004, SUP.R005, SUP.R006, SUP.R007, SUP.R008. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175750,16 +176136,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-6edbca35c510215b"
     },
     {
       "requirement_id": "SUP.S002",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S002 links SUP.R002, SUP.R004. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175783,16 +176171,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-28b7f13a68676467"
     },
     {
       "requirement_id": "SUP.S003",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S003 links SUP.R004, SUP.R007, SUP.R029, SUP.R030, SUP.R055. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175816,16 +176206,23 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-411fac682447",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-2c4996b6a793d1b3"
     },
     {
       "requirement_id": "SUP.S004",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S004 links SUP.R009, SUP.R011, SUP.R015. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175849,16 +176246,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3063a69043637a32"
     },
     {
       "requirement_id": "SUP.S005",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S005 links SUP.R029, SUP.R030, SUP.R031. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175882,16 +176280,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-7e96e0d55f9b6545"
     },
     {
       "requirement_id": "SUP.S006",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S006 links SUP.R004, SUP.R028, SUP.R029, SUP.R031. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175915,16 +176317,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-bf76b127e3a2",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-72103dcb68d73350"
     },
     {
       "requirement_id": "SUP.S007",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S007 links SUP.R006, SUP.R029, SUP.R030, SUP.R031, SUP.R055. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175948,16 +176355,23 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-411fac682447",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-4187b46cd718f4f5"
     },
     {
       "requirement_id": "SUP.S008",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S008 links SUP.R008, SUP.R030, SUP.R031. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -175981,16 +176395,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-bf76b127e3a2",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a700b003758d45b3"
     },
     {
       "requirement_id": "SUP.S009",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S009 links SUP.R016, SUP.R017, SUP.R028, SUP.R030. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176014,16 +176433,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-7d632cced955f8fe"
     },
     {
       "requirement_id": "SUP.S010",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S010 links SUP.R030. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176047,16 +176470,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-120472874341b48a"
     },
     {
       "requirement_id": "SUP.S011",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S011 links SUP.R012, SUP.R013, SUP.R014, SUP.R015, SUP.R024, SUP.R025, SUP.R033, SUP.R036, SUP.R046, SUP.R050, SUP.R058. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176080,16 +176507,24 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-0f54009a7d01",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-abd498b51b1cbf45"
     },
     {
       "requirement_id": "SUP.S012",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S012 links SUP.R010, SUP.R013. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176113,16 +176548,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-60150449d05f39a1"
     },
     {
       "requirement_id": "SUP.S013",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S013 links SUP.R013, SUP.R022. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176146,16 +176582,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-ff10dcfd40600057"
     },
     {
       "requirement_id": "SUP.S014",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S014 links SUP.R012, SUP.R013, SUP.R025, SUP.R026. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176179,16 +176617,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8bbfb3cec38f05b2"
     },
     {
       "requirement_id": "SUP.S015",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S015 links SUP.R014, SUP.R015. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176212,16 +176651,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-4344169c1fc799b5"
     },
     {
       "requirement_id": "SUP.S016",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S016 links SUP.R013, SUP.R014, SUP.R015, SUP.R043. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176245,16 +176685,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-9aa3e599cd35",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-2184987f3be80dc0"
     },
     {
       "requirement_id": "SUP.S017",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S017 links SUP.R014, SUP.R053. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176278,16 +176720,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3b730e7b11d2f6a4"
     },
     {
       "requirement_id": "SUP.S018",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S018 links SUP.R016, SUP.R017. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176311,16 +176755,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a8f442ef6d0c10cc"
     },
     {
       "requirement_id": "SUP.S019",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S019 links SUP.R018, SUP.R019, SUP.R023. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176344,16 +176789,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8b08944048b6e15c"
     },
     {
       "requirement_id": "SUP.S020",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S020 links SUP.R020, SUP.R022. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176377,16 +176824,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-b329405fdb24acab"
     },
     {
       "requirement_id": "SUP.S021",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S021 links SUP.R021, SUP.R022, SUP.R023. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176410,16 +176859,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-6244ca52269bed4f"
     },
     {
       "requirement_id": "SUP.S022",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S022 links SUP.R017, SUP.R023, SUP.R026, SUP.R041. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176443,16 +176894,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-26fa106a32d7",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-de1f5567307a576e"
     },
     {
       "requirement_id": "SUP.S023",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S023 links SUP.R020, SUP.R021, SUP.R023. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176476,16 +176930,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3aca3d702af96522"
     },
     {
       "requirement_id": "SUP.S024",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S024 links SUP.R002, SUP.R008, SUP.R025, SUP.R026, SUP.R032. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176509,16 +176965,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-216bfecb018f",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-5153b263fafb9189"
     },
     {
       "requirement_id": "SUP.S025",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S025 links SUP.R025, SUP.R026. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176542,16 +177001,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-d8e410e95bc71706"
     },
     {
       "requirement_id": "SUP.S026",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S026 links SUP.R027, SUP.R028. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176575,16 +177035,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c20cd967d1c62a0b"
     },
     {
       "requirement_id": "SUP.S027",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S027 links SUP.R043, SUP.R044, SUP.R045. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176608,16 +177069,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-9aa3e599cd35",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-f66cbce5b67d2519"
     },
     {
       "requirement_id": "SUP.S028",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S028 links SUP.R044, SUP.R049, SUP.R056. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176641,16 +177104,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-db6d79930279",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-d50d922e7d26a0c7"
     },
     {
       "requirement_id": "SUP.S029",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S029 links SUP.R030, SUP.R031, SUP.R032. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176674,16 +177142,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-1f4e1a813eed",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-5fe14c20aff17b29"
     },
     {
       "requirement_id": "SUP.S030",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S030 links SUP.R032, SUP.R055. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176707,16 +177180,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-61317beb9b42",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a1eecff2bda1e2d5"
     },
     {
       "requirement_id": "SUP.S031",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S031 links SUP.R033, SUP.R034, SUP.R055. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176740,16 +177217,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-61317beb9b42",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-4235aab481a7fa9c"
     },
     {
       "requirement_id": "SUP.S032",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S032 links SUP.R033, SUP.R054. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176773,16 +177254,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-61317beb9b42",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-00702b435abcb486"
     },
     {
       "requirement_id": "SUP.S033",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S033 links SUP.R035, SUP.R036, SUP.R037. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176806,16 +177291,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-abbc7f1d507b09b2"
     },
     {
       "requirement_id": "SUP.S034",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S034 links SUP.R036. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176839,16 +177326,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-6b4453e6d2a9371c"
     },
     {
       "requirement_id": "SUP.S035",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S035 links SUP.R002, SUP.R034, SUP.R035, SUP.R036. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176872,16 +177361,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-216bfecb018f",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-0507e9f820ecb545"
     },
     {
       "requirement_id": "SUP.S036",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S036 links SUP.R039, SUP.R040. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176905,16 +177397,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-460347367a12",
       "package_ids": [
-        "GF-04D"
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-895110f79c92c1f0"
     },
     {
       "requirement_id": "SUP.S037",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S037 links SUP.R007, SUP.R023, SUP.R026, SUP.R041, SUP.R042. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176938,16 +177431,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-c9871a4a33e0",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-e4c0770a523d8e7a"
     },
     {
       "requirement_id": "SUP.S038",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S038 links SUP.R027, SUP.R032, SUP.R042. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -176971,16 +177468,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-68cf9b89b735",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-9e8955609095b74b"
     },
     {
       "requirement_id": "SUP.S039",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S039 links SUP.R005, SUP.R006, SUP.R007. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177004,16 +177504,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-5c4a9afe6eb8bd3f"
     },
     {
       "requirement_id": "SUP.S040",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S040 links SUP.R006, SUP.R007, SUP.R027, SUP.R049, SUP.R052, SUP.R055. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177037,16 +177539,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-0bd23b6b7154",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-50c43a8d5f9553a5"
     },
     {
       "requirement_id": "SUP.S041",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S041 links SUP.R037, SUP.R038, SUP.R048, SUP.R049. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177070,16 +177577,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-d570c6206de4923f"
     },
     {
       "requirement_id": "SUP.S042",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S042 links SUP.R049. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177103,16 +177612,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-27eb82702e0fee00"
     },
     {
       "requirement_id": "SUP.S043",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S043 links SUP.R006, SUP.R035, SUP.R037. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177136,16 +177647,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-804abd1d8a7ec1c1"
     },
     {
       "requirement_id": "SUP.S044",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S044 links SUP.R008, SUP.R037, SUP.R038, SUP.R044. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177169,16 +177682,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-d55e690a2f7d",
       "package_ids": [
-        "GF-04D"
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-d66a4de46972db51"
     },
     {
       "requirement_id": "SUP.S045",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S045 links SUP.R046, SUP.R047. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177202,16 +177718,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-fcabd9cb91d40698"
     },
     {
       "requirement_id": "SUP.S046",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S046 links SUP.R002, SUP.R046, SUP.R047. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177235,16 +177752,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-dd8b2c9c63591c4f"
     },
     {
       "requirement_id": "SUP.S047",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S047 links SUP.R050, SUP.R051. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177268,16 +177786,19 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-0a967f11e14d",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-bec38c3c7b97782b"
     },
     {
       "requirement_id": "SUP.S048",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S048 links SUP.R053. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177301,16 +177822,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-160e0a59aada4c0f"
     },
     {
       "requirement_id": "SUP.S049",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S049 links SUP.R023, SUP.R052, SUP.R053. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177334,16 +177857,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-277886dfa5980432"
     },
     {
       "requirement_id": "SUP.S050",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S050 links SUP.R028, SUP.R048, SUP.R049. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177367,16 +177892,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-274131e57334",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-3e802b5a17f807db"
     },
     {
       "requirement_id": "SUP.S051",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S051 links SUP.R044, SUP.R054, SUP.R056. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177400,16 +177927,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-db6d79930279",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-0599ff0ac4a73b62"
     },
     {
       "requirement_id": "SUP.S052",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S052 links SUP.R015, SUP.R034, SUP.R054. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177433,16 +177965,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-61317beb9b42",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-97258da206293975"
     },
     {
       "requirement_id": "SUP.S053",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S053 links SUP.R029, SUP.R030, SUP.R052, SUP.R055, SUP.R058. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177466,16 +178002,24 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-0f54009a7d01",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-55f40bec7935be2d"
     },
     {
       "requirement_id": "SUP.S054",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S054 links SUP.R057, SUP.R058. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177499,16 +178043,23 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-d08ae282cae5",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-c7516ab02d3e81e5"
     },
     {
       "requirement_id": "SUP.S055",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S055 links SUP.R001, SUP.R002, SUP.R003, SUP.R016, SUP.R057. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177532,16 +178083,23 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-d08ae282cae5",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-5b0b2811725b1e59"
     },
     {
       "requirement_id": "SUP.S056",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S056 links SUP.R003, SUP.R010, SUP.R051. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177565,16 +178123,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8b1e2f2d0079bcfa"
     },
     {
       "requirement_id": "SUP.S057",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S057 links SUP.R009, SUP.R010, SUP.R011. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177598,16 +178158,17 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-7de1eb691f4c",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8991272899477ede"
     },
     {
       "requirement_id": "SUP.S058",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S058 links SUP.R020, SUP.R021, SUP.R022, SUP.R023, SUP.R024. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177631,16 +178192,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-8f5cc10d55315c85"
     },
     {
       "requirement_id": "SUP.S059",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S059 links SUP.R027, SUP.R028, SUP.R029, SUP.R030. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177664,16 +178227,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-446e7e91e28cee3f"
     },
     {
       "requirement_id": "SUP.S060",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S060 links SUP.R039, SUP.R040, SUP.R051. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177697,16 +178264,18 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-8f9b8a0469e8",
       "package_ids": [
-        "GF-04D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-dcf7259cd783e7e8"
     },
     {
       "requirement_id": "SUP.S061",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S061 links SUP.R033, SUP.R034, SUP.R054, SUP.R056. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177730,16 +178299,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-61317beb9b42",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-743f0bdf2747d89f"
     },
     {
       "requirement_id": "SUP.S062",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S062 links SUP.R002, SUP.R013, SUP.R026, SUP.R031, SUP.R047. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177763,16 +178336,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-e13822589350",
       "package_ids": [
-        "GF-04D"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-0d93c6fcf9f6dd9a"
     },
     {
       "requirement_id": "SUP.S063",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S063 links SUP.R005, SUP.R006, SUP.R008, SUP.R043, SUP.R044, SUP.R045, SUP.R049, SUP.R056. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177796,16 +178373,21 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-db6d79930279",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-1475eb28f555cdf9"
     },
     {
       "requirement_id": "SUP.S064",
-      "applicability": "Allocated from existing Status Register record; exact source locator retained in canonical authority and legacy record.",
+      "applicability": "Group 15 §23 scenario SUP.S064 links SUP.R014, SUP.R018, SUP.R021, SUP.R024, SUP.R028, SUP.R033, SUP.R035, SUP.R051. Package applicability is the union of the named rule responsibilities.",
       "application_source_refs": [],
       "test_source_refs": [],
       "migration_refs": [],
@@ -177829,16 +178411,20 @@ The following structured block is part of this sole Status Register; it is not a
       "legacy_declared_implementation_status": "NOT STARTED",
       "legacy_declared_integration_status": "NOT STARTED",
       "status_basis": "Inherited register declaration retained for traceability; current source behavior was not independently reconciled in this pass.",
-      "scope_id": "AS-cfc438f5f9d1",
+      "scope_id": "AS-64e88e04fdd9",
       "package_ids": [
-        "GF-04D"
+        "GF-04B",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D"
       ],
-      "evidence_scope": "PACKAGE_SPECIFIC",
+      "evidence_scope": "SHARED_REFERENCE_ONLY",
       "allocation_group_id": "AG-a848c36770cdbe92"
     }
   ],
   "migration_inventory": {
-    "baseline_migration_file_count": 228,
+    "baseline_migration_file_count": 230,
     "mapping_status": "INVENTORIED; direct requirement references are retained where present, remaining ownership and requirement mappings are explicitly unassessed.",
     "records": [
       {
@@ -185332,9 +185918,51 @@ The following structured block is part of this sole Status Register; it is not a
         "test_mapping_status": "UNASSESSED",
         "verification_status": "NOT_EXECUTED",
         "mapping_rationale": "No exact requirement allocation is currently established; filename and schema objects are inventoried without inferring package ownership or business meaning."
+      },
+      {
+        "path": "backend/database/migrations/2026_12_31_100004_require_notification_route_versions.php",
+        "purpose_from_filename": "require notification route versions",
+        "schema_objects": [
+          {
+            "kind": "table",
+            "name": "communication_notification_delivery_attempts"
+          }
+        ],
+        "package_ids": [],
+        "ownership_status": "UNASSESSED",
+        "requirement_mapping_status": "UNASSESSED",
+        "requirement_refs": [],
+        "test_refs": [],
+        "test_mapping_status": "UNASSESSED",
+        "verification_status": "NOT_EXECUTED",
+        "mapping_rationale": "Rejects UNKNOWN for routed notification versions and credential generation; exact package and normative ownership remains unassessed."
+      },
+      {
+        "path": "backend/database/migrations/2026_12_31_080058_repair_commercial_history_identity_names.php",
+        "purpose_from_filename": "repair commercial history identity names",
+        "schema_objects": [
+          {
+            "kind": "table",
+            "name": "commercial_payment_attempt_history"
+          },
+          {
+            "kind": "table",
+            "name": "commercial_payment_history"
+          }
+        ],
+        "package_ids": [],
+        "ownership_status": "UNASSESSED",
+        "requirement_mapping_status": "UNASSESSED",
+        "requirement_refs": [],
+        "test_refs": [
+          "backend/tests/Feature/CommercialPaymentAttemptTest.php"
+        ],
+        "test_mapping_status": "DIRECT_REGISTER_REFERENCE",
+        "verification_status": "NOT_EXECUTED",
+        "mapping_rationale": "Preserves separate attempt-history and payment-history revision uniqueness while correcting the colliding payment-history index and guard function names; exact requirement ownership remains unassessed."
       }
     ],
-    "mapping_gap_summary": "All baseline files are accounted for. Ten retain explicit Status Register requirement/test references; 218 have only path/name/schema-object inventory and require source-level ownership, shared-infrastructure and requirement mapping."
+    "mapping_gap_summary": "All baseline files are accounted for. Ten retain explicit Status Register requirement/test references; 220 have unassessed requirement mappings and require source-level ownership, shared-infrastructure and requirement mapping."
   },
   "legacy_record_count": 771,
   "legacy_records": [
@@ -210508,179 +211136,81 @@ The following structured block is part of this sole Status Register; it is not a
   },
   "applicability_scopes": [
     {
-      "id": "AS-e42aade9f267",
-      "category": "BACKEND_WIDE_SHARED_CONTROL",
+      "id": "AS-029be676eede",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-02bf7709a6e2",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-038e5252ed02",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-0658e92eb02f",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-070440ca2c83",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-072c50cb5c8c",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01A",
         "GF-01B",
         "GF-01C",
-        "GF-01D",
         "GF-02A",
-        "GF-02B",
-        "GF-02C",
         "GF-02D",
         "GF-03A",
-        "GF-03B",
-        "GF-03C",
-        "GF-03D",
-        "GF-03E",
         "GF-04A",
-        "GF-04B",
-        "GF-04C",
-        "GF-04D",
         "GF-05A",
         "GF-05B",
-        "GF-05C",
-        "GF-06A",
-        "GF-06B",
-        "GF-06C",
-        "GF-06D",
-        "GF-06E",
-        "GF-07A",
-        "GF-07B",
-        "GF-07C",
-        "GF-07D",
-        "GF-07E",
-        "GF-07F",
-        "GF-08A",
-        "GF-08B",
-        "GF-08C",
-        "GF-08D",
-        "GF-08E",
-        "GF-09A",
-        "GF-09B",
-        "GF-09C",
-        "GF-09D",
-        "GF-10A",
-        "GF-10B",
-        "GF-10C",
-        "GF-10D"
+        "GF-05C"
       ],
       "owner_by_package": {
-        "GF-01A": "D",
         "GF-01B": "D",
         "GF-01C": "D",
-        "GF-01D": "D",
         "GF-02A": "D",
-        "GF-02B": "D",
-        "GF-02C": "D",
         "GF-02D": "D",
         "GF-03A": "D",
-        "GF-03B": "D",
-        "GF-03C": "D",
-        "GF-03D": "D",
-        "GF-03E": "D",
         "GF-04A": "D",
-        "GF-04B": "D",
-        "GF-04C": "D",
-        "GF-04D": "D",
         "GF-05A": "D",
         "GF-05B": "D",
-        "GF-05C": "D",
-        "GF-06A": "C",
-        "GF-06B": "C",
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-06E": "C",
+        "GF-05C": "D"
+      }
+    },
+    {
+      "id": "AS-07ac4e09167d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03B",
+        "GF-04D",
+        "GF-07A",
+        "GF-07B",
+        "GF-07E",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-04D": "D",
         "GF-07A": "A",
         "GF-07B": "A",
-        "GF-07C": "A",
-        "GF-07D": "A",
         "GF-07E": "A",
-        "GF-07F": "A",
-        "GF-08A": "E",
         "GF-08B": "E",
-        "GF-08C": "E",
-        "GF-08D": "E",
-        "GF-08E": "E",
-        "GF-09A": "E",
-        "GF-09B": "E",
-        "GF-09C": "E",
-        "GF-09D": "E",
-        "GF-10A": "F",
-        "GF-10B": "F",
-        "GF-10C": "F",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-cfc438f5f9d1",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-04D"
-      ],
-      "owner_by_package": {
-        "GF-04D": "D"
-      }
-    },
-    {
-      "id": "AS-d83938ebd0ef",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-05A"
-      ],
-      "owner_by_package": {
-        "GF-05A": "D"
-      }
-    },
-    {
-      "id": "AS-fe6d40c691ee",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-06A"
-      ],
-      "owner_by_package": {
-        "GF-06A": "C"
-      }
-    },
-    {
-      "id": "AS-ce8e9e7513c3",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-06C"
-      ],
-      "owner_by_package": {
-        "GF-06C": "C"
-      }
-    },
-    {
-      "id": "AS-7755d4c6bebf",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-07A"
-      ],
-      "owner_by_package": {
-        "GF-07A": "A"
-      }
-    },
-    {
-      "id": "AS-b738374f3574",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-07C"
-      ],
-      "owner_by_package": {
-        "GF-07C": "A"
-      }
-    },
-    {
-      "id": "AS-741e6762c0ca",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-07E"
-      ],
-      "owner_by_package": {
-        "GF-07E": "A"
-      }
-    },
-    {
-      "id": "AS-a94bc4938228",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-07B"
-      ],
-      "owner_by_package": {
-        "GF-07B": "A"
+        "GF-08C": "E"
       }
     },
     {
@@ -210694,34 +211224,264 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-923e4bf58e22",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-09c6285b3792",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-05B"
+        "GF-02D",
+        "GF-04D",
+        "GF-07A",
+        "GF-07B",
+        "GF-07E",
+        "GF-08B",
+        "GF-10D"
       ],
       "owner_by_package": {
-        "GF-05B": "D"
+        "GF-02D": "D",
+        "GF-04D": "D",
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08B": "E",
+        "GF-10D": "F"
       }
     },
     {
-      "id": "AS-f3eea7ea6257",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-0a967f11e14d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-07D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D"
       ],
       "owner_by_package": {
-        "GF-07D": "A"
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E"
       }
     },
     {
-      "id": "AS-4023dd0f3dc0",
+      "id": "AS-0aad11b00ae5",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-06D"
+        "GF-10D"
       ],
       "owner_by_package": {
-        "GF-06D": "C"
+        "GF-10D": "F"
       }
+    },
+    {
+      "id": "AS-0bd23b6b7154",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-0bed8ac58d30",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04D",
+        "GF-06B",
+        "GF-07A",
+        "GF-07B",
+        "GF-07E",
+        "GF-08B",
+        "GF-08C",
+        "GF-08D",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-04D": "D",
+        "GF-06B": "C",
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08B": "E",
+        "GF-08C": "E",
+        "GF-08D": "E",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-0d817de5159c",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-0dfc85c98a23",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-03A"
+      ],
+      "owner_by_package": {
+        "GF-03A": "D"
+      }
+    },
+    {
+      "id": "AS-0ec2744359f2",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-07C",
+        "GF-07D",
+        "GF-07E"
+      ],
+      "owner_by_package": {
+        "GF-07C": "A",
+        "GF-07D": "A",
+        "GF-07E": "A"
+      }
+    },
+    {
+      "id": "AS-0f54009a7d01",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04B": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-0fd3f0272f85",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-107dd8f2a428",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02A",
+        "GF-03A",
+        "GF-03E",
+        "GF-05A",
+        "GF-05B",
+        "GF-05C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-02A": "D",
+        "GF-03A": "D",
+        "GF-03E": "D",
+        "GF-05A": "D",
+        "GF-05B": "D",
+        "GF-05C": "D",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-109111b4e1d4",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1487222100b9",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-02A",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-02A": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-159dc73789de",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04D",
+        "GF-06B",
+        "GF-07A",
+        "GF-07B",
+        "GF-07E",
+        "GF-08C",
+        "GF-08D",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-04D": "D",
+        "GF-06B": "C",
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08C": "E",
+        "GF-08D": "E",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-163650fc40db",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02B",
+        "GF-08A",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-02B": "D",
+        "GF-08A": "E",
+        "GF-10B": "F",
+        "GF-10C": "F",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-184135485013",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
       "id": "AS-186cda88f3d0",
@@ -210745,6 +211505,662 @@ The following structured block is part of this sole Status Register; it is not a
         "GF-03C": "D",
         "GF-04D": "D",
         "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-196c21b93c3a",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06C",
+        "GF-06D",
+        "GF-07D"
+      ],
+      "owner_by_package": {
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-07D": "A"
+      }
+    },
+    {
+      "id": "AS-19baab239924",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-03C"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-03C": "D"
+      }
+    },
+    {
+      "id": "AS-1a0b0069578c",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-03C",
+        "GF-04D"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-03C": "D",
+        "GF-04D": "D"
+      }
+    },
+    {
+      "id": "AS-1a15e7894ce7",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04D",
+        "GF-05C",
+        "GF-06A",
+        "GF-06B",
+        "GF-06C",
+        "GF-06D",
+        "GF-06E",
+        "GF-07E",
+        "GF-07F",
+        "GF-08A",
+        "GF-08B",
+        "GF-08C",
+        "GF-09A",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-04D": "D",
+        "GF-05C": "D",
+        "GF-06A": "C",
+        "GF-06B": "C",
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-06E": "C",
+        "GF-07E": "A",
+        "GF-07F": "A",
+        "GF-08A": "E",
+        "GF-08B": "E",
+        "GF-08C": "E",
+        "GF-09A": "E",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-1a98dedb8afc",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1cd8bcdd551b",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1da0163e9a83",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1daf89d22ae3",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1e50bfb776c5",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-01B"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D"
+      }
+    },
+    {
+      "id": "AS-1e6f2eea1b86",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-03E"
+      ],
+      "owner_by_package": {
+        "GF-03E": "D"
+      }
+    },
+    {
+      "id": "AS-1f1b45c5b020",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-1f4e1a813eed",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03B",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04B": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-20839ec4902d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03A",
+        "GF-03E",
+        "GF-04D",
+        "GF-05B",
+        "GF-08A",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-03A": "D",
+        "GF-03E": "D",
+        "GF-04D": "D",
+        "GF-05B": "D",
+        "GF-08A": "E",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-20af1340ffdc",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-01D",
+        "GF-02A",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-01D": "D",
+        "GF-02A": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D"
+      }
+    },
+    {
+      "id": "AS-216bfecb018f",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-228389dfff57",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-05C",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-05C": "D",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-2385db271075",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-03D"
+      ],
+      "owner_by_package": {
+        "GF-03D": "D"
+      }
+    },
+    {
+      "id": "AS-23cb8b4249d3",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-02A",
+        "GF-02C",
+        "GF-03B",
+        "GF-03C",
+        "GF-03D",
+        "GF-04B",
+        "GF-04C",
+        "GF-04D",
+        "GF-05B",
+        "GF-05C"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-02A": "D",
+        "GF-02C": "D",
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-03D": "D",
+        "GF-04B": "D",
+        "GF-04C": "D",
+        "GF-04D": "D",
+        "GF-05B": "D",
+        "GF-05C": "D"
+      }
+    },
+    {
+      "id": "AS-23d70208df75",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-07A",
+        "GF-07B",
+        "GF-07E",
+        "GF-08A",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08A": "E",
+        "GF-08B": "E",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-2631b9e03017",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-08D"
+      ],
+      "owner_by_package": {
+        "GF-08D": "E"
+      }
+    },
+    {
+      "id": "AS-26fa106a32d7",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-274131e57334",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-274faadec731",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-285a7ce9eaaf",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02B",
+        "GF-02D",
+        "GF-04D",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-02B": "D",
+        "GF-02D": "D",
+        "GF-04D": "D",
+        "GF-08B": "E",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-2910630944d4",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-2a15e9e35ecf",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-2c822b11870a",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-01D",
+        "GF-04B",
+        "GF-06B",
+        "GF-10A",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-01D": "D",
+        "GF-04B": "D",
+        "GF-06B": "C",
+        "GF-10A": "F",
+        "GF-10B": "F",
+        "GF-10C": "F",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-2ccff1b05568",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-2cf0652f561f",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-2d89204ae660",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-2e4846986b59",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-02B"
+      ],
+      "owner_by_package": {
+        "GF-02B": "D"
+      }
+    },
+    {
+      "id": "AS-2e55c5f81523",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06C",
+        "GF-06D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09A",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09A": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-2e85d7a01a28",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02C",
+        "GF-02D",
+        "GF-03C",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-03C": "D",
+        "GF-08B": "E",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-30d2be8ac9c7",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-30facd3d76d1",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-01A"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D"
+      }
+    },
+    {
+      "id": "AS-32c8bfaf7616",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-33901b98423a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-346d159602ef",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3517171cd6c0",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04C",
+        "GF-04D"
+      ],
+      "owner_by_package": {
+        "GF-04C": "D",
+        "GF-04D": "D"
+      }
+    },
+    {
+      "id": "AS-362d5fd63e1a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-38b48de25963",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-04D",
+        "GF-05A",
+        "GF-06C",
+        "GF-06D",
+        "GF-07D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-04D": "D",
+        "GF-05A": "D",
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-07D": "A"
+      }
+    },
+    {
+      "id": "AS-3958d74fbb3b",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-04D",
+        "GF-07B",
+        "GF-07E",
+        "GF-08A",
+        "GF-08B",
+        "GF-08C",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-04D": "D",
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08A": "E",
+        "GF-08B": "E",
+        "GF-08C": "E",
+        "GF-10C": "F",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-398edc9758e6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3a850067fbc7",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3b1a95988713",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3b3717001590",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3b7d8e8e8b3d",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-05C"
+      ],
+      "owner_by_package": {
+        "GF-05C": "D"
+      }
+    },
+    {
+      "id": "AS-3d0754a7a9eb",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-3dd7e48db7c8",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03D",
+        "GF-04D",
+        "GF-08A"
+      ],
+      "owner_by_package": {
+        "GF-03D": "D",
+        "GF-04D": "D",
+        "GF-08A": "E"
+      }
+    },
+    {
+      "id": "AS-3ef93c3c026f",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-05A",
+        "GF-06C",
+        "GF-06D",
+        "GF-07D",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-05A": "D",
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-07D": "A",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-4023dd0f3dc0",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-06D"
+      ],
+      "owner_by_package": {
+        "GF-06D": "C"
       }
     },
     {
@@ -210774,76 +212190,618 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-a6aa3ad9d630",
+      "id": "AS-411fac682447",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01B",
-        "GF-01C",
         "GF-03B",
-        "GF-04A",
-        "GF-05C",
-        "GF-06A",
-        "GF-06B",
-        "GF-06C",
+        "GF-03C",
+        "GF-04B",
+        "GF-04D",
         "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04B": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-41e6de2bd3b5",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-08B"
+      ],
+      "owner_by_package": {
+        "GF-08B": "E"
+      }
+    },
+    {
+      "id": "AS-4292aa39be58",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-07B",
+        "GF-07E",
+        "GF-08A"
+      ],
+      "owner_by_package": {
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08A": "E"
+      }
+    },
+    {
+      "id": "AS-4298e29f4b3d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-03A",
+        "GF-03B",
+        "GF-04D",
+        "GF-05C",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-03A": "D",
+        "GF-03B": "D",
+        "GF-04D": "D",
+        "GF-05C": "D",
+        "GF-08B": "E",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-45c5c12410bb",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-45df58aaf9c6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-460347367a12",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-07F",
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-07F": "A",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-4b54fdc4801a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-4c6b87a89a9f",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-4cd4e3fe5700",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-4cdbacf5459f",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-4d82a1eb2489",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-04A"
+      ],
+      "owner_by_package": {
+        "GF-04A": "D"
+      }
+    },
+    {
+      "id": "AS-4e5d51339fff",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
         "GF-07A",
         "GF-07B",
         "GF-07C",
         "GF-07D",
-        "GF-09A",
-        "GF-10D"
+        "GF-07E",
+        "GF-08A",
+        "GF-10B",
+        "GF-10C"
       ],
       "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-03B": "D",
-        "GF-04A": "D",
-        "GF-05C": "D",
-        "GF-06A": "C",
-        "GF-06B": "C",
-        "GF-06C": "C",
-        "GF-06E": "C",
         "GF-07A": "A",
         "GF-07B": "A",
         "GF-07C": "A",
         "GF-07D": "A",
+        "GF-07E": "A",
+        "GF-08A": "E",
+        "GF-10B": "F",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-527a3a01edf6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-53dc8b792f53",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-06C",
+        "GF-06E",
+        "GF-08E",
+        "GF-09A",
+        "GF-09B",
+        "GF-09C",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-06C": "C",
+        "GF-06E": "C",
+        "GF-08E": "E",
         "GF-09A": "E",
+        "GF-09B": "E",
+        "GF-09C": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-5541da0da350",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02A",
+        "GF-02B",
+        "GF-04D",
+        "GF-08B",
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-02A": "D",
+        "GF-02B": "D",
+        "GF-04D": "D",
+        "GF-08B": "E",
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-563eda95260d",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-57421d729d94",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-08C"
+      ],
+      "owner_by_package": {
+        "GF-08C": "E"
+      }
+    },
+    {
+      "id": "AS-5c507f5d1d0a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-5d5c51a86a1b",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-08A",
+        "GF-08D",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-08A": "E",
+        "GF-08D": "E",
+        "GF-10B": "F",
+        "GF-10C": "F",
         "GF-10D": "F"
       }
     },
     {
-      "id": "AS-bcf75b96f8dd",
-      "category": "EXPLICIT_MULTI_PACKAGE",
+      "id": "AS-5e7bfa17070a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-5ebbac81faca",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-606164a9f26d",
+      "category": "CROSS_PACKAGE_INTEGRATION",
       "package_ids": [
-        "GF-01B",
-        "GF-03B",
-        "GF-03C"
+        "GF-07B",
+        "GF-07E",
+        "GF-08A"
       ],
       "owner_by_package": {
-        "GF-01B": "D",
-        "GF-03B": "D",
-        "GF-03C": "D"
+        "GF-07B": "A",
+        "GF-07E": "A",
+        "GF-08A": "E"
       }
     },
     {
-      "id": "AS-fcfdcd5f4ff4",
+      "id": "AS-6068bd299c1a",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-02D"
+      ],
+      "owner_by_package": {
+        "GF-02D": "D"
+      }
+    },
+    {
+      "id": "AS-60806942828b",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-61317beb9b42",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-03A",
-        "GF-03E",
-        "GF-04A",
-        "GF-05A",
-        "GF-05C",
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-6177fb777344",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-01C",
+        "GF-01D",
+        "GF-04B",
+        "GF-06B",
+        "GF-10A",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-01D": "D",
+        "GF-04B": "D",
+        "GF-06B": "C",
+        "GF-10A": "F",
+        "GF-10B": "F",
+        "GF-10C": "F",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-617ca9dc8ec6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-62c948262f0e",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-637b26d8476d",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-08A"
+      ],
+      "owner_by_package": {
+        "GF-08A": "E"
+      }
+    },
+    {
+      "id": "AS-63af41b7609a",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-63fcf61fd720",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-643dd5b1f693",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-01A",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-64e88e04fdd9",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-64fd0e259fc1",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-02A"
+      ],
+      "owner_by_package": {
+        "GF-02A": "D"
+      }
+    },
+    {
+      "id": "AS-6614fb26a652",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-68cf9b89b735",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-08E",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-6b6fb77c1d55",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-10A"
+      ],
+      "owner_by_package": {
+        "GF-10A": "F"
+      }
+    },
+    {
+      "id": "AS-6b7f83419995",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-6e4b58de64f8",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-03B",
+        "GF-03C",
+        "GF-03D",
+        "GF-04D",
         "GF-08B"
       ],
       "owner_by_package": {
-        "GF-03A": "D",
-        "GF-03E": "D",
-        "GF-04A": "D",
-        "GF-05A": "D",
-        "GF-05C": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-03D": "D",
+        "GF-04D": "D",
         "GF-08B": "E"
       }
+    },
+    {
+      "id": "AS-70b070c4f180",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-09C"
+      ],
+      "owner_by_package": {
+        "GF-09C": "E"
+      }
+    },
+    {
+      "id": "AS-7125a5fc3b6c",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-741e6762c0ca",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-07E"
+      ],
+      "owner_by_package": {
+        "GF-07E": "A"
+      }
+    },
+    {
+      "id": "AS-7755d4c6bebf",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-07A"
+      ],
+      "owner_by_package": {
+        "GF-07A": "A"
+      }
+    },
+    {
+      "id": "AS-77ea9e3faf64",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-7842915b17c5",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-78fa7bd36c35",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-01D"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-01D": "D"
+      }
+    },
+    {
+      "id": "AS-7c2b92f8477d",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-7c3296ebb7a5",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-7d677c525ab7",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02C",
+        "GF-03A",
+        "GF-03E"
+      ],
+      "owner_by_package": {
+        "GF-02C": "D",
+        "GF-03A": "D",
+        "GF-03E": "D"
+      }
+    },
+    {
+      "id": "AS-7de1eb691f4c",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06E",
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-06E": "C",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-7eda8faa4d70",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-7f9da982642c",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-07E",
+        "GF-10B",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-07E": "A",
+        "GF-10B": "F",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-7fd225b6d65e",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-03C",
+        "GF-08D",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-03C": "D",
+        "GF-08D": "E",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-8088ca31a015",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
       "id": "AS-80ae1f0b2914",
@@ -210896,6 +212854,178 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
+      "id": "AS-81667a818eed",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-04A",
+        "GF-05A",
+        "GF-06C",
+        "GF-06D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-04A": "D",
+        "GF-05A": "D",
+        "GF-06C": "C",
+        "GF-06D": "C"
+      }
+    },
+    {
+      "id": "AS-81ab9dad3328",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-08A",
+        "GF-08D",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-08A": "E",
+        "GF-08D": "E",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-81e5801f14a6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-820545efb2d7",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-04B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D"
+      }
+    },
+    {
+      "id": "AS-83730ca9fa55",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-838516abb9aa",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-83fc4b9698bb",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-844532aaf7d7",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-8459658c65dd",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-08E",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-08E": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-85a28ca9362e",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-864e0ed398c7",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-86d6456790ad",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-02C"
+      ],
+      "owner_by_package": {
+        "GF-02C": "D"
+      }
+    },
+    {
+      "id": "AS-87213c33bd3e",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01D",
+        "GF-04B",
+        "GF-04D"
+      ],
+      "owner_by_package": {
+        "GF-01D": "D",
+        "GF-04B": "D",
+        "GF-04D": "D"
+      }
+    },
+    {
+      "id": "AS-872705f79ea7",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-02B",
+        "GF-10B",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-02B": "D",
+        "GF-10B": "F",
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-8765350d619c",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-89263f6420a6",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-8ba8d622dac0",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-06C",
+        "GF-06E",
+        "GF-08E",
+        "GF-09A",
+        "GF-09B",
+        "GF-09C",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-06C": "C",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09A": "E",
+        "GF-09B": "E",
+        "GF-09C": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
       "id": "AS-8c5650af9a2c",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
@@ -210920,103 +213050,115 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-3958d74fbb3b",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01C",
-        "GF-04D",
-        "GF-07B",
-        "GF-07E",
-        "GF-08A",
-        "GF-08B",
-        "GF-08C",
-        "GF-10C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-04D": "D",
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08A": "E",
-        "GF-08B": "E",
-        "GF-08C": "E",
-        "GF-10C": "F",
-        "GF-10D": "F"
-      }
+      "id": "AS-8cc652cbd6cd",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-bd599d5a938d",
+      "id": "AS-8eedb140554e",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-02A",
-        "GF-02C",
-        "GF-03E",
-        "GF-05B",
-        "GF-05C",
-        "GF-08B"
-      ],
-      "owner_by_package": {
-        "GF-02A": "D",
-        "GF-02C": "D",
-        "GF-03E": "D",
-        "GF-05B": "D",
-        "GF-05C": "D",
-        "GF-08B": "E"
-      }
-    },
-    {
-      "id": "AS-1a15e7894ce7",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
+        "GF-03A",
         "GF-04D",
-        "GF-05C",
-        "GF-06A",
-        "GF-06B",
         "GF-06C",
         "GF-06D",
-        "GF-06E",
         "GF-07E",
-        "GF-07F",
-        "GF-08A",
         "GF-08B",
-        "GF-08C",
-        "GF-09A",
-        "GF-10D"
+        "GF-08C"
       ],
       "owner_by_package": {
+        "GF-03A": "D",
         "GF-04D": "D",
-        "GF-05C": "D",
-        "GF-06A": "C",
-        "GF-06B": "C",
         "GF-06C": "C",
         "GF-06D": "C",
-        "GF-06E": "C",
         "GF-07E": "A",
-        "GF-07F": "A",
-        "GF-08A": "E",
         "GF-08B": "E",
-        "GF-08C": "E",
-        "GF-09A": "E",
-        "GF-10D": "F"
+        "GF-08C": "E"
       }
     },
     {
-      "id": "AS-5d5c51a86a1b",
-      "category": "CROSS_PACKAGE_INTEGRATION",
+      "id": "AS-8f2bb502ee4d",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-8f9b8a0469e8",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-08A",
-        "GF-08D",
-        "GF-10B",
-        "GF-10C",
-        "GF-10D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E"
       ],
       "owner_by_package": {
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-8fab89207ff0",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-8fbbfc9d76d8",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04D",
+        "GF-05A",
+        "GF-06C",
+        "GF-06D"
+      ],
+      "owner_by_package": {
+        "GF-04D": "D",
+        "GF-05A": "D",
+        "GF-06C": "C",
+        "GF-06D": "C"
+      }
+    },
+    {
+      "id": "AS-900a68da7962",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-07A",
+        "GF-07B",
+        "GF-07E"
+      ],
+      "owner_by_package": {
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A"
+      }
+    },
+    {
+      "id": "AS-923e4bf58e22",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-05B"
+      ],
+      "owner_by_package": {
+        "GF-05B": "D"
+      }
+    },
+    {
+      "id": "AS-93d9d229f0e2",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-02D",
+        "GF-04D",
+        "GF-08A",
+        "GF-08C",
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-02D": "D",
+        "GF-04D": "D",
         "GF-08A": "E",
-        "GF-08D": "E",
-        "GF-10B": "F",
-        "GF-10C": "F",
-        "GF-10D": "F"
+        "GF-08C": "E",
+        "GF-10C": "F"
       }
     },
     {
@@ -211048,73 +213190,149 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-20839ec4902d",
-      "category": "EXPLICIT_MULTI_PACKAGE",
+      "id": "AS-96902660421e",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-98667fc4cbd2",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-994122af06ea",
+      "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-03A",
-        "GF-03E",
-        "GF-04D",
-        "GF-05B",
-        "GF-08A",
-        "GF-10C"
+        "GF-03B"
       ],
       "owner_by_package": {
-        "GF-03A": "D",
-        "GF-03E": "D",
-        "GF-04D": "D",
-        "GF-05B": "D",
-        "GF-08A": "E",
-        "GF-10C": "F"
+        "GF-03B": "D"
       }
     },
     {
-      "id": "AS-159dc73789de",
+      "id": "AS-9aa3e599cd35",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
         "GF-04D",
-        "GF-06B",
-        "GF-07A",
-        "GF-07B",
-        "GF-07E",
-        "GF-08C",
-        "GF-08D",
-        "GF-10D"
+        "GF-06E",
+        "GF-08E"
       ],
       "owner_by_package": {
         "GF-04D": "D",
-        "GF-06B": "C",
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A",
+        "GF-06E": "C",
+        "GF-08E": "E"
+      }
+    },
+    {
+      "id": "AS-9b07748a4d42",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-9b37ef1a599d",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-06E"
+      ],
+      "owner_by_package": {
+        "GF-06E": "C"
+      }
+    },
+    {
+      "id": "AS-9d88327a0574",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-9dcdbcb8247c",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-9fe93597c753",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-a16d2d09f30a",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-01D",
+        "GF-04B",
+        "GF-04D",
+        "GF-05C",
+        "GF-08C",
+        "GF-09D",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-01D": "D",
+        "GF-04B": "D",
+        "GF-04D": "D",
+        "GF-05C": "D",
         "GF-08C": "E",
-        "GF-08D": "E",
+        "GF-09D": "E",
         "GF-10D": "F"
       }
     },
     {
-      "id": "AS-ee1b2e54dc0d",
-      "category": "EXPLICIT_MULTI_PACKAGE",
+      "id": "AS-a492a410640b",
+      "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-03A",
-        "GF-05A"
+        "GF-01C"
       ],
       "owner_by_package": {
-        "GF-03A": "D",
-        "GF-05A": "D"
+        "GF-01C": "D"
       }
     },
     {
-      "id": "AS-4292aa39be58",
+      "id": "AS-a6aa3ad9d630",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-03B",
+        "GF-04A",
+        "GF-05C",
+        "GF-06A",
+        "GF-06B",
+        "GF-06C",
+        "GF-06E",
+        "GF-07A",
         "GF-07B",
-        "GF-07E",
-        "GF-08A"
+        "GF-07C",
+        "GF-07D",
+        "GF-09A",
+        "GF-10D"
       ],
       "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-03B": "D",
+        "GF-04A": "D",
+        "GF-05C": "D",
+        "GF-06A": "C",
+        "GF-06B": "C",
+        "GF-06C": "C",
+        "GF-06E": "C",
+        "GF-07A": "A",
         "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08A": "E"
+        "GF-07C": "A",
+        "GF-07D": "A",
+        "GF-09A": "E",
+        "GF-10D": "F"
       }
     },
     {
@@ -211132,257 +213350,19 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-fecd37310091",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-04C",
-        "GF-04D",
-        "GF-07D"
-      ],
-      "owner_by_package": {
-        "GF-04C": "D",
-        "GF-04D": "D",
-        "GF-07D": "A"
-      }
+      "id": "AS-a82462feb980",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-ee1d9c29fc31",
-      "category": "EXPLICIT_MULTI_PACKAGE",
+      "id": "AS-a94bc4938228",
+      "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-07A",
-        "GF-07B",
-        "GF-07E"
+        "GF-07B"
       ],
       "owner_by_package": {
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A"
-      }
-    },
-    {
-      "id": "AS-93d9d229f0e2",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02D",
-        "GF-04D",
-        "GF-08A",
-        "GF-08C",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-02D": "D",
-        "GF-04D": "D",
-        "GF-08A": "E",
-        "GF-08C": "E",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-3dd7e48db7c8",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-03D",
-        "GF-04D",
-        "GF-08A"
-      ],
-      "owner_by_package": {
-        "GF-03D": "D",
-        "GF-04D": "D",
-        "GF-08A": "E"
-      }
-    },
-    {
-      "id": "AS-6e4b58de64f8",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02B",
-        "GF-02C",
-        "GF-02D",
-        "GF-03B",
-        "GF-03C",
-        "GF-03D",
-        "GF-04D",
-        "GF-08B"
-      ],
-      "owner_by_package": {
-        "GF-02B": "D",
-        "GF-02C": "D",
-        "GF-02D": "D",
-        "GF-03B": "D",
-        "GF-03C": "D",
-        "GF-03D": "D",
-        "GF-04D": "D",
-        "GF-08B": "E"
-      }
-    },
-    {
-      "id": "AS-23cb8b4249d3",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
-        "GF-02A",
-        "GF-02C",
-        "GF-03B",
-        "GF-03C",
-        "GF-03D",
-        "GF-04B",
-        "GF-04C",
-        "GF-04D",
-        "GF-05B",
-        "GF-05C"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-02A": "D",
-        "GF-02C": "D",
-        "GF-03B": "D",
-        "GF-03C": "D",
-        "GF-03D": "D",
-        "GF-04B": "D",
-        "GF-04C": "D",
-        "GF-04D": "D",
-        "GF-05B": "D",
-        "GF-05C": "D"
-      }
-    },
-    {
-      "id": "AS-b289598dcf55",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-03C",
-        "GF-04D",
-        "GF-06E",
-        "GF-08D",
-        "GF-08E"
-      ],
-      "owner_by_package": {
-        "GF-03C": "D",
-        "GF-04D": "D",
-        "GF-06E": "C",
-        "GF-08D": "E",
-        "GF-08E": "E"
-      }
-    },
-    {
-      "id": "AS-072c50cb5c8c",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
-        "GF-02A",
-        "GF-02D",
-        "GF-03A",
-        "GF-04A",
-        "GF-05A",
-        "GF-05B",
-        "GF-05C"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-02A": "D",
-        "GF-02D": "D",
-        "GF-03A": "D",
-        "GF-04A": "D",
-        "GF-05A": "D",
-        "GF-05B": "D",
-        "GF-05C": "D"
-      }
-    },
-    {
-      "id": "AS-f1479c971fa4",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
-        "GF-04A",
-        "GF-04D",
-        "GF-06A",
-        "GF-06B",
-        "GF-08B",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-04A": "D",
-        "GF-04D": "D",
-        "GF-06A": "C",
-        "GF-06B": "C",
-        "GF-08B": "E",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-07ac4e09167d",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-03B",
-        "GF-04D",
-        "GF-07A",
-        "GF-07B",
-        "GF-07E",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-03B": "D",
-        "GF-04D": "D",
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-0bed8ac58d30",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-04D",
-        "GF-06B",
-        "GF-07A",
-        "GF-07B",
-        "GF-07E",
-        "GF-08B",
-        "GF-08C",
-        "GF-08D",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-04D": "D",
-        "GF-06B": "C",
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08B": "E",
-        "GF-08C": "E",
-        "GF-08D": "E",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-09c6285b3792",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02D",
-        "GF-04D",
-        "GF-07A",
-        "GF-07B",
-        "GF-07E",
-        "GF-08B",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-02D": "D",
-        "GF-04D": "D",
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08B": "E",
-        "GF-10D": "F"
+        "GF-07B": "A"
       }
     },
     {
@@ -211416,211 +213396,43 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-7fd225b6d65e",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-03C",
-        "GF-08D",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-03C": "D",
-        "GF-08D": "E",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-87213c33bd3e",
+      "id": "AS-aa6a822c5498",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01D",
-        "GF-04B",
-        "GF-04D"
+        "GF-01B",
+        "GF-04A"
       ],
       "owner_by_package": {
-        "GF-01D": "D",
-        "GF-04B": "D",
-        "GF-04D": "D"
+        "GF-01B": "D",
+        "GF-04A": "D"
       }
     },
     {
-      "id": "AS-107dd8f2a428",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02A",
-        "GF-03A",
-        "GF-03E",
-        "GF-05A",
-        "GF-05B",
-        "GF-05C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-02A": "D",
-        "GF-03A": "D",
-        "GF-03E": "D",
-        "GF-05A": "D",
-        "GF-05B": "D",
-        "GF-05C": "D",
-        "GF-10D": "F"
-      }
+      "id": "AS-ab47da36cb8b",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-20af1340ffdc",
+      "id": "AS-ac6f5459c704",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-ad27ffae2e12",
       "category": "CROSS_PACKAGE_INTEGRATION",
       "package_ids": [
         "GF-01A",
         "GF-01B",
         "GF-01C",
-        "GF-01D",
-        "GF-02A",
-        "GF-02B",
-        "GF-02C",
-        "GF-02D"
+        "GF-01D"
       ],
       "owner_by_package": {
         "GF-01A": "D",
         "GF-01B": "D",
         "GF-01C": "D",
-        "GF-01D": "D",
-        "GF-02A": "D",
-        "GF-02B": "D",
-        "GF-02C": "D",
-        "GF-02D": "D"
-      }
-    },
-    {
-      "id": "AS-81ab9dad3328",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-08A",
-        "GF-08D",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-08A": "E",
-        "GF-08D": "E",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-872705f79ea7",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-02B",
-        "GF-10B",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-02B": "D",
-        "GF-10B": "F",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-7f9da982642c",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-07E",
-        "GF-10B",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-07E": "A",
-        "GF-10B": "F",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-163650fc40db",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02B",
-        "GF-08A",
-        "GF-10B",
-        "GF-10C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-02B": "D",
-        "GF-08A": "E",
-        "GF-10B": "F",
-        "GF-10C": "F",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-2e85d7a01a28",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02C",
-        "GF-02D",
-        "GF-03C",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-02C": "D",
-        "GF-02D": "D",
-        "GF-03C": "D",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-23d70208df75",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01C",
-        "GF-02B",
-        "GF-02C",
-        "GF-02D",
-        "GF-03B",
-        "GF-03C",
-        "GF-04D",
-        "GF-07A",
-        "GF-07B",
-        "GF-07E",
-        "GF-08A",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-02B": "D",
-        "GF-02C": "D",
-        "GF-02D": "D",
-        "GF-03B": "D",
-        "GF-03C": "D",
-        "GF-04D": "D",
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08A": "E",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-8eedb140554e",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-03A",
-        "GF-04D",
-        "GF-06C",
-        "GF-06D",
-        "GF-07E",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-03A": "D",
-        "GF-04D": "D",
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-07E": "A",
-        "GF-08B": "E",
-        "GF-08C": "E"
+        "GF-01D": "D"
       }
     },
     {
@@ -211640,674 +213452,128 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-2c822b11870a",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01C",
-        "GF-01D",
-        "GF-04B",
-        "GF-06B",
-        "GF-10A",
-        "GF-10B",
-        "GF-10C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-01D": "D",
-        "GF-04B": "D",
-        "GF-06B": "C",
-        "GF-10A": "F",
-        "GF-10B": "F",
-        "GF-10C": "F",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-81667a818eed",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01C",
-        "GF-04A",
-        "GF-05A",
-        "GF-06C",
-        "GF-06D"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-04A": "D",
-        "GF-05A": "D",
-        "GF-06C": "C",
-        "GF-06D": "C"
-      }
-    },
-    {
-      "id": "AS-30facd3d76d1",
+      "id": "AS-b1a82ec53920",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-01A"
+        "GF-01D"
       ],
       "owner_by_package": {
-        "GF-01A": "D"
+        "GF-01D": "D"
       }
     },
     {
-      "id": "AS-5541da0da350",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02A",
-        "GF-02B",
-        "GF-04D",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-02A": "D",
-        "GF-02B": "D",
-        "GF-04D": "D",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-3ef93c3c026f",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-05A",
-        "GF-06C",
-        "GF-06D",
-        "GF-07D",
-        "GF-09D"
-      ],
-      "owner_by_package": {
-        "GF-05A": "D",
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-07D": "A",
-        "GF-09D": "E"
-      }
-    },
-    {
-      "id": "AS-0ec2744359f2",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-07C",
-        "GF-07D",
-        "GF-07E"
-      ],
-      "owner_by_package": {
-        "GF-07C": "A",
-        "GF-07D": "A",
-        "GF-07E": "A"
-      }
-    },
-    {
-      "id": "AS-2e55c5f81523",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-06C",
-        "GF-06D",
-        "GF-06E",
-        "GF-07F",
-        "GF-08E",
-        "GF-09A",
-        "GF-09D"
-      ],
-      "owner_by_package": {
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-06E": "C",
-        "GF-07F": "A",
-        "GF-08E": "E",
-        "GF-09A": "E",
-        "GF-09D": "E"
-      }
-    },
-    {
-      "id": "AS-deb9569b116d",
+      "id": "AS-b289598dcf55",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
         "GF-03C",
-        "GF-03D",
-        "GF-04D"
-      ],
-      "owner_by_package": {
-        "GF-03C": "D",
-        "GF-03D": "D",
-        "GF-04D": "D"
-      }
-    },
-    {
-      "id": "AS-d72d1d15a20f",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-08A",
-        "GF-08C",
+        "GF-04D",
+        "GF-06E",
         "GF-08D",
-        "GF-10B",
-        "GF-10C"
+        "GF-08E"
       ],
       "owner_by_package": {
-        "GF-08A": "E",
-        "GF-08C": "E",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
         "GF-08D": "E",
-        "GF-10B": "F",
-        "GF-10C": "F"
+        "GF-08E": "E"
       }
     },
     {
-      "id": "AS-8ba8d622dac0",
-      "category": "EXPLICIT_MULTI_PACKAGE",
+      "id": "AS-b47ec2210ea1",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-b56576286ff2",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-b738374f3574",
+      "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-06C",
-        "GF-06E",
-        "GF-08E",
-        "GF-09A",
-        "GF-09B",
-        "GF-09C",
-        "GF-09D"
+        "GF-07C"
       ],
       "owner_by_package": {
-        "GF-06C": "C",
-        "GF-06E": "C",
-        "GF-08E": "E",
-        "GF-09A": "E",
-        "GF-09B": "E",
-        "GF-09C": "E",
-        "GF-09D": "E"
+        "GF-07C": "A"
       }
     },
     {
-      "id": "AS-4298e29f4b3d",
+      "id": "AS-b79f6b6bc433",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-b807ab6f404e",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-ba53299fce48",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-04C"
+      ],
+      "owner_by_package": {
+        "GF-04C": "D"
+      }
+    },
+    {
+      "id": "AS-bc79b67ad587",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-bcf75b96f8dd",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01C",
-        "GF-02B",
-        "GF-02C",
-        "GF-02D",
-        "GF-03A",
+        "GF-01B",
         "GF-03B",
-        "GF-04D",
-        "GF-05C",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-02B": "D",
-        "GF-02C": "D",
-        "GF-02D": "D",
-        "GF-03A": "D",
-        "GF-03B": "D",
-        "GF-04D": "D",
-        "GF-05C": "D",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-a16d2d09f30a",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C",
-        "GF-01D",
-        "GF-04B",
-        "GF-04D",
-        "GF-05C",
-        "GF-08C",
-        "GF-09D",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-01D": "D",
-        "GF-04B": "D",
-        "GF-04D": "D",
-        "GF-05C": "D",
-        "GF-08C": "E",
-        "GF-09D": "E",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-53dc8b792f53",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-06C",
-        "GF-06E",
-        "GF-08E",
-        "GF-09A",
-        "GF-09B",
-        "GF-09C",
-        "GF-09D"
-      ],
-      "owner_by_package": {
-        "GF-06C": "C",
-        "GF-06E": "C",
-        "GF-08E": "E",
-        "GF-09A": "E",
-        "GF-09B": "E",
-        "GF-09C": "E",
-        "GF-09D": "E"
-      }
-    },
-    {
-      "id": "AS-7d677c525ab7",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02C",
-        "GF-03A",
-        "GF-03E"
-      ],
-      "owner_by_package": {
-        "GF-02C": "D",
-        "GF-03A": "D",
-        "GF-03E": "D"
-      }
-    },
-    {
-      "id": "AS-285a7ce9eaaf",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-02B",
-        "GF-02D",
-        "GF-04D",
-        "GF-08B",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-02B": "D",
-        "GF-02D": "D",
-        "GF-04D": "D",
-        "GF-08B": "E",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-3517171cd6c0",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-04C",
-        "GF-04D"
-      ],
-      "owner_by_package": {
-        "GF-04C": "D",
-        "GF-04D": "D"
-      }
-    },
-    {
-      "id": "AS-f672bf64e2b6",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
-        "GF-04A",
-        "GF-06A",
-        "GF-08C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-04A": "D",
-        "GF-06A": "C",
-        "GF-08C": "E",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-228389dfff57",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-03B",
-        "GF-03C",
-        "GF-04D",
-        "GF-05C",
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-03B": "D",
-        "GF-03C": "D",
-        "GF-04D": "D",
-        "GF-05C": "D",
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-900a68da7962",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-07A",
-        "GF-07B",
-        "GF-07E"
-      ],
-      "owner_by_package": {
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07E": "A"
-      }
-    },
-    {
-      "id": "AS-606164a9f26d",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-07B",
-        "GF-07E",
-        "GF-08A"
-      ],
-      "owner_by_package": {
-        "GF-07B": "A",
-        "GF-07E": "A",
-        "GF-08A": "E"
-      }
-    },
-    {
-      "id": "AS-fa279e943d54",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-07C",
-        "GF-07D",
-        "GF-07E"
-      ],
-      "owner_by_package": {
-        "GF-07C": "A",
-        "GF-07D": "A",
-        "GF-07E": "A"
-      }
-    },
-    {
-      "id": "AS-4e5d51339fff",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-07A",
-        "GF-07B",
-        "GF-07C",
-        "GF-07D",
-        "GF-07E",
-        "GF-08A",
-        "GF-10B",
-        "GF-10C"
-      ],
-      "owner_by_package": {
-        "GF-07A": "A",
-        "GF-07B": "A",
-        "GF-07C": "A",
-        "GF-07D": "A",
-        "GF-07E": "A",
-        "GF-08A": "E",
-        "GF-10B": "F",
-        "GF-10C": "F"
-      }
-    },
-    {
-      "id": "AS-d899be5a6bb3",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-05A",
-        "GF-06C",
-        "GF-06D"
-      ],
-      "owner_by_package": {
-        "GF-05A": "D",
-        "GF-06C": "C",
-        "GF-06D": "C"
-      }
-    },
-    {
-      "id": "AS-196c21b93c3a",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-06C",
-        "GF-06D",
-        "GF-07D"
-      ],
-      "owner_by_package": {
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-07D": "A"
-      }
-    },
-    {
-      "id": "AS-8fbbfc9d76d8",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-04D",
-        "GF-05A",
-        "GF-06C",
-        "GF-06D"
-      ],
-      "owner_by_package": {
-        "GF-04D": "D",
-        "GF-05A": "D",
-        "GF-06C": "C",
-        "GF-06D": "C"
-      }
-    },
-    {
-      "id": "AS-38b48de25963",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01C",
-        "GF-04D",
-        "GF-05A",
-        "GF-06C",
-        "GF-06D",
-        "GF-07D"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-04D": "D",
-        "GF-05A": "D",
-        "GF-06C": "C",
-        "GF-06D": "C",
-        "GF-07D": "A"
-      }
-    },
-    {
-      "id": "AS-6177fb777344",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-01C",
-        "GF-01D",
-        "GF-04B",
-        "GF-06B",
-        "GF-10A",
-        "GF-10B",
-        "GF-10C",
-        "GF-10D"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D",
-        "GF-01D": "D",
-        "GF-04B": "D",
-        "GF-06B": "C",
-        "GF-10A": "F",
-        "GF-10B": "F",
-        "GF-10C": "F",
-        "GF-10D": "F"
-      }
-    },
-    {
-      "id": "AS-aa6a822c5498",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-04A"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-04A": "D"
-      }
-    },
-    {
-      "id": "AS-78fa7bd36c35",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C",
-        "GF-01D"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-01D": "D"
-      }
-    },
-    {
-      "id": "AS-cb8eab3f6357",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D"
-      }
-    },
-    {
-      "id": "AS-1a0b0069578c",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
-        "GF-03C",
-        "GF-04D"
-      ],
-      "owner_by_package": {
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-03C": "D",
-        "GF-04D": "D"
-      }
-    },
-    {
-      "id": "AS-1487222100b9",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C",
-        "GF-02A",
-        "GF-02B",
-        "GF-02C",
-        "GF-02D",
-        "GF-10B"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-02A": "D",
-        "GF-02B": "D",
-        "GF-02C": "D",
-        "GF-02D": "D",
-        "GF-10B": "F"
-      }
-    },
-    {
-      "id": "AS-f1acba7ccfe3",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01A",
-        "GF-10B"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-10B": "F"
-      }
-    },
-    {
-      "id": "AS-ad27ffae2e12",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C",
-        "GF-01D"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D",
-        "GF-01D": "D"
-      }
-    },
-    {
-      "id": "AS-19baab239924",
-      "category": "EXPLICIT_MULTI_PACKAGE",
-      "package_ids": [
-        "GF-01B",
-        "GF-01C",
         "GF-03C"
       ],
       "owner_by_package": {
         "GF-01B": "D",
-        "GF-01C": "D",
+        "GF-03B": "D",
         "GF-03C": "D"
       }
     },
     {
-      "id": "AS-e00148f1dfdf",
+      "id": "AS-bd599d5a938d",
       "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01C",
         "GF-02A",
-        "GF-02B",
         "GF-02C",
-        "GF-02D"
+        "GF-03E",
+        "GF-05B",
+        "GF-05C",
+        "GF-08B"
       ],
       "owner_by_package": {
-        "GF-01C": "D",
         "GF-02A": "D",
-        "GF-02B": "D",
         "GF-02C": "D",
-        "GF-02D": "D"
+        "GF-03E": "D",
+        "GF-05B": "D",
+        "GF-05C": "D",
+        "GF-08B": "E"
       }
     },
     {
-      "id": "AS-a492a410640b",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-01C"
-      ],
-      "owner_by_package": {
-        "GF-01C": "D"
-      }
+      "id": "AS-bde7be2f3879",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-643dd5b1f693",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-01A",
-        "GF-10B"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-10B": "F"
-      }
-    },
-    {
-      "id": "AS-f37eb4cb776e",
-      "category": "CROSS_PACKAGE_INTEGRATION",
-      "package_ids": [
-        "GF-01A",
-        "GF-01B",
-        "GF-01C"
-      ],
-      "owner_by_package": {
-        "GF-01A": "D",
-        "GF-01B": "D",
-        "GF-01C": "D"
-      }
+      "id": "AS-bed062ea1ded",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
       "id": "AS-bf0d75fefb39",
@@ -212406,93 +213672,101 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-3b7d8e8e8b3d",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-bf76b127e3a2",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-05C"
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
       ],
       "owner_by_package": {
-        "GF-05C": "D"
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E"
       }
     },
     {
-      "id": "AS-1e50bfb776c5",
+      "id": "AS-bfd8ad543a77",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-c5cb05ac97c0",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-c6414dd2f345",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-c6fcee478b3d",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-01B"
+        "GF-07F"
       ],
       "owner_by_package": {
-        "GF-01B": "D"
+        "GF-07F": "A"
       }
     },
     {
-      "id": "AS-b1a82ec53920",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-c73b630d7f45",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-c843c7440ebc",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-c9871a4a33e0",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-01D"
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
       ],
       "owner_by_package": {
-        "GF-01D": "D"
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
       }
     },
     {
-      "id": "AS-64fd0e259fc1",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-02A"
-      ],
-      "owner_by_package": {
-        "GF-02A": "D"
-      }
+      "id": "AS-cb3e660b61a4",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-2e4846986b59",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-cb8eab3f6357",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-02B"
+        "GF-01A",
+        "GF-01B",
+        "GF-01C"
       ],
       "owner_by_package": {
-        "GF-02B": "D"
-      }
-    },
-    {
-      "id": "AS-86d6456790ad",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-02C"
-      ],
-      "owner_by_package": {
-        "GF-02C": "D"
-      }
-    },
-    {
-      "id": "AS-6068bd299c1a",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-02D"
-      ],
-      "owner_by_package": {
-        "GF-02D": "D"
-      }
-    },
-    {
-      "id": "AS-0dfc85c98a23",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-03A"
-      ],
-      "owner_by_package": {
-        "GF-03A": "D"
-      }
-    },
-    {
-      "id": "AS-994122af06ea",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-03B"
-      ],
-      "owner_by_package": {
-        "GF-03B": "D"
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D"
       }
     },
     {
@@ -212506,231 +213780,159 @@ The following structured block is part of this sole Status Register; it is not a
       }
     },
     {
-      "id": "AS-2385db271075",
+      "id": "AS-cce707cd9ce5",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-ce013fb2d7fc",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-ce8e9e7513c3",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-03D"
+        "GF-06C"
       ],
       "owner_by_package": {
-        "GF-03D": "D"
+        "GF-06C": "C"
       }
     },
     {
-      "id": "AS-1e6f2eea1b86",
+      "id": "AS-cfc438f5f9d1",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-03E"
+        "GF-04D"
       ],
       "owner_by_package": {
-        "GF-03E": "D"
+        "GF-04D": "D"
       }
     },
     {
-      "id": "AS-4d82a1eb2489",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-04A"
-      ],
-      "owner_by_package": {
-        "GF-04A": "D"
-      }
+      "id": "AS-d05a47c0ae1e",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
     },
     {
-      "id": "AS-820545efb2d7",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-d08ae282cae5",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
-        "GF-04B"
-      ],
-      "owner_by_package": {
-        "GF-04B": "D"
-      }
-    },
-    {
-      "id": "AS-ba53299fce48",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-04C"
-      ],
-      "owner_by_package": {
-        "GF-04C": "D"
-      }
-    },
-    {
-      "id": "AS-9b37ef1a599d",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-06E"
-      ],
-      "owner_by_package": {
-        "GF-06E": "C"
-      }
-    },
-    {
-      "id": "AS-c6fcee478b3d",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-07F"
-      ],
-      "owner_by_package": {
-        "GF-07F": "A"
-      }
-    },
-    {
-      "id": "AS-637b26d8476d",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-08A"
-      ],
-      "owner_by_package": {
-        "GF-08A": "E"
-      }
-    },
-    {
-      "id": "AS-41e6de2bd3b5",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-08B"
-      ],
-      "owner_by_package": {
-        "GF-08B": "E"
-      }
-    },
-    {
-      "id": "AS-57421d729d94",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-08C"
-      ],
-      "owner_by_package": {
-        "GF-08C": "E"
-      }
-    },
-    {
-      "id": "AS-2631b9e03017",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-08D"
-      ],
-      "owner_by_package": {
-        "GF-08D": "E"
-      }
-    },
-    {
-      "id": "AS-0fd3f0272f85",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-08E"
-      ],
-      "owner_by_package": {
-        "GF-08E": "E"
-      }
-    },
-    {
-      "id": "AS-e45366d90888",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-09A"
-      ],
-      "owner_by_package": {
-        "GF-09A": "E"
-      }
-    },
-    {
-      "id": "AS-e5f69404c819",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-09B"
-      ],
-      "owner_by_package": {
-        "GF-09B": "E"
-      }
-    },
-    {
-      "id": "AS-70b070c4f180",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-09C"
-      ],
-      "owner_by_package": {
-        "GF-09C": "E"
-      }
-    },
-    {
-      "id": "AS-8765350d619c",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-09D"
-      ],
-      "owner_by_package": {
-        "GF-09D": "E"
-      }
-    },
-    {
-      "id": "AS-6b6fb77c1d55",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
-        "GF-10A"
-      ],
-      "owner_by_package": {
-        "GF-10A": "F"
-      }
-    },
-    {
-      "id": "AS-2910630944d4",
-      "category": "PACKAGE_SPECIFIC",
-      "package_ids": [
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-07F",
+        "GF-08E",
+        "GF-09D",
         "GF-10B"
       ],
       "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-07F": "A",
+        "GF-08E": "E",
+        "GF-09D": "E",
         "GF-10B": "F"
       }
     },
     {
-      "id": "AS-fca04be1589e",
-      "category": "PACKAGE_SPECIFIC",
+      "id": "AS-d34252ef2f7d",
+      "category": "CLIENT_ONLY",
+      "package_ids": [],
+      "owner_by_package": {}
+    },
+    {
+      "id": "AS-d55e690a2f7d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
       "package_ids": [
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D"
+      ],
+      "owner_by_package": {
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E"
+      }
+    },
+    {
+      "id": "AS-d72d1d15a20f",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-08A",
+        "GF-08C",
+        "GF-08D",
+        "GF-10B",
         "GF-10C"
       ],
       "owner_by_package": {
+        "GF-08A": "E",
+        "GF-08C": "E",
+        "GF-08D": "E",
+        "GF-10B": "F",
         "GF-10C": "F"
       }
     },
     {
-      "id": "AS-0aad11b00ae5",
+      "id": "AS-d83938ebd0ef",
       "category": "PACKAGE_SPECIFIC",
       "package_ids": [
-        "GF-10D"
+        "GF-05A"
       ],
       "owner_by_package": {
-        "GF-10D": "F"
+        "GF-05A": "D"
       }
     },
     {
-      "id": "AS-ac6f5459c704",
+      "id": "AS-d899be5a6bb3",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-05A",
+        "GF-06C",
+        "GF-06D"
+      ],
+      "owner_by_package": {
+        "GF-05A": "D",
+        "GF-06C": "C",
+        "GF-06D": "C"
+      }
+    },
+    {
+      "id": "AS-d9008d344156",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-4b54fdc4801a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-db6d79930279",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
     },
     {
-      "id": "AS-070440ca2c83",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-6614fb26a652",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-bed062ea1ded",
+      "id": "AS-dbc0afc9ac97",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
@@ -212748,112 +213950,66 @@ The following structured block is part of this sole Status Register; it is not a
       "owner_by_package": {}
     },
     {
-      "id": "AS-5c507f5d1d0a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-fe1a537ae709",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-c843c7440ebc",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-cb3e660b61a4",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-45df58aaf9c6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-563eda95260d",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-bfd8ad543a77",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
       "id": "AS-de97ba2e5bb9",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-6b7f83419995",
+      "id": "AS-deb9569b116d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03C",
+        "GF-03D",
+        "GF-04D"
+      ],
+      "owner_by_package": {
+        "GF-03C": "D",
+        "GF-03D": "D",
+        "GF-04D": "D"
+      }
+    },
+    {
+      "id": "AS-e00148f1dfdf",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01C",
+        "GF-02A",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D"
+      ],
+      "owner_by_package": {
+        "GF-01C": "D",
+        "GF-02A": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D"
+      }
+    },
+    {
+      "id": "AS-e0fd85efaf04",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-83730ca9fa55",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-3b3717001590",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-f132f89396a6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-e5c69036fe38",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-4c6b87a89a9f",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-3a850067fbc7",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-dbc0afc9ac97",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-bc79b67ad587",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-0d817de5159c",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-e13822589350",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03B",
+        "GF-03C",
+        "GF-04D",
+        "GF-06E",
+        "GF-08E"
+      ],
+      "owner_by_package": {
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-04D": "D",
+        "GF-06E": "C",
+        "GF-08E": "E"
+      }
     },
     {
       "id": "AS-e2ce5dfe3f62",
@@ -212862,124 +214018,126 @@ The following structured block is part of this sole Status Register; it is not a
       "owner_by_package": {}
     },
     {
-      "id": "AS-60806942828b",
+      "id": "AS-e42aade9f267",
+      "category": "BACKEND_WIDE_SHARED_CONTROL",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C",
+        "GF-01D",
+        "GF-02A",
+        "GF-02B",
+        "GF-02C",
+        "GF-02D",
+        "GF-03A",
+        "GF-03B",
+        "GF-03C",
+        "GF-03D",
+        "GF-03E",
+        "GF-04A",
+        "GF-04B",
+        "GF-04C",
+        "GF-04D",
+        "GF-05A",
+        "GF-05B",
+        "GF-05C",
+        "GF-06A",
+        "GF-06B",
+        "GF-06C",
+        "GF-06D",
+        "GF-06E",
+        "GF-07A",
+        "GF-07B",
+        "GF-07C",
+        "GF-07D",
+        "GF-07E",
+        "GF-07F",
+        "GF-08A",
+        "GF-08B",
+        "GF-08C",
+        "GF-08D",
+        "GF-08E",
+        "GF-09A",
+        "GF-09B",
+        "GF-09C",
+        "GF-09D",
+        "GF-10A",
+        "GF-10B",
+        "GF-10C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-01D": "D",
+        "GF-02A": "D",
+        "GF-02B": "D",
+        "GF-02C": "D",
+        "GF-02D": "D",
+        "GF-03A": "D",
+        "GF-03B": "D",
+        "GF-03C": "D",
+        "GF-03D": "D",
+        "GF-03E": "D",
+        "GF-04A": "D",
+        "GF-04B": "D",
+        "GF-04C": "D",
+        "GF-04D": "D",
+        "GF-05A": "D",
+        "GF-05B": "D",
+        "GF-05C": "D",
+        "GF-06A": "C",
+        "GF-06B": "C",
+        "GF-06C": "C",
+        "GF-06D": "C",
+        "GF-06E": "C",
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07C": "A",
+        "GF-07D": "A",
+        "GF-07E": "A",
+        "GF-07F": "A",
+        "GF-08A": "E",
+        "GF-08B": "E",
+        "GF-08C": "E",
+        "GF-08D": "E",
+        "GF-08E": "E",
+        "GF-09A": "E",
+        "GF-09B": "E",
+        "GF-09C": "E",
+        "GF-09D": "E",
+        "GF-10A": "F",
+        "GF-10B": "F",
+        "GF-10C": "F",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-e45366d90888",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-09A"
+      ],
+      "owner_by_package": {
+        "GF-09A": "E"
+      }
+    },
+    {
+      "id": "AS-e5c69036fe38",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-5e7bfa17070a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-2cf0652f561f",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-7eda8faa4d70",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-038e5252ed02",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-63af41b7609a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-527a3a01edf6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-5ebbac81faca",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-1daf89d22ae3",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-8088ca31a015",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-ce013fb2d7fc",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-1f1b45c5b020",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-b79f6b6bc433",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-7125a5fc3b6c",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-c73b630d7f45",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-89263f6420a6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-274faadec731",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-1a98dedb8afc",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-33901b98423a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-30d2be8ac9c7",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-e5f69404c819",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-09B"
+      ],
+      "owner_by_package": {
+        "GF-09B": "E"
+      }
     },
     {
       "id": "AS-e676ff7fd53c",
@@ -212988,91 +214146,33 @@ The following structured block is part of this sole Status Register; it is not a
       "owner_by_package": {}
     },
     {
-      "id": "AS-c5cb05ac97c0",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-ee1b2e54dc0d",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03A",
+        "GF-05A"
+      ],
+      "owner_by_package": {
+        "GF-03A": "D",
+        "GF-05A": "D"
+      }
     },
     {
-      "id": "AS-4cdbacf5459f",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-81e5801f14a6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-029be676eede",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-3d0754a7a9eb",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-617ca9dc8ec6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-4cd4e3fe5700",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-d05a47c0ae1e",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-a82462feb980",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-362d5fd63e1a",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-3b1a95988713",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-ee1d9c29fc31",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-07A",
+        "GF-07B",
+        "GF-07E"
+      ],
+      "owner_by_package": {
+        "GF-07A": "A",
+        "GF-07B": "A",
+        "GF-07E": "A"
+      }
     },
     {
       "id": "AS-ee91fc277989",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-9fe93597c753",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-184135485013",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-0658e92eb02f",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
@@ -213084,112 +214184,96 @@ The following structured block is part of this sole Status Register; it is not a
       "owner_by_package": {}
     },
     {
-      "id": "AS-838516abb9aa",
+      "id": "AS-f132f89396a6",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-bde7be2f3879",
+      "id": "AS-f1479c971fa4",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-04A",
+        "GF-04D",
+        "GF-06A",
+        "GF-06B",
+        "GF-08B",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-04A": "D",
+        "GF-04D": "D",
+        "GF-06A": "C",
+        "GF-06B": "C",
+        "GF-08B": "E",
+        "GF-10D": "F"
+      }
+    },
+    {
+      "id": "AS-f1acba7ccfe3",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01A",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-f345eed08599",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-63fcf61fd720",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-f37eb4cb776e",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-01A",
+        "GF-01B",
+        "GF-01C"
+      ],
+      "owner_by_package": {
+        "GF-01A": "D",
+        "GF-01B": "D",
+        "GF-01C": "D"
+      }
     },
     {
-      "id": "AS-fc6eb73a554f",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-f3eea7ea6257",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-07D"
+      ],
+      "owner_by_package": {
+        "GF-07D": "A"
+      }
     },
     {
-      "id": "AS-7842915b17c5",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-9b07748a4d42",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-8f2bb502ee4d",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-83fc4b9698bb",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-cce707cd9ce5",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-7c2b92f8477d",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-d34252ef2f7d",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-ff4cdd13b99d",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-7c3296ebb7a5",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-2a15e9e35ecf",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-45c5c12410bb",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-d9008d344156",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-77ea9e3faf64",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-02bf7709a6e2",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-f672bf64e2b6",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-01B",
+        "GF-01C",
+        "GF-04A",
+        "GF-06A",
+        "GF-08C",
+        "GF-10D"
+      ],
+      "owner_by_package": {
+        "GF-01B": "D",
+        "GF-01C": "D",
+        "GF-04A": "D",
+        "GF-06A": "C",
+        "GF-08C": "E",
+        "GF-10D": "F"
+      }
     },
     {
       "id": "AS-fa1996891e72",
@@ -213198,145 +214282,103 @@ The following structured block is part of this sole Status Register; it is not a
       "owner_by_package": {}
     },
     {
-      "id": "AS-b56576286ff2",
+      "id": "AS-fa279e943d54",
+      "category": "CROSS_PACKAGE_INTEGRATION",
+      "package_ids": [
+        "GF-07C",
+        "GF-07D",
+        "GF-07E"
+      ],
+      "owner_by_package": {
+        "GF-07C": "A",
+        "GF-07D": "A",
+        "GF-07E": "A"
+      }
+    },
+    {
+      "id": "AS-fc6eb73a554f",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-1cd8bcdd551b",
+      "id": "AS-fca04be1589e",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-10C"
+      ],
+      "owner_by_package": {
+        "GF-10C": "F"
+      }
+    },
+    {
+      "id": "AS-fcfdcd5f4ff4",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-03A",
+        "GF-03E",
+        "GF-04A",
+        "GF-05A",
+        "GF-05C",
+        "GF-08B"
+      ],
+      "owner_by_package": {
+        "GF-03A": "D",
+        "GF-03E": "D",
+        "GF-04A": "D",
+        "GF-05A": "D",
+        "GF-05C": "D",
+        "GF-08B": "E"
+      }
+    },
+    {
+      "id": "AS-fdcc6e82b644",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04B",
+        "GF-06E",
+        "GF-09D",
+        "GF-10B"
+      ],
+      "owner_by_package": {
+        "GF-04B": "D",
+        "GF-06E": "C",
+        "GF-09D": "E",
+        "GF-10B": "F"
+      }
+    },
+    {
+      "id": "AS-fe1a537ae709",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
     },
     {
-      "id": "AS-2d89204ae660",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-fe6d40c691ee",
+      "category": "PACKAGE_SPECIFIC",
+      "package_ids": [
+        "GF-06A"
+      ],
+      "owner_by_package": {
+        "GF-06A": "C"
+      }
     },
     {
-      "id": "AS-e0fd85efaf04",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
+      "id": "AS-fecd37310091",
+      "category": "EXPLICIT_MULTI_PACKAGE",
+      "package_ids": [
+        "GF-04C",
+        "GF-04D",
+        "GF-07D"
+      ],
+      "owner_by_package": {
+        "GF-04C": "D",
+        "GF-04D": "D",
+        "GF-07D": "A"
+      }
     },
     {
-      "id": "AS-c6414dd2f345",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-8fab89207ff0",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-9dcdbcb8247c",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-9d88327a0574",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-b807ab6f404e",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-864e0ed398c7",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-2ccff1b05568",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-8cc652cbd6cd",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-b47ec2210ea1",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-96902660421e",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-109111b4e1d4",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-ab47da36cb8b",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-32c8bfaf7616",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-1da0163e9a83",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-346d159602ef",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-398edc9758e6",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-844532aaf7d7",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-85a28ca9362e",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-98667fc4cbd2",
-      "category": "CLIENT_ONLY",
-      "package_ids": [],
-      "owner_by_package": {}
-    },
-    {
-      "id": "AS-f345eed08599",
+      "id": "AS-ff4cdd13b99d",
       "category": "CLIENT_ONLY",
       "package_ids": [],
       "owner_by_package": {}
@@ -213538,7 +214580,156 @@ The following structured block is part of this sole Status Register; it is not a
       }
     }
   },
-  "maintenance_history": [],
+  "maintenance_history": [
+    {
+      "change_id": "P06-003-A-SUPPORT-ALLOCATION-20270104",
+      "reason": "Reconcile Group 15 Support rules to its §24 package crosswalk and scenarios to their exact §23 rule references; preserve all existing evidence and status fields.",
+      "change_types": [
+        "APPLICABILITY_CORRECTED",
+        "ALLOCATION_GROUPS_CHANGED"
+      ],
+      "previous_state": {
+        "canonical_requirement_count": 3143,
+        "canonical_ids_sha256": "ebf87c7dd75c695b1e4bd8ae29647287ba5df66058bc2ba2b039b3a9edbe863d",
+        "mandatory_scenario_count": 1293,
+        "scenario_ids_sha256": "c5ddf200d6253704a98d821d8b0b458c0fc58039550e74792a8902c9ffc7c5db",
+        "expanded_requirement_package_pair_count": 46013,
+        "expanded_pair_sha256": "e852848ce6f733c52924abeaf9a981484c7a72d43fdf109728b39586cf01f5ad",
+        "package_ids": [
+          "GF-01A",
+          "GF-01B",
+          "GF-01C",
+          "GF-01D",
+          "GF-02A",
+          "GF-02B",
+          "GF-02C",
+          "GF-02D",
+          "GF-03A",
+          "GF-03B",
+          "GF-03C",
+          "GF-03D",
+          "GF-03E",
+          "GF-04A",
+          "GF-04B",
+          "GF-04C",
+          "GF-04D",
+          "GF-05A",
+          "GF-05B",
+          "GF-05C",
+          "GF-06A",
+          "GF-06B",
+          "GF-06C",
+          "GF-06D",
+          "GF-06E",
+          "GF-07A",
+          "GF-07B",
+          "GF-07C",
+          "GF-07D",
+          "GF-07E",
+          "GF-07F",
+          "GF-08A",
+          "GF-08B",
+          "GF-08C",
+          "GF-08D",
+          "GF-08E",
+          "GF-09A",
+          "GF-09B",
+          "GF-09C",
+          "GF-09D",
+          "GF-10A",
+          "GF-10B",
+          "GF-10C",
+          "GF-10D"
+        ],
+        "legacy_record_count": 771,
+        "allocation_group_count": 3037,
+        "allocation_groups_sha256": "af7b36e4f5ca44fb222355ed5e1b2854de2994dd7209ca9ea3debfec194b123a",
+        "applicability_scopes_sha256": "3c02da7e0c7be975e6752e17cfcb7a966ae781b95a8ec78d065a9bb8fdcc7062",
+        "normative_family_counts": {
+          "group13_rules": 380,
+          "group13_scenarios": 274,
+          "group13_lifecycle_checks": 96,
+          "group11_lifecycle_checks": 176,
+          "group11_integrated_scenarios": 40,
+          "group12_approved_scenarios": 330,
+          "group14_atomic_rules": 532,
+          "group14_atomic_scenarios": 365,
+          "group14_stable_locators": 61,
+          "group14_original_gates": 22
+        }
+      },
+      "resulting_state": {
+        "canonical_requirement_count": 3143,
+        "canonical_ids_sha256": "ebf87c7dd75c695b1e4bd8ae29647287ba5df66058bc2ba2b039b3a9edbe863d",
+        "mandatory_scenario_count": 1293,
+        "scenario_ids_sha256": "c5ddf200d6253704a98d821d8b0b458c0fc58039550e74792a8902c9ffc7c5db",
+        "expanded_requirement_package_pair_count": 46323,
+        "expanded_pair_sha256": "6fb6e23a78f215c2ff560ed135815420c062aec9aa454ca12c65b4dd16d653c5",
+        "package_ids": [
+          "GF-01A",
+          "GF-01B",
+          "GF-01C",
+          "GF-01D",
+          "GF-02A",
+          "GF-02B",
+          "GF-02C",
+          "GF-02D",
+          "GF-03A",
+          "GF-03B",
+          "GF-03C",
+          "GF-03D",
+          "GF-03E",
+          "GF-04A",
+          "GF-04B",
+          "GF-04C",
+          "GF-04D",
+          "GF-05A",
+          "GF-05B",
+          "GF-05C",
+          "GF-06A",
+          "GF-06B",
+          "GF-06C",
+          "GF-06D",
+          "GF-06E",
+          "GF-07A",
+          "GF-07B",
+          "GF-07C",
+          "GF-07D",
+          "GF-07E",
+          "GF-07F",
+          "GF-08A",
+          "GF-08B",
+          "GF-08C",
+          "GF-08D",
+          "GF-08E",
+          "GF-09A",
+          "GF-09B",
+          "GF-09C",
+          "GF-09D",
+          "GF-10A",
+          "GF-10B",
+          "GF-10C",
+          "GF-10D"
+        ],
+        "legacy_record_count": 771,
+        "allocation_group_count": 3037,
+        "allocation_groups_sha256": "33e4c72cde57b74009af21d5281f6b460c660d13f9af3a8d25409f806d4f7fda",
+        "applicability_scopes_sha256": "2bff399dabc274cb08ce63eb7aeb66dfa07a4f2be6beb87b2a14d4dd97654d76",
+        "normative_family_counts": {
+          "group13_rules": 380,
+          "group13_scenarios": 274,
+          "group13_lifecycle_checks": 96,
+          "group11_lifecycle_checks": 176,
+          "group11_integrated_scenarios": 40,
+          "group12_approved_scenarios": 330,
+          "group14_atomic_rules": 532,
+          "group14_atomic_scenarios": 365,
+          "group14_stable_locators": 61,
+          "group14_original_gates": 22
+        }
+      }
+    }
+  ],
   "remaining_normative_reconciliation": [
     {
       "document": "Documentation/Normative/Groups-01-14/01-Distributor-Shop-Mapping-and-Lifecycle.md",

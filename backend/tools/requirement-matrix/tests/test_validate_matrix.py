@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validate_matrix import PACKAGES, OWNERS, inventory_state, validate_matrix
+from validate_matrix import PACKAGES, OWNERS, inventory_state, read_register, validate_matrix, validate_support_crosswalk
 
 
 class MatrixValidationTests(unittest.TestCase):
@@ -359,6 +359,28 @@ class MatrixValidationTests(unittest.TestCase):
     def test_rejects_invalid_status(self):
         self.matrix["allocations"][0]["implementation_status"] = "COMPLETE"
         self.assertTrue(any("invalid implementation status" in error for error in self.errors()))
+
+    def test_group15_support_crosswalk_matches_corrected_matrix(self):
+        root = Path(__file__).resolve().parents[4]
+        matrix = read_register(root / "Documentation/Development/Backlog/authorization-development-backlog.md")
+        normative = (root / "Documentation/Normative/Group-15/15-Support-Service-Desk-and-Ticket-Management.md").read_text(encoding="utf-8")
+        self.assertEqual([], validate_support_crosswalk(matrix, normative))
+
+    def test_group15_support_crosswalk_rejects_single_package_fallback(self):
+        root = Path(__file__).resolve().parents[4]
+        matrix = read_register(root / "Documentation/Development/Backlog/authorization-development-backlog.md")
+        normative = (root / "Documentation/Normative/Group-15/15-Support-Service-Desk-and-Ticket-Management.md").read_text(encoding="utf-8")
+        allocation = next(item for item in matrix["allocations"] if item["requirement_id"] == "SUP.R039")
+        allocation["package_ids"] = ["GF-04D"]
+        self.assertTrue(any("SUP.R039" in error for error in validate_support_crosswalk(matrix, normative)))
+
+    def test_group15_support_crosswalk_rejects_scenario_scope_loss(self):
+        root = Path(__file__).resolve().parents[4]
+        matrix = read_register(root / "Documentation/Development/Backlog/authorization-development-backlog.md")
+        normative = (root / "Documentation/Normative/Group-15/15-Support-Service-Desk-and-Ticket-Management.md").read_text(encoding="utf-8")
+        allocation = next(item for item in matrix["allocations"] if item["requirement_id"] == "SUP.S060")
+        allocation["package_ids"] = ["GF-04D"]
+        self.assertTrue(any("SUP.S060" in error for error in validate_support_crosswalk(matrix, normative)))
 
     def test_rejects_dependency_cycle(self):
         self.matrix["packages"][0]["dependencies"] = ["GF-01B"]

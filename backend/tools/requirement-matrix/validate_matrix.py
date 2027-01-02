@@ -769,6 +769,35 @@ def read_register(path: Path) -> dict[str, Any]:
     return json.loads(text[fence:end_fence].strip())
 
 
+def validate_support_crosswalk(matrix: dict[str, Any], normative_text: str) -> list[str]:
+    """Check Group 15 rule and scenario package pairs against its normative crosswalk."""
+    errors: list[str] = []
+    rule_packages: dict[str, set[str]] = {}
+    scenario_rules: dict[str, set[str]] = {}
+    for line in normative_text.splitlines():
+        rule = re.match(r"^\|\s*(SUP\.R\d{3})\s*\|[^|]*\|\s*([^|]+)\|", line)
+        if rule:
+            packages = {"GF-" + value for value in re.findall(r"\b\d{2}[A-F]\b", rule.group(2))}
+            packages &= set(PACKAGES)
+            if packages:
+                rule_packages[rule.group(1)] = packages
+        scenario = re.match(r"^\|\s*(SUP\.S\d{3})\s*\|.*?\|\s*((?:SUP\.R\d{3})(?:\s*,\s*SUP\.R\d{3})*)\s*\|\s*$", line)
+        if scenario:
+            scenario_rules[scenario.group(1)] = set(re.findall(r"SUP\.R\d{3}", scenario.group(2)))
+    if len(rule_packages) != 58 or len(scenario_rules) != 64:
+        return [f"Group 15 crosswalk inventory mismatch: {len(rule_packages)} rules, {len(scenario_rules)} scenarios"]
+    allocations = {a.get("requirement_id"): set(a.get("package_ids", []))
+                   for a in matrix.get("allocations", []) if isinstance(a, dict)}
+    for rule_id, packages in rule_packages.items():
+        if allocations.get(rule_id) != packages:
+            errors.append(f"{rule_id}: package allocation differs from Group 15 §24")
+    for scenario_id, rules in scenario_rules.items():
+        expected = set().union(*(rule_packages.get(rule, set()) for rule in rules))
+        if allocations.get(scenario_id) != expected:
+            errors.append(f"{scenario_id}: package allocation differs from its Group 15 §23 rule relationships")
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--register", type=Path, default=Path(__file__).resolve().parents[3] /
@@ -779,6 +808,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         matrix = read_register(args.register)
         errors = validate_matrix(matrix, root)
+        normative = root / "Documentation/Normative/Group-15/15-Support-Service-Desk-and-Ticket-Management.md"
+        errors.extend(validate_support_crosswalk(matrix, normative.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError, MatrixError) as exc:
         errors = [str(exc)]
     if args.json:

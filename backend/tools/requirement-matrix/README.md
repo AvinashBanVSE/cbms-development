@@ -47,3 +47,9 @@ Structural validation cannot prove normative completeness, correct business sema
 ## P03-005 bounded reconciliation evidence
 
 `reconciliation-ledger.json` records the 18 still-open source scopes from the accepted v3 matrix, the exact authoritative source-file SHA-256, section heading/line inventory, and current canonical entries and allocations whose authority points to each file. It is supporting evidence only; the backlog matrix remains the sole status register. The ledger explicitly marks all 18 scopes OPEN because entry presence, heading inventory, and existing rule/scenario totals do not prove clause-level applicability or package coverage. No requirements or package allocations were inferred to close these gaps. P03 normative reconciliation therefore remains incomplete.
+
+## Group 15 Support allocation reconciliation
+
+Group 15 is allocated from its normative tables, not from the shared source locator or historical package fallback. The 58 Support rules use the explicit Primary package(s) in §24, restricted to the existing GF-01A through GF-10D Backend inventory. The 64 acceptance scenarios use the union of the packages assigned to the exact rules listed in each §23 scenario row. This preserves common authorization/control responsibilities where the rule crosswalk explicitly names them, without assigning unrelated Support scenarios to every package. Each allocation remains UNASSESSED until its package evidence is reconciled.
+
+The validator checks every Group 15 rule allocation against §24 and every scenario allocation against its §23 rule references. Focused tests reject an exclusive GF-04D fallback for SUP.R039 and SUP.S060. The approved inventory-maintenance history records the applicability and allocation change. Historical normalization snapshots remain unchanged. Review the normative tables and resulting pairs whenever Group 15 changes.
