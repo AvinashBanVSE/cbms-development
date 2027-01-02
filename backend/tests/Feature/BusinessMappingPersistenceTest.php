@@ -737,6 +737,78 @@ final class BusinessMappingPersistenceTest extends TestCase
         }
     }
 
+    public function test_unit_closure_preserves_pending_mapping_and_its_original_expiry(): void
+    {
+        [$distributorId, $shopId] = $this->activePair();
+        $expiresAt = new DateTimeImmutable('2027-01-07T12:00:00Z');
+        $mappingId = $this->insertMapping($distributorId, $shopId, $distributorId, $shopId, $expiresAt);
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        $entityRow = DB::table('business_entities')->where('id', $distributorId)->first();
+        $mappingRow = DB::table('business_mappings')->where('id', $mappingId)->first();
+        self::assertNotNull($entityRow);
+        self::assertNotNull($mappingRow);
+        self::assertIsString($entityRow->parent_organization_id);
+        self::assertIsString($entityRow->lifecycle_operation_id);
+        self::assertIsString($mappingRow->lifecycle_operation_id);
+        self::assertIsString($mappingRow->expires_at);
+
+        $unit = new BusinessLifecycleEntityVersion(
+            CanonicalIdentifier::fromString($distributorId),
+            BusinessKind::Distributor,
+            BusinessState::Active,
+            2,
+            CanonicalIdentifier::fromString($entityRow->parent_organization_id),
+            CanonicalIdentifier::fromString($entityRow->lifecycle_operation_id),
+        );
+        $pendingMapping = new BusinessMappingRecord(
+            CanonicalIdentifier::fromString($mappingId),
+            BusinessMappingPair::from(
+                CanonicalIdentifier::fromString($distributorId),
+                BusinessKind::Distributor,
+                CanonicalIdentifier::fromString($shopId),
+                BusinessKind::Shop,
+            ),
+            CanonicalIdentifier::fromString($distributorId),
+            CanonicalIdentifier::fromString($shopId),
+            BusinessMappingState::Pending,
+            new DateTimeImmutable($mappingRow->expires_at),
+            1,
+            CanonicalIdentifier::fromString($mappingRow->lifecycle_operation_id),
+        );
+        $operationId = CanonicalIdentifier::generate();
+        $effectiveAt = new DateTimeImmutable('2026-12-31T12:00:00Z');
+        $plan = BusinessLifecycleCascade::closeUnit(
+            $unit,
+            [$pendingMapping],
+            $operationId,
+            'test:authorized-lifecycle-actor',
+            'Authorized Distributor closure',
+            'test:approved-closure',
+            $effectiveAt,
+            $this->closureReadinessEvidence(
+                $distributorId,
+                $operationId->value,
+                $unit->version,
+                $effectiveAt,
+                'test:approved-closure',
+            ),
+        );
+
+        self::assertSame([], $plan->mappingTransitions);
+        DB::transaction(fn () => (new BusinessLifecycleClosureWriter(new BusinessMappingWriter))->apply($plan));
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+
+        self::assertSame('Closed', DB::table('business_entities')->where('id', $distributorId)->value('state'));
+        self::assertSame('Active', DB::table('business_entities')->where('id', $shopId)->value('state'));
+        self::assertSame('Pending', DB::table('business_mappings')->where('id', $mappingId)->value('state'));
+        self::assertSame(1, DB::table('business_mappings')->where('id', $mappingId)->value('version'));
+        self::assertSame($mappingRow->expires_at, DB::table('business_mappings')->where('id', $mappingId)->value('expires_at'));
+        self::assertSame(1, DB::table('business_mapping_history')->where('mapping_id', $mappingId)->count());
+        self::assertSame('Pending', DB::table('business_mapping_history')->where('mapping_id', $mappingId)
+            ->value('next_state'));
+    }
+
     public function test_organization_closure_persists_only_after_every_exact_direct_child_is_closed(): void
     {
         $parentId = $this->organization();
