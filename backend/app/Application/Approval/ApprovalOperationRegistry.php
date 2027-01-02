@@ -29,15 +29,25 @@ final class ApprovalOperationRegistry
         if ($operation->version() < 1) {
             throw new InvalidArgumentException('Invalid approval operation version.');
         }
-        $parameters = $operation->conditionParameters();
+        $parameters = $this->validatedConditionParameters($operation->conditionParameters());
+        $this->operations[$operation->identity()] = $operation;
+        $this->reviewerBindings[$operation->identity()] = $operation->reviewerBinding();
+        $this->conditionParameters[$operation->identity()] = $parameters;
+    }
+
+    /** @return array<string,ApprovalConditionParameter> */
+    private function validatedConditionParameters(mixed $parameters): array
+    {
+        if (! is_array($parameters)) {
+            throw new InvalidArgumentException('Invalid registered approval condition parameter.');
+        }
         foreach ($parameters as $key => $definition) {
             if (! is_string($key) || trim($key) === '' || ! $definition instanceof ApprovalConditionParameter) {
                 throw new InvalidArgumentException('Invalid registered approval condition parameter.');
             }
         }
-        $this->operations[$operation->identity()] = $operation;
-        $this->reviewerBindings[$operation->identity()] = $operation->reviewerBinding();
-        $this->conditionParameters[$operation->identity()] = $parameters;
+
+        return $parameters;
     }
 
     public function hasAuthoritativeBinding(): bool
