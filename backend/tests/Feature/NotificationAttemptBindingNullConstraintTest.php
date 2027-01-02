@@ -23,6 +23,15 @@ final class NotificationAttemptBindingNullConstraintTest extends TestCase
         ]);
     }
 
+    public function test_routed_attempt_rejects_a_blank_sender_identity(): void
+    {
+        $this->expectException(QueryException::class);
+
+        $this->insertAttempt([
+            'sender_identity_reference' => '   ',
+        ]);
+    }
+
     public function test_routed_attempt_rejects_a_null_credential_reference(): void
     {
         $this->expectException(QueryException::class);
@@ -31,6 +40,15 @@ final class NotificationAttemptBindingNullConstraintTest extends TestCase
             'credential_reference' => null,
             'route_context_kind' => 'main',
             'route_context_id' => '9c84d30c-2054-48e1-9f1f-58e76968c94f',
+        ]);
+    }
+
+    public function test_routed_attempt_rejects_a_blank_credential_reference(): void
+    {
+        $this->expectException(QueryException::class);
+
+        $this->insertAttempt([
+            'credential_reference' => "\t",
         ]);
     }
 
@@ -55,6 +73,16 @@ final class NotificationAttemptBindingNullConstraintTest extends TestCase
         ]);
     }
 
+    public function test_routed_attempt_rejects_both_route_context_fields_missing(): void
+    {
+        $this->expectException(QueryException::class);
+
+        $this->insertAttempt([
+            'route_context_kind' => null,
+            'route_context_id' => null,
+        ]);
+    }
+
     public function test_unrouted_attempt_rejects_non_null_sender_identity(): void
     {
         $this->expectException(QueryException::class);
@@ -72,6 +100,17 @@ final class NotificationAttemptBindingNullConstraintTest extends TestCase
         $this->insertAttempt([
             'route_reference' => null,
             'credential_reference' => 'credential.test',
+        ]);
+    }
+
+    public function test_unrouted_attempt_rejects_non_null_route_context(): void
+    {
+        $this->expectException(QueryException::class);
+
+        $this->insertAttempt([
+            'route_reference' => null,
+            'route_context_kind' => 'provider',
+            'route_context_id' => 'de3b9575-b291-45a1-9e1b-f8a67bc38be3',
         ]);
     }
 
