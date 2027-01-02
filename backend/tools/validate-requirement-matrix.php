@@ -41,6 +41,22 @@ try {
     exit(2);
 }
 
+// Use the authoritative v3 validator with the same register, streams and status.
+// Keep the original v1 checks for historical registers.
+if (($matrix['version'] ?? null) === 3) {
+    $command = ['python3', '-B', __DIR__.'/requirement-matrix/validate_matrix.py', '--register', $register];
+    if ($jsonOutput) {
+        $command[] = '--json';
+    }
+    $process = proc_open($command, [STDIN, STDOUT, STDERR], $pipes);
+    if (! is_resource($process)) {
+        fwrite(STDERR, "Cannot start the matrix validator.\n");
+        exit(2);
+    }
+    $status = proc_close($process);
+    exit($status < 0 ? 2 : $status);
+}
+
 $requiredPackages = [
     'GF-04D', 'GF-05A', 'GF-05B', 'GF-05C', 'GF-06A', 'GF-06B', 'GF-06C', 'GF-06D',
     'GF-06E', 'GF-07A', 'GF-07B', 'GF-07C', 'GF-07D', 'GF-07E', 'GF-07F',
