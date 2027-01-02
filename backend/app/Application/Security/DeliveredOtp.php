@@ -36,9 +36,8 @@ final class DeliveredOtp
             $prefix = $installation ? 'installation_' : '';
             if (! $installation) {
                 SecurityAccounts::lock($account);
-            } elseif (! in_array($purpose, ['installation.email', 'installation.setup'], true)
-                || ! $this->lockCurrentInstallationSetup($account, $binding)) {
-                throw new InvalidArgumentException('Installation proof unavailable.');
+            } else {
+                $this->assertInstallationSetupCurrent($purpose, $account, $binding);
             }
             DB::table($prefix.'otp_channels')->insertOrIgnore(['user_id' => $account->value, 'purpose' => $purpose]);
             /** @var object{resends: int, blocked_until: ?string, last_issued_at: ?string}|null $channel */
@@ -66,9 +65,7 @@ final class DeliveredOtp
                 $resends++;
             }
             $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-            if ($installation && ! $this->lockCurrentInstallationSetup($account, $binding)) {
-                throw new InvalidArgumentException('Installation proof unavailable.');
-            }
+            $this->assertInstallationSetupCurrentWhenRequired($installation, $purpose, $account, $binding);
             DB::table($prefix.'otp_issues')->where('user_id', $account->value)->where('purpose', $purpose)
                 ->whereNull('consumed_at')->update(['consumed_at' => now(), 'verifier' => str_repeat('0', 64)]);
             DB::table($prefix.'otp_issues')->insert([
@@ -100,9 +97,8 @@ final class DeliveredOtp
             $prefix = $installation ? 'installation_' : '';
             if (! $installation) {
                 SecurityAccounts::lock($account);
-            } elseif (! in_array($purpose, ['installation.email', 'installation.setup'], true)
-                || ! $this->lockCurrentInstallationSetup($account, $binding)) {
-                throw new InvalidArgumentException('Installation proof unavailable.');
+            } else {
+                $this->assertInstallationSetupCurrent($purpose, $account, $binding);
             }
             DB::table($prefix.'otp_channels')->where('user_id', $account->value)->where('purpose', $purpose)
                 ->lockForUpdate()->first();
@@ -114,9 +110,7 @@ final class DeliveredOtp
             }
             $valid = preg_match('/^[0-9]{6}$/D', $code) === 1 &&
                 $this->verifiers->matches($purpose.':'.$binding, $code, $issue->verifier);
-            if ($installation && ! $this->lockCurrentInstallationSetup($account, $binding)) {
-                throw new InvalidArgumentException('Installation proof unavailable.');
-            }
+            $this->assertInstallationSetupCurrentWhenRequired($installation, $purpose, $account, $binding);
             DB::table($prefix.'otp_issues')->where('id', $issue->id)->update($valid || $issue->wrong_attempts === 4
                 ? ['consumed_at' => now(), 'verifier' => str_repeat('0', 64), 'wrong_attempts' => $issue->wrong_attempts + ($valid ? 0 : 1)]
                 : ['wrong_attempts' => $issue->wrong_attempts + 1]);
@@ -140,5 +134,24 @@ final class DeliveredOtp
 
         return DB::table('installation_owner_setups')->where('id', $setup)
             ->whereRaw('expires_at > clock_timestamp()')->exists();
+    }
+
+    private function assertInstallationSetupCurrent(string $purpose, CanonicalIdentifier $target, string $setup): void
+    {
+        if (! in_array($purpose, ['installation.email', 'installation.setup'], true)
+            || ! $this->lockCurrentInstallationSetup($target, $setup)) {
+            throw new InvalidArgumentException('Installation proof unavailable.');
+        }
+    }
+
+    private function assertInstallationSetupCurrentWhenRequired(
+        bool $installation,
+        string $purpose,
+        CanonicalIdentifier $target,
+        string $setup,
+    ): void {
+        if ($installation) {
+            $this->assertInstallationSetupCurrent($purpose, $target, $setup);
+        }
     }
 }

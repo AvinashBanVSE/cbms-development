@@ -27,8 +27,7 @@ final readonly class SecurityNotificationRecipientSelectorRegistration
         foreach (SecurityNotificationEventCatalog::definitions() as $definition) {
             $contract = $definition['contract'];
             foreach ($contract->recipientCapabilityInventory as $code => $value) {
-                if (($value['selector_family'] ?? null) !== 'specific_user'
-                    || ! in_array($value['context'] ?? null, ['security.session', 'security.account'], true)) {
+                if (! self::isSupportedCapability($value)) {
                     throw new InvalidArgumentException('Security recipient capability is unavailable.');
                 }
                 $this->selectors->registerForCapability(
@@ -37,5 +36,11 @@ final readonly class SecurityNotificationRecipientSelectorRegistration
                 );
             }
         }
+    }
+
+    private static function isSupportedCapability(mixed $value): bool
+    {
+        return is_array($value) && ($value['selector_family'] ?? null) === 'specific_user'
+            && in_array($value['context'] ?? null, ['security.session', 'security.account'], true);
     }
 }

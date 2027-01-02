@@ -39,6 +39,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
+use Tests\Support\ApprovalBindingFake;
 use Tests\Support\ApprovalOperationFake;
 use Tests\TestCase;
 
@@ -1212,7 +1213,7 @@ final class ApprovalArchitectureTest extends TestCase
         $operation = new ApprovalOperationFake;
         $registry = new ApprovalOperationRegistry;
         $registry->register($operation);
-        $operation->binding = new \Tests\Support\ApprovalBindingFake;
+        $operation->binding = new ApprovalBindingFake;
 
         $this->expectExceptionMessage('Approval operation registration is unavailable.');
 

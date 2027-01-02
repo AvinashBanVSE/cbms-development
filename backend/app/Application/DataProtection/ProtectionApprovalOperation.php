@@ -34,7 +34,7 @@ final class ProtectionApprovalOperation implements ApprovalOperationContract, Da
 
     private readonly RoleOwner $working;
 
-    private readonly int $transaction;
+    protected readonly int $transaction;
 
     private ?DataProtectionChange $expected = null;
 
@@ -46,7 +46,7 @@ final class ProtectionApprovalOperation implements ApprovalOperationContract, Da
         private readonly ProtectionCommand $command,
         private readonly CanonicalIdentifier $requester,
         private readonly TrustedContext $actor,
-        private readonly ?string $requestId,
+        protected readonly ?string $requestId,
     ) {
         SecurityChangeFence::assertHeld();
         $this->working = (new AuthorityScope)->resolve($actor->context);
@@ -84,7 +84,7 @@ final class ProtectionApprovalOperation implements ApprovalOperationContract, Da
         return ['affected_accounts' => $count];
     }
 
-    private function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
+    protected function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
     {
         SecurityChangeFence::assertHeld();
         $change = $this->command->current($this->requester);

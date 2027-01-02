@@ -52,8 +52,7 @@ final readonly class ProtectedInstallationReadinessEvidence
     ) {
         if ($generation < 1 || ! self::safeReference($operatorReference, 150)
             || ! self::safeReference($secretId, 150) || preg_match('/^[a-f0-9]{64}$/D', $inputFingerprint) !== 1
-            || ! array_is_list($ownerIds) || $ownerIds === []
-            || array_filter($ownerIds, static fn (mixed $owner): bool => ! $owner instanceof CanonicalIdentifier) !== []
+            || ! self::validOwnerIds($ownerIds)
             || count(array_unique(array_map(
                 static fn (CanonicalIdentifier $owner): string => $owner->value,
                 $ownerIds,
@@ -82,6 +81,12 @@ final readonly class ProtectedInstallationReadinessEvidence
         return $value !== '' && trim($value) === $value && strlen($value) <= $maximumBytes
             && mb_check_encoding($value, 'UTF-8')
             && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
+    }
+
+    private static function validOwnerIds(mixed $ownerIds): bool
+    {
+        return is_array($ownerIds) && array_is_list($ownerIds) && $ownerIds !== []
+            && array_filter($ownerIds, static fn (mixed $owner): bool => ! $owner instanceof CanonicalIdentifier) === [];
     }
 
     /** @return list<InstallationReadinessEvidenceState> */

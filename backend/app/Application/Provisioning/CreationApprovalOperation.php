@@ -29,7 +29,7 @@ final class CreationApprovalOperation implements ApprovalOperationContract, Atom
 
     private readonly RoleOwner $working;
 
-    private readonly int $transaction;
+    protected readonly int $transaction;
 
     /** @param Closure():CanonicalIdentifier|null $write */
     private function __construct(
@@ -68,7 +68,7 @@ final class CreationApprovalOperation implements ApprovalOperationContract, Atom
         return $this->command->parameters();
     }
 
-    private function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
+    protected function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
     {
         $plan = $this->command->plan;
         if ($review && ($account == $this->requester || $account == $plan->reuseAccount)) {

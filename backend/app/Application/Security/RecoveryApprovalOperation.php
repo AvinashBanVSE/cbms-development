@@ -35,7 +35,7 @@ final class RecoveryApprovalOperation implements AdministrativeRecoveryEffects, 
 
     private readonly RoleOwner $working;
 
-    private readonly int $transaction;
+    protected readonly int $transaction;
 
     /** @var (Closure():array{id:CanonicalIdentifier,temporary:string})|null */
     private ?Closure $issue = null;
@@ -50,7 +50,7 @@ final class RecoveryApprovalOperation implements AdministrativeRecoveryEffects, 
         private readonly CanonicalIdentifier $requester,
         private readonly TrustedContext $actor,
         private readonly CanonicalIdentifier $session,
-        private readonly ?string $requestId,
+        protected readonly ?string $requestId,
         private readonly AdministrativePathGuard $lockout,
         private readonly RecoveryEvents $events,
     ) {
@@ -87,7 +87,7 @@ final class RecoveryApprovalOperation implements AdministrativeRecoveryEffects, 
             array_column(AdministrativeRecoveryPurpose::cases(), 'value'))];
     }
 
-    private function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
+    protected function resolve(CanonicalIdentifier $account, bool $review): ApprovalResolutionContext
     {
         $this->command->assertTarget(false);
         if ($review && $account == $this->requester) {
@@ -207,7 +207,7 @@ final class RecoveryApprovalOperation implements AdministrativeRecoveryEffects, 
         return ExecutionEvidence::noSuccess($now, 'recovery-direct-no-commit');
     }
 
-    private function hasHistory(string $result): bool
+    protected function hasHistory(string $result): bool
     {
         try {
             return $this->events->exists($this->command->subject, CanonicalIdentifier::fromString($result), $this->command->purpose);

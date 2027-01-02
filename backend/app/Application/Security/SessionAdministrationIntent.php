@@ -21,8 +21,7 @@ final readonly class SessionAdministrationIntent
     public function __construct(public SessionAdministrationOperation $operation, public CanonicalIdentifier $account,
         array $targets, string $reason)
     {
-        if (! array_is_list($targets) || $targets === []
-            || array_filter($targets, static fn (mixed $target): bool => ! $target instanceof SessionAdministrationTarget) !== []) {
+        if (! self::validTargets($targets)) {
             throw new InvalidArgumentException('Invalid session administration intent.');
         }
         $operation->conditionFacts(count($targets));
@@ -35,6 +34,12 @@ final readonly class SessionAdministrationIntent
         /** @var non-empty-list<SessionAdministrationTarget> $targets */
         $this->targets = $targets;
         $this->reason = trim($reason);
+    }
+
+    private static function validTargets(mixed $targets): bool
+    {
+        return is_array($targets) && array_is_list($targets) && $targets !== []
+            && array_filter($targets, static fn (mixed $target): bool => ! $target instanceof SessionAdministrationTarget) === [];
     }
 
     public function activeUntil(SessionLedger $sessions): CarbonImmutable

@@ -35,10 +35,10 @@ final readonly class RoleCommand
         $create = in_array($operation, ['roles.create', 'templates.create', 'roles.create_with_template'], true);
         $definition = $create || in_array($operation, ['roles.revise', 'templates.revise'], true);
         $assignment = in_array($operation, ['assignments.grant', 'assignments.revoke'], true);
+        $permissions = self::validatedPermissions($permissions);
         if (! in_array($operation, FoundationAuthorization::ROLE_OPERATIONS, true)
             || preg_match('//u', $reason) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $reason) === 1
             || trim($reason) === ''
-            || ! array_is_list($permissions)
             || ($create ? $record !== null || $version !== 0 : $record === null || $version < 1)
             || ($assignment !== ($subject !== null))
             || (($definition || $operation === 'templates.from_role') && ! self::validName($name))
@@ -53,17 +53,30 @@ final readonly class RoleCommand
             || ($source !== null && str_starts_with($operation, 'roles.') && $permissions !== [])) {
             throw new InvalidArgumentException('Invalid Role command.');
         }
-        foreach ($permissions as $permission) {
-            if (! is_string($permission)) {
-                throw new InvalidArgumentException('Invalid Role command.');
-            }
-            CanonicalIdentifier::fromString($permission);
-        }
         if (count($permissions) !== count(array_unique($permissions))) {
             throw new InvalidArgumentException('Invalid Role command.');
         }
         sort($permissions, SORT_STRING);
         $this->permissions = $permissions;
+    }
+
+    /** @return list<string> */
+    private static function validatedPermissions(mixed $permissions): array
+    {
+        if (! is_array($permissions) || ! array_is_list($permissions)) {
+            throw new InvalidArgumentException('Invalid Role command.');
+        }
+
+        $validated = [];
+        foreach ($permissions as $permission) {
+            if (! is_string($permission)) {
+                throw new InvalidArgumentException('Invalid Role command.');
+            }
+            CanonicalIdentifier::fromString($permission);
+            $validated[] = $permission;
+        }
+
+        return $validated;
     }
 
     private static function validName(string $name): bool

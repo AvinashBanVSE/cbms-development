@@ -53,10 +53,7 @@ final readonly class ApprovalPolicy
                 && (! is_string($targetBoundary['target']) || ! self::validReference($targetBoundary['target'])))) {
             throw new InvalidArgumentException('Approval policy target boundary is unavailable.');
         }
-        if (! array_is_list($conditions)
-            || array_filter($conditions, static fn (mixed $condition): bool => ! $condition instanceof ApprovalCondition) !== []
-            || ! array_is_list($stages)
-            || array_filter($stages, static fn (mixed $stage): bool => ! $stage instanceof ApprovalStage) !== []) {
+        if (! self::validCollections($conditions, $stages)) {
             throw new InvalidArgumentException('Invalid approval policy structure.');
         }
         if ($stages === [] && $this->isRequired()) {
@@ -121,5 +118,13 @@ final readonly class ApprovalPolicy
     {
         return trim($reference) !== '' && mb_check_encoding($reference, 'UTF-8')
             && mb_strlen($reference, 'UTF-8') <= 150 && preg_match('/[\x00-\x1F\x7F]/', $reference) !== 1;
+    }
+
+    private static function validCollections(mixed $conditions, mixed $stages): bool
+    {
+        return is_array($conditions) && array_is_list($conditions)
+            && array_filter($conditions, static fn (mixed $condition): bool => ! $condition instanceof ApprovalCondition) === []
+            && is_array($stages) && array_is_list($stages)
+            && array_filter($stages, static fn (mixed $stage): bool => ! $stage instanceof ApprovalStage) === [];
     }
 }

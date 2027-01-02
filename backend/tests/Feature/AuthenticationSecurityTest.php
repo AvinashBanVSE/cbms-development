@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Application\Configuration\SessionSettings;
 use App\Application\Authorization\CentralAuthorization;
+use App\Application\Configuration\SessionSettings;
 use App\Application\Execution\CanonicalIngress;
 use App\Application\Execution\EventRegistry;
 use App\Application\Execution\TrustedContext;
 use App\Application\Security\AdministrativeRecoveryEffects;
-use App\Application\Security\AuthorizedMobileActivationOperations;
 use App\Application\Security\AdministrativeRecoveryPurpose;
+use App\Application\Security\AuthorizedMobileActivationOperations;
 use App\Application\Security\BreachChecker;
 use App\Application\Security\CredentialService;
 use App\Application\Security\CredentialSetupPolicyResolver;
@@ -1222,9 +1222,8 @@ final class AuthenticationSecurityTest extends TestCase
             $account, 'mobile-instance-old', CanonicalIdentifier::generate(), 'security-test',
             'Initial authorized Mobile activation', new DateTimeImmutable('now'),
         ));
-        $binding = new class(new SessionBinding(
-            'mobile', $initial->instanceKey, $initial->generation, null, $initial->generation,
-        )) implements SessionBindingProvider {
+        $binding = new class(new SessionBinding('mobile', $initial->instanceKey, $initial->generation, null, $initial->generation)) implements SessionBindingProvider
+        {
             public function __construct(private SessionBinding $current) {}
 
             public function current(CanonicalIdentifier $account, string $kind, string $business): ?SessionBinding
